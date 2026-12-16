@@ -21,17 +21,14 @@ import PaymentAccountsPage from "../../../../../../../apps/admin/app/(app)/setti
 import { forgetUnconfirmedWrites } from "../../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const mocks = vi.hoisted(() => ({
-  ownApiFetch: vi.fn(),
+  fetch: vi.fn(),
   loadDocument: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }));
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: mocks.ownApiFetch,
-}));
-
-vi.mock("@asym/database/document-reload", () => ({
+vi.mock("@asym/database/document-reload", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/database/document-reload")>()),
   loadDocument: mocks.loadDocument,
 }));
 
@@ -75,7 +72,8 @@ const json = (body: unknown, status = 200) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.ownApiFetch.mockReset();
+  mocks.fetch.mockReset();
+  vi.stubGlobal("fetch", mocks.fetch);
   window.history.replaceState({}, "", "/settings/payments");
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -94,6 +92,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   forgetUnconfirmedWrites();
 });
 
@@ -281,15 +280,15 @@ describe("a payment account write whose outcome is unknown is never offered agai
     "after %s, never navigates, reads again at once, and keeps onboarding unavailable until that read succeeds",
     async (_, answer) => {
       const reread = heldRead();
-      mocks.ownApiFetch
+      mocks.fetch
         .mockResolvedValueOnce(json(accounts([entity])))
         .mockImplementationOnce(answer)
         .mockReturnValueOnce(reread.promise);
       render(<PaymentAccountsPage />);
       await startOnboarding();
 
-      await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
-      expect(mocks.ownApiFetch.mock.calls[2]).toEqual([
+      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+      expect(mocks.fetch.mock.calls[2]).toEqual([
         "/api/admin/payment-accounts",
         expect.objectContaining({ method: "GET" }),
       ]);
@@ -328,7 +327,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
   );
 
   it("leaves onboarding available after a definite refusal the route sent", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity])))
       .mockResolvedValueOnce(json({ error: "Enter a reason." }, 400));
     render(<PaymentAccountsPage />);
@@ -340,7 +339,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
         { description: "Enter a reason." },
       ),
     );
-    expect(mocks.ownApiFetch).toHaveBeenCalledTimes(2);
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
     expect(
       unavailable(
         screen.getByRole("button", { name: /start stripe onboarding/i }),
@@ -354,7 +353,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
   ])(
     "navigates to an account link on the host Stripe documents for %s, as the route sends it",
     async (_, onboardingUrl) => {
-      mocks.ownApiFetch
+      mocks.fetch
         .mockResolvedValueOnce(json(accounts([entity])))
         .mockResolvedValueOnce(json(onboarding({ onboardingUrl }), 201));
       render(<PaymentAccountsPage />);
@@ -389,7 +388,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     "after %s, never says saved, reads again at once, shows what is stored, and keeps the save unavailable until that read succeeds",
     async (_, answer) => {
       const reread = heldRead();
-      mocks.ownApiFetch
+      mocks.fetch
         .mockResolvedValueOnce(
           json(accounts([{ ...entity, tax_id: "11-1111111" }])),
         )
@@ -398,8 +397,8 @@ describe("a payment account write whose outcome is unknown is never offered agai
       render(<PaymentAccountsPage />);
       await saveTaxId("98-7654321");
 
-      await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
-      expect(mocks.ownApiFetch.mock.calls[2]).toEqual([
+      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
+      expect(mocks.fetch.mock.calls[2]).toEqual([
         "/api/admin/payment-accounts",
         expect.objectContaining({ method: "GET" }),
       ]);
@@ -428,7 +427,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
   );
 
   it("after the route's receipt, says saved and shows the identifier that is stored, read again", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity])))
       .mockResolvedValueOnce(json(taxIdReceipt()))
       .mockResolvedValueOnce(
@@ -437,7 +436,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321 ");
 
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(taxIdField().value).toBe("98-7654321"));
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       "Tax identifier saved",
@@ -450,13 +449,13 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
   it("keeps a correction typed while the read after a saved tax ID is pending, never putting the stored value over it (claim 5)", async () => {
     const read = heldRead();
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity])))
       .mockResolvedValueOnce(json(taxIdReceipt()))
       .mockReturnValueOnce(read.promise);
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
     const field = taxIdField();
     await waitFor(() => expect(field.disabled).toBe(false));
     fireEvent.change(field, { target: { value: "98-7654322" } });
@@ -473,7 +472,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
   it("keeps a correction typed while an unconfirmed save is read again, once that read releases the save (claim 5)", async () => {
     const read = heldRead();
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(
         json(accounts([{ ...entity, tax_id: "11-1111111" }])),
       )
@@ -481,7 +480,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
       .mockReturnValueOnce(read.promise);
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
     const field = taxIdField();
     await waitFor(() => expect(field.disabled).toBe(false));
     fireEvent.change(field, { target: { value: "98-7654322" } });
@@ -508,7 +507,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
   it("keeps the first entity's onboarding unavailable while its request is in flight, whatever happens to a second entity's (note 8)", async () => {
     const first = heldRead();
     const second = heldRead();
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity, canada])))
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
@@ -532,7 +531,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     const start1 = starts[1];
     assert.isDefined(start1);
     fireEvent.click(start1);
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
 
     second.answer(json({ error: "Enter a reason." }, 400));
 
@@ -542,13 +541,13 @@ describe("a payment account write whose outcome is unknown is never offered agai
         { description: "Enter a reason." },
       ),
     );
-    expect(unavailable(starts[0]!)).toBe(true);
-    expect(unavailable(starts[1]!)).toBe(false);
+    expect(unavailable(start)).toBe(true);
+    expect(unavailable(start1)).toBe(false);
   });
 
   it("keeps the first entity's tax ID save unavailable while its request is in flight, whatever happens to a second entity's (note 8)", async () => {
     const first = heldRead();
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity, canada])))
       .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce(json({ error: "Enter a valid tax ID." }, 400));
@@ -582,8 +581,8 @@ describe("a payment account write whose outcome is unknown is never offered agai
         { description: "Enter a valid tax ID." },
       ),
     );
-    expect(unavailable(saves[0]!)).toBe(true);
-    expect(unavailable(saves[1]!)).toBe(false);
+    expect(unavailable(save)).toBe(true);
+    expect(unavailable(save1)).toBe(false);
   });
 
   it("shows each entity's stored tax identifier once one read newer than both unconfirmed saves releases them (note 11)", async () => {
@@ -595,7 +594,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
       { ...canada, tax_id: "22-2222222" },
     ]);
 
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(stored))
       .mockResolvedValueOnce(cutOff('{"result":'))
       .mockReturnValueOnce(firstRead.promise)
@@ -622,7 +621,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     const save2 = saves[0];
     assert.isDefined(save2);
     fireEvent.click(save2);
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
     const taxId2 = taxIds[1];
     assert.isDefined(taxId2);
     fireEvent.change(taxId2, { target: { value: "98-0000002" } });
@@ -632,20 +631,20 @@ describe("a payment account write whose outcome is unknown is never offered agai
     const save3 = saves[1];
     assert.isDefined(save3);
     fireEvent.click(save3);
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(5));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(5));
 
     secondRead.answer(json(stored));
 
-    await waitFor(() => expect(taxIds[0]!.value).toBe("11-1111111"));
+    await waitFor(() => expect(taxId1.value).toBe("11-1111111"));
     const taxId3 = taxIds[1];
     assert.isDefined(taxId3);
     expect(taxId3.value).toBe("22-2222222");
-    await waitFor(() => expect(unavailable(saves[0]!)).toBe(false));
-    expect(unavailable(saves[1]!)).toBe(false);
+    await waitFor(() => expect(unavailable(save2)).toBe(false));
+    expect(unavailable(save3)).toBe(false);
   });
 
   it("keeps saying a save is unconfirmed when the read after it fails, and offers to read again there (notes 5 and 18)", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
       .mockResolvedValueOnce(cutOff('{"result":'))
       .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503))
@@ -671,7 +670,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
   it("keeps a save unconfirmed when a read that succeeds arrives after a newer one that failed, since the screen shows the newer", async () => {
     const older = heldRead();
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
       .mockResolvedValueOnce(cutOff('{"result":'))
       .mockReturnValueOnce(older.promise)
@@ -679,7 +678,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     render(<PaymentAccountsPage />);
     await saveTaxId("98-7654321");
     await expect(screen.findByText(UNKNOWN_CHANGE)).resolves.toBeTruthy();
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(3));
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await expect(
@@ -699,7 +698,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
   it("a remount during a hold releases it by whichever read the screen applied: the mount's own read, applied before the hold's, is enough (section 8, note 4)", async () => {
     const holdsRead = heldRead();
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([{ ...entity, tax_id: null }])))
       .mockResolvedValueOnce(cutOff('{"result":'))
       .mockResolvedValueOnce(json({ error: "Accounts are unavailable." }, 503))
@@ -715,7 +714,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     first.unmount();
 
     render(<PaymentAccountsPage />);
-    await waitFor(() => expect(mocks.ownApiFetch).toHaveBeenCalledTimes(5));
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(5));
     await screen.findByText("GiveHope Organization");
     await act(async () => {
       holdsRead.answer(json(accounts([{ ...entity, tax_id: null }])));
@@ -733,13 +732,13 @@ describe("a payment account write whose outcome is unknown is never offered agai
 
 describe("The payment accounts screen reads each answer through the route's schema (review of pull request 2993, the same class)", () => {
   it("says an answer of the wrong shape couldn't be read", async () => {
-    mocks.ownApiFetch.mockResolvedValueOnce(json({ legalEntities: "x" }));
+    mocks.fetch.mockResolvedValueOnce(json({ legalEntities: "x" }));
     render(<PaymentAccountsPage />);
     await expect(screen.findByText(UNREAD)).resolves.toBeTruthy();
   });
 
   it("says the same of an account status this screen does not know, never a blank badge", async () => {
-    mocks.ownApiFetch.mockResolvedValueOnce(
+    mocks.fetch.mockResolvedValueOnce(
       json(
         accounts([
           {
@@ -765,7 +764,7 @@ describe("The payment accounts screen reads each answer through the route's sche
   });
 
   it("says onboarding may have started when its answer cannot be read", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity])))
       .mockResolvedValueOnce(json({ onboarding: "elsewhere" }, 201))
       .mockResolvedValueOnce(json(accounts([entity])));
@@ -784,7 +783,7 @@ describe("The payment accounts screen reads each answer through the route's sche
   });
 
   it("shows a refusal in the route's words only when they are text", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity])))
       .mockResolvedValueOnce(json({ error: { message: "not text" } }, 400));
     render(<PaymentAccountsPage />);
@@ -798,7 +797,7 @@ describe("The payment accounts screen reads each answer through the route's sche
   });
 
   it("gives a refusal whose words are blank the screen's own words", async () => {
-    mocks.ownApiFetch
+    mocks.fetch
       .mockResolvedValueOnce(json(accounts([entity])))
       .mockResolvedValueOnce(json({ error: "   " }, 400));
     render(<PaymentAccountsPage />);

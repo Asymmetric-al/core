@@ -7,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { SignatureList } from "../../../../../../../apps/admin/features/support-hub/components/settings/signatures/SignatureList";
 import { SlaPolicyList } from "../../../../../../../apps/admin/features/support-hub/components/settings/sla/SlaPolicyList";
@@ -17,12 +17,9 @@ import type {
   SupportSlaPolicy,
 } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const hooks = vi.hoisted(() => ({
-  setDefault: vi.fn(),
-  setDefaultPending: false,
-  setDefaultSignature: vi.fn(),
-  confirm: vi.fn(),
-}));
+import { supportQueries, pendingSupportResponse } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { ConfirmProvider } from "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider";
 
 function signature(id: string, name: string, isDefault: boolean) {
   return {
@@ -54,92 +51,36 @@ function policy(id: string, name: string, isDefault: boolean) {
   } satisfies SupportSlaPolicy;
 }
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportSlaPolicies: () => ({
-      data: [
-        policy("sla-standard", "Standard", true),
-        policy("sla-urgent", "Urgent", false),
-      ],
-      isLoading: false,
-      isError: false,
-      refetch: vi.fn(),
-    }),
-    useSupportBusinessHours: () => ({ data: [], isLoading: false }),
-  }),
-);
+function showSettings(list: React.ReactElement) {
+  const { client, wrapper, fetchSupport } = supportQueries();
+  const pending = pendingSupportResponse();
+  fetchSupport.mockReturnValue(pending.promise);
+  client.setQueryData(keys.slaPolicies, [
+    policy("sla-standard", "Standard", true),
+    policy("sla-urgent", "Urgent", false),
+  ]);
+  client.setQueryData(keys.signatures, [
+    signature("sig-team", "Team", true),
+    signature("sig-short", "Short", false),
+  ]);
+  client.setQueryData(keys.agents, []);
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useDeleteSupportSlaPolicy: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-    useSetDefaultSupportSlaPolicy: () => ({
-      mutateAsync: hooks.setDefault,
-      isPending: hooks.setDefaultPending,
-    }),
-    useSaveSupportSlaPolicy: () => ({ mutateAsync: vi.fn(), isPending: false }),
-    useDeleteSupportSignature: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-    useSetDefaultSupportSignature: () => ({
-      mutateAsync: hooks.setDefaultSignature,
-      isPending: false,
-    }),
-    useSaveSupportSignature: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
+  render(<ConfirmProvider>{list}</ConfirmProvider>, { wrapper });
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-signatures",
-  () => ({
-    useSupportSignatures: () => ({
-      data: [
-        signature("sig-team", "Team", true),
-        signature("sig-short", "Short", false),
-      ],
-      isLoading: false,
-      isError: false,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportAgents: () => ({ data: [] }) }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
-  () => ({ useConfirm: () => hooks.confirm }),
-);
-
-beforeEach(() => {
-  hooks.setDefault.mockReset().mockResolvedValue(undefined);
-  hooks.setDefaultPending = false;
-  hooks.setDefaultSignature.mockReset().mockResolvedValue(undefined);
-  hooks.confirm.mockReset().mockResolvedValue(false);
-});
+  return fetchSupport;
+}
 
 afterEach(cleanup);
 
 describe("SLA policy row actions", () => {
   it("keeps Edit visible and names each row's actions", () => {
-    render(<SlaPolicyList />);
+    showSettings(<SlaPolicyList />);
     expect(screen.getByRole("button", { name: "Edit Standard" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Edit Urgent" })).toBeTruthy();
   });
 
   it("offers Make default only for a policy that isn't the default", async () => {
-    render(<SlaPolicyList />);
+    const write = showSettings(<SlaPolicyList />);
     expect(
       screen.queryByRole("button", { name: "Make Standard default" }),
     ).toBeNull();
@@ -147,22 +88,35 @@ describe("SLA policy row actions", () => {
       screen.getByRole("button", { name: "Make Urgent default" }),
     );
     await waitFor(() =>
-      expect(hooks.setDefault).toHaveBeenCalledWith({ id: "sla-urgent" }),
+      expect(write).toHaveBeenCalledWith(
+        "/api/admin/support/sla-policies/sla-urgent?default=true",
+        expect.objectContaining({ method: "PATCH" }),
+      ),
     );
   });
 
   it("disables Make default while a default change is saving", async () => {
-    hooks.setDefaultPending = true;
-    render(<SlaPolicyList />);
-    expect(
-      screen
-        .getByRole("button", { name: "Make Urgent default" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    const write = showSettings(<SlaPolicyList />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Make Urgent default" }),
+    );
+    await waitFor(() =>
+      expect(write).toHaveBeenCalledWith(
+        "/api/admin/support/sla-policies/sla-urgent?default=true",
+        expect.objectContaining({ method: "PATCH" }),
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("button", { name: "Make Urgent default" })
+          .hasAttribute("disabled"),
+      ).toBe(true),
+    );
   });
 
   it("moves focus to the policy's Edit button when Make default is chosen", async () => {
-    render(<SlaPolicyList />);
+    const write = showSettings(<SlaPolicyList />);
 
     const makeDefault = screen.getByRole("button", {
       name: "Make Urgent default",
@@ -175,24 +129,30 @@ describe("SLA policy row actions", () => {
       screen.getByRole("button", { name: "Edit Urgent" }),
     );
     await waitFor(() =>
-      expect(hooks.setDefault).toHaveBeenCalledWith({ id: "sla-urgent" }),
+      expect(write).toHaveBeenCalledWith(
+        "/api/admin/support/sla-policies/sla-urgent?default=true",
+        expect.objectContaining({ method: "PATCH" }),
+      ),
     );
   });
 
   it("keeps Delete visible and behind the confirmation", async () => {
-    render(<SlaPolicyList />);
+    const write = showSettings(<SlaPolicyList />);
     const remove = screen.getByRole("button", { name: "Delete Urgent" });
     fireEvent.click(remove);
-    await waitFor(() => expect(hooks.confirm).toHaveBeenCalledOnce());
-    expect(hooks.confirm.mock.calls[0]?.[0]).toMatchObject({
-      title: "Delete the Urgent SLA policy?",
+
+    const dialogs = await screen.findAllByRole("alertdialog", {
+      name: "Delete the Urgent SLA policy?",
     });
+
+    expect(dialogs).toHaveLength(1);
+    expect(write).not.toHaveBeenCalled();
   });
 });
 
 describe("Signature row actions", () => {
   it("moves focus to the signature's Edit button when Make default is chosen", async () => {
-    render(<SignatureList />);
+    const write = showSettings(<SignatureList />);
 
     const makeDefault = screen.getByRole("button", {
       name: "Make Short default",
@@ -204,9 +164,10 @@ describe("Signature row actions", () => {
       screen.getByRole("button", { name: "Edit Short" }),
     );
     await waitFor(() =>
-      expect(hooks.setDefaultSignature).toHaveBeenCalledWith({
-        id: "sig-short",
-      }),
+      expect(write).toHaveBeenCalledWith(
+        "/api/admin/support/signatures/sig-short?default=true",
+        expect.objectContaining({ method: "PATCH" }),
+      ),
     );
   });
 });

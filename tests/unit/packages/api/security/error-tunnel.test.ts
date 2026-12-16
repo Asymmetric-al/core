@@ -139,9 +139,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  expect(log).not.toHaveBeenCalled();
-  expect(warn).not.toHaveBeenCalled();
-  expect(error).not.toHaveBeenCalled();
+  assert.isEmpty(log.mock.calls);
+  assert.isEmpty(warn.mock.calls);
+  assert.isEmpty(error.mock.calls);
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -398,6 +398,7 @@ describe("what the error tunnel answers from the project", () => {
   ])("answers %s with 502 and no body", async (_label, answer) => {
     upstream.answer = answer;
     await expectEmpty(await tunnel.POST(post(envelope())), 502);
+    expect(upstream.calls).toHaveLength(1);
   });
 });
 

@@ -15,21 +15,37 @@ import { TemplateGalleryView } from "../../../../apps/admin/src/cms-ui/web-studi
 
 const fixture = vi.hoisted(() => ({ search: "" }));
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
   useSearchParams: () => new URLSearchParams(fixture.search),
+  usePathname: () => "/web-studio/templates",
 }));
 
 vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  () => ({
-    StudioLayout: ({ children }: { children: React.ReactNode }) => (
-      <main>{children}</main>
+  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
+    >()),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
     ),
+    useAuth: () => ({ user: { email: "editor@example.test" } }),
+    useConfig: () => ({
+      config: {
+        admin: { routes: { account: "/account", logout: "/logout" } },
+        routes: { admin: "/web-studio" },
+      },
+    }),
+    usePreferences: () => ({
+      getPreference: async () => null,
+      setPreference: vi.fn(),
+    }),
+    useServerFunctions: () => ({
+      serverFunction: async () => ({ items: [], page: 1, totalDocs: 0 }),
+    }),
   }),
 );
 

@@ -58,31 +58,28 @@ describe("CRM virtual list height", () => {
 });
 
 describe("useCrmVirtualAllowance", () => {
-  const getBoundingClientRect = Element.prototype.getBoundingClientRect;
-
   beforeEach(() => {
     globalThis.ResizeObserver = class {
       observe() {}
       unobserve() {}
       disconnect() {}
     };
-    Element.prototype.getBoundingClientRect = function (this: Element) {
-      const rect = getBoundingClientRect.call(this);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function measure(this: Element) {
+        if (this.getAttribute("data-testid") === "panel") {
+          return new DOMRect(0, 400, 0, 900);
+        }
 
-      if (this.getAttribute("data-testid") === "panel") {
-        return { ...rect, top: 400, height: 900 };
-      }
+        if (this.getAttribute("data-slot") === "data-grid-table-viewport") {
+          return new DOMRect(0, 520, 0, 700);
+        }
 
-      if (this.getAttribute("data-slot") === "data-grid-table-viewport") {
-        return { ...rect, top: 520, height: 700 };
-      }
-
-      return rect;
-    };
+        return new DOMRect();
+      },
+    );
   });
 
   afterEach(() => {
-    Element.prototype.getBoundingClientRect = getBoundingClientRect;
     cleanup();
     vi.restoreAllMocks();
   });

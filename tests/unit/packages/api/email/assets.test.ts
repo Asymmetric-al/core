@@ -69,14 +69,6 @@ vi.mock("@asym/auth/context", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => ({}),
-  }),
-);
-
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
@@ -221,12 +213,19 @@ describe("api/email/assets/upload", () => {
       const response = await POST(req);
       expect(response.status).toBe(status);
 
-      if (status === 413) {
-        await expect(response.json()).resolves.toEqual({
-          error: "Image file must be 4 MB or smaller.",
-          requestId: "uuid-1234",
-        });
-      }
+      const payload: unknown = await response.json();
+
+      const refusal = {
+        error: "Image file must be 4 MB or smaller.",
+        requestId: "uuid-1234",
+      };
+
+      const success: unknown = expect.objectContaining({
+        success: true,
+        url: "https://storage.example/email-assets/file.png",
+      });
+
+      expect(payload).toEqual(status === 413 ? refusal : success);
     },
   );
 

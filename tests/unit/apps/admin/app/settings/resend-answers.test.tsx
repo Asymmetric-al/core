@@ -25,7 +25,7 @@ const UNREAD =
   "Email delivery settings couldn’t be read. Reload the page to try again.";
 
 const json = (body: unknown) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status: 200,
     headers: { "content-type": "application/json" },
   });
@@ -107,7 +107,7 @@ const UNKNOWN_TEST_SEND =
   "The test email may have been sent, but its answer couldn’t be read. Check the inbox before you send another.";
 
 const answerOf = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -156,7 +156,7 @@ const READ = "GET /api/email/connect";
 
 function unavailable(element: HTMLElement) {
   return (
-    (element as HTMLButtonElement).disabled ||
+    ("disabled" in element && element.disabled === true) ||
     element.getAttribute("aria-disabled") === "true"
   );
 }
@@ -772,8 +772,8 @@ describe("an email delivery write whose outcome is unknown is never offered agai
 
     await act(async () => {
       older.answer(answerOf(disconnectedState));
-      await new Promise((settled) => {
-        setTimeout(settled, 20);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
       });
     });
 
@@ -803,8 +803,8 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     ).resolves.toBeTruthy();
     await act(async () => {
       holdsRead.answer(answerOf(disconnectedState));
-      await new Promise((settled) => {
-        setTimeout(settled, 20);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
       });
     });
 

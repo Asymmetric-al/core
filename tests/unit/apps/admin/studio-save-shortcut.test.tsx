@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useStudioSaveShortcut } from "../../../../apps/admin/features/studios/studio-save-shortcut";

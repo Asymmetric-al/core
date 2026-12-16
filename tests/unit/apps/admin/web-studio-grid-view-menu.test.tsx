@@ -9,13 +9,21 @@ import {
   within,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeAll, assert, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { GridViewMenu } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 import type { GridViewColumn } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/grid-view-menu";
 
-beforeAll(() => {
-  window.matchMedia = (query: string) => ({
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -24,11 +32,12 @@ beforeAll(() => {
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
-  });
+  }));
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 

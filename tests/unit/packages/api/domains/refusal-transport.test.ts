@@ -30,7 +30,7 @@ function fakeRequest(answer: {
   const calls: RequestOptions[] = [];
   const written: string[] = [];
 
-  const fn: ProbeHttpsRequestFn = (options, callback) => {
+  const fn: ProbeHttpsRequestFn = (options, onResponse) => {
     calls.push(options);
 
     const req = new ClientRequest({
@@ -60,7 +60,7 @@ function fakeRequest(answer: {
         });
         res.destroy = () => res;
         res.resume = () => res;
-        callback?.(res);
+        onResponse?.(res);
         queueMicrotask(() => {
           res.emit("end");
         });

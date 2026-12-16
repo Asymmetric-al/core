@@ -55,7 +55,7 @@ function stubApi(
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
+      const url = input instanceof Request ? input.url : String(input);
 
       if (init?.method === "DELETE") {
         if (failDelete) {
@@ -241,8 +241,8 @@ function PlainList({ removal }: { removal: Removal }) {
           <button type="button">Edit {name}</button>
           <button
             type="button"
-            onClick={() =>
-              void confirm({
+            onClick={() => {
+              confirm({
                 title: `Delete ${name}?`,
                 confirmLabel: "Delete label",
                 action: async () => {
@@ -254,8 +254,8 @@ function PlainList({ removal }: { removal: Removal }) {
                     setTimeout(() => remove(name), 50);
                   }
                 },
-              })
-            }
+              }).catch(globalThis.reportError);
+            }}
           >
             Delete {name}
           </button>
@@ -318,13 +318,13 @@ function OnlyLabelDialog() {
           <li key={name}>
             <button
               type="button"
-              onClick={() =>
-                void confirm({
+              onClick={() => {
+                confirm({
                   title: `Delete ${name}?`,
                   confirmLabel: "Delete label",
                   action: async () => setRows([]),
-                })
-              }
+                }).catch(globalThis.reportError);
+              }}
             >
               Delete {name}
             </button>
@@ -369,8 +369,8 @@ function RowWithUntabbableControls({ late }: { late: boolean }) {
           <button type="button">Edit {name}</button>
           <button
             type="button"
-            onClick={() =>
-              void confirm({
+            onClick={() => {
+              confirm({
                 title: `Delete ${name}?`,
                 confirmLabel: "Delete label",
                 action: async () => {
@@ -383,8 +383,8 @@ function RowWithUntabbableControls({ late }: { late: boolean }) {
                     drop();
                   }
                 },
-              })
-            }
+              }).catch(globalThis.reportError);
+            }}
           >
             Delete {name}
           </button>

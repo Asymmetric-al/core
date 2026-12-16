@@ -8,7 +8,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   PersonnelProfile,
   PersonnelProfileActions,
@@ -166,7 +166,7 @@ test.each([
     rerender(
       <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
     );
-    expect((screen.getByLabelText(label) as HTMLTextAreaElement).readOnly).toBe(
+    expect(screen.getByLabelText<HTMLTextAreaElement>(label).readOnly).toBe(
       true,
     );
     pending.value = false;
@@ -184,7 +184,7 @@ test.each([
         content: "Please follow up next week.",
       }),
     );
-    expect((screen.getByLabelText(label) as HTMLTextAreaElement).value).toBe(
+    expect(screen.getByLabelText<HTMLTextAreaElement>(label).value).toBe(
       "Please follow up next week.",
     );
   },
@@ -196,14 +196,12 @@ test("locks the contact fields while a contact is being saved", () => {
   pending.value = true;
   rerender(<PersonnelProfileActions personnel={person} />);
   expect(
-    (screen.getByLabelText("Contact note") as HTMLTextAreaElement).disabled,
+    screen.getByLabelText<HTMLTextAreaElement>("Contact note").disabled,
   ).toBe(true);
   expect(
-    (
-      screen.getByRole("combobox", {
-        name: "Contact type",
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>("combobox", {
+      name: "Contact type",
+    }).disabled,
   ).toBe(true);
 });
 
@@ -222,14 +220,12 @@ test.each([
     });
     fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
     fireEvent.click(screen.getByRole("tab", { name: section }));
-    expect((screen.getByLabelText(label) as HTMLTextAreaElement).value).toBe(
+    expect(screen.getByLabelText<HTMLTextAreaElement>(label).value).toBe(
       "Keep this draft.",
     );
     fireEvent.click(screen.getByRole("button", { name: action }));
     await waitFor(() =>
-      expect((screen.getByLabelText(label) as HTMLTextAreaElement).value).toBe(
-        "",
-      ),
+      expect(screen.getByLabelText<HTMLTextAreaElement>(label).value).toBe(""),
     );
     expect(post).toHaveBeenCalledWith({
       personnelId: person.id,
@@ -252,7 +248,7 @@ test("opens a contact form instead of fabricating a check-in; retains notes afte
     expect(screen.getByRole("alert").textContent).toContain("could not"),
   );
   expect(
-    (screen.getByLabelText("Contact note") as HTMLTextAreaElement).value,
+    screen.getByLabelText<HTMLTextAreaElement>("Contact note").value,
   ).toContain("We spoke about rest.");
   expect(log).toHaveBeenCalledWith({
     personnelId: "member",
@@ -340,7 +336,7 @@ test("shows only thread posts oldest first and rejects empty editor documents", 
     target: { value: '{"type":"doc","content":[{"type":"paragraph"}]}' },
   });
   expect(
-    (screen.getByRole("button", { name: "Post update" }) as HTMLButtonElement)
+    screen.getByRole<HTMLButtonElement>("button", { name: "Post update" })
       .disabled,
   ).toBe(true);
 });
@@ -389,7 +385,8 @@ test("selects and clears a goal target date with the shared calendar", async () 
     );
 
   expect(day).toBeTruthy();
-  fireEvent.click(day!);
+  assert.isDefined(day);
+  fireEvent.click(day);
   expect(
     screen.getByLabelText("Target date (optional)").textContent,
   ).not.toContain("Select date");
@@ -404,14 +401,16 @@ test("selects and clears a goal target date with the shared calendar", async () 
   );
   fireEvent.click(screen.getByLabelText("Target date (optional)"));
   const reopened = await screen.findByRole("dialog", { name: "Target date" });
-  fireEvent.click(
-    within(reopened)
-      .getAllByRole("button")
-      .find(
-        (button) =>
-          button.textContent === "15" && !button.hasAttribute("data-outside"),
-      )!,
-  );
+
+  const reopenedDay = within(reopened)
+    .getAllByRole("button")
+    .find(
+      (button) =>
+        button.textContent === "15" && !button.hasAttribute("data-outside"),
+    );
+
+  assert.isDefined(reopenedDay);
+  fireEvent.click(reopenedDay);
   fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
   const now = new Date();
   await waitFor(() =>
@@ -482,9 +481,9 @@ test("uses real goal IDs and updates the selected saved cadence", async () => {
       expect.objectContaining({ id: "goal-2", status: "active" }),
     ),
   );
-  expect(
-    (screen.getByLabelText("Every (days)") as HTMLInputElement).value,
-  ).toBe("14");
+  expect(screen.getByLabelText<HTMLInputElement>("Every (days)").value).toBe(
+    "14",
+  );
   fireEvent.change(screen.getByLabelText("Every (days)"), {
     target: { value: "21" },
   });
@@ -568,11 +567,13 @@ test("keeps focus on a completed goal's button when the list moves it to the end
   act(() => markDone.focus());
   fireEvent.click(markDone);
   const moves: number[] = [];
+  const list = markDone.closest("ul");
+  assert.isNotNull(list);
   new MutationObserver((records) =>
     records.forEach((record) => {
       moves.push(record.removedNodes.length);
     }),
-  ).observe(markDone.closest("ul")!, { childList: true });
+  ).observe(list, { childList: true });
   view.rerender(
     <PersonnelProfile
       personnel={person}
@@ -595,7 +596,7 @@ test("says what is wrong with the contact interval and lets Add schedule show it
     <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
   );
   fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
-  const days = screen.getByLabelText("Every (days)") as HTMLInputElement;
+  const days = screen.getByLabelText<HTMLInputElement>("Every (days)");
   const add = screen.getByRole("button", { name: "Add schedule" });
   const message = "Enter a whole number of days, 1 or more.";
 

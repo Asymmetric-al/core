@@ -5,48 +5,82 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentsReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/AgentsReport";
 
-const series = {
-  slice: "agent-mix",
-  generatedAt: "2026-11-09T12:00:00.000Z",
-  unit: "count",
-  total: 9,
-  buckets: [
-    { key: "unassigned", label: "Unassigned", value: 4, secondaryValue: null },
-    { key: "agent-1", label: "Dana Reyes", value: 3, secondaryValue: null },
-    { key: "agent-2", label: "Alex Moore", value: 2, secondaryValue: null },
-  ],
-  request: {},
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
+
+const conversation: SupportConversation = {
+  id: "c-1",
+  subject: "Receipt for my March gift",
+  status: "open",
+  tenantId: "fixture-tenant",
+  inboxId: "fixture-inbox",
+  priority: "normal",
+  channel: "email",
+  assignee: null,
+  team: null,
+  externalContactName: "Fixture contact",
+  externalContactEmail: "contact@example.invalid",
+  contact: null,
+  labels: [],
+  unreadCount: 0,
+  messageCount: 1,
+  firstMessageAt: "2026-04-15T08:00:00.000Z",
+  lastMessageAt: "2026-04-15T08:00:00.000Z",
+  lastCustomerMessageAt: "2026-04-15T08:00:00.000Z",
+  lastMessageDirection: "inbound",
+  firstRespondedAt: null,
+  firstResponseDueAt: null,
+  nextResponseDueAt: null,
+  resolvedAt: null,
+  snoozedUntil: null,
+  escalatedAt: null,
+  boardOrder: 0,
+  slaPolicyId: null,
+  createdAt: "2026-04-15T08:00:00.000Z",
+  updatedAt: "2026-04-15T08:00:00.000Z",
 };
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
-  () => ({ useSupportReport: () => ({ data: series }) }),
-);
+function mountReport() {
+  const { client, wrapper } = supportQueries();
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/report-state",
-  () => ({ useSupportReportRouteState: () => ({ request: () => ({}) }) }),
-);
+  const conversations = Array.from({ length: 9 }, (_, index) => {
+    const row = { ...conversation, id: `conversation-${index}` };
 
-type FilterProps = Parameters<
-  typeof import("../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters").ReportFilters
->[0];
+    if (index < 4) {
+      return row;
+    }
 
-const filterProps = vi.hoisted(() =>
-  vi.fn<(props: FilterProps) => null>(() => null),
-);
+    const dana = index < 7;
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
-  () => ({
-    ReportFilters: filterProps,
-  }),
-);
+    return {
+      ...row,
+      assignee: {
+        id: dana ? "agent-1" : "agent-2",
+        name: dana ? "Dana Reyes" : "Alex Moore",
+        email: dana ? "dana@example.test" : "alex@example.test",
+        title: null,
+        avatarUrl: null,
+      },
+    };
+  });
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
-  () => ({ ReportExportMenu: () => null }),
-);
+  client.setQueryData(keys.reports("agent-mix", null), {
+    conversations,
+    messages: [],
+  });
+  client.setQueryData(keys.labels, []);
+  client.setQueryData(keys.businessHours, []);
+  client.setQueryData(keys.teams, []);
+
+  return render(
+    <NuqsTestingAdapter searchParams="?from=2026-04-01&to=2026-04-30">
+      <AgentsReport />
+    </NuqsTestingAdapter>,
+    { wrapper },
+  );
+}
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart",
@@ -95,16 +129,17 @@ describe("Agents report", () => {
   it("offers only the filters the agent mix applies: no Group by, no Business hours", () => {
     // The agent mix counts conversations in the window per agent: it has no
     // periods to group and no message times to clip to business hours.
-    render(<AgentsReport />);
-    expect(filterProps.mock.lastCall?.[0]).toMatchObject({
-      hideScope: true,
-      hideGroupBy: true,
-      hideBusinessHours: true,
-    });
+    mountReport();
+    expect(screen.getByLabelText("From")).toBeTruthy();
+    expect(screen.queryByText("Scope")).toBeNull();
+    expect(screen.queryByText("Group by")).toBeNull();
+    expect(
+      screen.queryByRole("switch", { name: "Business hours only" }),
+    ).toBeNull();
   });
 
   it("ranks agents only, and counts unassigned conversations apart", () => {
-    render(<AgentsReport />);
+    mountReport();
     const bars = screen.getByRole("list", { name: "Chart bars" });
     expect(within(bars).queryByText("Unassigned")).toBeNull();
     expect(within(bars).getByText("Dana Reyes")).toBeTruthy();
@@ -114,7 +149,7 @@ describe("Agents report", () => {
   });
 
   it("states unassigned work in a callout, not as bare text between filters and chart", () => {
-    render(<AgentsReport />);
+    mountReport();
 
     const note = screen.getByRole("status", {
       name: "Unassigned conversations",
@@ -125,7 +160,7 @@ describe("Agents report", () => {
   });
 
   it("links the callout to the inbox's unassigned view, where they can be assigned", () => {
-    render(<AgentsReport />);
+    mountReport();
 
     const note = screen.getByRole("status", {
       name: "Unassigned conversations",

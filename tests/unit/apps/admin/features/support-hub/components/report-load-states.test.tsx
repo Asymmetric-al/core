@@ -15,6 +15,10 @@ import { AgentsReport } from "../../../../../../../apps/admin/features/support-h
 import { LabelsReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/LabelsReport";
 import { TeamsReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/TeamsReport";
 
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+
 const state = vi.hoisted(() => ({
   isError: true,
   isLoading: false,
@@ -36,34 +40,30 @@ vi.mock(
   }),
 );
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportTeams: () => ({ ...state, data: [] }) }),
-);
+function renderReport(ui: React.ReactElement) {
+  const { client, wrapper: Queries, fetchSupport } = supportQueries();
+  fetchSupport.mockImplementation(async (path) => {
+    if (path !== "/api/admin/support/teams") {
+      throw new Error(`Unexpected report request ${path}`);
+    }
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
-  () => ({ useSupportConversations: () => ({ ...state, data: [] }) }),
-);
+    return Response.json({ teams: [] });
+  });
+  client.setQueryData(keys.teams, []);
+  client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.inboxes, []);
+  client.setQueryData(keys.labels, []);
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/report-state",
-  () => ({
-    useSupportReportRouteState: () => ({
-      request: (slice: string) => slice,
-      range: { from: "2026-01-01", to: "2026-02-01" },
-      scope: { kind: "all" },
-      state: { groupBy: "day" },
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
-  () => ({
-    ReportFilters: ({ trailing }: { trailing: React.ReactNode }) => trailing,
-  }),
-);
+  return render(ui, {
+    wrapper: ({ children }) => (
+      <Queries>
+        <NuqsTestingAdapter searchParams="?from=2026-01-01&to=2026-02-01">
+          {children}
+        </NuqsTestingAdapter>
+      </Queries>
+    ),
+  });
+}
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
@@ -145,7 +145,7 @@ test.each([
 ])("blocks fabricated zero series and export when %s fails", (Surface) => {
   Object.assign(state, { isError: true, isLoading: false });
   state.refetch.mockClear();
-  render(<Surface />);
+  renderReport(<Surface />);
   expect(screen.getByRole("button", { name: "Export" })).toHaveProperty(
     "disabled",
     true,
@@ -159,7 +159,7 @@ test.each(surfaces)(
   "says it is trying again, then focuses the %o report's first heading once it loads",
   async (Surface, heading) => {
     const settle = holdRefetches();
-    const { container, rerender } = render(<Surface />);
+    const { container, rerender } = renderReport(<Surface />);
     const retry = startRetry();
     expect(screen.getByRole("button", { name: "Trying again…" })).toBe(retry);
     expect(retry.getAttribute("aria-disabled")).toBe("true");
@@ -178,7 +178,7 @@ test.each(surfaces)(
 
 test("focuses the loaded heading when the report settles before the retry promise", async () => {
   const settle = holdRefetches();
-  const { rerender } = render(<LabelsReport />);
+  const { rerender } = renderReport(<LabelsReport />);
   startRetry();
   Object.assign(state, { isError: false, isReady: true });
   rerender(<LabelsReport />);
@@ -200,7 +200,7 @@ test.each(surfaces)(
       </>
     );
 
-    const { rerender } = render(page());
+    const { rerender } = renderReport(page());
     const alert = screen.getByRole("alert");
     startRetry();
     await settle([{ isError: true }]);
@@ -227,7 +227,7 @@ test("leaves focus where the person moved it while the retry ran", async () => {
     </>
   );
 
-  const { rerender } = render(page());
+  const { rerender } = renderReport(page());
   startRetry();
   const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
   elsewhere.focus();
@@ -245,7 +245,7 @@ test.each([
   TeamsReport,
 ])("keeps export disabled while %s loads", (Surface) => {
   Object.assign(state, { isError: false, isLoading: true });
-  render(<Surface />);
+  renderReport(<Surface />);
   expect(screen.getByRole("button", { name: "Export" })).toHaveProperty(
     "disabled",
     true,
@@ -261,7 +261,7 @@ test.each([
   "says Loading once per summary card while %o loads",
   (Surface, cards) => {
     Object.assign(state, { isError: false, isLoading: true });
-    render(<Surface />);
+    renderReport(<Surface />);
 
     const summary = within(
       screen.getByRole("region", { name: "Report summary" }),
@@ -274,7 +274,7 @@ test.each([
 
 test("hides Overview card helpers computed from placeholder data while loading", () => {
   Object.assign(state, { isError: false, isLoading: true });
-  render(<OverviewReport />);
+  renderReport(<OverviewReport />);
 
   const summary = within(
     screen.getByRole("region", { name: "Report summary" }),

@@ -1,3 +1,4 @@
+import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import {
   afterEach,
@@ -34,26 +35,31 @@ const FACTOR = {
 };
 
 const h = vi.hoisted(() => ({
-  user: null as unknown,
-  operator: true as unknown,
+  operator: true,
   level: "aal1",
   factors: [] as unknown[],
-  verifyError: null as unknown,
   history: [] as unknown[],
   challengeAndVerify: vi.fn(),
   enroll: vi.fn(),
   unenroll: vi.fn(),
   refreshSession: vi.fn(),
   getUser: vi.fn(),
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (fn: string) => Promise<{
+      data: boolean | unknown[] | { operator_id: string } | null;
+      error: { code: string; message?: string } | null;
+    }>
+  >(),
   take: vi.fn(),
   settle: vi.fn(),
-  transport: vi.fn(),
-  forwarded: vi.fn(),
+  transport: vi.fn<(transport: { fetch?: typeof fetch }) => void>(),
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (_scope: unknown, transport: unknown) => {
+  createClient: async (
+    _scope: unknown,
+    transport: { fetch?: typeof fetch },
+  ) => {
     h.transport(transport);
 
     return {
@@ -94,18 +100,6 @@ vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
   recordRefusedCode: async () => undefined,
 }));
 
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: (visitor: string | null) =>
-    Object.assign(
-      async () => {
-        h.forwarded(visitor);
-
-        return Response.json({});
-      },
-      { visitor },
-    ),
-}));
-
 const VISITOR = "198.51.100.7";
 const OPS = "ops.example.test";
 
@@ -127,11 +121,12 @@ function get(path: string) {
   });
 }
 
-let logged: unknown[][] = [];
+const logged: unknown[][] = [];
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SECRET_KEY", "unit-only-forwarding");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("OPERATIONS_NAMES", OPS);
-  h.user = OPERATOR;
   h.operator = true;
   h.level = "aal1";
   h.factors = [FACTOR];
@@ -143,9 +138,10 @@ beforeEach(() => {
   });
   h.unenroll.mockReset().mockResolvedValue({ error: null });
   h.refreshSession.mockReset().mockResolvedValue({ error: null });
-  h.getUser
-    .mockReset()
-    .mockImplementation(async () => ({ data: { user: h.user }, error: null }));
+  h.getUser.mockReset().mockImplementation(async () => ({
+    data: { user: OPERATOR },
+    error: null,
+  }));
   h.rpc.mockReset().mockImplementation(async (fn: string) => {
     if (fn === "caller_is_platform_operator") {
       return { data: h.operator, error: null };
@@ -161,13 +157,13 @@ beforeEach(() => {
 
     return { data: null, error: { code: "42883" } };
   });
-  h.take
-    .mockReset()
-    .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
+  h.take.mockReset().mockImplementation(async (key: SignInLimitKey) => ({
+    ...key,
+    window: "w-1",
+  }));
   h.settle.mockReset().mockResolvedValue(undefined);
   h.transport.mockReset();
-  h.forwarded.mockReset();
-  logged = [];
+  logged.length = 0;
 
   for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args) => {
@@ -178,6 +174,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
@@ -226,7 +223,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
             data: null,
             error: { code: "08006", message: "connection failure" },
           }
-        : base(fn),
+        : await base(fn),
     );
     const response = await readState(get("/api/operator/mfa"));
     expect(response.status).toBe(200);
@@ -257,9 +254,8 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
   });
 
   it("answers a signed-out request 401 and a person who is not an operator 404, reading no factor", async () => {
-    h.user = null;
+    h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });
     expect((await readState(get("/api/operator/mfa"))).status).toBe(401);
-    h.user = OPERATOR;
     h.operator = false;
     expect((await readState(get("/api/operator/mfa"))).status).toBe(404);
     expect(h.challengeAndVerify).not.toHaveBeenCalled();
@@ -308,12 +304,28 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       code: CODE,
     });
 
-    const { fetch: sent } = h.transport.mock.calls.at(-1)![0] as {
-      fetch: typeof fetch;
+    const sent = h.transport.mock.calls.at(-1)?.[0].fetch;
+    assert.isDefined(sent);
+
+    const forwarded: string[] = [];
+
+    const provider: typeof fetch = async (input, init) => {
+      const headers = new Headers(
+        input instanceof Request ? input.headers : init?.headers,
+      );
+
+      const visitor = headers.get("sb-forwarded-for");
+
+      if (visitor !== null) {
+        forwarded.push(visitor);
+      }
+
+      return Response.json({});
     };
 
+    vi.stubGlobal("fetch", provider);
     await sent("https://example.supabase.co/auth/v1/user");
-    expect(h.forwarded).toHaveBeenCalledWith(VISITOR);
+    expect(forwarded).toEqual([VISITOR]);
     expect(h.settle).toHaveBeenCalledWith(
       expect.objectContaining({ address: `operator-totp:${VISITOR}` }),
       "accepted",
@@ -330,7 +342,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the
       post("/api/operator/mfa/verify", { factorId: "f-1", code: CODE }),
     );
 
-    const body = await response.json();
+    const body: unknown = await response.json();
     expect(body).toMatchObject({ ok: false, mismatch: true });
     expect(JSON.stringify(body)).not.toContain("Invalid TOTP code");
     expect(h.settle).toHaveBeenCalledWith(

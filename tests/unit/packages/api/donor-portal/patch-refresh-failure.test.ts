@@ -103,20 +103,24 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
       new ApiHttpError(503, "Giving history changed while it was read."),
     );
     const r = await patch({ doNotEmail: true, receiptEmailFrequency: "never" });
+    const refreshError: unknown = expect.any(String);
+
+    const savedValues: unknown = expect.objectContaining({
+      do_not_email: true,
+      receipt_email_frequency: "never",
+    });
+
     expect(m.writes).toEqual([
       {
         table: "donors",
-        values: expect.objectContaining({
-          do_not_email: true,
-          receipt_email_frequency: "never",
-        }),
+        values: savedValues,
       },
     ]);
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       portal: null,
       saved: true,
-      refreshError: expect.any(String),
+      refreshError,
     });
   });
 

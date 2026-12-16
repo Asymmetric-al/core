@@ -1,3 +1,4 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import type { Json } from "@asym/database/types";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -229,7 +230,7 @@ function reassigned() {
   return tables;
 }
 
-function objects(): Record<string, Uint8Array<ArrayBuffer>> {
+function objects() {
   return {
     [keyOf(FILE_V1)]: PDF_BYTES,
     [keyOf(FILE_V2)]: PDF_BYTES,
@@ -242,7 +243,11 @@ function fakeClient(input: {
   objects?: Record<string, Uint8Array<ArrayBuffer>>;
   receiptProjection?: string;
 }) {
-  const reads: { table: string; filters: Record<string, unknown> }[] = [];
+  const reads: {
+    table: string;
+    filters: Record<string, Json | readonly string[] | undefined>;
+  }[] = [];
+
   const downloads: string[] = [];
   const calls: string[] = [];
 
@@ -255,14 +260,20 @@ function fakeClient(input: {
       throw new Error("no function may be called through this client");
     },
     from(table: string) {
-      const filters: Record<string, unknown> = {};
+      const filters: Record<string, Json | readonly string[] | undefined> = {};
       reads.push({ table, filters });
       let rows = [...(input.tables[table] ?? [])];
       const many = () => ({ data: rows, error: null });
 
-      const builder = {
+      class ReceiptRead extends SupabaseQuery<ReturnType<typeof many>> {
+        protected async result() {
+          return many();
+        }
+      }
+
+      const builder = Object.assign(new ReceiptRead(), {
         select: () => builder,
-        eq: (column: string, value: unknown) => {
+        eq: (column: string, value: Json | undefined) => {
           filters[column] = value;
           rows = rows.filter((row) => row[column] === value);
 
@@ -301,8 +312,6 @@ function fakeClient(input: {
           rows.length > 1
             ? { data: null, error: { message: "more than one row" } }
             : { data: rows[0] ?? null, error: null },
-        then: (resolve: (value: unknown) => unknown) =>
-          Promise.resolve(many()).then(resolve),
         insert: () => {
           calls.push(`insert:${table}`);
           throw new Error("no write");
@@ -319,7 +328,7 @@ function fakeClient(input: {
           calls.push(`delete:${table}`);
           throw new Error("no write");
         },
-      };
+      });
 
       return builder;
     },

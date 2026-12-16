@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 
 const session = vi.hoisted(() => ({
@@ -20,19 +21,6 @@ vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: session.signOut,
 }));
 
-const organization = vi.hoisted(() => ({
-  current: null as null | {
-    name: string;
-    canSwitch: boolean;
-    missionControlHref: string;
-  },
-}));
-
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document",
-  () => ({ useWebStudioOrganization: () => organization.current }),
-);
-
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -40,6 +28,11 @@ vi.mock(
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
     useAuth: () => ({ user: { email: "editor@example.org" } }),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
     useConfig: () => ({
       config: {
         admin: { routes: { account: "/account", logout: "/logout" } },
@@ -49,17 +42,11 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 afterEach(() => {
   cleanup();
   session.signOut.mockReset();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
 });
 
 // The bar renders each width's form; CSS shows one per breakpoint.
@@ -67,7 +54,7 @@ function byClass(container: HTMLElement, selector: string) {
   const element = container.querySelector(selector);
 
   if (!(element instanceof HTMLElement)) {
-    throw new Error(`${selector} missing`);
+    throw new TypeError(`${selector} missing`);
   }
 
   return element;
@@ -112,12 +99,31 @@ test("keeps a section's own page name alone on phones", () => {
 // see which one Web Studio works in without opening the account menu, and
 // the way back leads to that organization's home in Mission Control.
 test("names the organization Web Studio works in in the bar itself, and leads back to its home in Mission Control", () => {
-  organization.current = {
+  const organization = {
     name: "Bravo Mission",
     canSwitch: true,
     missionControlHref: "/00000000-0000-0000-0000-000000000002",
   };
-  render(<StudioTopBar sectionLabel="Pages" />);
+
+  const scope = {
+    userId: "00000000-0000-4000-8000-0000000000c1",
+    tenantId: "00000000-0000-0000-0000-000000000002",
+    assignmentId: "00000000-0000-4000-8000-0000000000b1",
+    addressPrefix: "",
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn<typeof fetch>()
+      .mockRejectedValue(new Error("Unexpected Web Studio request")),
+  );
+  window.history.replaceState(null, "", "/web-studio/collections/pages");
+  render(
+    <WebStudioDocument organization={organization} scope={scope}>
+      <StudioTopBar sectionLabel="Pages" />
+    </WebStudioDocument>,
+  );
   const bar = screen.getByRole("banner");
   // The account menu is closed: its content is not in the page.
   expect(screen.queryByRole("menu")).toBeNull();
@@ -136,7 +142,6 @@ test("names the organization Web Studio works in in the bar itself, and leads ba
 // Control's own sign-out: the server ends the session, and the login page
 // loads as a new document.
 test("logs out through Mission Control's sign-out, not Payload's logout page", async () => {
-  organization.current = null;
   render(<StudioTopBar sectionLabel="Pages" />);
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
   const logOut = await screen.findByRole("menuitem", { name: "Log out" });

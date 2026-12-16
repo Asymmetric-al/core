@@ -96,10 +96,6 @@ beforeEach(() =>
   stubSupabasePublicEnv("https://example.supabase.co", "unit-test-public-key"),
 );
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
-
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(supabaseClient),
   parseCookieHeader: () => [],

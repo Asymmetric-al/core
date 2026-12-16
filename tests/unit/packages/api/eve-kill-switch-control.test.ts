@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,8 +12,6 @@ import {
 } from "../../../../packages/api/src/eve/audit/identity";
 import { setEveKillSwitch } from "../../../../packages/api/src/eve/governance/control";
 import { createClearedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
-
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 function createAdminIdentity() {
   return createAdminEveAuditIdentity({
@@ -23,7 +27,7 @@ function createAdminIdentity() {
 
 describe("Eve kill-switch control", () => {
   it("passes only verified admin authority and redacted evidence to the atomic RPC", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const resultFromDatabase = {
       data: {
         auditId: "00000000-0000-4000-8000-000000000004",
         changed: true,
@@ -37,9 +41,22 @@ describe("Eve kill-switch control", () => {
         updatedAt: "2026-07-17T00:01:00.000Z",
       },
       error: null,
-    });
+    };
 
-    const client = { rpc } as unknown as AdminSupabaseClient;
+    const rpc = vi.fn<(name: string, args: unknown) => void>();
+
+    const client = createFakeSupabaseClient(async (input, init) => {
+      const args = await parsePostgrestJsonBody(init, z.json());
+
+      const name = postgrestRequestUrl(input).pathname.replace(
+        "/rest/v1/rpc/",
+        "",
+      );
+
+      rpc(name, args);
+
+      return Response.json(resultFromDatabase.data);
+    });
 
     const result = await setEveKillSwitch({
       supabaseAdmin: client,
@@ -74,13 +91,22 @@ describe("Eve kill-switch control", () => {
   });
 
   it("rejects service and model-adjacent identities before persistence", async () => {
-    const rpc = vi.fn();
-    const insert = vi.fn().mockResolvedValue({ error: null });
+    const insert = vi.fn<(body: unknown) => void>();
 
-    const client = {
-      rpc,
-      from: vi.fn().mockReturnValue({ insert }),
-    } as unknown as AdminSupabaseClient;
+    const client = createFakeSupabaseClient(async (input, init) => {
+      if (
+        postgrestRequestUrl(input).pathname !== "/rest/v1/eve_audit_events" ||
+        init?.method !== "POST"
+      ) {
+        throw new Error("unexpected request");
+      }
+
+      insert(await parsePostgrestJsonBody(init, z.json()));
+
+      return new Response(null, { status: 201 });
+    });
+
+    const rpc = vi.spyOn(client, "rpc");
 
     await expect(
       setEveKillSwitch({
@@ -112,16 +138,22 @@ describe("Eve kill-switch control", () => {
   });
 
   it("still fails closed when the rejection audit write itself fails", async () => {
-    const rpc = vi.fn();
+    const insert = vi.fn<(body: unknown) => void>();
 
-    const insert = vi
-      .fn()
-      .mockResolvedValue({ error: { message: "insert_denied" } });
+    const client = createFakeSupabaseClient(async (input, init) => {
+      if (
+        postgrestRequestUrl(input).pathname !== "/rest/v1/eve_audit_events" ||
+        init?.method !== "POST"
+      ) {
+        throw new Error("unexpected request");
+      }
 
-    const client = {
-      rpc,
-      from: vi.fn().mockReturnValue({ insert }),
-    } as unknown as AdminSupabaseClient;
+      insert(await parsePostgrestJsonBody(init, z.json()));
+
+      return Response.json({ message: "insert_denied" }, { status: 403 });
+    });
+
+    const rpc = vi.spyOn(client, "rpc");
 
     await expect(
       setEveKillSwitch({
@@ -148,12 +180,9 @@ describe("Eve kill-switch control", () => {
   });
 
   it("fails closed when the database rejects the atomic transition", async () => {
-    const client = {
-      rpc: vi.fn().mockResolvedValue({
-        data: null,
-        error: { message: "stale_eve_governance_state" },
-      }),
-    } as unknown as AdminSupabaseClient;
+    const client = createFakeSupabaseClient(async () =>
+      Response.json({ message: "stale_eve_governance_state" }, { status: 409 }),
+    );
 
     await expect(
       setEveKillSwitch({

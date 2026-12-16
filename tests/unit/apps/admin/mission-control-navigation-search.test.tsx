@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import {
   afterEach,

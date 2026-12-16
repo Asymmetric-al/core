@@ -70,15 +70,20 @@ vi.mock("@asym/database/hooks", () => ({
   useLogActivity: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }));
 
-vi.mock("@asym/auth/client-session", () => ({
-  subscribeToClientAuthState: () => () => undefined,
-  signOutClientSession: vi.fn(),
-}));
-
 function renderWithBootstrap(
   ui: React.ReactNode,
   opts: { role: string; capabilities: string[] },
 ) {
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url !== "/api/auth/session") {
+      throw new Error(`Unexpected request ${url}`);
+    }
+
+    return Response.json({
+      user: { id: "user-1", email: "staff@example.test" },
+    });
+  });
+
   const initialState = createMCBootstrapState({
     userId: "user-1",
     tenantId: "tenant-1",
@@ -88,7 +93,7 @@ function renderWithBootstrap(
     role: opts.role,
     capabilities: opts.capabilities,
     tenant: { id: "tenant-1", name: "Test Org", slug: "test-org" },
-  } as Parameters<typeof createMCBootstrapState>[0]);
+  });
 
   return render(<MCProvider initialState={initialState}>{ui}</MCProvider>);
 }
@@ -257,7 +262,9 @@ describe("Member Care capability-aware navigation and Home (W4b-R14)", () => {
 
     const quickSection = screen
       .getByRole("heading", { name: "Quick actions" })
-      .closest("section")!;
+      .closest("section");
+
+    assert.isNotNull(quickSection);
 
     expect(
       within(quickSection).getByRole("link", { name: "Open Member Care" }),

@@ -1,3 +1,4 @@
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { expect, test, vi } from "vitest";
 
 import { fixture } from "./fixtures";
@@ -20,20 +21,9 @@ const duplicateRows = vi.hoisted(() => {
 });
 
 // Synthetic reader boundary only; this does not prove live database uniqueness/RLS.
-const sessionClient = {
-  from: () => {
-    const query = Object.assign(
-      Promise.resolve({ data: duplicateRows, error: null }),
-      {
-        select: () => query,
-        eq: () => query,
-        is: () => query,
-      },
-    );
-
-    return query;
-  },
-} as unknown as Parameters<typeof loadFieldPolicies>[0]["sessionClient"];
+const sessionClient = createFakeSupabaseClient(async () =>
+  Response.json(duplicateRows),
+);
 
 test("a reader-denied duplicate ceiling cannot be restored by the projection core", async () => {
   const x = fixture();

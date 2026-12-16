@@ -44,7 +44,10 @@ const toastMock = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast: toastMock }));
 
-function makeNote(index: number, overrides: Partial<CrmNoteRow> = {}) {
+function makeNote(
+  index: number,
+  overrides: Partial<CrmNoteRow> = {},
+): CrmNoteRow {
   const number = String(index + 1).padStart(2, "0");
 
   return {
@@ -62,12 +65,26 @@ function makeNote(index: number, overrides: Partial<CrmNoteRow> = {}) {
     createdAt: "2026-10-01T12:00:00.000Z",
     updatedAt: "2026-10-02T12:00:00.000Z",
     ...overrides,
-  } as CrmNoteRow;
+  };
 }
 
 const FIFTY_NOTES = Array.from({ length: 50 }, (_, index) => makeNote(index));
 
-function notesState(overrides: Record<string, unknown> = {}) {
+function notesState(
+  overrides: {
+    notes?: CrmNoteRow[];
+    totalCount?: number;
+    missing?: string[];
+    configured?: boolean;
+    tableError?: Error;
+    isLoading?: boolean;
+    isCreatingNote?: boolean;
+    isFetchingMore?: boolean;
+    hasMore?: boolean;
+    search?: string;
+    createNote?: ReturnType<typeof vi.fn>;
+  } = {},
+) {
   return {
     configured: true,
     createNote: vi.fn().mockResolvedValue({}),
@@ -111,16 +128,6 @@ describe("CRM notes workspace", () => {
     });
   }, 120_000);
 
-  afterAll(() => {
-    if (clientHeight) {
-      Object.defineProperty(
-        HTMLElement.prototype,
-        "clientHeight",
-        clientHeight,
-      );
-    }
-  });
-
   beforeEach(() => {
     notesHook.mockReturnValue(notesState());
     vi.stubGlobal(
@@ -141,12 +148,29 @@ describe("CRM notes workspace", () => {
       unobserve() {}
       disconnect() {}
     };
-    Element.prototype.getAnimations ??= () => [];
+
+    if (!("getAnimations" in Element.prototype)) {
+      Object.defineProperty(Element.prototype, "getAnimations", {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      });
+    }
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  afterAll(() => {
+    if (clientHeight) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "clientHeight",
+        clientHeight,
+      );
+    }
   });
 
   it("renders every loaded note and says when all are loaded", () => {
@@ -306,11 +330,15 @@ describe("CRM notes workspace", () => {
 
     const header = dialog.querySelector<HTMLElement>(
       '[data-slot="crm-note-dialog-header"]',
-    )!;
+    );
+
+    assert.isNotNull(header);
 
     const footer = dialog.querySelector<HTMLElement>(
       '[data-slot="crm-note-dialog-footer"]',
-    )!;
+    );
+
+    assert.isNotNull(footer);
 
     expect(header.className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "-top-6", "bg-background"]),
@@ -332,8 +360,10 @@ describe("CRM notes workspace", () => {
       name: "Close",
     });
 
-    expect(header.contains(closeIcon!)).toBe(true);
-    expect(footer.contains(closeButton!)).toBe(true);
+    assert.isDefined(closeIcon);
+    assert.isDefined(closeButton);
+    expect(header.contains(closeIcon)).toBe(true);
+    expect(footer.contains(closeButton)).toBe(true);
     const body = within(dialog).getByText(/She prefers mornings/);
     expect(header.contains(body) || footer.contains(body)).toBe(false);
   });
@@ -414,8 +444,7 @@ describe("CRM notes workspace", () => {
     );
     await waitFor(() =>
       expect(
-        (screen.getByRole("textbox", { name: "Title" }) as HTMLInputElement)
-          .value,
+        screen.getByRole<HTMLInputElement>("textbox", { name: "Title" }).value,
       ).toBe(""),
     );
   });
@@ -434,9 +463,9 @@ describe("CRM notes workspace", () => {
     const save = within(composer).getByRole("button", { name: "Save note" });
     expect(save.hasAttribute("disabled")).toBe(true);
 
-    const hint = document.getElementById(
-      save.getAttribute("aria-describedby") ?? "",
-    );
+    const hintId = save.getAttribute("aria-describedby");
+    assert.isNotNull(hintId);
+    const hint = document.querySelector(`[id="${hintId}"]`);
 
     expect(hint?.textContent).toBe("Add a title and note to save.");
 
@@ -514,7 +543,7 @@ describe("CRM notes workspace", () => {
     notesHook.mockReturnValue(notesState({ notes: [] }));
     render(<NotesPage />);
     const panel = screen.getByRole("region", { name: "CRM notes" });
-    const last = panel.lastElementChild as HTMLElement | null;
+    const last = panel.lastElementChild;
     expect(last?.textContent?.trim()).not.toBe("");
   });
 

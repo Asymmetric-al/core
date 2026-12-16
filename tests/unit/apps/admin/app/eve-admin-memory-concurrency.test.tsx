@@ -64,7 +64,7 @@ function createView(version: number): EveAdminMemoryAdminView & {
   };
 }
 
-function response(body: unknown) {
+function response<T>(body: T) {
   return {
     ok: true,
     json: async () => body,
@@ -87,11 +87,23 @@ function answering(view: () => ReturnType<typeof createView>) {
   );
 }
 
-function getMutationBodies(fetchMock: ReturnType<typeof vi.fn>) {
+function getMutationBodies(fetchMock: {
+  mock: { calls: [RequestInfo | URL, RequestInit?][] };
+}) {
   return fetchMock.mock.calls
-    .map(([, init]) => init as RequestInit | undefined)
+    .map(([, init]) => init)
     .filter((init) => init?.method)
-    .map((init) => JSON.parse(String(init?.body)) as Record<string, unknown>);
+    .map((init) => {
+      const body = init?.body;
+
+      if (body === undefined || body === null || body instanceof Object) {
+        throw new TypeError("Expected a JSON mutation body");
+      }
+
+      const parsed: unknown = JSON.parse(body);
+
+      return parsed;
+    });
 }
 
 function renderPanel() {
@@ -143,7 +155,9 @@ describe("Eve admin-memory concurrency intents", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /^Edit: / }));
     currentView = createView(2);
-    act(() => getQueryClient().setQueryData(queryKey, currentView));
+    act(() => {
+      getQueryClient().setQueryData(queryKey, currentView);
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
 
     await waitFor(() => {
@@ -158,7 +172,9 @@ describe("Eve admin-memory concurrency intents", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /^Edit: / }));
     currentView = createView(3);
-    act(() => getQueryClient().setQueryData(queryKey, currentView));
+    act(() => {
+      getQueryClient().setQueryData(queryKey, currentView);
+    });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: /^Edit: / }));
     fireEvent.click(screen.getByRole("button", { name: "Save new version" }));
@@ -183,7 +199,9 @@ describe("Eve admin-memory concurrency intents", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Delete: / }));
     const firstDialog = await screen.findByRole("alertdialog");
     currentView = createView(2);
-    act(() => getQueryClient().setQueryData(queryKey, currentView));
+    act(() => {
+      getQueryClient().setQueryData(queryKey, currentView);
+    });
     fireEvent.click(
       within(firstDialog).getByRole("button", { name: "Confirm delete" }),
     );
@@ -201,7 +219,9 @@ describe("Eve admin-memory concurrency intents", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Delete: / }));
     const canceledDialog = await screen.findByRole("alertdialog");
     currentView = createView(3);
-    act(() => getQueryClient().setQueryData(queryKey, currentView));
+    act(() => {
+      getQueryClient().setQueryData(queryKey, currentView);
+    });
     fireEvent.click(
       within(canceledDialog).getByRole("button", { name: "Cancel" }),
     );
@@ -292,18 +312,17 @@ describe("Eve admin-memory category controls", () => {
 test.each(["success", "failure"] as const)(
   "announces a pending memory mutation and its %s without losing the draft",
   async (outcome) => {
-    let finishMutation: (value: {
-      ok: boolean;
-      json: () => Promise<unknown>;
-    }) => void = () => {};
+    type MutationResponse =
+      | ReturnType<typeof written>
+      | ReturnType<typeof response<{ error: string }>>;
+
+    let finishMutation: (value: MutationResponse) => void = () => {};
 
     const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
       init?.method
-        ? new Promise<{ ok: boolean; json: () => Promise<unknown> }>(
-            (resolve) => {
-              finishMutation = resolve;
-            },
-          )
+        ? new Promise<MutationResponse>((resolve) => {
+            finishMutation = resolve;
+          })
         : Promise.resolve(response(createView(1))),
     );
 
@@ -334,21 +353,22 @@ test.each(["success", "failure"] as const)(
       ),
     );
 
-    if (outcome === "success") {
-      await screen.findByText("Private memory change saved.");
-      expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
-        "",
-      );
-    } else {
-      const error = await screen.findByText("Memory save failed");
-      expect(error.closest('[role="alert"]')).not.toBeNull();
-      expect(screen.getAllByText("Memory save failed")).toHaveLength(1);
-      expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
-        "Project convention",
-      );
-      expect(add.getAttribute("aria-disabled")).toBeNull();
-      expect(add.hasAttribute("disabled")).toBe(false);
-    }
+    const saved = outcome === "success";
+
+    const message = saved
+      ? "Private memory change saved."
+      : "Memory save failed";
+
+    const announcement = await screen.findByText(message);
+    expect(
+      announcement.closest(saved ? '[aria-live="polite"]' : '[role="alert"]'),
+    ).not.toBeNull();
+    expect(screen.getAllByText(message)).toHaveLength(1);
+    expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe(
+      saved ? "" : "Project convention",
+    );
+    expect(add.getAttribute("aria-disabled")).toBeNull();
+    expect(add.hasAttribute("disabled")).toBe(false);
   },
 );
 

@@ -117,7 +117,20 @@ const report: CrmRelationshipReport = {
 
 const FIFTY_ROWS = Array.from({ length: 50 }, (_, index) => makeRow(index));
 
-function relationshipsState(overrides: Record<string, unknown> = {}) {
+function relationshipsState(
+  overrides: {
+    relationships?: CrmRelationshipRow[];
+    totalCount?: number;
+    report?: Partial<CrmRelationshipReport> | null;
+    sorting?: { id: string; desc: boolean }[];
+    tableError?: Error;
+    isLoading?: boolean;
+    hasMore?: boolean;
+    isFetchingMore?: boolean;
+    search?: string;
+    domains?: string[];
+  } = {},
+) {
   return {
     clearDomains: vi.fn(),
     configured: true,
@@ -167,16 +180,6 @@ describe("CRM relationships workspace", () => {
     });
   }, 120_000);
 
-  afterAll(() => {
-    if (clientHeight) {
-      Object.defineProperty(
-        HTMLElement.prototype,
-        "clientHeight",
-        clientHeight,
-      );
-    }
-  });
-
   beforeEach(() => {
     relationshipsHook.mockReturnValue(relationshipsState());
     vi.stubGlobal(
@@ -197,12 +200,29 @@ describe("CRM relationships workspace", () => {
       unobserve() {}
       disconnect() {}
     };
-    Element.prototype.getAnimations ??= () => [];
+
+    if (!("getAnimations" in Element.prototype)) {
+      Object.defineProperty(Element.prototype, "getAnimations", {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      });
+    }
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+  });
+
+  afterAll(() => {
+    if (clientHeight) {
+      Object.defineProperty(
+        HTMLElement.prototype,
+        "clientHeight",
+        clientHeight,
+      );
+    }
   });
 
   it("renders every loaded relationship and says how many remain (D-18, AL-2678 WP5 rest r6: the footer counts against the listing's own total, the domain and search filter, which the page reads from Postgres; the report still covers every authorized row)", () => {
@@ -366,7 +386,8 @@ describe("CRM relationships workspace", () => {
     render(<RelationshipsPage />);
     const table = screen.getByRole("table");
     const badge = within(table).getByText("Person");
-    const nameLine = badge.parentElement!;
+    const nameLine = badge.parentElement;
+    assert.isNotNull(nameLine);
     expect(nameLine.textContent).toContain(makeRow(0).displayName);
   });
 
@@ -464,14 +485,13 @@ describe("CRM relationships workspace", () => {
   });
 
   describe("on a 1440px-wide viewport", () => {
-    const getBoundingClientRect = Element.prototype.getBoundingClientRect;
     beforeEach(() => {
-      Element.prototype.getBoundingClientRect = function () {
-        return { ...getBoundingClientRect.call(this), width: 1180 };
-      };
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 1180, 0),
+      );
     });
     afterEach(() => {
-      Element.prototype.getBoundingClientRect = getBoundingClientRect;
+      vi.restoreAllMocks();
     });
 
     it("shows contact and commitment as columns when the panel has room", () => {
@@ -523,14 +543,13 @@ describe("CRM relationships workspace", () => {
   });
 
   describe("on a 1440px-wide viewport with mostly people", () => {
-    const getBoundingClientRect = Element.prototype.getBoundingClientRect;
     beforeEach(() => {
-      Element.prototype.getBoundingClientRect = function () {
-        return { ...getBoundingClientRect.call(this), width: 1180 };
-      };
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 1180, 0),
+      );
     });
     afterEach(() => {
-      Element.prototype.getBoundingClientRect = getBoundingClientRect;
+      vi.restoreAllMocks();
     });
 
     it("folds contact and commitment under the name when few rows have them", () => {
@@ -626,19 +645,18 @@ describe("CRM relationships workspace", () => {
     fireEvent.click(
       screen.getByRole("link", { name: "Skip to relationships" }),
     );
-    const list = document.getElementById("crm-relationships-list");
+    const list = document.querySelector("#crm-relationships-list");
     expect(list?.contains(document.activeElement)).toBe(true);
   });
 
   describe("just under a 1280px-wide viewport", () => {
-    const getBoundingClientRect = Element.prototype.getBoundingClientRect;
     beforeEach(() => {
-      Element.prototype.getBoundingClientRect = function () {
-        return { ...getBoundingClientRect.call(this), width: 960 };
-      };
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 960, 0),
+      );
     });
     afterEach(() => {
-      Element.prototype.getBoundingClientRect = getBoundingClientRect;
+      vi.restoreAllMocks();
     });
 
     it("keeps the name readable, folding contact and commitment under it", () => {
@@ -660,14 +678,13 @@ describe("CRM relationships workspace", () => {
   });
 
   describe("on a 1024px-wide viewport", () => {
-    const getBoundingClientRect = Element.prototype.getBoundingClientRect;
     beforeEach(() => {
-      Element.prototype.getBoundingClientRect = function () {
-        return { ...getBoundingClientRect.call(this), width: 760 };
-      };
+      vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 760, 0),
+      );
     });
     afterEach(() => {
-      Element.prototype.getBoundingClientRect = getBoundingClientRect;
+      vi.restoreAllMocks();
     });
 
     it("keeps Refresh and View on the search's row, so the toolbar takes two rows", () => {
@@ -678,12 +695,11 @@ describe("CRM relationships workspace", () => {
       });
 
       const row = search.closest('[data-slot="crm-search-row"]');
+      assert.instanceOf(row, HTMLElement);
       expect(row).toBeTruthy();
+      expect(within(row).getByRole("button", { name: "Refresh" })).toBeTruthy();
       expect(
-        within(row as HTMLElement).getByRole("button", { name: "Refresh" }),
-      ).toBeTruthy();
-      expect(
-        within(row as HTMLElement).queryByRole("group", {
+        within(row).queryByRole("group", {
           name: "Relationship types",
         }),
       ).toBeNull();
@@ -793,9 +809,9 @@ describe("CRM relationships workspace", () => {
         name: "Relationship summary",
       });
 
-      const cards = Array.from(
-        summary.querySelectorAll<HTMLElement>('[data-slot="metric-card"]'),
-      );
+      const cards = [
+        ...summary.querySelectorAll<HTMLElement>('[data-slot="metric-card"]'),
+      ];
 
       // Even cards: each says what its figure counts.
       for (const card of cards) {
@@ -871,28 +887,32 @@ describe("CRM relationships workspace", () => {
       const list = screen.getByRole("list", { name: "CRM relationships" });
       const [person, pledge, household] = within(list).getAllByRole("listitem");
 
-      for (const card of [person!, pledge!, household!]) {
+      assert.isDefined(person);
+      assert.isDefined(pledge);
+      assert.isDefined(household);
+
+      for (const card of [person, pledge, household]) {
         expect(card.textContent).not.toContain("Asym CRM");
         expect(card.textContent).not.toContain("CRM context");
       }
 
-      expect(person!.textContent).toContain("Person");
+      expect(person.textContent).toContain("Person");
       expect(
-        within(person!)
+        within(person)
           .getByRole("link", { name: /^Theodore Lindqvist/ })
           .getAttribute("href"),
       ).toBe("/crm?donor=donor-01");
-      expect(pledge!.textContent).toContain("Pledge");
-      expect(pledge!.textContent).toContain("$5,000.00 quarterly");
-      expect(within(pledge!).queryByRole("link")).toBeNull();
+      expect(pledge.textContent).toContain("Pledge");
+      expect(pledge.textContent).toContain("$5,000.00 quarterly");
+      expect(within(pledge).queryByRole("link")).toBeNull();
       expect(
-        within(pledge!).getByRole("button", {
+        within(pledge).getByRole("button", {
           name: "Okonjo Family Trust pledge",
         }),
       ).toBeTruthy();
-      expect(household!.textContent).toContain("2 members");
+      expect(household.textContent).toContain("2 members");
       // The household's contact says what it is.
-      expect(household!.textContent).toContain("Contact: Richard Hale");
+      expect(household.textContent).toContain("Contact: Richard Hale");
     });
 
     it("says when each card was updated, or last active when sorted so", () => {
@@ -914,7 +934,9 @@ describe("CRM relationships workspace", () => {
 
       let card = within(
         screen.getByRole("list", { name: "CRM relationships" }),
-      ).getAllByRole("listitem")[0]!;
+      ).getAllByRole("listitem")[0];
+
+      assert.isDefined(card);
 
       expect(card.textContent).toContain("Updated Oct 28, 2026");
 
@@ -927,7 +949,8 @@ describe("CRM relationships workspace", () => {
       view.rerender(<RelationshipsPage />);
       card = within(
         screen.getByRole("list", { name: "CRM relationships" }),
-      ).getAllByRole("listitem")[0]!;
+      ).getAllByRole("listitem")[0];
+      assert.isDefined(card);
       expect(card.textContent).toContain("Last activity Oct 20, 2026");
     });
 
@@ -1013,7 +1036,7 @@ describe("CRM relationships workspace", () => {
     const { activeCommitments: _omitted, ...withoutCommitments } = report;
     relationshipsHook.mockReturnValue(
       relationshipsState({
-        report: withoutCommitments as unknown as CrmRelationshipReport,
+        report: withoutCommitments,
       }),
     );
     render(<RelationshipsPage />);

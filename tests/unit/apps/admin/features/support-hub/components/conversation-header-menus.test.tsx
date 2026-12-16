@@ -9,8 +9,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { checkPattern } from "@ui-sdk/core/testing";
+import { checkPattern } from "../../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
+  assert,
   afterAll,
   afterEach,
   beforeAll,
@@ -103,13 +104,49 @@ vi.mock(
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn(), error: vi.fn() } }));
 
-const conversation = {
+const [urgent] = LABELS;
+
+assert.isDefined(urgent);
+
+const AT = "2026-01-01T00:00:00.000Z";
+
+const conversation: SupportConversation = {
   id: "conversation-1",
+  tenantId: "tenant-1",
+  inboxId: "inbox-1",
+  subject: "",
   status: "open",
   priority: "high",
-  assignee: { id: "agent-2", name: "Ben Agent", avatarUrl: null },
-  labels: [LABELS[0]],
-} as unknown as SupportConversation;
+  channel: "email",
+  assignee: {
+    id: "agent-2",
+    name: "Ben Agent",
+    avatarUrl: null,
+    email: "ben@example.test",
+    title: null,
+  },
+  team: null,
+  externalContactEmail: "maria@example.test",
+  externalContactName: "Maria",
+  contact: null,
+  labels: [urgent],
+  unreadCount: 0,
+  messageCount: 1,
+  firstMessageAt: AT,
+  lastMessageAt: AT,
+  lastCustomerMessageAt: null,
+  lastMessageDirection: "inbound",
+  firstRespondedAt: null,
+  firstResponseDueAt: null,
+  nextResponseDueAt: null,
+  resolvedAt: null,
+  snoozedUntil: null,
+  escalatedAt: null,
+  boardOrder: 0,
+  slaPolicyId: null,
+  createdAt: AT,
+  updatedAt: AT,
+};
 
 const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
   Element.prototype,

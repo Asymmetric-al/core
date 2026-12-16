@@ -12,7 +12,7 @@ import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
 import { STUDIO_DOCUMENT_TAB_COMPONENT } from "../../../../apps/admin/src/cms-ui/web-studio/shell/document-tabs";
 import { StudioDocumentTab } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-document-tab";
 
-import type { DocumentTabServerProps } from "payload";
+import type { DocumentTabServerProps } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type { ReactNode } from "react";
 
 vi.mock(

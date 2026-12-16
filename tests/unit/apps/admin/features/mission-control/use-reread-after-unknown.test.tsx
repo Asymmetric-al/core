@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   IncompleteWriteError,
@@ -37,7 +37,9 @@ function reads() {
   return {
     refetch,
     async answer(index: number, isSuccess: boolean, data?: unknown) {
-      await act(async () => answers[index]!({ isSuccess, data }));
+      const answer = answers[index];
+      assert.isDefined(answer);
+      await act(async () => answer({ isSuccess, data }));
     },
   };
 }
@@ -259,11 +261,15 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
     await waitFor(() => expect(queryFn).toHaveBeenCalledOnce());
 
     act(() => result.current.afterWriteError(UNKNOWN));
-    await act(async () => answers[0]!({ stored: "before the write" }));
+    const answer0 = answers[0];
+    assert.isDefined(answer0);
+    await act(async () => answer0({ stored: "before the write" }));
 
     expect(result.current.unavailable).toBe(true);
     await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(2));
-    await act(async () => answers[1]!({ stored: "after the write" }));
+    const answer1 = answers[1];
+    assert.isDefined(answer1);
+    await act(async () => answer1({ stored: "after the write" }));
     await waitFor(() => expect(result.current.unavailable).toBe(false));
   });
 
@@ -274,7 +280,8 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
       result.current.afterWriteError(
         UNKNOWN,
         "gift-a",
-        (data) => (data as { id: string }).id === "gift-a",
+        (data) =>
+          data instanceof Object && "id" in data && data.id === "gift-a",
       ),
     );
 

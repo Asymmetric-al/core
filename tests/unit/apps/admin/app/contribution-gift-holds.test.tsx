@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { z } from "zod";
 import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
@@ -25,16 +26,6 @@ import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/c
 import { ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-query";
 import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
 
 vi.mock("sonner", () => ({
   toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
@@ -76,11 +67,14 @@ function detailAnswer({
 }) {
   const base = fullContributionDetail(DONATION_ID);
 
+  if (canResolveHolds !== undefined) {
+    base.canResolveHolds = canResolveHolds;
+  }
+
   return {
     requestId: "req-holds",
     contribution: {
       ...base,
-      ...(canResolveHolds === undefined ? {} : { canResolveHolds }),
       stagedGift: {
         id: STAGED_GIFT_ID,
         status,
@@ -114,24 +108,24 @@ function stubRoutes({
 }) {
   let reads = 0;
 
-  const fetchMock = vi.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).includes(RESOLVE_URL)) {
-        if (!resolve) {
-          throw new Error("Unexpected resolve-hold request");
-        }
-
-        return await resolve(JSON.parse(String(init?.body)));
+  const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+    if (input.includes(RESOLVE_URL)) {
+      if (!resolve) {
+        throw new Error("Unexpected resolve-hold request");
       }
 
-      const answer =
-        detailReads[Math.min(reads, detailReads.length - 1)] ?? detailReads[0];
+      const body = z.string().parse(init?.body);
 
-      reads += 1;
+      return await resolve(JSON.parse(body));
+    }
 
-      return Response.json(answer);
-    },
-  );
+    const answer =
+      detailReads[Math.min(reads, detailReads.length - 1)] ?? detailReads[0];
+
+    reads += 1;
+
+    return Response.json(answer);
+  });
 
   vi.stubGlobal("fetch", fetchMock);
 
@@ -139,9 +133,7 @@ function stubRoutes({
     fetchMock,
     detailReads: () => reads,
     resolveCalls: () =>
-      fetchMock.mock.calls.filter(([input]) =>
-        String(input).includes(RESOLVE_URL),
-      ),
+      fetchMock.mock.calls.filter(([input]) => input.includes(RESOLVE_URL)),
   };
 }
 
@@ -227,9 +219,10 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     const entry = routes.resolveCalls()[0];
     assert.isDefined(entry);
     const [url, init] = entry;
-    expect(String(url)).toContain(RESOLVE_URL);
+    expect(url).toContain(RESOLVE_URL);
     expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual({
+    const body = z.string().parse(init?.body);
+    expect(JSON.parse(body)).toEqual({
       holdId: OPEN_HOLD_ID,
       reason: "Confirmed with the donor",
     });
@@ -258,7 +251,8 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
       name: "Large gift",
     });
 
-    const field = within(card).getByLabelText("Resolution reason");
+    const field =
+      within(card).getByLabelText<HTMLTextAreaElement>("Resolution reason");
 
     fireEvent.change(field, { target: { value: reason } });
     fireEvent.click(within(card).getByRole("button", { name: "Resolve hold" }));
@@ -291,9 +285,8 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
       name: "Large gift",
     });
 
-    const field = within(card).getByLabelText(
-      "Resolution reason",
-    ) as HTMLTextAreaElement;
+    const field =
+      within(card).getByLabelText<HTMLTextAreaElement>("Resolution reason");
 
     fireEvent.change(field, { target: { value: "Confirmed with the donor" } });
     fireEvent.click(within(card).getByRole("button", { name: "Resolve hold" }));
@@ -305,11 +298,9 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     expect(routes.resolveCalls()).toHaveLength(1);
     expect(toast.success).not.toHaveBeenCalled();
     expect(
-      (
-        within(card).getByRole("button", {
-          name: "Resolve hold",
-        }) as HTMLButtonElement
-      ).disabled,
+      within(card).getByRole<HTMLButtonElement>("button", {
+        name: "Resolve hold",
+      }).disabled,
     ).toBe(false);
 
     const invalidatedKeys = invalidateSpy.mock.calls.map(

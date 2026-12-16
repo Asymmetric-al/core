@@ -39,11 +39,12 @@ describe("Email Studio dialogs", () => {
     const name = screen.getByRole("textbox", { name: /Template name/ });
     const form = name.closest("form");
     expect(form).not.toBeNull();
-    fireEvent.submit(form!);
+    assert.isNotNull(form);
+    fireEvent.submit(form);
     expect(onSave).toHaveBeenCalledExactlyOnceWith(metadata);
     onSave.mockClear();
     fireEvent.change(name, { target: { value: "   " } });
-    fireEvent.submit(form!);
+    fireEvent.submit(form);
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.change(name, { target: { value: "Newsletter" } });
     view.rerender(
@@ -55,7 +56,7 @@ describe("Email Studio dialogs", () => {
         onConfirmSave={onSave}
       />,
     );
-    fireEvent.submit(form!);
+    fireEvent.submit(form);
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -115,7 +116,7 @@ describe("Email Studio dialogs", () => {
     const list = screen.getByRole("list");
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(Array.from(list.children)).toEqual(items);
+    expect([...list.children]).toEqual(items);
     const item = items[1];
     assert.isDefined(item);
     const open = within(item).getByRole("button", { name: /Old receipt/ });

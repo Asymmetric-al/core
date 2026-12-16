@@ -39,7 +39,7 @@ function setup() {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge,
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     sendFirst: vi.fn(),
     clientSecret: vi.fn(),
     resolveActor,

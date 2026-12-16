@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -66,12 +72,61 @@ class RpcFault {
   }
 }
 
-type NotificationArgs = {
-  p_limit?: number;
-  p_notification_id?: string;
-  p_dedupe_key?: string;
-  p_finding_id?: string;
-};
+type NotificationArgs = z.infer<typeof notificationArgs>;
+
+const notificationArgs = z.looseObject({
+  p_limit: z.number().optional(),
+  p_notification_id: z.string().optional(),
+  p_dedupe_key: z.string().optional(),
+  p_finding_id: z.string().optional(),
+});
+
+function notificationClient(
+  rpc: (
+    name: string,
+    args: NotificationArgs,
+  ) => Promise<{ data: unknown; error: { message: string } | null }>,
+  records?: ReturnType<
+    typeof strictTableClient<{ id: string; tenant_id: string }>
+  >,
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (records && pathname === "/rest/v1/eve_notification_records") {
+      const query = records
+        .from("eve_notification_records")
+        .select(searchParams.get("select") ?? "");
+
+      for (const [key, value] of searchParams) {
+        if (key !== "select") {
+          if (!value.startsWith("eq.")) {
+            throw new Error("Unexpected notification filter");
+          }
+
+          query.eq(key, value.slice(3));
+        }
+      }
+
+      const result = await query;
+
+      return Response.json(result.data);
+    }
+
+    const result = await rpc(
+      pathname.replace("/rest/v1/rpc/", ""),
+      await parsePostgrestJsonBody(init, notificationArgs),
+    );
+
+    if (result.error) {
+      return Response.json(result.error, { status: 400 });
+    }
+
+    return result.data === undefined
+      ? new Response(null, { status: 204 })
+      : Response.json(result.data);
+  });
+}
 
 function client(
   answers: Partial<
@@ -94,7 +149,7 @@ function client(
     return { data, error: null };
   });
 
-  const { from } = strictTableClient({
+  const records = strictTableClient({
     eve_notification_records: [
       { id: R1, tenant_id: T1 },
       { id: R2, tenant_id: T2 },
@@ -103,7 +158,7 @@ function client(
 
   return {
     rpc,
-    supabaseAdmin: { from, rpc } as unknown as AdminSupabaseClient,
+    supabaseAdmin: notificationClient(rpc, records),
   };
 }
 
@@ -366,7 +421,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
 
       const result = await claimDueEveNotificationRecords({
         limit: 50,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin: notificationClient(rpc),
       });
 
       expect(result.records.map((r) => r.id)).toEqual([R1]);
@@ -419,7 +474,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     await expect(
       expireEveNotificationRecords({
         limit: 10,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin: notificationClient(rpc),
       }),
     ).resolves.toEqual({
       listed: 4,
@@ -533,7 +588,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       return { data: answer, error: null };
     });
 
-    const supabaseAdmin = { rpc } as unknown as AdminSupabaseClient;
+    const supabaseAdmin = notificationClient(rpc);
 
     try {
       const record = await claimEveNotificationRecord({
@@ -1037,7 +1092,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       budgetMs: 20_000,
       limit: 10,
       now: () => clock,
-      supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+      supabaseAdmin: notificationClient(rpc),
     });
 
     expect(

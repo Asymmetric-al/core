@@ -15,13 +15,10 @@ import {
   vi,
 } from "vitest";
 
-const { useMissionControlAutomationsMock } = vi.hoisted(() => ({
-  useMissionControlAutomationsMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionControlAutomations: useMissionControlAutomationsMock,
-}));
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const repoRoot = process.cwd();
 
@@ -83,14 +80,12 @@ function createAutomationRule(
 
 describe("apps/admin/app/(app)/automations/page-client", () => {
   beforeEach(async () => {
-    useMissionControlAutomationsMock.mockReset();
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
     // Vitest owns the jsdom Window; its document getter cannot be replaced.
     document.body.replaceChildren();
 
-    globalThis.requestAnimationFrame = (callback) =>
-      window.setTimeout(callback, 0);
+    globalThis.requestAnimationFrame = (frame) => window.setTimeout(frame, 0);
     globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id);
     Object.defineProperty(globalThis.window, "matchMedia", {
       configurable: true,
@@ -111,7 +106,11 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       disconnect() {}
     };
 
-    if (!AutomationsPage || !AutomationsPageView || !filterAutomationRules) {
+    if (
+      AutomationsPage === undefined ||
+      AutomationsPageView === undefined ||
+      filterAutomationRules === undefined
+    ) {
       const pageClient =
         await import("../../../../../apps/admin/app/(app)/automations/page-client");
 
@@ -127,6 +126,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("explains platform rule management below the summary without linking to unrelated inbox rules", () => {
@@ -605,19 +605,29 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     expect(view.queryByText("Rule with malformed response")).toBeNull();
   });
 
-  it("normalizes non-Error hook failures in the default page export", () => {
-    useMissionControlAutomationsMock.mockReturnValue({
-      data: undefined,
-      error: "Server returned a string failure",
-      isError: true,
-      isPending: false,
-    });
+  it("normalizes non-Error hook failures in the default page export", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue("Server returned a string failure");
 
-    const view = render(<AutomationsPage />);
+    vi.stubGlobal("fetch", request);
+    const client = new QueryClient();
 
-    expect(useMissionControlAutomationsMock).toHaveBeenCalledOnce();
-    expect(view.getByText("Could not load automations")).toBeTruthy();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <AutomationsPage />
+      </QueryClientProvider>,
+    );
+
+    await expect(
+      view.findByText("Could not load automations"),
+    ).resolves.toBeTruthy();
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      "/api/admin/mission-control/automations",
+      expect.anything(),
+    );
     expect(view.getByText("Server returned a string failure")).toBeTruthy();
+    client.clear();
   });
 
   it("names rule runs and failures by their source, not as workflow runs", () => {

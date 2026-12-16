@@ -32,16 +32,28 @@ type ProfileCommand = {
   p_photo_asset_id?: string | null;
 };
 
-const state = vi.hoisted(() => ({
-  auth: null as AuthContext.AuthenticatedContext | null,
-  revisions: [] as ProfileRevision[],
-  policyMode: "review" as "review" | "automatic",
-  rpcCalls: [] as { fn: string; args: Record<string, unknown> }[],
-  rpcError: null as { code?: string; message?: string; hint?: string } | null,
-  profileRow: {} as Record<string, Json>,
-  missionaryRow: {} as Record<string, Json>,
-  missionaryPatches: [] as Record<string, unknown>[],
-  profileUpdates: [] as Record<string, Json>[],
+type ProfileFixture = {
+  auth: AuthContext.AuthenticatedContext | null;
+  revisions: ProfileRevision[];
+  policyMode: "review" | "automatic";
+  rpcCalls: { fn: string; args: ProfileCommand }[];
+  rpcError: { code?: string; message?: string; hint?: string } | null;
+  profileRow: Record<string, Json>;
+  missionaryRow: Record<string, Json>;
+  missionaryPatches: NonNullable<ProfileCommand["p_missionary_patch"]>[];
+  profileUpdates: Record<string, Json>[];
+};
+
+const state = vi.hoisted((): ProfileFixture => ({
+  auth: null,
+  revisions: [],
+  policyMode: "review",
+  rpcCalls: [],
+  rpcError: null,
+  profileRow: {},
+  missionaryRow: {},
+  missionaryPatches: [],
+  profileUpdates: [],
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TeamsReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/TeamsReport";
@@ -8,38 +8,7 @@ import { TeamsReport } from "../../../../../../../apps/admin/features/support-hu
 import { supportQueries } from "../support-fixture";
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-const requestReport = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
-  () => ({
-    useSupportReport: (request: unknown) => {
-      requestReport(request);
-
-      return {
-        data: { total: 0, buckets: [], unit: "count" },
-        isLoading: false,
-        isReady: true,
-        isError: false,
-      };
-    },
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/report-state",
-  () => ({
-    useSupportReportRouteState: () => ({
-      request: (slice: string) => ({ slice }),
-      state: {
-        scopeKind: "all",
-        scopeId: "",
-        from: "2026-01-01T00:00:00.000Z",
-        to: "2026-01-31T00:00:00.000Z",
-      },
-    }),
-  }),
-);
+import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
 beforeEach(() => {
   vi.stubGlobal("matchMedia", (media: string) => ({
@@ -64,19 +33,54 @@ afterEach(() => {
 });
 
 function renderTeams() {
-  const { client, wrapper } = supportQueries();
+  const { client, wrapper, fetchSupport } = supportQueries();
 
-  for (const key of [keys.teams, keys.agents, keys.inboxes, keys.labels]) {
+  for (const key of [
+    keys.teams,
+    keys.agents,
+    keys.inboxes,
+    keys.labels,
+    keys.businessHours,
+  ]) {
     client.setQueryData(key, []);
   }
 
-  return render(<TeamsReport />, { wrapper });
+  fetchSupport.mockResolvedValueOnce(
+    Response.json({ conversations: [], messages: [] }),
+  );
+  render(
+    <NuqsTestingAdapter
+      searchParams={{
+        from: "2026-01-01T00:00:00.000Z",
+        to: "2026-01-31T00:00:00.000Z",
+      }}
+    >
+      <TeamsReport />
+    </NuqsTestingAdapter>,
+    { wrapper },
+  );
+
+  return { client, fetchSupport };
 }
 
 describe("Teams report", () => {
-  it("uses the shared team-mix report query for its chart and export", () => {
-    renderTeams();
-    expect(requestReport).toHaveBeenCalledWith({ slice: "team-mix" });
+  it("uses the shared team-mix report query for its chart and export", async () => {
+    const { client, fetchSupport } = renderTeams();
+    await waitFor(() =>
+      expect(client.getQueryState(keys.reports("team-mix", null))?.status).toBe(
+        "success",
+      ),
+    );
+    await expect(
+      screen.findAllByText("Conversations per team"),
+    ).resolves.not.toHaveLength(0);
+    expect(fetchSupport).toHaveBeenCalledWith(
+      "/api/admin/support/reports",
+      expect.objectContaining({
+        credentials: "same-origin",
+        cache: "no-store",
+      }),
+    );
   });
 
   it("offers only the filters the team counts apply: scope, no Group by, no Business hours", () => {

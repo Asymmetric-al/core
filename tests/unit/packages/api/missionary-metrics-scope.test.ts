@@ -25,24 +25,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: null }),
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
-  },
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://127.0.0.1:54321",
-    key: "test-anon-key",
-  }),
-}));
-
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

@@ -28,16 +28,6 @@ import {
   useRereadAfterUnknown,
 } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
 vi.mock("sonner", () => ({
   toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
@@ -91,7 +81,11 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).includes("/actions")) {
+      if (
+        (input instanceof Request ? input.url : String(input)).includes(
+          "/actions",
+        )
+      ) {
         return await answerAction();
       }
 
@@ -126,9 +120,10 @@ async function submitRefund() {
   const view = render(shell(true));
   await view.findByText("Refunded so far");
   await waitFor(() =>
-    expect(
-      (view.getByLabelText("Amount (USD)") as HTMLInputElement).value,
-    ).toBe("200.00"),
+    expect(view.getByLabelText("Amount (USD)")).toHaveProperty(
+      "value",
+      "200.00",
+    ),
   );
   fireEvent.change(view.getByLabelText("Reason"), {
     target: { value: "Donor requested a refund" },
@@ -158,15 +153,13 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     [
       "a 2xx whose provider the screen does not know",
       async () =>
-        Response.json(
-          actionAnswer({
-            approvalStatus: "applied",
-            providerOutcome: {
-              provider: "paypal" as never,
-              status: "succeeded",
-            },
-          }),
-        ),
+        Response.json({
+          ...actionAnswer(),
+          result: {
+            ...actionAnswer({ approvalStatus: "applied" }).result,
+            providerOutcome: { provider: "paypal", status: "succeeded" },
+          },
+        }),
     ],
     [
       "a 5xx",
@@ -216,7 +209,11 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).includes("/actions")) {
+        if (
+          (input instanceof Request ? input.url : String(input)).includes(
+            "/actions",
+          )
+        ) {
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
@@ -259,7 +256,7 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
+        const url = input instanceof Request ? input.url : String(input);
 
         if (url.includes("/actions")) {
           await action.opened;
@@ -384,7 +381,11 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).includes("/actions")) {
+        if (
+          (input instanceof Request ? input.url : String(input)).includes(
+            "/actions",
+          )
+        ) {
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
@@ -419,7 +420,8 @@ describe("A refund reads its route's answer (rule A, money)", () => {
       view.findByRole("button", { name: "Refund gift" }),
     ).resolves.toBeTruthy();
     expect(view.getByText("Current amount")).toBeTruthy();
-    expect((view.getByLabelText("Reason") as HTMLTextAreaElement).value).toBe(
+    expect(view.getByLabelText("Reason")).toHaveProperty(
+      "value",
       "Donor requested a refund",
     );
   }, 15_000);

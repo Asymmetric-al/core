@@ -159,12 +159,14 @@ test.each(["request", "decision"])(
     expect((await screen.findByRole("alert")).textContent).toBeTruthy();
     expect(screen.queryByText("Request recorded.")).toBeNull();
 
-    if (kind === "request") {
-      expect(screen.getByLabelText("Request reason")).toHaveProperty(
-        "value",
-        "Check amount",
-      );
-    }
+    expect(
+      screen.getByLabelText(
+        kind === "request" ? "Request reason" : "Decision reason",
+      ),
+    ).toHaveProperty(
+      "value",
+      kind === "request" ? "Check amount" : "Checked the amount",
+    );
   },
 );
 
@@ -338,7 +340,9 @@ test.each(["request", "decision"])(
         return gate.write();
       }
 
-      return String(url).includes(nextId) ? readNext() : readOriginal();
+      return (url instanceof Request ? url.url : String(url)).includes(nextId)
+        ? readNext()
+        : readOriginal();
     });
 
     const view = render(panel(giftId));
@@ -377,7 +381,11 @@ test("preserves the newly opened gift's draft when a previous gift's send finish
         ? await gate.write()
         : Response.json({
             ...gift,
-            giftId: String(url).includes(nextId) ? nextId : giftId,
+            giftId: (url instanceof Request ? url.url : String(url)).includes(
+              nextId,
+            )
+              ? nextId
+              : giftId,
           }),
     ),
   );
@@ -494,11 +502,16 @@ test("retains the draft and key when a successful execution response is indeterm
     () => Response.json({ id: giftId, status: "applied" }),
   ];
 
-  let postIndex = 0;
+  function nextReply() {
+    const reply = postReplies.shift();
+    assert.isDefined(reply);
+
+    return reply();
+  }
 
   const fetchMock = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     init?.method === "POST"
-      ? postReplies[postIndex++]!()
+      ? nextReply()
       : Response.json({
           giftId,
           currency: "usd",
@@ -590,10 +603,28 @@ test.each([false, true])(
 
     if (retry) {
       fireEvent.click(submit);
-      expect((await view.findByRole("alert")).textContent).toMatch(
-        /could not confirm/i,
-      );
     }
+
+    const alert = retry
+      ? await view.findByRole("alert")
+      : view.queryByRole("alert");
+
+    expect(alert?.textContent).toBe(
+      retry
+        ? "Could not confirm whether the request was saved. Retry this same decision."
+        : undefined,
+    );
+    expect(view.queryAllByRole("alert")).toHaveLength(retry ? 1 : 0);
+
+    const submissions = () =>
+      fetchMock.mock.calls
+        .filter(([, init]) => init?.method === "POST")
+        .map(([, init]) => postedGiftBody(init));
+
+    const first = submissions();
+    expect(first).toMatchObject(
+      retry ? [{ revision: 1, proposal: { anonymous: false } }] : [],
+    );
 
     await act(async () => {
       client.setQueriesData(
@@ -615,28 +646,19 @@ test.each([false, true])(
       );
     });
     await view.findByText("Intervening anonymity decision");
-
-    const submissions = () =>
-      fetchMock.mock.calls
-        .filter(([, init]) => init?.method === "POST")
-        .map(([, init]) => postedGiftBody(init));
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect(submit).toHaveProperty("disabled", !retry);
+    const form = submit.closest("form");
+    assert.isNotNull(form);
 
     if (retry) {
       fireEvent.click(submit);
-      await waitFor(() => expect(submissions()).toHaveLength(2));
-      expect(submissions()[1]).toEqual(submissions()[0]);
-      expect(submissions()[1]).toMatchObject({
-        revision: 1,
-        proposal: { anonymous: false },
-      });
     } else {
-      expect(checkbox.getAttribute("aria-checked")).toBe("false");
-      expect(submit).toHaveProperty("disabled", true);
-      const form = submit.closest("form");
-      assert.isNotNull(form);
       fireEvent.submit(form);
-      expect(submissions()).toEqual([]);
     }
+
+    await waitFor(() => expect(submissions()).toHaveLength(retry ? 2 : 0));
+    expect(submissions()).toEqual([...first, ...first]);
   },
 );
 

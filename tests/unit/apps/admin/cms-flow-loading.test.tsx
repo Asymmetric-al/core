@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
+import { use } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { StandardPageFromTemplateView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/StandardPageFromTemplateView";
 import { TemplateGalleryView } from "../../../../apps/admin/src/cms-ui/web-studio/flows/TemplateGalleryView";
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: () => null,
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => {
-    throw new Promise(() => {});
-  },
+const pendingSearch = new Promise<URLSearchParams>(() => {});
+
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useSearchParams: () => use(pendingSearch),
 }));
 
 afterEach(cleanup);

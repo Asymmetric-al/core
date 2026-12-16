@@ -1,16 +1,10 @@
 // @vitest-environment jsdom
 
 import { createElement } from "react";
-import type { PropsWithChildren } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  MCProvider: ({ children }: PropsWithChildren) => children,
-  useMC: () => ({ user: null, role: "admin", tenant: null, capabilities: [] }),
-}));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/crm",
@@ -30,9 +24,12 @@ function renderShell() {
 describe("Mission Control shell scrolling", () => {
   it("leaves the window as the scroll container for the header and route toolbars", () => {
     const shell = renderShell();
-    const header = shell.querySelector("header")!;
-    const main = shell.querySelector("main")!;
-    const column = header.parentElement!;
+    const header = shell.querySelector("header");
+    assert.isNotNull(header);
+    const main = shell.querySelector("main");
+    assert.isNotNull(main);
+    const column = header.parentElement;
+    assert.isNotNull(column);
     expect(column.contains(main)).toBe(true);
     expect(column.classList).toContain("min-w-0");
     expect(main.classList).toContain("min-w-0");
@@ -52,7 +49,8 @@ describe("Mission Control shell scrolling", () => {
   });
 
   it("pins the opaque header at the top of the viewport", () => {
-    const header = renderShell().querySelector("header")!;
+    const header = renderShell().querySelector("header");
+    assert.isNotNull(header);
     expect([...header.classList]).toEqual(
       expect.arrayContaining(["sticky", "top-0", "bg-background"]),
     );

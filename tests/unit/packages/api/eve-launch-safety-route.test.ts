@@ -307,7 +307,7 @@ describe("launch safety control authority", () => {
  * no exemption, neither a manifest nor emergency off.
  */
 describe("the launch steps of the platform need the shared operator check", () => {
-  const steps: [string, LaunchFields, string][] = [
+  const steps: [string, LaunchFields, string, LaunchFields][] = [
     [
       "a launch review",
       {
@@ -318,6 +318,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         summary: "Release review passed.",
       },
       "review_eve_launch_manifest",
+      { p_decision: "approved" },
     ],
     [
       "a launch permission grant",
@@ -329,6 +330,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         reason: "Release reviewer for the canary",
       },
       "grant_eve_launch_permission",
+      { p_permission: "release.review" },
     ],
     [
       "an activation",
@@ -339,6 +341,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         manifestId: MANIFEST_ID,
       },
       "activate_eve_launch_manifest",
+      { p_attestation_id: ATTESTATION },
     ],
     [
       "a canary close",
@@ -352,6 +355,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         status: "completed",
       },
       "close_eve_launch_canary",
+      { p_launch_id: LAUNCH_ID },
     ],
     [
       "disabling release",
@@ -362,6 +366,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         reason: "Release safety review",
       },
       "set_eve_release_control",
+      { p_mode: "disable" },
     ],
     [
       "clearing emergency off",
@@ -372,11 +377,13 @@ describe("the launch steps of the platform need the shared operator check", () =
         reason: "Release safety review",
       },
       "set_eve_release_control",
+      { p_mode: "clear_emergency" },
     ],
     [
       "a manifest submission",
       { kind: "manifest", document: manifest() },
       "create_eve_launch_manifest",
+      { p_content_hash: hashEveLaunchManifest(manifest()) },
     ],
     [
       "engaging emergency off",
@@ -387,6 +394,7 @@ describe("the launch steps of the platform need the shared operator check", () =
         reason: "Release safety review",
       },
       "engage_eve_emergency_off",
+      { p_reason: "Release safety review" },
     ],
   ];
 
@@ -410,53 +418,36 @@ describe("the launch steps of the platform need the shared operator check", () =
 
   it.each(steps)(
     "lets a listed operator at aal2 reach %s's platform command on the caller's own session, naming no organization or actor",
-    async (_step, body, fn) => {
+    async (_step, body, fn, expectedParams) => {
       confirmed.mockResolvedValue(true);
       const response = await post(body);
       expect(response.status).toBe(200);
       expect(confirmed).toHaveBeenCalledOnce();
 
-      if (fn === "activate_eve_launch_manifest") {
-        expect(rpc).toHaveBeenCalledExactlyOnceWith(
-          "attest_eve_launch_runtime",
-          {
-            p_tenant_id: "tenant",
-            p_manifest_id: MANIFEST_ID,
-            p_operator_id: "login",
-            p_target: TARGET,
-          },
-        );
-        expect(sessionRpc).toHaveBeenCalledOnce();
-        const firstCall = sessionRpc.mock.calls[0];
-        assert.isDefined(firstCall);
-        expect(firstCall[0]).toBe(fn);
-        const firstCall1 = sessionRpc.mock.calls[0];
-        assert.isDefined(firstCall1);
-        expect(firstCall1[1]).toMatchObject({
-          p_attestation_id: ATTESTATION,
-        });
-        const firstCall2 = sessionRpc.mock.calls[0];
-        assert.isDefined(firstCall2);
-        expect(firstCall2[1]).not.toHaveProperty("p_deployment_id");
+      const activation = fn === "activate_eve_launch_manifest";
 
-        for (const key of NO_ORGANIZATION_OR_ACTOR) {
-          const firstCall3 = sessionRpc.mock.calls[0];
-          assert.isDefined(firstCall3);
-          expect(firstCall3[1]).not.toHaveProperty(key);
-        }
-      } else {
-        expect(rpc).not.toHaveBeenCalled();
-        expect(sessionRpc).toHaveBeenCalledOnce();
-        const firstCall4 = sessionRpc.mock.calls[0];
-        assert.isDefined(firstCall4);
-        expect(firstCall4[0]).toBe(fn);
+      const attestation = [
+        "attest_eve_launch_runtime",
+        {
+          p_tenant_id: "tenant",
+          p_manifest_id: MANIFEST_ID,
+          p_operator_id: "login",
+          p_target: TARGET,
+        },
+      ];
 
-        for (const key of NO_ORGANIZATION_OR_ACTOR) {
-          const firstCall5 = sessionRpc.mock.calls[0];
-          assert.isDefined(firstCall5);
-          expect(firstCall5[1]).not.toHaveProperty(key);
-        }
+      expect(rpc.mock.calls).toEqual(activation ? [attestation] : []);
+      expect(sessionRpc).toHaveBeenCalledOnce();
+      const firstCall = sessionRpc.mock.calls[0];
+      assert.isDefined(firstCall);
+      expect(firstCall[0]).toBe(fn);
+
+      for (const key of NO_ORGANIZATION_OR_ACTOR) {
+        expect(firstCall[1]).not.toHaveProperty(key);
       }
+
+      expect(firstCall[1]).toMatchObject(expectedParams);
+      expect(firstCall[1]).not.toHaveProperty("p_deployment_id");
     },
   );
 
@@ -535,11 +526,12 @@ describe("the launch steps of the platform need the shared operator check", () =
     confirmed.mockResolvedValue(true);
     const submitted = await post({ kind: "manifest", document: manifest() });
     expect(submitted.status).toBe(200);
+    const manifestId: unknown = expect.any(String);
     expect(sessionRpc).toHaveBeenCalledWith(
       "create_eve_launch_manifest",
       expect.objectContaining({
         p_content_hash: hashEveLaunchManifest(manifest()),
-        p_manifest_id: expect.any(String),
+        p_manifest_id: manifestId,
       }),
     );
 

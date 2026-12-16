@@ -1,29 +1,13 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import type { OrganizationFundSummary } from "@asym/database/types";
-import type { ReactNode } from "react";
 import {
   OrganizationFundShortcutsView,
   pinnedOrganizationFunds,
 } from "../../../../../../apps/admin/features/mission-control/components/organization-fund-shortcuts";
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children: ReactNode;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
 
 function fund(
   id: string,
@@ -93,9 +77,9 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
       <OrganizationFundShortcutsView funds={funds} periodLabel="All time" />,
     );
 
-    const names = Array.from(
-      view.container.querySelectorAll('[data-slot="metric-card"]'),
-    ).map((card) => card.textContent ?? "");
+    const names = [
+      ...view.container.querySelectorAll('[data-slot="metric-card"]'),
+    ].map((card) => card.textContent ?? "");
 
     expect(names).toHaveLength(2);
     expect(names[0]).toContain("General Fund");
@@ -122,9 +106,9 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
       />,
     );
 
-    const card = within(
-      view.container.querySelector('[data-slot="metric-card"]') as HTMLElement,
-    );
+    const metric = view.container.querySelector('[data-slot="metric-card"]');
+    assert.instanceOf(metric, HTMLElement);
+    const card = within(metric);
 
     expect(card.getByText("$8,500.00")).toBeTruthy();
     expect(card.getByText(/Purpose-restricted/)).toBeTruthy();
@@ -150,9 +134,8 @@ describe("AL-2681 WP8d PR 2: organization fund shortcuts", () => {
       />,
     );
 
-    const card = view.container.querySelector(
-      '[data-slot="metric-card"]',
-    ) as HTMLElement;
+    const card = view.container.querySelector('[data-slot="metric-card"]');
+    assert.isNotNull(card);
 
     expect(card.getAttribute("data-state")).toBe("unavailable");
     expect(card.textContent).toContain(

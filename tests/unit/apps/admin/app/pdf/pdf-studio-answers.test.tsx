@@ -29,9 +29,12 @@ vi.hoisted(() => {
   process.env.SKIP_ENV_VALIDATION ??= "1";
 });
 
-vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", () => ({
-  LegacyUnlayerDocumentEditor: () => null,
-}));
+vi.mock(
+  "../../../../../../packages/ui/node_modules/react-email-editor/dist/index.mjs",
+  () => ({
+    default: () => <iframe title="Offline document editor" sandbox="" />,
+  }),
+);
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -64,7 +67,14 @@ const UNKNOWN_SAVE =
 const UNKNOWN_ARCHIVE =
   "The template may have been archived, but its answer couldn’t be read. The saved templates are being read again: check them before you try again.";
 
-function templateRow(fields: Record<string, unknown> = {}) {
+function templateRow(
+  fields: {
+    id?: string;
+    name?: string;
+    category?: string;
+    status?: string;
+  } = {},
+) {
   return {
     id: "6f7a1c2e-0000-4000-8000-000000000001",
     tenant_id: "00000000-0000-0000-0000-000000000001",
@@ -95,7 +105,7 @@ function templateRow(fields: Record<string, unknown> = {}) {
 }
 
 function answering(...answers: (Response | Error)[]) {
-  const fetchMock = vi.fn();
+  const fetchMock = vi.fn<typeof fetch>();
 
   for (const answer of answers) {
     if (answer instanceof Error) {
@@ -286,8 +296,13 @@ describe("The PDF studio reads each answer through its route's schema, and an un
     const { result } = mountController();
     await act(() => result.current.handleConfirmSave());
     await waitFor(() => expect(result.current.isWriteHeld).toBe(false));
+
+    const matchingTemplate: unknown = expect.objectContaining({
+      id: stored.id,
+    });
+
     expect(result.current.draftMatch).toEqual({
-      template: expect.objectContaining({ id: stored.id }),
+      template: matchingTemplate,
     });
   });
 
@@ -379,6 +394,10 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       await waitFor(() => expect(screen.queryByText(title)).toBeNull());
       expect(screen.queryByText(READ_FAILED_TOO)).toBeNull();
       expect(fetchMock).toHaveBeenCalledTimes(4);
+      await screen.findByTitle("Offline document editor");
+      expect(
+        document.querySelector('script[src*="editor.unlayer.com"]'),
+      ).toBeNull();
     },
   );
 

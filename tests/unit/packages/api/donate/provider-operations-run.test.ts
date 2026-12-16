@@ -633,14 +633,13 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
   });
 
   it("B6: an adapter that throws is reported unknown adapter_fault; an answer outside the adapter's contract is too", async () => {
-    const answers: (PaymentProviderAnswer | Error | Record<string, unknown>)[] =
-      [
-        new Error("boom"),
-        { result: "succeeded", providerObjectId: "ch_1" },
-        { result: "refused" },
-        { result: "not_performed", errorCode: "Upper" },
-        { result: "maybe", errorCode: "x" },
-      ];
+    const answers = [
+      new Error("boom"),
+      { result: "succeeded", providerObjectId: "ch_1" },
+      { result: "refused" },
+      { result: "not_performed", errorCode: "Upper" },
+      { result: "maybe", errorCode: "x" },
+    ];
 
     for (const answer of answers) {
       const { rpc, calls } = claimedRpc();
@@ -663,12 +662,14 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     });
 
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
+    const timeout: unknown = expect.any(Number);
+    const remaining: unknown = expect.any(Function);
     expect(createPayment).toHaveBeenCalledExactlyOnceWith({
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
-      timeoutMs: expect.any(Number),
-      remainingMs: expect.any(Function),
+      timeoutMs: timeout,
+      remainingMs: remaining,
     });
 
     const [firstCall] = createPayment.mock.calls;

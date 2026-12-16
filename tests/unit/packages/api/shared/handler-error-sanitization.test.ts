@@ -55,14 +55,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: state.adminClient,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
-}));
-
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -217,9 +209,7 @@ describe("handler database error sanitization regressions (AL-2671)", () => {
 
         expect(parsed.error.length).toBeGreaterThan(0);
 
-        if (expectedCode) {
-          expect(parsed.code).toBe(expectedCode);
-        }
+        expect(parsed.code).toBe(expectedCode);
 
         const logged = JSON.stringify(consoleSpy.mock.calls);
         expect(logged).not.toContain("secret@example.test");

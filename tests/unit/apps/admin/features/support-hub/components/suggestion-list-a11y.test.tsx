@@ -72,7 +72,11 @@ function CaptureEditor({ capture }: { capture: (editor: Editor) => void }) {
 
 afterEach(async () => {
   cleanup();
-  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  await waitFor(() => {
+    if (screen.queryByRole("listbox") !== null) {
+      throw new Error("Listbox still mounted after cleanup");
+    }
+  });
 
   for (const [name, descriptor] of [
     ["getBoundingClientRect", rangeRectDescriptor],
@@ -143,7 +147,9 @@ describe("SuggestionList active option exposure", () => {
     const nextOption = screen.getByRole("option", { name: "Bob" });
 
     expect(activeOption.id).toBeTruthy();
-    expect(document.getElementById(activeOption.id)).toBe(activeOption);
+    expect(document.querySelector(`[id="${activeOption.id}"]`)).toBe(
+      activeOption,
+    );
     expect(nextOption.id).not.toBe(activeOption.id);
     expect(document.activeElement).toBe(focusOwner);
     expect(focusOwner.getAttribute("aria-controls")).toBe(listbox.id);
@@ -166,6 +172,10 @@ describe("SuggestionList active option exposure", () => {
     fireEvent.keyDown(focusOwner, { key: "Enter" });
     await waitFor(() => expect(selected).toHaveBeenCalledWith(agents[1]));
     expect(focusOwner.textContent).toContain("Bob");
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => {
+      if (screen.queryByRole("listbox") !== null) {
+        throw new Error("Listbox still mounted after cleanup");
+      }
+    });
   });
 });

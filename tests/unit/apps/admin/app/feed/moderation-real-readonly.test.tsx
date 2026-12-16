@@ -8,7 +8,7 @@ import {
   fireEvent,
   within,
 } from "@testing-library/react";
-import { checkPattern } from "@ui-sdk/core/testing";
+import { checkPattern } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
@@ -110,7 +110,11 @@ test("uses staff labels, semantic badges and the shared date formatter", async (
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data) {
+      if ("posts" in data && data.posts) {
+        if (!data.posts[0]) {
+          throw new Error("Missing post");
+        }
+
         Object.assign(data.posts[0], {
           status: "pending_review",
           post_type: "prayer_request",
@@ -185,7 +189,11 @@ test("preserves headings, links and lists without mounting an editable composer"
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data) {
+      if ("posts" in data && data.posts) {
+        if (!data.posts[0]) {
+          throw new Error("Missing post");
+        }
+
         data.posts[0].content =
           '<h2>Field report</h2><ul><li>Visit completed</li></ul><p><a href="https://example.org/report">Read the report</a></p>';
       }
@@ -246,7 +254,11 @@ test("keeps rich-text paragraphs readable and searches the loaded real updates",
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data) {
+      if ("posts" in data && data.posts) {
+        if (!data.posts[0]) {
+          throw new Error("Missing post");
+        }
+
         data.posts[0].content = JSON.stringify({
           type: "doc",
           content: [
@@ -283,7 +295,11 @@ test("prefers a comment author's full name without losing the fallback", async (
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("comments" in data) {
+      if ("comments" in data && data.comments) {
+        if (!data.comments[0]) {
+          throw new Error("Missing comment");
+        }
+
         Object.assign(data.comments[0].author, { full_name: "Ada Lovelace" });
       }
 
@@ -301,7 +317,7 @@ test("keeps author attribution alongside a titled moderation post", async () => 
       const data = response(url);
 
       return Response.json(
-        "posts" in data
+        "posts" in data && data.posts
           ? {
               ...data,
               posts: data.posts.map((post) => ({
@@ -332,6 +348,11 @@ test("names the moderation tab list and keeps the tabs pattern", async () => {
   const list = screen.getByRole("tablist", { name: "Moderation lists" });
   const tabs = list.closest('[data-slot="tabs"]');
   expect(tabs).not.toBeNull();
+
+  if (!tabs) {
+    throw new Error("Missing moderation tabs");
+  }
+
   await act(async () => {
     await checkPattern(tabs, "tabs");
   });

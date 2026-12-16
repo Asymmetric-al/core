@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type * as SupportWorkspace from "@asym/database/collections/support-workspace";
-import type { ReactNode } from "react";
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 
@@ -40,21 +39,10 @@ vi.mock("@asym/database/collections/support-workspace", async (original) => {
   };
 });
 
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children?: ReactNode;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-  useRoutePathname: () => "/support/tickets",
-  useTenantRouter: () => ({ refresh: vi.fn() }),
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof import("next/navigation")>()),
+  usePathname: () => "/support/tickets",
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
 
 afterEach(cleanup);

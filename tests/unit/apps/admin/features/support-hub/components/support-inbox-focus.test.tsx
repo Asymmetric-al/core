@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   afterEach,
   assert,
@@ -25,7 +25,6 @@ import { SupportInbox } from "../../../../../../../apps/admin/features/support-h
 import { useShortcut } from "../../../../../../../packages/ui/components/primitives/shortcut";
 
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
-import type { ReactNode } from "react";
 
 const fixture = vi.hoisted(() => ({
   rows: [] as SupportConversation[],
@@ -126,11 +125,6 @@ vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => fixture.currentAgentId }),
 );
-
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  SupportNowProvider: ({ children }: { children: ReactNode }) => children,
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
@@ -377,6 +371,7 @@ const ROWS = [
 
 beforeEach(() => {
   setPlatform("other");
+  vi.setSystemTime(new Date("2026-04-15T12:00:00.000Z"));
   fixture.rows = ROWS;
   fixture.isError = false;
   fixture.currentAgentId = "agent-me";
@@ -400,17 +395,25 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   route.reset();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 function focused() {
-  return document.activeElement as HTMLElement | null;
+  return document.activeElement;
 }
 
 /** A real key press goes to the focused element. */
 function pressOnFocused(key: string) {
   fireEvent.keyDown(focused() ?? document.body, { key });
+}
+
+function pressSheetKey(key: string) {
+  const active = focused();
+  assert.isNotNull(active);
+
+  return fireEvent.keyDown(active, { key });
 }
 
 function boardCard(subject: string) {
@@ -457,20 +460,27 @@ test("shows the inbox to a known agent while setup permissions are still loading
   expect(screen.queryByText("Support agent setup")).toBeNull();
 });
 
-class NarrowGridObserver {
-  constructor(
-    private readonly callback: (
+function gridObserver(width?: number) {
+  return class {
+    private readonly onResize: (
       entries: { target: Element; contentRect: { width: number } }[],
-    ) => void,
-  ) {}
-  observe(target: Element) {
-    // Only the grid's panel asks; its columns no longer fit beside the pane.
-    if (target.tagName === "SECTION") {
-      this.callback([{ target, contentRect: { width: 320 } }]);
+    ) => void;
+    constructor(
+      onResize: (
+        entries: { target: Element; contentRect: { width: number } }[],
+      ) => void,
+    ) {
+      this.onResize = onResize;
     }
-  }
-  unobserve() {}
-  disconnect() {}
+    observe(target: Element) {
+      // Only the grid's panel asks; its columns no longer fit beside the pane.
+      if (width !== undefined && target.tagName === "SECTION") {
+        this.onResize([{ target, contentRect: { width } }]);
+      }
+    }
+    unobserve() {}
+    disconnect() {}
+  };
 }
 
 describe("support inbox: j and k move focus with the selection", () => {
@@ -504,7 +514,7 @@ describe("support inbox: j and k move focus with the selection", () => {
   });
 
   it("focuses the newly open card when the narrowed table shows cards", () => {
-    vi.stubGlobal("ResizeObserver", NarrowGridObserver);
+    vi.stubGlobal("ResizeObserver", gridObserver(320));
     route.set({ layout: "table", selectedConversationId: "one" });
     render(<SupportInbox />);
     expect(screen.queryByRole("table")).toBeNull();
@@ -650,7 +660,7 @@ describe("support inbox: e and s keep focus in the list the conversation leaves"
   });
 
   it("focuses and opens the card now in its place when the narrowed table shows cards", async () => {
-    vi.stubGlobal("ResizeObserver", NarrowGridObserver);
+    vi.stubGlobal("ResizeObserver", gridObserver(320));
     route.set({
       layout: "table",
       status: "open",
@@ -776,12 +786,12 @@ describe("support inbox: the keys work in the phone conversation sheet", () => {
     render(<SupportInbox />);
     const sheet = await openSheet();
 
-    expect(fireEvent.keyDown(focused()!, { key: "j" })).toBe(false);
+    expect(pressSheetKey("j")).toBe(false);
     expect(route.get().selectedConversationId).toBe("two");
     expect(sheet.contains(focused())).toBe(true);
     expect(within(sheet).getByText("Conversation two")).toBeTruthy();
 
-    expect(fireEvent.keyDown(focused()!, { key: "k" })).toBe(false);
+    expect(pressSheetKey("k")).toBe(false);
     expect(route.get().selectedConversationId).toBe("one");
     expect(sheet.contains(focused())).toBe(true);
   });
@@ -792,18 +802,20 @@ describe("support inbox: the keys work in the phone conversation sheet", () => {
     const sheet = await openSheet();
 
     await act(async () => {
-      expect(fireEvent.keyDown(focused()!, { key: "e" })).toBe(false);
+      expect(pressSheetKey("e")).toBe(false);
     });
     expect(fixture.mutations).toContainEqual({
       conversationId: "one",
       status: "resolved",
     });
 
-    expect(fireEvent.keyDown(focused()!, { key: "s" })).toBe(false);
+    expect(pressSheetKey("s")).toBe(false);
     // Only the sheet answers: no second menu from a pane CSS hides below lg.
     const menus = screen.getAllByText("Snooze menu open for one");
     expect(menus).toHaveLength(1);
-    expect(sheet.contains(menus[0]!)).toBe(true);
+    const [menu] = menus;
+    assert.isDefined(menu);
+    expect(sheet.contains(menu)).toBe(true);
   });
 
   it("leaves the keys typed in the reply box as text", async () => {
@@ -1020,13 +1032,17 @@ describe("support inbox: closing the phone sheet returns focus to a live card", 
     const row1 = ROWS[0];
     assert.isDefined(row1);
     const me = row1.assignee;
-    fixture.rows = ROWS.map((row) =>
-      row.id === "one"
-        ? { ...row, assignee: null }
-        : row.id === "two"
-          ? { ...row, status: "pending" }
-          : { ...row, assignee: me },
-    );
+    fixture.rows = ROWS.map((row) => {
+      if (row.id === "one") {
+        return { ...row, assignee: null };
+      }
+
+      if (row.id === "two") {
+        return { ...row, status: "pending" };
+      }
+
+      return { ...row, assignee: me };
+    });
     route.set({ view: "unassigned" });
     const view = render(<SupportInbox />);
     await openFromCard("Receipt question");
@@ -1077,14 +1093,7 @@ describe("support inbox: Ctrl+K opens and closes its command palette", () => {
   }
 
   beforeEach(() => {
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
+    vi.stubGlobal("ResizeObserver", gridObserver());
     // jsdom has no scrolling; the palette scrolls its active item into view.
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
       configurable: true,
@@ -1145,7 +1154,9 @@ describe("support inbox: self-removing buttons hand focus on", () => {
 
     const empty = screen
       .getByText("No conversations match your filters")
-      .closest<HTMLElement>('[role="status"]')!;
+      .closest<HTMLElement>('[role="status"]');
+
+    assert.isNotNull(empty);
 
     const reset = within(empty).getByRole("button", { name: "Reset filters" });
     reset.focus();

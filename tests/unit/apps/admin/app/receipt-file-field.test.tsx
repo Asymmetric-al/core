@@ -22,25 +22,6 @@ import {
   ReceiptFileField,
 } from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
 
-const { ownApiDownloadMock } = vi.hoisted(() => ({
-  ownApiDownloadMock: vi.fn(async () => undefined),
-}));
-
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiDownload: ownApiDownloadMock,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
 vi.mock("sonner", () => ({
   toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() },
 }));
@@ -114,20 +95,60 @@ describe("AL-2681 P4a staff receipt-file field", () => {
   });
 
   it("offers a ready file as an outline Download PDF button that downloads through the own-API wrapper", async () => {
-    const view = renderField(
-      answer(200, {
-        state: "ready",
-        receiptNumber: 1042,
-        factsVersion: 1,
-        byteSize: 2048,
+    const fetchMock = answer(200, {
+      state: "ready",
+      receiptNumber: 1042,
+      factsVersion: 1,
+      byteSize: 2048,
+    });
+
+    const view = renderField(fetchMock);
+    const button = await view.findByRole("button", { name: "Download PDF" });
+
+    const pdf = new Response("receipt", {
+      headers: { "content-type": "application/pdf" },
+    });
+
+    fetchMock.mockResolvedValueOnce(pdf);
+
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    const createObjectURL = vi.fn(() => "blob:receipt");
+    const revokeObjectURL = vi.fn<(url: string) => void>();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, {
+        createObjectURL,
+        revokeObjectURL,
       }),
     );
 
-    const button = await view.findByRole("button", { name: "Download PDF" });
-    fireEvent.click(button);
-    await waitFor(() =>
-      expect(ownApiDownloadMock).toHaveBeenCalledWith(PDF_URL, {}),
-    );
+    try {
+      fireEvent.click(button);
+      await vi.waitFor(() => expect(click).toHaveBeenCalledOnce());
+      expect(fetchMock).toHaveBeenCalledWith(PDF_URL, {
+        signal: undefined,
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: new Headers(),
+      });
+      expect(createObjectURL).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "application/pdf" }),
+      );
+      expect(click.mock.contexts[0]).toMatchObject({
+        download: "download",
+        href: "blob:receipt",
+      });
+      vi.advanceTimersByTime(60_000);
+      expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:receipt");
+    } finally {
+      vi.useRealTimers();
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([

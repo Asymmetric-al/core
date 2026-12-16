@@ -8,7 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import React from "react";
 import {
   afterEach,
@@ -25,11 +25,6 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
   process.env.SKIP_ENV_VALIDATION ??= "1";
 });
-
-// The legacy Unlayer editor loads a remote script; the header never needs it.
-vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", () => ({
-  LegacyUnlayerDocumentEditor: () => null,
-}));
 
 type HeaderModule =
   typeof import("../../../../../../apps/admin/app/(app)/pdf/page-client");
@@ -101,14 +96,6 @@ function renderHeader(
     />,
   );
 
-  if (pdfExportBlocked) {
-    expect(
-      screen
-        .getByText(/Free mode can't make PDFs/)
-        .closest('[data-slot="alert"]'),
-    ).toBeTruthy();
-  }
-
   if (openMenu) {
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
   }
@@ -140,7 +127,7 @@ describe("PDF Studio export menu", () => {
       ).toBe(`${modifier}+Shift+Z`);
       expect(
         screen
-          .getByRole("button", { name: "Save", exact: true })
+          .getByRole("button", { name: "Save" })
           .getAttribute("aria-keyshortcuts"),
       ).toBe(`${modifier}+S`);
       // Keyboard focus opens the tooltip, which prints the same keys.
@@ -153,7 +140,11 @@ describe("PDF Studio export menu", () => {
 
         expect(plain(hint?.textContent)).toBe(undoHint);
 
-        return hint!;
+        if (!hint) {
+          throw new Error("Missing shortcut hint");
+        }
+
+        return hint;
       });
 
       expect(tooltipHint.getAttribute("aria-hidden")).toBe("true");
@@ -220,7 +211,13 @@ describe("PDF Studio export menu", () => {
   });
 
   it("warns before export in free mode that no PDF can be made", async () => {
-    renderHeader(true);
+    renderHeader(true, "unlayer", false);
+    expect(
+      screen
+        .getByText(/Free mode can't make PDFs/)
+        .closest('[data-slot="alert"]'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
 
     const pdfItem = await screen.findByRole("menuitem", {
       name: /Export as PDF/,

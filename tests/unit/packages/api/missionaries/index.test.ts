@@ -1,5 +1,17 @@
+import {
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -18,21 +30,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: async () => state.auth,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => ({
-      rpc: async (fn: string, args?: unknown) => {
-        state.rpcCalls.push({ fn, args });
-
-        return { data: state.rows, error: null };
-      },
-    }),
-  }),
-);
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const TENANT_ID = "aaaaaaaa-0000-4000-8000-00000000000a";
 const USER_ID = "cccccccc-0000-4000-8000-00000000000c";
@@ -42,6 +42,29 @@ const ASSIGNMENT_ID = "40000000-0000-4000-8000-000000000001";
 describe("GET /api/missionaries care-excluding projection (W4b-R11)", () => {
   beforeEach(() => {
     state.rpcCalls = [];
+
+    const request: typeof fetch = async (input, init) => {
+      const url = postgrestRequestUrl(input);
+      const headers = new Headers(init?.headers);
+
+      if (
+        url.origin !== "http://127.0.0.1:54321" ||
+        init?.method !== "POST" ||
+        headers.get("authorization") !== "Bearer test-token"
+      ) {
+        throw new Error("Unexpected missionary directory request");
+      }
+
+      state.rpcCalls.push({
+        fn: url.pathname.replace("/rest/v1/rpc/", ""),
+        args: await parsePostgrestJsonBody(init, z.json()),
+      });
+
+      return Response.json(state.rows);
+    };
+
+    vi.stubGlobal("fetch", request);
+
     const memberships = membershipsForRole("missionary", TENANT_ID);
     const membership = memberships[0];
     assert.isDefined(membership);

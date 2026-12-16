@@ -29,7 +29,24 @@ vi.mock(
     DefaultListView: ({ collectionSlug }: { collectionSlug: string }) => (
       <div data-testid="payload-list">{collectionSlug}</div>
     ),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
+    useAuth: () => ({ user: { email: "editor@example.test" } }),
+    usePreferences: () => ({
+      getPreference: async () => null,
+      setPreference: vi.fn(),
+    }),
+    useServerFunctions: () => ({
+      serverFunction: async () => ({ items: [], page: 1, totalDocs: 0 }),
+    }),
     useConfig: () => ({
+      config: {
+        admin: { routes: { account: "/account", logout: "/logout" } },
+        routes: { admin: "/web-studio" },
+      },
       getEntityConfig: () => ({
         admin: { useAsTitle: "title" },
         fields: [],
@@ -65,42 +82,6 @@ vi.mock(
   }),
 );
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  async (importOriginal) => {
-    const { StudioLayout } =
-      await importOriginal<
-        typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout")
-      >();
-
-    return {
-      StudioLayout: (props: React.ComponentProps<typeof StudioLayout>) => (
-        <div data-testid="studio-shell">
-          <StudioLayout {...props} />
-        </div>
-      ),
-    };
-  },
-);
-
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar",
-  () => ({ StudioTopBar: () => <a href="/">Shell action</a> }),
-);
-
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-nav-rail",
-  () => ({ StudioNavRail: () => <nav /> }),
-);
-
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 afterEach(() => {
   cleanup();
   fixture.isInDrawer = false;
@@ -114,7 +95,7 @@ const props = {
   hasCreatePermission: true,
   newDocumentURL: "/web-studio/collections/media/create",
   viewType: "list",
-} as unknown as React.ComponentProps<typeof NativeCollectionListView>;
+} satisfies React.ComponentProps<typeof NativeCollectionListView>;
 
 test.each([["navigation", "Navigation", "New navigation"]] as const)(
   "uses the shared records grid for %s, a collection without drafts (D-18: WP6 part 2b retires the cms-users and tenants lists)",
@@ -141,7 +122,7 @@ test.each([["navigation", "Navigation", "New navigation"]] as const)(
 
 test("renders the Studio list page on its own route", () => {
   render(<NativeCollectionListView {...props} />);
-  expect(screen.getByTestId("studio-shell")).toBeTruthy();
+  expect(screen.getByTestId("web-studio-native-shell")).toBeTruthy();
   expect(screen.getByTestId("studio-grid")).toBeTruthy();
   expect(screen.queryByTestId("payload-list")).toBeNull();
 });
@@ -172,7 +153,7 @@ test("hands Payload's list drawers its stock list, so rows select instead of nav
   fixture.isInDrawer = true;
   render(<NativeCollectionListView {...props} />);
   expect(screen.getByTestId("payload-list").textContent).toBe("media");
-  expect(screen.queryByTestId("studio-shell")).toBeNull();
+  expect(screen.queryByTestId("web-studio-native-shell")).toBeNull();
 });
 
 test("offers Payload's bulk actions only where its list allows row selection", () => {

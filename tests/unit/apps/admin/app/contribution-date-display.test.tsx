@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { QueryProvider } from "@asym/database/providers";
 import {
-  dataTableFeatures,
-  flexRender,
+  dataGridFeatures,
   useTable,
-} from "@asym/ui/components/shadcn/data-table/tanstack";
+} from "@asym/ui/components/data-grid-panel";
+import { QueryProvider } from "@asym/database/providers";
+import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
   act,
   cleanup,
@@ -94,7 +94,7 @@ function contribution(giftDate: string): Contribution {
 
 function DateColumn({ row }: { row: Contribution }) {
   const table = useTable({
-    features: dataTableFeatures,
+    features: dataGridFeatures,
     data: [row],
     columns: getContributionColumns({
       onViewContribution: vi.fn<() => void>(),
@@ -167,14 +167,9 @@ describe.each(surfaces)("contribution calendar date in the %s", (surface) => {
     const previousDay = new Date(row.date).getTimezoneOffset() > 30;
     show(surface, row);
 
-    const text =
-      surface === "detail sheet"
-        ? previousDay
-          ? "Fri, Oct 2, 2026"
-          : "Sat, Oct 3, 2026"
-        : previousDay
-          ? "Oct 2, 2026"
-          : "Oct 3, 2026";
+    const longDate = previousDay ? "Fri, Oct 2, 2026" : "Sat, Oct 3, 2026";
+    const shortDate = previousDay ? "Oct 2, 2026" : "Oct 3, 2026";
+    const text = surface === "detail sheet" ? longDate : shortDate;
 
     await screen.findByText(text);
     expect(row.date).toBe("2026-10-03T00:30:00.000Z");
@@ -203,7 +198,7 @@ describe.each(["mobile card", "desktop column"] as const)(
       expect(html).toContain("Oct 3, 2026");
       const container = document.createElement("div");
       container.innerHTML = html;
-      document.body.appendChild(container);
+      document.body.append(container);
       const recoverableErrors: string[] = [];
       let root: ReturnType<typeof hydrateRoot> | undefined;
 

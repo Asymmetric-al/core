@@ -214,18 +214,20 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       renderDashboard(data);
       expect(screen.queryByText("No documents yet")).toBeNull();
 
-      if (failRecentFor === "all") {
-        expect(data.recent).toEqual([]);
-        expect(
-          screen.getByText("Recent documents could not load"),
-        ).toBeTruthy();
-      } else {
-        expect(screen.getByText("Latest navigation")).toBeTruthy();
-        expect(
-          screen.getByText(
-            "Some collections could not load. Reload to try again.",
-          ),
-        ).toBeTruthy();
+      expect(data.recent.map((document) => document.title)).toEqual(
+        failRecentFor === "all" ? [] : ["Latest navigation", "Latest media"],
+      );
+
+      const messages =
+        failRecentFor === "all"
+          ? ["Recent documents could not load"]
+          : [
+              "Latest navigation",
+              "Some collections could not load. Reload to try again.",
+            ];
+
+      for (const message of messages) {
+        expect(screen.getByText(message)).toBeTruthy();
       }
     },
   );

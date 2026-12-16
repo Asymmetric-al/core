@@ -734,11 +734,9 @@ describe("Members screen", () => {
         (await view.findByText(new RegExp(copy, "i"))).textContent,
       ).toContain(copy);
 
-      if (!["sent", "waiting"].includes(delivery)) {
-        expect(
-          view.getByText(/revoke this invitation and invite again/i),
-        ).toBeTruthy();
-      }
+      expect(
+        view.queryByText(/revoke this invitation and invite again/i) !== null,
+      ).toBe(!["sent", "waiting"].includes(delivery));
     },
   );
 

@@ -65,15 +65,6 @@ vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   releaseLinkIssuanceLease: h.release,
 }));
 
-vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: vi.fn(),
-  settleSignInAttempt: vi.fn(),
-}));
-
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
-}));
-
 function post(path: string, body: unknown) {
   return new Request(`https://ops.example.test${path}`, {
     method: "POST",
@@ -95,6 +86,7 @@ const verifiedLeft = () =>
   h.factors.filter((one) => one.status === "verified").map((one) => one.id);
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
   vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.level = "aal1";
   h.factors = [];

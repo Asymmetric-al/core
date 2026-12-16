@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
 import type { Role } from "@asym/config/navigation";
 import { navigation } from "@asym/config/navigation";
 import { isTileAllowed, quickActionsForRole, tiles } from "@asym/config/tiles";
@@ -93,12 +95,33 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => workspace,
-}));
+function mountHome(ui: React.ReactElement) {
+  const user = { id: "staff", email: "staff@example.test" };
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url !== "/api/auth/session") {
+      throw new Error(`Unexpected request ${url}`);
+    }
+
+    return Response.json({ user });
+  });
+
+  const initialState = createMCBootstrapState({
+    ...workspace,
+    userId: user.id,
+    tenantId: "tenant-1",
+    email: user.email,
+  });
+
+  return render(ui, {
+    wrapper: ({ children }) => (
+      <MCProvider initialState={initialState}>{children}</MCProvider>
+    ),
+  });
+}
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   workspace.role = "admin";
   workspace.capabilities = ["care.access"];
   attention.data = undefined;
@@ -109,7 +132,7 @@ afterEach(() => {
 
 describe("Mission Control overview", () => {
   it("keeps the module directory ahead of the asynchronously loaded worker review notice", () => {
-    const view = render(<MissionControlHome />);
+    const view = mountHome(<MissionControlHome />);
     const directory = screen.getByRole("list", { name: "Workspace modules" });
     expect(
       screen.queryByRole("link", { name: /security level unreviewed/i }),
@@ -141,7 +164,7 @@ describe("Mission Control overview", () => {
       ],
       items: [],
     };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const followUps = screen.getByRole("region", { name: "Needs attention" });
     const shortcuts = screen.getByRole("heading", { name: "Quick actions" });
     expect(
@@ -151,7 +174,7 @@ describe("Mission Control overview", () => {
   });
 
   it("shows the whole module directory on wider screens and folds it only on phones", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const directory = screen.getByRole("list", { name: "Workspace modules" });
 
     const count = tiles.filter(
@@ -178,7 +201,7 @@ describe("Mission Control overview", () => {
   });
 
   it("keeps each module's shortcuts on their own row, so its text keeps the card's width", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const directory = screen.getByRole("list", { name: "Workspace modules" });
     // Grid items stretch, so cards in one row share a height.
     expect(directory.className.split(" ")).not.toContain("items-start");
@@ -215,7 +238,7 @@ describe("Mission Control overview", () => {
       ],
       items: [],
     };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     expect(screen.getByText("Couldn't check Needs attention.")).toBeTruthy();
     expect(
       screen.queryByRole("region", { name: "Needs attention" }),
@@ -225,7 +248,7 @@ describe("Mission Control overview", () => {
   });
 
   it("keeps exact large financial amounts", () => {
-    render(
+    mountHome(
       <MissionControlHome
         stats={{
           crmRecordCount: 999_999_999,
@@ -247,7 +270,7 @@ describe("Mission Control overview", () => {
     // One $50 gift is 5,000 cents and must read $50.00, not $5,000.00.
     [5000, "$50.00"],
   ])("formats revenue of %s cents as dollars", (revenue, expected) => {
-    render(
+    mountHome(
       <MissionControlHome
         stats={{
           crmRecordCount: 1,
@@ -265,7 +288,7 @@ describe("Mission Control overview", () => {
   it.each(roles)("keeps four working role shortcuts for %s", (role) => {
     workspace.role = role;
     workspace.capabilities = role === "member_care" ? ["care.access"] : [];
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
 
     const section = screen
       .getByRole("heading", { name: "Quick actions" })
@@ -290,7 +313,7 @@ describe("Mission Control overview", () => {
   });
 
   it("says once that the dashboard figures couldn't load, naming what is missing", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     expect(
       screen.getByRole("heading", { name: "Mission Control", level: 1 }),
     ).toBeTruthy();
@@ -320,7 +343,7 @@ describe("Mission Control overview", () => {
   });
 
   it("keeps the financial metric labels when the figures load", () => {
-    render(
+    mountHome(
       <MissionControlHome
         stats={{
           crmRecordCount: 3,
@@ -339,7 +362,7 @@ describe("Mission Control overview", () => {
   });
 
   it("distinguishes zero recorded activity from unavailable metrics", () => {
-    render(
+    mountHome(
       <MissionControlHome
         stats={{
           crmRecordCount: 0,
@@ -370,7 +393,7 @@ describe("Mission Control overview", () => {
   ])(
     "does not add up net giving across currencies %j",
     (currencies, notice) => {
-      render(
+      mountHome(
         <MissionControlHome
           stats={{
             crmRecordCount: 1,
@@ -396,7 +419,7 @@ describe("Mission Control overview", () => {
   );
 
   it("formats net giving in the one currency the gifts share", () => {
-    render(
+    mountHome(
       <MissionControlHome
         stats={{
           crmRecordCount: 1,
@@ -423,7 +446,7 @@ describe("Mission Control overview", () => {
   ])(
     "preserves %s minor-unit precision in the monthly total",
     (currency, minorUnits, expected) => {
-      render(
+      mountHome(
         <MissionControlHome
           stats={{
             crmRecordCount: 1,
@@ -445,7 +468,7 @@ describe("Mission Control overview", () => {
   );
 
   it("charts net giving by month right after the overview figures", () => {
-    render(
+    mountHome(
       <MissionControlHome
         stats={{
           crmRecordCount: 1,
@@ -472,7 +495,7 @@ describe("Mission Control overview", () => {
   });
 
   it("keeps one Try again for the figures and the trend that load together", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(
       1,
     );
@@ -497,7 +520,7 @@ describe("Mission Control overview", () => {
     (role) => {
       workspace.role = role;
       workspace.capabilities = role === "member_care" ? ["care.access"] : [];
-      render(<MissionControlHome />);
+      mountHome(<MissionControlHome />);
       fireEvent.click(
         screen.getByRole("button", { name: /Show all .* modules/ }),
       );
@@ -527,7 +550,7 @@ describe("Mission Control overview", () => {
 
   it("lists every module the sidebar offers, including Ministry Updates and Tasks", () => {
     workspace.role = "staff";
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     fireEvent.click(
       screen.getByRole("button", { name: /Show all .* modules/ }),
     );
@@ -543,7 +566,7 @@ describe("Mission Control overview", () => {
 
   it("lists modules in the sidebar's order, so both read the same way", () => {
     workspace.role = "admin";
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     fireEvent.click(
       screen.getByRole("button", { name: /Show all .* modules/ }),
     );
@@ -563,7 +586,7 @@ describe("Mission Control overview", () => {
   });
 
   it("offers the module catalog from the module directory section", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const trigger = screen.getByRole("button", { name: "Explore modules" });
     const section = trigger.closest("section");
     assert.isNotNull(section);
@@ -577,7 +600,7 @@ describe("Mission Control overview", () => {
   });
 
   it("explains the module count instead of a bare catalog number", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     fireEvent.click(
       screen.getByRole("button", { name: /Show all .* modules/ }),
     );
@@ -604,7 +627,7 @@ describe("Mission Control overview", () => {
     expect(tiles.every((tile) => tile.roles.includes("admin"))).toBe(true);
     const notSetUp = tiles.filter((tile) => tile.unavailableReason).length;
     expect(notSetUp).toBeGreaterThan(0);
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
 
     const section = screen
       .getByRole("heading", { name: "Your modules" })
@@ -635,7 +658,7 @@ describe("Mission Control overview", () => {
     ).length;
 
     expect(outsideRole).toBeGreaterThan(1);
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
 
     const section = screen
       .getByRole("heading", { name: "Your modules" })
@@ -651,7 +674,7 @@ describe("Mission Control overview", () => {
   });
 
   it("opens the phone catalog without expanding the directory", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const trigger = screen.getByRole("button", { name: "Explore modules" });
     expect(trigger.closest(".max-sm\\:hidden")).toBeNull();
     fireEvent.click(trigger);
@@ -673,7 +696,7 @@ describe("Mission Control overview", () => {
       ],
       items: [],
     };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     expect(
       screen.getByText(/Based on up to 100 most recently seen open items/),
     ).toBeTruthy();
@@ -684,7 +707,7 @@ describe("Mission Control overview", () => {
   });
 
   it("uses the same page heading scale as other Mission Control pages", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
 
     const heading = screen.getByRole("heading", {
       level: 1,
@@ -698,7 +721,7 @@ describe("Mission Control overview", () => {
   });
 
   it("presents common tasks as single named links without decorative chrome", () => {
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
 
     const section = screen
       .getByRole("heading", { name: "Common tasks" })
@@ -728,7 +751,7 @@ describe("Mission Control overview", () => {
   it.each(roles)("only suggests eligible workflows for %s", (role) => {
     workspace.role = role;
     workspace.capabilities = role === "member_care" ? ["care.access"] : [];
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
 
     const allowed = new Set(
       tiles
@@ -770,7 +793,7 @@ describe("Mission Control overview", () => {
       ],
       items: [],
     };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const section = screen.getByRole("region", { name: "Needs attention" });
     expect(section.textContent).toContain("3 items");
     expect(section.textContent).toContain("Receipt");
@@ -794,7 +817,7 @@ describe("Mission Control overview", () => {
       ],
       items: [],
     };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const section = screen.getByRole("region", { name: "Needs attention" });
     const link = within(section).getByRole("link", { name: /Receipt/ });
     expect(link.getAttribute("href")).toBe(
@@ -815,7 +838,7 @@ describe("Mission Control overview", () => {
       ],
       items: [],
     };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const section = screen.getByRole("region", { name: "Needs attention" });
 
     const title = within(section)
@@ -837,7 +860,7 @@ describe("Mission Control overview", () => {
       })),
       items: [],
     };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     const section = screen.getByRole("region", { name: "Needs attention" });
     expect(section.textContent).toContain("10 items");
     expect(section.textContent).toContain("3 most urgent of 4 kinds");
@@ -846,7 +869,7 @@ describe("Mission Control overview", () => {
 
   it("stays quiet when nothing needs attention, and for roles without Contributions", () => {
     attention.data = { groups: [], items: [] };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     expect(
       screen.queryByRole("region", { name: "Needs attention" }),
     ).toBeNull();
@@ -864,7 +887,7 @@ describe("Mission Control overview", () => {
       ],
       items: [],
     };
-    render(<MissionControlHome />);
+    mountHome(<MissionControlHome />);
     expect(
       screen.queryByRole("region", { name: "Needs attention" }),
     ).toBeNull();

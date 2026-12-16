@@ -145,7 +145,7 @@ test("links each missing intake field to its own error", () => {
   ] satisfies [string, string][]) {
     const control =
       name === "Contact" || name === "Support track"
-        ? screen.getByRole("combobox", { name, exact: true })
+        ? screen.getByRole("combobox", { name })
         : screen.getByLabelText(name);
 
     expect(control.getAttribute("aria-invalid")).toBe("true");
@@ -158,7 +158,7 @@ test("links each missing intake field to its own error", () => {
 });
 
 async function choose(name: string, value: string, label: string) {
-  const control = screen.getByRole("combobox", { name, exact: true });
+  const control = screen.getByRole("combobox", { name });
 
   // Native <select> fallback from before these controls moved to Base UI
   // Select; the intake form and ticket filters now take the path below.
@@ -172,7 +172,6 @@ async function choose(name: string, value: string, label: string) {
 
   const option = await screen.findByRole("option", {
     name: label,
-    exact: true,
   });
 
   fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
@@ -239,9 +238,7 @@ describe("support ticket intake", () => {
       render(<NewTicketForm contacts={[]} queues={queues} />).container,
     );
 
-    expect(
-      screen.queryByRole("combobox", { name: "Contact", exact: true }),
-    ).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Contact" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Contact name"), {
       target: { value: "  Grace Hopper  " },
     });
@@ -274,9 +271,7 @@ describe("support ticket intake", () => {
     const form = intake();
 
     for (const name of ["Contact", "Support track", "Priority"]) {
-      expect(screen.getByRole("combobox", { name, exact: true }).tagName).toBe(
-        "BUTTON",
-      );
+      expect(screen.getByRole("combobox", { name }).tagName).toBe("BUTTON");
     }
 
     expect(Object.fromEntries(new FormData(form))).toEqual(defaults);

@@ -181,7 +181,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
         host: string;
         probeHeader: string;
       }) => {
-        expect(url.endsWith(DOMAIN_PROBE_PATH)).toBe(true);
+        assert.isTrue(url.endsWith(DOMAIN_PROBE_PATH));
         const target = "front";
 
         const verified = await verifyDomainProbe({

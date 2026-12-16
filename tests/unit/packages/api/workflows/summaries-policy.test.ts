@@ -1,6 +1,10 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+
 import type { Json } from "@asym/database/types";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   countWorkflowNotifications,
@@ -61,48 +65,31 @@ function createSummariesClientMock(options: {
     return [];
   };
 
-  const from = vi.fn((table: string) => ({
-    select: () => {
-      class SummaryQuery extends SupabaseQuery<{
-        data: unknown[] | null;
-        error: { message: string } | null;
-      }> {
-        eq(column: string, value: unknown) {
-          if (column === "tenant_id") {
-            tenantFilters.push({ table, tenantId: value });
-          }
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.replace("/rest/v1/", "");
 
-          return this;
-        }
-        in() {
-          return this;
-        }
-        order() {
-          return this;
-        }
-        async limit() {
-          return {
-            data:
-              table === "workflow_dispatch_requests" ? options.ledgerRows : [],
-            error: null,
-          };
-        }
-        protected async result() {
-          return {
-            data: options.errorTable === table ? null : resolveTableData(table),
-            error:
-              options.errorTable === table
-                ? { message: "private database details" }
-                : null,
-          };
-        }
-      }
+    for (const tenant of searchParams.getAll("tenant_id")) {
+      tenantFilters.push({ table, tenantId: tenant.replace(/^eq\./, "") });
+    }
 
-      return new SummaryQuery();
-    },
-  }));
+    if (searchParams.has("limit")) {
+      return Response.json(
+        table === "workflow_dispatch_requests" ? options.ledgerRows : [],
+      );
+    }
 
-  return { client: { from } as never, tenantFilters, from };
+    if (options.errorTable === table) {
+      return Response.json(
+        { message: "private database details" },
+        { status: 400 },
+      );
+    }
+
+    return Response.json(resolveTableData(table));
+  });
+
+  return { client, tenantFilters };
 }
 
 describe("workflow run summaries (#298)", () => {

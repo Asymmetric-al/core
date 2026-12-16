@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import GlobalNotFound from "../../../../apps/admin/app/global-not-found";
 
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "admin-font-variables" }));
+vi.mock("next/font/local", () => ({
+  default: () => ({ variable: "admin-font-variables" }),
+}));
 
 const root = new URL("../../../../", import.meta.url);
 

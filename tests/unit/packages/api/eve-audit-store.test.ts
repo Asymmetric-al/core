@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -5,7 +11,6 @@ import {
   loadRecentEveAuditEvents,
 } from "../../../../packages/api/src/eve/audit/store";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 const RECORD = {
@@ -44,10 +49,18 @@ const AUTH = {
 
 describe("Eve audit store", () => {
   it("inserts only the normalized audit record shape", async () => {
-    const insert = vi.fn().mockResolvedValue({ error: null });
+    const insert = vi.fn<(body: unknown) => void>();
+    const from = vi.fn<(table: string) => void>();
 
-    const from = vi.fn().mockReturnValue({ insert });
-    const supabaseAdmin = { from } as unknown as AdminSupabaseClient;
+    const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+      from(postgrestRequestUrl(input).pathname.replace("/rest/v1/", ""));
+
+      if (init?.method === "POST") {
+        insert(await parsePostgrestJsonBody(init, z.json()));
+      }
+
+      return new Response(null, { status: 201 });
+    });
 
     await appendEveAuditEvent({ supabaseAdmin, record: RECORD });
 
@@ -68,8 +81,11 @@ describe("Eve audit store", () => {
   });
 
   it("requires both verified context and tenant before starting any read", async () => {
-    const from = vi.fn();
-    const supabaseAdmin = { from } as unknown as AdminSupabaseClient;
+    const supabaseAdmin = createFakeSupabaseClient(async () => {
+      throw new Error("no request before tenant scope is verified");
+    });
+
+    const from = vi.spyOn(supabaseAdmin, "from");
     // Each directive sits on the line above the invalid call, where the
     // error is (review 4650094408 on #2741).
     await expect(
@@ -84,7 +100,7 @@ describe("Eve audit store", () => {
   });
 
   it("maps recent audit rows for the authorized admin view", async () => {
-    const limit = vi.fn().mockResolvedValue({
+    const result = {
       data: [
         {
           id: RECORD.id,
@@ -114,16 +130,15 @@ describe("Eve audit store", () => {
         },
       ],
       error: null,
+    };
+
+    const requests: URL[] = [];
+
+    const supabaseAdmin = createFakeSupabaseClient(async (input) => {
+      requests.push(postgrestRequestUrl(input));
+
+      return Response.json(result.data);
     });
-
-    const order = vi.fn().mockReturnValue({ limit });
-    const profileEq = vi.fn().mockReturnValue({ order });
-    const tenantEq = vi.fn().mockReturnValue({ eq: profileEq });
-    const select = vi.fn().mockReturnValue({ eq: tenantEq });
-
-    const supabaseAdmin = {
-      from: vi.fn().mockReturnValue({ select }),
-    } as unknown as AdminSupabaseClient;
 
     const events = await loadRecentEveAuditEvents({
       auth: AUTH,
@@ -132,13 +147,13 @@ describe("Eve audit store", () => {
       limit: 20,
     });
 
-    expect(tenantEq).toHaveBeenCalledWith("tenant_id", RECORD.tenantId);
-    expect(profileEq).toHaveBeenCalledWith(
-      "actor_profile_id",
-      RECORD.actorProfileId,
-    );
-    expect(order).toHaveBeenCalledWith("created_at", { ascending: false });
-    expect(limit).toHaveBeenCalledWith(20);
+    expect(requests).toHaveLength(1);
+    const params = requests[0]?.searchParams;
+    expect(requests[0]?.pathname).toBe("/rest/v1/eve_audit_events");
+    expect(params?.get("tenant_id")).toBe(`eq.${RECORD.tenantId}`);
+    expect(params?.get("actor_profile_id")).toBe(`eq.${RECORD.actorProfileId}`);
+    expect(params?.get("order")).toBe("created_at.desc");
+    expect(params?.get("limit")).toBe("20");
     expect(events).toEqual([RECORD]);
   });
 });

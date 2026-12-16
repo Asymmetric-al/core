@@ -74,8 +74,10 @@ type PeopleAnswer = { status: number; operators?: unknown[] | { id: string } };
 
 function stubReadinessFetch(
   governance: typeof CLEARED_GOVERNANCE,
-  people: PeopleAnswer = { status: 200, operators: PLATFORM_OPERATORS },
+  answer?: PeopleAnswer,
 ) {
+  const people = answer ?? { status: 200, operators: PLATFORM_OPERATORS };
+
   const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
     if (url.startsWith(OPERATORS_URL)) {
       const ok = people.status >= 200 && people.status < 300;
@@ -555,8 +557,9 @@ describe("Eve launch evidence import form", () => {
     });
 
     expect(
-      document.getElementById(reason.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
+      document.querySelector(
+        `[id="${reason.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
     ).toContain("Every button below needs a reason");
   });
 
@@ -585,8 +588,9 @@ describe("Eve launch evidence import form", () => {
 
       expect(evidence.getAttribute("aria-invalid")).toBe("true");
       expect(
-        document.getElementById(evidence.getAttribute("aria-describedby") ?? "")
-          ?.textContent,
+        document.querySelector(
+          `[id="${evidence.getAttribute("aria-describedby")}"]`,
+        )?.textContent,
       ).toBe(message);
       expect(document.activeElement).toBe(evidence);
       expect(

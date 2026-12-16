@@ -24,22 +24,14 @@ import {
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const h = vi.hoisted(() => ({
-  capabilities: ["contributions.manage_settings"] as string[] | undefined,
-  fetch:
-    vi.fn<
-      (url: string, init?: RequestInit) => Promise<ReturnType<typeof respond>>
-    >(),
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+
+const h = {
+  capabilities: ["contributions.manage_settings"],
+  fetch: vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(),
   listStatus: 200,
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: "admin", capabilities: h.capabilities }),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: h.fetch,
-}));
+};
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -98,14 +90,6 @@ function defaultFunds() {
   ];
 }
 
-function respond(status: number, body: unknown) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  };
-}
-
 function writes(method: string, path?: string) {
   return h.fetch.mock.calls.filter(
     ([url, init]) =>
@@ -135,11 +119,14 @@ beforeEach(() => {
 
       if (method === "GET" && url === "/api/admin/organization-funds") {
         return h.listStatus === 200
-          ? respond(200, { funds })
-          : respond(h.listStatus, { error: "Forbidden" });
+          ? Response.json({ funds })
+          : Response.json({ error: "Forbidden" }, { status: h.listStatus });
       }
 
-      return respond(method === "POST" ? 201 : 200, { fund: funds[0] });
+      return Response.json(
+        { fund: funds[0] },
+        { status: method === "POST" ? 201 : 200 },
+      );
     });
   vi.stubGlobal(
     "ResizeObserver",
@@ -164,9 +151,26 @@ afterEach(() => {
 });
 
 function show() {
+  const user = { id: "staff", email: "staff@example.test" };
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/session"
+      ? Promise.resolve(Response.json({ user }))
+      : h.fetch(url, init),
+  );
+
+  const initialState = createMCBootstrapState({
+    userId: user.id,
+    tenantId: "11111111-1111-4111-8111-111111111111",
+    email: user.email,
+    role: "admin",
+    capabilities: h.capabilities,
+  });
+
   return render(
     <QueryClientProvider client={client}>
-      <FundsPage />
+      <MCProvider initialState={initialState}>
+        <FundsPage />
+      </MCProvider>
     </QueryClientProvider>,
   );
 }

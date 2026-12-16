@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { CareContactTrend } from "../../../../../../../apps/admin/features/mission-control/care/components/care-contact-trend";
 import type { ActivityLogEntry } from "../../../../../../../apps/admin/features/mission-control/care/types";
@@ -46,10 +46,17 @@ test("describes a populated capped chart without claiming complete totals", () =
     name: "Contacts logged by week",
   });
 
-  const descriptions = figure
-    .getAttribute("aria-describedby")!
+  const describedBy = figure.getAttribute("aria-describedby");
+  assert.isNotNull(describedBy);
+
+  const descriptions = describedBy
     .split(" ")
-    .map((id) => document.getElementById(id)!.textContent)
+    .map((id) => {
+      const description = document.querySelector(`[id="${id}"]`);
+      assert.isNotNull(description);
+
+      return description.textContent;
+    })
     .join(" ");
 
   expect(descriptions).toContain("In the loaded entries: 1 contact.");

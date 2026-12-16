@@ -161,7 +161,14 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   };
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: () => {},
+    });
+  }
 });
 
 afterEach(() => {
@@ -953,14 +960,16 @@ describe("NativeCollectionGrid", () => {
       });
 
       expect(groups).toHaveLength(2);
+      const secondGroup = groups[1];
+      assert.isDefined(secondGroup);
       expect(
-        within(groups[1]!).getByRole<HTMLInputElement>("textbox", {
+        within(secondGroup).getByRole<HTMLInputElement>("textbox", {
           name: "Slug",
         }).value,
       ).toBe("b");
 
       fireEvent.change(
-        within(groups[1]!).getByRole("textbox", { name: "Slug" }),
+        within(secondGroup).getByRole("textbox", { name: "Slug" }),
         { target: { value: "c" } },
       );
       vi.advanceTimersByTime(400);

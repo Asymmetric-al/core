@@ -9,7 +9,9 @@ import {
   withWebStudioEntry,
 } from "../../../../packages/auth/web-studio";
 
-import type { ReactElement } from "react";
+import { isValidElement, Suspense } from "react";
+import type { SuspenseProps } from "react";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 
 const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -177,13 +179,24 @@ describe("on: the chooser page reads no from", () => {
   beforeEach(onName);
 
   async function openChooserPage(params: Record<string, string>) {
-    const page = WebStudioOrganizationPage({
+    const page: unknown = WebStudioOrganizationPage({
       searchParams: Promise.resolve(params),
-    }) as ReactElement<{ children: ReactElement }>;
+    });
 
-    const choices = page.props.children as ReactElement<object> & {
-      type: (props: object) => Promise<ReactElement>;
-    };
+    if (!isValidElement<SuspenseProps>(page) || page.type !== Suspense) {
+      throw new TypeError("Expected an organization chooser boundary");
+    }
+
+    const choices = page.props.children;
+
+    if (
+      !isValidElement<Parameters<typeof WebStudioOrganizationPage>[0]>(
+        choices,
+      ) ||
+      !isCallable(choices.type)
+    ) {
+      throw new TypeError("Expected the organization choices");
+    }
 
     return await choices.type(choices.props);
   }

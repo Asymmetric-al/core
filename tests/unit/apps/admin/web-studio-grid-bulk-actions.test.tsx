@@ -60,8 +60,20 @@ afterEach(() => {
 });
 
 describe("GridBulkActions bulk delete outcome handling (WP6 part 2a)", () => {
-  const bulk = {
-    collection: { slug: "pages" } as never,
+  const bulk: React.ComponentProps<typeof GridBulkActions>["bulk"] = {
+    collection: {
+      slug: "pages",
+      _sanitized: true,
+      admin: { useAsTitle: "title" },
+      fields: [],
+      labels: { singular: "Page", plural: "Pages" },
+      timestamps: true,
+      authorship: { createdBy: false, updatedBy: false },
+      upload: {
+        staticDir: undefined,
+        uploadInstructions: { useInAdmin: false },
+      },
+    },
     hasDeletePermission: true,
   };
 

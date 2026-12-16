@@ -25,12 +25,15 @@ function issueCodes(input: RendererQualificationCharterInput): string[] {
 
 function replaceProofClaims(
   input: RendererQualificationCharterInput,
-  changes: Partial<Omit<SyntheticCorpusProof, "proof_digest">>,
+  changes: {
+    [Key in keyof Omit<SyntheticCorpusProof, "proof_digest">]?: string;
+  },
 ): RendererQualificationCharterInput {
   const claims: Omit<SyntheticCorpusProof, "proof_digest"> = {
     ...input.synthetic_corpus_proof,
-    ...changes,
   };
+
+  Object.assign(claims, changes);
 
   return {
     ...input,
@@ -86,20 +89,13 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
   });
 
   it("reports an absent or undeclared proof field as typed validation", () => {
-    const missing = structuredClone(
-      buildFixtureContestInput(),
-    ) as unknown as Record<string, unknown>;
-
-    delete missing.synthetic_corpus_proof;
+    const missing = structuredClone(buildFixtureContestInput());
+    Reflect.deleteProperty(missing, "synthetic_corpus_proof");
 
     expect(() =>
-      validateRendererQualificationCharterInput(
-        missing as unknown as RendererQualificationCharterInput,
-      ),
+      validateRendererQualificationCharterInput(missing),
     ).not.toThrow();
-    expect(
-      issueCodes(missing as unknown as RendererQualificationCharterInput),
-    ).toContain("corpus_synthetic_proof_invalid");
+    expect(issueCodes(missing)).toContain("corpus_synthetic_proof_invalid");
 
     const input = buildFixtureContestInput();
 
@@ -131,10 +127,7 @@ describe("renderer qualification synthetic-corpus proof contract", () => {
     (_label, changes) => {
       const input = buildFixtureContestInput();
 
-      const changed = replaceProofClaims(
-        input,
-        changes as Partial<Omit<SyntheticCorpusProof, "proof_digest">>,
-      );
+      const changed = replaceProofClaims(input, changes);
 
       expect(issueCodes(changed)).toContain("corpus_synthetic_proof_invalid");
     },

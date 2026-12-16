@@ -54,7 +54,9 @@ describe("Resend credential field", () => {
     );
     const errorId = credential.getAttribute("aria-describedby");
     expect(errorId).toBeTruthy();
-    expect(document.getElementById(errorId!)?.textContent).toMatch(/API key/i);
+    expect(document.querySelector(`[id="${errorId}"]`)?.textContent).toMatch(
+      /API key/i,
+    );
   });
 });
 
@@ -122,15 +124,17 @@ describe("Resend connected surface", () => {
       expect(
         screen.getByText(/Replies to mission.example are enabled/),
       ).toBeTruthy();
-      const time = container.querySelector("time");
-
-      if (visible) {
-        expect(time?.getAttribute("datetime")).toBe(provedAt);
-        expect(time?.textContent).toMatch(/2026/);
-      } else {
-        expect(time).toBeNull();
-        expect(screen.queryByText(/Domain verified/)).toBeNull();
-      }
+      const times = container.querySelectorAll("time");
+      expect(times).toHaveLength(visible ? 1 : 0);
+      expect(times[0]?.getAttribute("datetime")).toBe(
+        visible ? provedAt : undefined,
+      );
+      expect(times[0]?.textContent).toBe(
+        visible ? "2026-04-03 02:01 UTC" : undefined,
+      );
+      expect(screen.queryAllByText(/Domain verified/)).toHaveLength(
+        visible ? 1 : 0,
+      );
     },
   );
 
@@ -188,7 +192,7 @@ describe("Resend connected surface", () => {
 
     expect(send).toHaveProperty("disabled", true);
     expect(
-      document.getElementById(send.getAttribute("aria-describedby")!)
+      document.querySelector(`[id="${send.getAttribute("aria-describedby")}"]`)
         ?.textContent,
     ).toMatch(/Reconnect Resend/);
     fireEvent.click(send);
@@ -284,8 +288,9 @@ describe("Resend connected surface", () => {
       );
       const send = screen.getByRole("button", { name: "Send test email" });
       expect(
-        document.getElementById(send.getAttribute("aria-describedby")!)
-          ?.textContent,
+        document.querySelector(
+          `[id="${send.getAttribute("aria-describedby")}"]`,
+        )?.textContent,
       ).toBe(reason);
     },
   );
@@ -433,8 +438,12 @@ describe("Resend delivery summary layout", () => {
 
     // The card's own gap separates header and tiles; no extra header padding.
     const header = summary
-      .closest('[data-slot="card"]')!
-      .querySelector('[data-slot="card-header"]')!;
+      .closest('[data-slot="card"]')
+      ?.querySelector('[data-slot="card-header"]');
+
+    if (!header) {
+      throw new Error("Missing delivery card header");
+    }
 
     expect(header.className.split(" ")).not.toContain("pb-4");
   });

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { z } from "zod";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
@@ -20,6 +21,11 @@ const toastMocks = vi.hoisted(() => ({
 vi.mock("sonner", () => ({
   toast: toastMocks,
 }));
+
+const postedAction = z.looseObject({
+  expectedStagedGiftUpdatedAt: z.string(),
+  expectedRevision: z.string().optional(),
+});
 
 const DONATION_ID = "00000000-0000-4000-8000-000000000901";
 const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000902";
@@ -170,14 +176,16 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
 
   it("sends expectedStagedGiftUpdatedAt on overlay Approve and refetches detail when another person changed the gift", async () => {
     let detailReads = 0;
-    const actionBodies: Record<string, unknown>[] = [];
+    const actionBodies: z.infer<typeof postedAction>[] = [];
 
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes("/actions")) {
           actionBodies.push(
-            JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+            postedAction.parse(
+              JSON.parse(z.string().parse(init?.body ?? "{}")),
+            ),
           );
 
           return {
@@ -247,14 +255,16 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
 
   it("sends expectedStagedGiftUpdatedAt from ContributionOperationShell on approve_staged_gift", async () => {
     const detail = makeDetailPayload();
-    const actionBodies: Record<string, unknown>[] = [];
+    const actionBodies: z.infer<typeof postedAction>[] = [];
 
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes("/actions")) {
           actionBodies.push(
-            JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
+            postedAction.parse(
+              JSON.parse(z.string().parse(init?.body ?? "{}")),
+            ),
           );
 
           return {

@@ -1,3 +1,4 @@
+import type { AuthenticatedContext } from "@asym/auth/context";
 import type { Json } from "@asym/database/types";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -34,18 +35,21 @@ function fakeClient(input: {
   objects?: Record<string, Uint8Array>;
 }) {
   const strict = strictTableClient(input.tables);
-  const reads: { table: string; filters: Record<string, unknown> }[] = [];
+
+  const reads: { table: string; filters: Record<string, Json | undefined> }[] =
+    [];
+
   const downloads: string[] = [];
 
   return {
     reads,
     downloads,
     from(table: string) {
-      const filters: Record<string, unknown> = {};
+      const filters: Record<string, Json | undefined> = {};
       reads.push({ table, filters });
       const query = strict.from(table);
       const eq = query.eq.bind(query);
-      query.eq = (column: string, value: unknown) => {
+      query.eq = (column: string, value: Json | undefined) => {
         filters[column] = value;
 
         return eq(column, value);
@@ -189,11 +193,12 @@ function withVersionTwo(tables: ReturnType<typeof baseTables>) {
   return tables;
 }
 
-function staffAuth(tenantId = TENANT_A) {
+function staffAuth(tenantId = TENANT_A): AuthenticatedContext {
   return {
     tenantId,
     profileId: "profile_1",
     userId: "user_1",
+    email: null,
     role: "admin",
     isAuthenticated: true,
     memberships: membershipsForRole("admin", tenantId),
@@ -238,7 +243,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     const { resolveContributionCapabilities } =
       await import("../../../../../packages/api/src/admin/contribution-operations/permissions");
 
-    expect(resolveContributionCapabilities(staffAuth() as never)).toContain(
+    expect(resolveContributionCapabilities(staffAuth())).toContain(
       "contributions.manage_receipts",
     );
   });

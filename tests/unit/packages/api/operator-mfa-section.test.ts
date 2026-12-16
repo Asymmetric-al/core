@@ -1,3 +1,4 @@
+import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
 import {
   afterEach,
   assert,
@@ -37,7 +38,7 @@ const h = vi.hoisted(() => ({
   seq: 0,
   lease: null as string | null,
   leases: 0,
-  transport: vi.fn(),
+  transport: vi.fn<(transport: { fetch?: typeof fetch }) => void>(),
 }));
 
 async function pass(method: string, factorId?: string) {
@@ -58,7 +59,10 @@ async function pass(method: string, factorId?: string) {
 }
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (_scope: unknown, transport: unknown) => {
+  createClient: async (
+    _scope: unknown,
+    transport: { fetch?: typeof fetch },
+  ) => {
     h.transport(transport);
     const session = { level: h.levels.shift() ?? "aal1" };
 
@@ -170,17 +174,13 @@ vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
 }));
 
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: async (key: object) => ({ ...key, window: "w-1" }),
+  takeSignInAttempt: async (key: SignInLimitKey) => ({ ...key, window: "w-1" }),
   settleSignInAttempt: async () => undefined,
 }));
 
 vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
   operatorCodesLeft: async () => true,
   recordRefusedCode: async () => undefined,
-}));
-
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
 }));
 
 function call(path: string, body?: unknown) {
@@ -221,9 +221,10 @@ function hold(method: string, factorId?: string) {
 }
 
 const ids = (status: string) =>
-  [...h.factors].filter(([, s]) => s === status).map(([id]) => id);
+  [...h.factors].flatMap(([id, s]) => (s === status ? [id] : []));
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
   vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.factors = new Map();
   h.levels = [];
@@ -308,29 +309,31 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     await readState(call("/api/operator/mfa"));
 
-    const transport = h.transport.mock.calls.at(-1)?.[0] as {
-      fetch?: typeof fetch;
-    };
-
-    expect(transport?.fetch).toBeTypeOf("function");
+    const send = h.transport.mock.calls.at(-1)?.[0].fetch;
+    expect(send).toBeTypeOf("function");
+    assert.isDefined(send);
     vi.stubGlobal(
       "fetch",
       (_input: unknown, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason ?? new Error("aborted")),
+            reject(
+              init.signal?.reason instanceof Error
+                ? init.signal.reason
+                : new Error("aborted", { cause: init.signal?.reason }),
+            ),
           );
         }),
     );
     let settled = false;
 
-    const pending = transport.fetch!(
-      "https://example.supabase.co/auth/v1/factors/f-1",
-      { method: "DELETE" },
-    ).then(
-      () => (settled = true),
-      () => (settled = true),
-    );
+    const pending = send("https://example.supabase.co/auth/v1/factors/f-1", {
+      method: "DELETE",
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        settled = true;
+      });
 
     await vi.advanceTimersByTimeAsync(LEASE_MS / 2);
     await pending;

@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
 import {
   EveNotificationDeferralUnrecorded,
@@ -18,7 +24,7 @@ import {
 } from "./eve-notification-test-fixture";
 
 import type { EveNotificationRecord } from "@asym/api/eve/notifications";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+
 import type { Json } from "@asym/database/types";
 
 type RpcAnswer = {
@@ -46,17 +52,6 @@ describe("Eve operator notification delivery: the time left and the budget windo
     };
 
     let faultsLeft = lookupFaults;
-
-    const failingLookup = {
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({
-            data: null,
-            error: { message: "connection reset" },
-          }),
-        }),
-      }),
-    };
 
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
@@ -126,26 +121,61 @@ describe("Eve operator notification delivery: the time left and the budget windo
           tenantId,
         }),
         record: deliveryWindow ? { ...record, deliveryWindow } : record,
-        supabaseAdmin: {
-          from: vi.fn((table: string) => {
-            if (table === "eve_audit_events") {
-              return { insert: insertAudit };
+        supabaseAdmin: createFakeSupabaseClient(async (input, init) => {
+          const { pathname, searchParams } = postgrestRequestUrl(input);
+
+          if (pathname.startsWith("/rest/v1/rpc/")) {
+            const result = await rpc(
+              pathname.slice("/rest/v1/rpc/".length),
+              await parsePostgrestJsonBody(
+                init,
+                z.record(z.string(), z.json()),
+              ),
+            );
+
+            return result.error
+              ? Response.json(result.error, { status: 400 })
+              : Response.json(result.data);
+          }
+
+          if (
+            pathname === "/rest/v1/eve_audit_events" &&
+            init?.method === "POST"
+          ) {
+            await insertAudit(await parsePostgrestJsonBody(init, z.json()));
+
+            return new Response(null, { status: 201 });
+          }
+
+          if (pathname !== "/rest/v1/eve_notification_records") {
+            throw new Error(`Unexpected table: ${pathname}`);
+          }
+
+          if (faultsLeft > 0) {
+            faultsLeft -= 1;
+
+            return Response.json(
+              { message: "connection reset" },
+              { status: 400 },
+            );
+          }
+
+          const query = storedRecord(recordId, tenantId).select(
+            searchParams.get("select") ?? "",
+          );
+
+          for (const [key, value] of searchParams) {
+            if (key !== "select") {
+              if (!value.startsWith("eq.")) {
+                throw new Error("Unexpected record filter");
+              }
+
+              query.eq(key, value.slice(3));
             }
+          }
 
-            if (table === "eve_notification_records" && faultsLeft > 0) {
-              faultsLeft -= 1;
-
-              return failingLookup;
-            }
-
-            if (table === "eve_notification_records") {
-              return storedRecord(recordId, tenantId);
-            }
-
-            throw new Error(`Unexpected table: ${table}`);
-          }),
-          rpc,
-        } as unknown as AdminSupabaseClient,
+          return Response.json((await query).data);
+        }),
         dependencies: { fetchDiscord },
       });
     };

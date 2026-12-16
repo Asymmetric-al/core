@@ -6,7 +6,15 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
 import {
@@ -587,7 +595,15 @@ describe("the operator domains panel reads its routes' answers through their sch
 
   type Reply = { status?: number; body: unknown } | "offline";
 
-  function domainView(overrides: Record<string, unknown> = {}) {
+  function domainView(
+    overrides: {
+      host?: string;
+      generation?: number;
+      state?: string;
+      attached_at?: string;
+      pointing?: typeof ATTACHED.pointing;
+    } = {},
+  ) {
     return {
       host: HOST,
       generation: 51,
@@ -628,7 +644,7 @@ describe("the operator domains panel reads its routes' answers through their sch
     };
   }
 
-  function domainsRead(domains: unknown[], attempts: unknown[] = []): Reply {
+  function domainsRead(domains: unknown[], attempts: unknown[] = []) {
     return {
       body: {
         onboarding_enabled: true,
@@ -658,7 +674,7 @@ describe("the operator domains panel reads its routes' answers through their sch
           ? reads[Math.min(read++, reads.length - 1)]
           : writes[url];
 
-      if (!reply || reply === "offline") {
+      if (reply === undefined || reply === "offline") {
         throw new TypeError("Failed to fetch");
       }
 
@@ -705,7 +721,7 @@ describe("the operator domains panel reads its routes' answers through their sch
     forgetUnconfirmedWrites();
   });
 
-  it.each<[string, Record<string, unknown>]>([
+  it.each<[string, { host: string }]>([
     ["a domain of the wrong shape", { host: "stray.hope-missions.org" }],
     [
       "a domain state the panel does not know",
@@ -717,7 +733,7 @@ describe("the operator domains panel reads its routes' answers through their sch
       serve([
         {
           body: {
-            ...(domainsRead([]) as { body: Record<string, unknown> }).body,
+            ...domainsRead([]).body,
             domains: [stray],
           },
         },
@@ -945,9 +961,7 @@ describe("the operator domains panel reads its routes' answers through their sch
   });
 
   it("a read that says stored rows were left out does not release a held act, and says it is still not confirmed", async () => {
-    const omitted = domainsRead([domainView()]) as {
-      body: Record<string, unknown>;
-    };
+    const omitted = domainsRead([domainView()]);
 
     serve(
       [
@@ -983,9 +997,7 @@ describe("the operator domains panel reads its routes' answers through their sch
       }
 
       if (readsSent() === 1) {
-        return jsonResponse(
-          (domainsRead([domainView()]) as { body: unknown }).body,
-        );
+        return jsonResponse(domainsRead([domainView()]).body);
       }
 
       return await new Promise((resolve) => {
@@ -1010,11 +1022,9 @@ describe("the operator domains panel reads its routes' answers through their sch
       true,
     );
 
-    await act(async () =>
-      answers[0]!(
-        (domainsRead([domainView(ATTACHED)]) as { body: unknown }).body,
-      ),
-    );
+    const [answer] = answers;
+    assert.isDefined(answer);
+    await act(async () => answer(domainsRead([domainView(ATTACHED)]).body));
     await waitFor(() =>
       expect(
         view.getByRole("button", { name: /load domains/i }),
@@ -1034,11 +1044,9 @@ describe("the operator domains panel reads its routes' answers through their sch
     fireEvent.change(view.getByLabelText(/organization id/i), {
       target: { value: otherTenant },
     });
-    await act(async () =>
-      answers[0]!(
-        (domainsRead([domainView(ATTACHED)]) as { body: unknown }).body,
-      ),
-    );
+    const [answer] = answers;
+    assert.isDefined(answer);
+    await act(async () => answer(domainsRead([domainView(ATTACHED)]).body));
     fireEvent.change(view.getByLabelText(/organization id/i), {
       target: { value: TENANT_A },
     });

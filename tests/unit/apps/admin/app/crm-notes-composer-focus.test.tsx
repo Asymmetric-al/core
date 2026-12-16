@@ -62,15 +62,19 @@ vi.mock("sonner", () => ({
 let NotesPage: ComponentType;
 
 function deferred() {
-  let resolve: () => void = () => undefined;
-  let reject: (error: Error) => void = () => undefined;
+  let complete: () => void;
+  let fail: (error: Error) => void;
 
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
+  const promise = new Promise<void>((resolve, reject) => {
+    complete = resolve;
+    fail = reject;
   });
 
-  return { promise, resolve, reject };
+  return {
+    promise,
+    resolve: () => complete(),
+    reject: (error: Error) => fail(error),
+  };
 }
 
 function expectFocusKept() {
@@ -84,7 +88,11 @@ function startSave() {
   notes.createNote.mockReturnValue(request.promise);
   const view = render(<NotesPage />);
   const composer = screen.getByRole("complementary", { name: "New note" });
-  const title = within(composer).getByRole("textbox", { name: "Title" });
+
+  const title = within(composer).getByRole<HTMLInputElement>("textbox", {
+    name: "Title",
+  });
+
   fireEvent.change(title, { target: { value: "Gala follow-up" } });
   fireEvent.change(within(composer).getByRole("textbox", { name: "Body" }), {
     target: { value: "Thank the table hosts." },
@@ -143,7 +151,18 @@ describe("CRM notes composer focus", () => {
       unobserve() {}
       disconnect() {}
     };
-    Element.prototype.getAnimations ??= () => [];
+
+    if (
+      Element.prototype.getAnimations === undefined ||
+      Element.prototype.getAnimations === null
+    ) {
+      Object.defineProperty(Element.prototype, "getAnimations", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: () => [],
+      });
+    }
   });
 
   afterEach(() => {
@@ -181,7 +200,7 @@ describe("CRM notes composer focus", () => {
     await act(async () => {
       request.resolve();
     });
-    expect((title as HTMLInputElement).value).toBe("");
+    expect(title.value).toBe("");
     setPending(false);
 
     expect(document.activeElement).toBe(title);
@@ -197,7 +216,7 @@ describe("CRM notes composer focus", () => {
       request.resolve();
     });
 
-    expect((title as HTMLInputElement).value).toBe("");
+    expect(title.value).toBe("");
     expect(document.activeElement).toBe(title);
   });
 

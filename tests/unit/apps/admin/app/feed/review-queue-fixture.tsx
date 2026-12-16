@@ -7,25 +7,14 @@ import Moderation from "../../../../../../apps/admin/app/(app)/feed/content-mode
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { normalizesToNothing } from "../../../../../../packages/api/src/admin/workers/safety-text";
 
-const fixtureIdentity = vi.hoisted(() => ({
-  tenant: { id: "tenant-a" },
-  user: { id: "user-a" },
-  role: "admin",
-  capabilities: [] as string[],
-  hasCapability(capability: string) {
-    return this.capabilities.includes(capability);
-  },
-}));
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
 
-export const identity = fixtureIdentity;
+export const identity = {
+  capabilities: ["updates.review"],
+};
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => fixtureIdentity,
-}));
-
-vi.mock("@asym/lib/hooks/use-locale-format", () => ({
-  useLocaleFormat: () => ({ formatDateTime: () => "Formatted post date" }),
-}));
+const user = { id: "user-a", email: null };
 
 export const WORKER = "6f7a1c2e-0000-4000-8000-000000000001";
 
@@ -202,6 +191,10 @@ export function stubServer(
   };
 
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/auth/session") {
+      return Response.json({ user });
+    }
+
     const method = init?.method ?? "GET";
 
     if (method !== "GET") {
@@ -350,7 +343,16 @@ export function stubServer(
 export function mount() {
   return render(
     <QueryProvider>
-      <Moderation />
+      <MCProvider
+        initialState={createMCBootstrapState({
+          role: "admin",
+          tenantId: "tenant-a",
+          userId: user.id,
+          capabilities: identity.capabilities,
+        })}
+      >
+        <Moderation />
+      </MCProvider>
     </QueryProvider>,
   );
 }

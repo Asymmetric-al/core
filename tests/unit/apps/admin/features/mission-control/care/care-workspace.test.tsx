@@ -53,7 +53,7 @@ function person(overrides: Partial<CarePersonnel>): CarePersonnel {
   };
 }
 
-const PEOPLE = [
+const PEOPLE: [CarePersonnel, CarePersonnel, CarePersonnel] = [
   person({
     id: "p-1",
     name: "Grace Mwangi",
@@ -72,7 +72,7 @@ const PEOPLE = [
   }),
 ];
 
-const ACTIVITY: ActivityLogEntry[] = [
+const ACTIVITY: [ActivityLogEntry] = [
   {
     id: "a-1",
     personnelId: "p-2",
@@ -119,8 +119,8 @@ describe("Member Care personnel grid", () => {
       render(
         <CarePersonnelGrid
           personnel={[
-            { ...PEOPLE[0]!, careGaps: ["Family support"] },
-            PEOPLE[2]!,
+            { ...PEOPLE[0], careGaps: ["Family support"] },
+            PEOPLE[2],
           ]}
         />,
       );
@@ -292,7 +292,7 @@ describe("Member Care overview", () => {
     const overdue = person({ lastCheckIn: dateOnly(60) });
 
     const contact = {
-      ...ACTIVITY[0]!,
+      ...ACTIVITY[0],
       personnelId: overdue.id,
       kind: "activity" as const,
     };

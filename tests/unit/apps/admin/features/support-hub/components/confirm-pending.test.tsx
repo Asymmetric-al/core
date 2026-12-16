@@ -20,13 +20,13 @@ function Harness({ action }: { action: () => Promise<void> }) {
   return (
     <button
       type="button"
-      onClick={() =>
-        void confirm({
+      onClick={() => {
+        confirm({
           title: "Delete this label?",
           confirmLabel: "Delete label",
           action,
-        })
-      }
+        }).catch(globalThis.reportError);
+      }}
     >
       Ask
     </button>
@@ -66,14 +66,14 @@ test("keeps destructive confirmation open and blocks duplicates until its action
 });
 
 test("keeps a failed deletion open for retry and blocks Escape while pending", async () => {
-  let reject!: (error: Error) => void;
+  let rejectAction!: (error: Error) => void;
 
   const action = vi
     .fn()
     .mockImplementationOnce(
       () =>
-        new Promise<void>((_resolve, rejectPromise) => {
-          reject = rejectPromise;
+        new Promise<void>((_resolve, reject) => {
+          rejectAction = reject;
         }),
     )
     .mockResolvedValueOnce(undefined);
@@ -87,7 +87,7 @@ test("keeps a failed deletion open for retry and blocks Escape while pending", a
   fireEvent.click(await screen.findByRole("button", { name: "Delete label" }));
   fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
   expect(screen.getByRole("alertdialog")).toBeTruthy();
-  reject(new Error("network failed"));
+  rejectAction(new Error("network failed"));
   await expect(screen.findByRole("alert")).resolves.toBeTruthy();
   expect(
     screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled"),

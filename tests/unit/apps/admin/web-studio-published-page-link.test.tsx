@@ -69,6 +69,9 @@ vi.mock(
       BeforeDocumentControls?: ReactNode;
     }) => <div>{BeforeDocumentControls}</div>,
     useAuth: () => ({ user: null }),
+    Link: ({ children, ...props }: ComponentProps<"a">) => (
+      <a {...props}>{children}</a>
+    ),
     useConfig: () => ({ config: { routes: { api: fixture.api } } }),
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
@@ -90,12 +93,6 @@ vi.mock(
     }),
   }),
 );
-
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ children, ...props }: ComponentProps<"a">) => (
-    <a {...props}>{children}</a>
-  ),
-}));
 
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",

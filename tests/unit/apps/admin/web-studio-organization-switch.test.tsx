@@ -26,6 +26,11 @@ vi.mock(
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
     useAuth: () => ({ user: { email: "editor@example.org" } }),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
     useConfig: () => ({
       config: {
         admin: { routes: { account: "/account", logout: "/logout" } },
@@ -34,14 +39,6 @@ vi.mock(
     }),
   }),
 );
-
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
 
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),

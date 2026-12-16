@@ -98,6 +98,10 @@ const asksInbound = (calls: Call[]) =>
       value === EMAIL_INBOUND_PROCESS_EVENT,
   );
 
+const recoveryFailure: unknown = expect.stringMatching(
+  /^workflow_recovery_run_failed\b/,
+);
+
 function createScanClientMock(options: ScanClientOptions) {
   const ledgerReads: Call[][] = [];
   const otherReads: Record<string, Call[]> = {};
@@ -113,7 +117,9 @@ function createScanClientMock(options: ScanClientOptions) {
 
       const all = [...options.rows, ...(options.inboundRows ?? [])];
 
-      if (id) {
+      const hasId = Boolean(id);
+
+      if (hasId) {
         return all.filter((row) => row.id === id);
       }
 
@@ -677,13 +683,16 @@ describe("dispatch recovery scan (#289)", () => {
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
       ).rejects.toMatchObject({
-        message: expect.stringMatching(/^workflow_recovery_run_failed\b/),
+        message: recoveryFailure,
         summary: { scanned: 2, dispatched: 1, failed: 1 },
       });
+
+      const expectedEnvelope: unknown = expect.objectContaining({
+        dispatchRequestId: second.id,
+      });
+
       expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          envelope: expect.objectContaining({ dispatchRequestId: second.id }),
-        }),
+        expect.objectContaining({ envelope: expectedEnvelope }),
       );
       expect(mock.from).toHaveBeenCalledWith("email_inbound_messages");
       expect(log).toHaveBeenCalledWith("[workflows] recovery_request_failed", {
@@ -737,7 +746,7 @@ describe("dispatch recovery scan (#289)", () => {
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
       ).rejects.toMatchObject({
-        message: expect.stringMatching(/^workflow_recovery_run_failed\b/),
+        message: recoveryFailure,
         summary: { dispatched: 1 },
       });
       expect(dispatcher).toHaveBeenCalledOnce();
@@ -775,7 +784,7 @@ describe("dispatch recovery scan (#289)", () => {
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
       ).rejects.toMatchObject({
-        message: expect.stringMatching(/^workflow_recovery_run_failed\b/),
+        message: recoveryFailure,
         summary: { scanned: 2, dispatched: 1, failed: 1 },
         failures: [
           {
@@ -813,7 +822,7 @@ describe("dispatch recovery scan (#289)", () => {
       await expect(
         runDispatchRecoveryScan({ client: mock.client, dispatcher }),
       ).rejects.toMatchObject({
-        message: expect.stringMatching(/^workflow_recovery_run_failed\b/),
+        message: recoveryFailure,
         summary: { dispatched: 1 },
       });
       expect(dispatcher).toHaveBeenCalledOnce();
@@ -896,10 +905,13 @@ describe("dispatch recovery scan (#289)", () => {
         { client: mock.client, dispatcher },
         { limit: 1 },
       );
+
+      const expectedEnvelope: unknown = expect.objectContaining({
+        dispatchRequestId: earlier.id,
+      });
+
       expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({
-          envelope: expect.objectContaining({ dispatchRequestId: earlier.id }),
-        }),
+        expect.objectContaining({ envelope: expectedEnvelope }),
       );
     },
   );
@@ -1010,10 +1022,13 @@ describe("dispatch recovery scan (#289)", () => {
     );
 
     expect(summary).toMatchObject({ dispatched: 1, deadLettered: 0 });
+
+    const expectedEnvelope: unknown = expect.objectContaining({
+      dispatchRequestId: inbound.id,
+    });
+
     expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        envelope: expect.objectContaining({ dispatchRequestId: inbound.id }),
-      }),
+      expect.objectContaining({ envelope: expectedEnvelope }),
     );
 
     const [others, inboundRead] = [

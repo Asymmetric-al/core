@@ -6,8 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MCShell } from "../../../../apps/admin/app/mc-shell";
 import { WEB_STUDIO_AGENT_PERMISSIONS } from "../../../../apps/admin/src/cms-ui/web-studio/agent-permissions";
 
-import type { PropsWithChildren } from "react";
-
 const shell = vi.hoisted(() => ({
   pathname: "/feed",
   bridgeProps: [] as unknown[],
@@ -21,23 +19,19 @@ vi.mock("@asym/ui/components/primitives/agent-bridge", () => ({
   },
 }));
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  MCProvider: ({ children }: PropsWithChildren) => children,
-  useMC: () => ({
-    user: null,
-    role: "admin",
-    tenant: { id: "t1", name: "Give Hope", slug: "give-hope" },
-    capabilities: [],
-    signOut: vi.fn(),
-  }),
-}));
-
 vi.mock("next/navigation", () => ({
   usePathname: () => shell.pathname,
   useRouter: () => ({ push: vi.fn() }),
 }));
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url !== "/api/auth/session") {
+      throw new Error(`Unexpected request ${url}`);
+    }
+
+    return Response.json({ user: null });
+  });
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
     matches: false,
@@ -60,7 +54,14 @@ afterEach(() => {
 describe("Mission Control agent bridge", () => {
   it("mounts one bridge that lets an agent reorder only the macro actions list", () => {
     const view = render(
-      <MCShell>
+      <MCShell
+        initialState={{
+          user: null,
+          role: "admin",
+          tenant: { id: "t1", name: "Give Hope", slug: "give-hope" },
+          capabilities: [],
+        }}
+      >
         <h1>Content</h1>
       </MCShell>,
     );
@@ -86,7 +87,14 @@ describe("Mission Control agent bridge", () => {
     shell.pathname = "/web-studio/collections/pages";
 
     const view = render(
-      <MCShell>
+      <MCShell
+        initialState={{
+          user: null,
+          role: "admin",
+          tenant: { id: "t1", name: "Give Hope", slug: "give-hope" },
+          capabilities: [],
+        }}
+      >
         <h1>Content</h1>
       </MCShell>,
     );

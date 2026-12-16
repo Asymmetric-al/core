@@ -8,9 +8,18 @@ import { MediaNativeListView } from "../../../../apps/admin/src/cms-ui/web-studi
 
 import type { ReactNode } from "react";
 
-const state = vi.hoisted(() => ({
-  permissions: {} as unknown,
-  docPermissions: {} as unknown,
+type UpdatePermission =
+  | boolean
+  | { permission: boolean; where: { tenant: { equals: string } } };
+
+type Access = {
+  permissions: { collections?: { media: { update: UpdatePermission } } };
+  docPermissions: { update?: boolean };
+};
+
+const state = vi.hoisted((): Access => ({
+  permissions: {},
+  docPermissions: {},
 }));
 
 vi.mock(
@@ -47,7 +56,8 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/web-studio/collections/media",
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 
@@ -65,15 +75,32 @@ describe("the media library offers its controls only to people who may edit (WP6
       "a tenant-scoped update, as Payload keeps it",
       { permission: true, where: { tenant: { equals: "t" } } },
     ],
-  ])("shows Upload image to an editor holding %s", (_label, update) => {
-    state.permissions = { collections: { media: { update } } };
-    render(<MediaNativeListView {...({} as never)} />);
-    expect(screen.getByRole("button", { name: "Upload image" })).toBeTruthy();
-  });
+  ] satisfies [string, UpdatePermission][])(
+    "shows Upload image to an editor holding %s",
+    (_label, update) => {
+      state.permissions = { collections: { media: { update } } };
+      render(
+        <MediaNativeListView
+          columnState={[]}
+          hasCreatePermission={false}
+          newDocumentURL="/web-studio/collections/media/create"
+          viewType="list"
+        />,
+      );
+      expect(screen.getByRole("button", { name: "Upload image" })).toBeTruthy();
+    },
+  );
 
   it("shows no Upload image to a reader", () => {
     state.permissions = { collections: { media: { update: false } } };
-    render(<MediaNativeListView {...({} as never)} />);
+    render(
+      <MediaNativeListView
+        columnState={[]}
+        hasCreatePermission={false}
+        newDocumentURL="/web-studio/collections/media/create"
+        viewType="list"
+      />,
+    );
     expect(screen.queryAllByRole("button", { name: "Upload image" })).toEqual(
       [],
     );
@@ -81,11 +108,25 @@ describe("the media library offers its controls only to people who may edit (WP6
 
   it("shows Delete image to an editor of the record and not to a reader", () => {
     state.docPermissions = { update: true };
-    const { unmount } = render(<MediaNativeEditView {...({} as never)} />);
+
+    const { unmount } = render(
+      <MediaNativeEditView
+        documentSubViewType="default"
+        formState={{}}
+        viewType="document"
+      />,
+    );
+
     expect(screen.getByRole("button", { name: "Delete image" })).toBeTruthy();
     unmount();
     state.docPermissions = { update: false };
-    render(<MediaNativeEditView {...({} as never)} />);
+    render(
+      <MediaNativeEditView
+        documentSubViewType="default"
+        formState={{}}
+        viewType="document"
+      />,
+    );
     expect(screen.queryAllByRole("button", { name: "Delete image" })).toEqual(
       [],
     );

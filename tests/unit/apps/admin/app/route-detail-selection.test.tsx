@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import {
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -19,7 +20,7 @@ import {
 } from "vitest";
 
 import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
-import type { ComponentType, ReactNode } from "react";
+import type { ComponentType } from "react";
 
 let ContributionsPage: ComponentType;
 let MissionControlCRM: ComponentType;
@@ -28,12 +29,12 @@ const route = vi.hoisted(() => ({
   pathname: "/contributions",
   search: "",
   listeners: new Set<() => void>(),
-  push: vi.fn(),
+  push: vi.fn<(url: string) => void>(),
   replace: vi.fn(),
 }));
 
 const queries = vi.hoisted(() => ({
-  grid: vi.fn(),
+  grid: vi.fn<() => SelectionGrid>(),
   detail: vi.fn(),
 }));
 
@@ -98,14 +99,6 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/ui/components/primitives/page-shell", () => ({
-  PageShell: ({ children }: { children: ReactNode }) => children,
-}));
-
-vi.mock("@asym/ui/components/boneyard-skeleton", () => ({
-  BoneyardSkeleton: ({ children }: { children: ReactNode }) => children,
-}));
-
 vi.mock("../../../../../apps/admin/app/(app)/contributions/main-body", () => ({
   ContributionsMainBody: ({
     onOpenContributionById,
@@ -119,28 +112,6 @@ vi.mock("../../../../../apps/admin/app/(app)/contributions/main-body", () => ({
       <button type="button" onClick={() => onOpenContributionById(GIFT_B)}>
         Open gift B
       </button>
-    </>
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/data-table", () => ({
-  DataTableResponsive: ({
-    data,
-    onRowClick,
-  }: {
-    data: CrmGridRow[];
-    onRowClick: (row: { original: CrmGridRow }) => void;
-  }) => (
-    <>
-      {data.map((row) => (
-        <button
-          key={row.id}
-          type="button"
-          onClick={() => onRowClick({ original: row })}
-        >
-          Open {row.displayName}
-        </button>
-      ))}
     </>
   ),
 }));
@@ -168,16 +139,6 @@ vi.mock("@asym/ui/components/data-grid-panel", async (importOriginal) => ({
   ),
 }));
 
-vi.mock(
-  "../../../../../apps/admin/app/(app)/crm/columns",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../apps/admin/app/(app)/crm/columns")
-    >()),
-    getCrmColumns: () => [],
-  }),
-);
-
 vi.mock("../../../../../apps/admin/app/(app)/crm/detail-drawer", () => ({
   // A closing drawer (open=false, sliding out) is no longer the selection;
   // the records workspace suite covers its slide-out lifecycle.
@@ -187,7 +148,7 @@ vi.mock("../../../../../apps/admin/app/(app)/crm/detail-drawer", () => ({
     onClose,
     onOpenGift,
   }: {
-    contact: CrmGridRow;
+    contact: SelectionContact;
     open?: boolean;
     onClose: () => void;
     onOpenGift: (id: string) => void;
@@ -198,9 +159,10 @@ vi.mock("../../../../../apps/admin/app/(app)/crm/detail-drawer", () => ({
           <span>{contact.displayName}</span>
           <span>{contact.email}</span>
           <span>{contact.phone}</span>
-          {contact.lifetimeGiving != null && (
-            <span>Lifetime giving: {contact.lifetimeGiving}</span>
-          )}
+          {contact.lifetimeGiving !== undefined &&
+            contact.lifetimeGiving !== null && (
+              <span>Lifetime giving: {contact.lifetimeGiving}</span>
+            )}
         </div>
         <button type="button" onClick={onClose}>
           Close donor
@@ -246,7 +208,28 @@ const donorRow = {
   id: "donor-a",
   displayName: "Alice Donor",
   tags: [],
-} as CrmGridRow;
+} satisfies Pick<CrmGridRow, "id" | "displayName" | "tags">;
+
+type SelectionContact = Pick<CrmGridRow, "id" | "displayName" | "tags"> &
+  Partial<Pick<CrmGridRow, "email" | "phone" | "lifetimeGiving">>;
+
+type SelectionGrid = {
+  rows: SelectionContact[];
+  columnFilters: never[];
+  sorting: never[];
+  isLoading: boolean;
+};
+
+function latestGrid() {
+  const last = queries.grid.mock.results.at(-1);
+  assert.isDefined(last);
+
+  if (last.type !== "return") {
+    throw new Error("Missing grid result");
+  }
+
+  return last.value;
+}
 
 function makeCrmDetail(
   name = "Alice Detail",
@@ -333,7 +316,15 @@ describe("route-owned detail selection", () => {
     });
     queries.detail.mockReturnValue({ data: undefined, isPending: true });
     // jsdom has no matchMedia; the CRM toolbar reads the phone breakpoint.
-    window.matchMedia ??= ((query: string) => ({
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal("matchMedia", (query: string) => ({
       matches: false,
       media: query,
       onchange: null,
@@ -342,11 +333,12 @@ describe("route-owned detail selection", () => {
       addEventListener: () => {},
       removeEventListener: () => {},
       dispatchEvent: () => false,
-    })) as typeof window.matchMedia;
+    }));
   });
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     route.listeners.clear();
   });
 
@@ -426,8 +418,11 @@ describe("route-owned detail selection", () => {
         view.getByRole("dialog", { name: "Gift details" }).textContent,
       ).toContain(GIFT_B);
 
-      const target = route.push.mock.calls.at(-1)![0] as string;
-      act(() => navigate(target.split("?")[1]!));
+      const target = route.push.mock.lastCall?.[0];
+      assert.isDefined(target);
+      const search = target.split("?")[1];
+      assert.isDefined(search);
+      act(() => navigate(search));
       expect(
         view.getByRole("dialog", { name: "Gift details" }).textContent,
       ).toContain(GIFT_B);
@@ -562,7 +557,7 @@ describe("route-owned detail selection", () => {
       ).toBe("Alice Donor");
 
       queries.grid.mockReturnValue({
-        ...queries.grid.mock.results.at(-1)!.value,
+        ...latestGrid(),
         rows: [],
       });
       queries.detail.mockReturnValue({
@@ -586,11 +581,16 @@ describe("route-owned detail selection", () => {
     route.pathname = "/crm";
     route.search = "donor=donor-a";
 
-    const grid = queries.grid.mock.results.at(-1)?.value ?? {
-      columnFilters: [],
-      sorting: [],
-      isLoading: false,
-    };
+    const result = queries.grid.mock.results.at(-1);
+
+    const grid =
+      result?.type === "return"
+        ? result.value
+        : {
+            columnFilters: [],
+            sorting: [],
+            isLoading: false,
+          };
 
     queries.grid.mockReturnValue({ ...grid, rows: [] });
     const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
@@ -615,7 +615,7 @@ describe("route-owned detail selection", () => {
       route.pathname = "/crm";
       route.search = "donor=donor-a";
       const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
-      const grid = queries.grid.mock.results.at(-1)!.value;
+      const grid = latestGrid();
 
       const refreshedRow = {
         ...donorRow,
@@ -648,7 +648,7 @@ describe("route-owned detail selection", () => {
     route.search = "donor=donor-a";
     const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
     queries.grid.mockReturnValue({
-      ...queries.grid.mock.results.at(-1)!.value,
+      ...latestGrid(),
       rows: [],
     });
     const detail = makeCrmDetail();
@@ -707,7 +707,7 @@ describe("route-owned detail selection", () => {
         isPending: initialCacheTime === 0,
       });
       const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
-      const grid = queries.grid.mock.results.at(-1)!.value;
+      const grid = latestGrid();
       expect(view.getByText("Alice Donor")).toBeTruthy();
 
       const freshDetail = makeCrmDetail(
@@ -753,7 +753,7 @@ describe("route-owned detail selection", () => {
     });
     const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
     queries.grid.mockReturnValue({
-      ...queries.grid.mock.results.at(-1)!.value,
+      ...latestGrid(),
       rows: [],
     });
     view.rerender(<MissionControlCRM />);
@@ -781,7 +781,7 @@ describe("route-owned detail selection", () => {
         isError: cacheState === "error",
       });
       const view = render(<MissionControlCRM />, { wrapper: QueryProvider });
-      const grid = queries.grid.mock.results.at(-1)!.value;
+      const grid = latestGrid();
 
       const refreshedRow = {
         ...donorRow,

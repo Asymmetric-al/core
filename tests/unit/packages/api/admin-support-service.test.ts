@@ -1,4 +1,10 @@
-import type { Database } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSupportTicket,
@@ -26,43 +32,51 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function createQuery<T>(result: T) {
-  const then: PromiseLike<T>["then"] = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
+type SupportResult = {
+  data: unknown;
+  error: { message: string; code?: string; details?: string } | null;
+};
 
-  const query = {
-    eq: vi.fn(),
-    ilike: vi.fn(),
-    in: vi.fn(),
-    insert: vi.fn(),
-    limit: vi.fn(),
-    maybeSingle: vi.fn(() => Promise.resolve(result)),
-    order: vi.fn(),
-    or: vi.fn<(expression: string) => PromiseLike<T>>(),
-    select: vi.fn(),
-    single: vi.fn(() => Promise.resolve(result)),
-    then,
-  };
+function reply({ data, error }: SupportResult) {
+  return error === null
+    ? Response.json(data)
+    : Response.json(error, { status: 400 });
+}
 
-  for (const method of [
-    query.eq,
-    query.ilike,
-    query.in,
-    query.insert,
-    query.limit,
-    query.order,
-    query.or,
-    query.select,
-  ]) {
-    method.mockReturnValue(query);
-  }
+function supportReads(result: SupportResult) {
+  const requests: URL[] = [];
 
-  return query;
+  const client = createFakeSupabaseClient(async (input) => {
+    requests.push(postgrestRequestUrl(input));
+
+    return reply(result);
+  });
+
+  return { client, requests };
+}
+
+function ticketWriter(result: SupportResult) {
+  const rpc = vi.fn<(name: string, args: Record<string, Json>) => void>();
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.record(z.string(), z.json()),
+    );
+
+    rpc(url.pathname.replace("/rest/v1/rpc/", ""), args);
+
+    return reply(result);
+  });
+
+  return { client, rpc };
 }
 
 describe("admin support service tenant isolation", () => {
   it("rejects malformed and foreign saved contacts without inserting a ticket", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const { client, rpc } = ticketWriter({
       data: null,
       error: { code: "22023", message: "invalid_contact" },
     });
@@ -77,14 +91,14 @@ describe("admin support service tenant isolation", () => {
     } as const;
 
     await expect(
-      createSupportTicket({ rpc } as never, TENANT_A, "user-1", {
+      createSupportTicket(client, TENANT_A, "user-1", {
         ...input,
         contactId: "demo-contact",
       }),
     ).rejects.toMatchObject({ status: 422 });
     expect(rpc).not.toHaveBeenCalled();
     await expect(
-      createSupportTicket({ rpc } as never, TENANT_A, "user-1", {
+      createSupportTicket(client, TENANT_A, "user-1", {
         ...input,
         contactId: "11111111-1111-4111-8111-111111111111",
       }),
@@ -99,7 +113,7 @@ describe("admin support service tenant isolation", () => {
   });
 
   it("keeps database wording out of ticket creation errors and logs safe context only", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const { client } = ticketWriter({
       data: null,
       error: {
         code: "23503",
@@ -110,7 +124,7 @@ describe("admin support service tenant isolation", () => {
 
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(
-      createSupportTicket({ rpc } as never, TENANT_A, "user-1", {
+      createSupportTicket(client, TENANT_A, "user-1", {
         contactName: "Name",
         priority: "normal",
         queueId: "donor_care",
@@ -124,12 +138,9 @@ describe("admin support service tenant isolation", () => {
   });
 
   it("does not return a sample macro or knowledge library", async () => {
-    const query = createQuery({ data: [], error: null });
+    const { client } = supportReads({ data: [], error: null });
 
-    const model = await getSupportSummary(
-      { from: () => query } as never,
-      TENANT_A,
-    );
+    const model = await getSupportSummary(client, TENANT_A);
 
     expect(model.macros).toEqual([]);
     expect(model.knowledge).toEqual([]);
@@ -167,30 +178,30 @@ describe("admin support service tenant isolation", () => {
   ])(
     "throws a 503 service error instead of returning empty or null for %s",
     async (_name, error) => {
-      const query = createQuery({
+      const { client } = supportReads({
         data: null,
         error,
       });
 
-      const from = vi.fn(() => query);
-
+      await expect(listSupportTickets(client, TENANT_A)).rejects.toMatchObject({
+        name: "ApiHttpError",
+        status: 503,
+      });
       await expect(
-        listSupportTickets({ from } as never, TENANT_A),
+        getSupportTicket(client, TENANT_A, "SUP-1"),
       ).rejects.toMatchObject({ name: "ApiHttpError", status: 503 });
-      await expect(
-        getSupportTicket({ from } as never, TENANT_A, "SUP-1"),
-      ).rejects.toMatchObject({ name: "ApiHttpError", status: 503 });
-      await expect(
-        listSupportContacts({ from } as never, TENANT_A),
-      ).rejects.toMatchObject({ name: "ApiHttpError", status: 503 });
-      await expect(
-        getSupportSummary({ from } as never, TENANT_A),
-      ).rejects.toMatchObject({ name: "ApiHttpError", status: 503 });
+      await expect(listSupportContacts(client, TENANT_A)).rejects.toMatchObject(
+        { name: "ApiHttpError", status: 503 },
+      );
+      await expect(getSupportSummary(client, TENANT_A)).rejects.toMatchObject({
+        name: "ApiHttpError",
+        status: 503,
+      });
     },
   );
 
   it("preserves 403 authorization failures on support reads", async () => {
-    const query = createQuery({
+    const { client } = supportReads({
       data: null,
       error: {
         code: "42501",
@@ -198,49 +209,47 @@ describe("admin support service tenant isolation", () => {
       },
     });
 
-    const from = vi.fn(() => query);
-
+    await expect(listSupportTickets(client, TENANT_A)).rejects.toMatchObject({
+      name: "ApiHttpError",
+      status: 403,
+    });
     await expect(
-      listSupportTickets({ from } as never, TENANT_A),
+      getSupportTicket(client, TENANT_A, "SUP-1"),
     ).rejects.toMatchObject({ name: "ApiHttpError", status: 403 });
-    await expect(
-      getSupportTicket({ from } as never, TENANT_A, "SUP-1"),
-    ).rejects.toMatchObject({ name: "ApiHttpError", status: 403 });
-    await expect(
-      listSupportContacts({ from } as never, TENANT_A),
-    ).rejects.toMatchObject({ name: "ApiHttpError", status: 403 });
+    await expect(listSupportContacts(client, TENANT_A)).rejects.toMatchObject({
+      name: "ApiHttpError",
+      status: 403,
+    });
   });
 
   it("returns empty arrays and null strictly for successful empty queries", async () => {
-    const listQuery = createQuery({ data: [], error: null });
-    const detailQuery = createQuery({ data: null, error: null });
-
+    const { client } = supportReads({ data: [], error: null });
+    await expect(listSupportTickets(client, TENANT_A)).resolves.toEqual([]);
+    await expect(listSupportContacts(client, TENANT_A)).resolves.toEqual([]);
     await expect(
-      listSupportTickets({ from: () => listQuery } as never, TENANT_A),
-    ).resolves.toEqual([]);
-    await expect(
-      listSupportContacts({ from: () => listQuery } as never, TENANT_A),
-    ).resolves.toEqual([]);
-    await expect(
-      getSupportTicket({ from: () => detailQuery } as never, TENANT_A, "SUP-1"),
+      getSupportTicket(client, TENANT_A, "SUP-1"),
     ).resolves.toBeNull();
   });
 
   it("filters ticket lists by tenant before other filters and matches tags safely", async () => {
-    const query = createQuery({ data: [], error: null });
-    const from = vi.fn(() => query);
+    const { client, requests } = supportReads({ data: [], error: null });
 
-    await listSupportTickets({ from } as never, TENANT_A, {
+    await listSupportTickets(client, TENANT_A, {
       queueId: "donor_care",
       status: "open",
       search: "receipt",
     });
 
-    expect(from).toHaveBeenCalledWith("support_tickets");
-    expect(query.eq).toHaveBeenNthCalledWith(1, "tenant_id", TENANT_A);
-    expect(query.eq).toHaveBeenCalledWith("queue_id", "donor_care");
-    expect(query.eq).toHaveBeenCalledWith("status", "open");
-    const orExpr = query.or.mock.calls[0]?.[0];
+    expect(requests[0]?.pathname).toBe("/rest/v1/support_tickets");
+    const params = requests[0]?.searchParams;
+    expect(
+      [...(params ?? [])].filter(([, value]) => value.startsWith("eq.")),
+    ).toEqual([
+      ["tenant_id", `eq.${TENANT_A}`],
+      ["queue_id", "eq.donor_care"],
+      ["status", "eq.open"],
+    ]);
+    const orExpr = params?.get("or");
     expect(orExpr).toBeTypeOf("string");
     expect(orExpr).toContain("subject.ilike.%receipt%");
     expect(orExpr).toContain("tags.cs.{receipt}");
@@ -290,17 +299,24 @@ describe("admin support service tenant isolation", () => {
       },
     ];
 
-    const filters: ((row: (typeof rows)[number]) => boolean)[] = [];
+    const client = createFakeSupabaseClient(async (input) => {
+      const { searchParams } = postgrestRequestUrl(input);
+      const filters: ((row: (typeof rows)[number]) => boolean)[] = [];
 
-    const builder = {
-      select: () => builder,
-      eq: (column: keyof (typeof rows)[number], value: unknown) => {
-        filters.push((row) => row[column] === value);
+      for (const [column, value] of searchParams) {
+        if (value.startsWith("eq.")) {
+          filters.push((row) =>
+            Object.entries(row).some(
+              ([key, field]) => key === column && field === value.slice(3),
+            ),
+          );
+        }
+      }
 
-        return builder;
-      },
-      or: (expression: string) => {
-        const terms = expression.split(",");
+      const expression = searchParams.get("or");
+
+      if (expression !== null) {
+        const terms = expression.slice(1, -1).split(",");
         filters.push((row) =>
           terms.some((term) => {
             const ilikeMatch = /^([a-z_]+)\.ilike\.%(.*)%$/.exec(term);
@@ -327,35 +343,29 @@ describe("admin support service tenant isolation", () => {
             return false;
           }),
         );
+      }
 
-        return builder;
-      },
-      order: () =>
-        Promise.resolve({
-          data: rows.filter((row) => filters.every((fn) => fn(row))),
-          error: null,
-        }),
-    };
+      return Response.json(
+        rows.filter((row) => filters.every((fn) => fn(row))),
+      );
+    });
 
-    const tickets = await listSupportTickets(
-      { from: () => builder } as never,
-      TENANT_A,
-      { search: "YEAR-END-AUDIT" },
-    );
+    const tickets = await listSupportTickets(client, TENANT_A, {
+      search: "YEAR-END-AUDIT",
+    });
 
     expect(tickets.map((ticket) => ticket.id)).toEqual(["SUP-TAG-1"]);
     expect(tickets[0]?.tags).toEqual(["year-end-audit", "vip"]);
   });
 
   it("sanitizes PostgREST control characters in tag search terms", async () => {
-    const query = createQuery({ data: [], error: null });
-    const from = vi.fn(() => query);
+    const { client, requests } = supportReads({ data: [], error: null });
 
-    await listSupportTickets({ from } as never, TENANT_A, {
+    await listSupportTickets(client, TENANT_A, {
       search: 'vip},subject.eq."pwn',
     });
 
-    const orExpr = query.or.mock.calls[0]?.[0];
+    const orExpr = requests[0]?.searchParams.get("or");
     expect(orExpr).toBeTypeOf("string");
     expect(orExpr).not.toContain('subject.eq."pwn');
     expect(orExpr).not.toContain("tags.cs.{vip}");
@@ -365,29 +375,31 @@ describe("admin support service tenant isolation", () => {
   // membership (a revoked one included, since the ticket keeps them), read
   // through tenant_member_profiles; the profile is then read by id alone.
   it("resolves an assignee name only for a member of the tenant", async () => {
-    const ticketQuery = createQuery({
-      data: {
-        public_id: "SUP-1",
-        assigned_to_profile_id: "profile-1",
-        tags: [],
-      },
-      error: null,
+    const rpc = vi.fn<(name: string, args: unknown) => void>();
+
+    const members = [
+      { profile_id: "profile-1", first_name: "Mina", last_name: "Chen" },
+    ];
+
+    const client = createFakeSupabaseClient(async (input, init) => {
+      const { pathname } = postgrestRequestUrl(input);
+
+      if (pathname.startsWith("/rest/v1/rpc/")) {
+        rpc(
+          pathname.slice("/rest/v1/rpc/".length),
+          await parsePostgrestJsonBody(init, z.json()),
+        );
+
+        return Response.json(members);
+      }
+
+      return Response.json([
+        { public_id: "SUP-1", assigned_to_profile_id: "profile-1", tags: [] },
+      ]);
     });
 
-    const from = vi.fn(() => ticketQuery);
-
-    const rpc = vi.fn().mockResolvedValue({
-      data: [
-        { profile_id: "profile-1", first_name: "Mina", last_name: "Chen" },
-      ],
-      error: null,
-    });
-
-    const ticket = await getSupportTicket(
-      { from, rpc } as never,
-      TENANT_A,
-      "SUP-1",
-    );
+    const from = vi.spyOn(client, "from");
+    const ticket = await getSupportTicket(client, TENANT_A, "SUP-1");
 
     expect(ticket?.assignedToName).toBe("Mina Chen");
     expect(rpc).toHaveBeenCalledWith("support_member_names", {
@@ -396,34 +408,26 @@ describe("admin support service tenant isolation", () => {
     });
     expect(from).not.toHaveBeenCalledWith("profiles");
 
-    rpc.mockResolvedValue({ data: [], error: null });
+    members.length = 0;
 
-    const outsider = await getSupportTicket(
-      { from, rpc } as never,
-      TENANT_A,
-      "SUP-1",
-    );
+    const outsider = await getSupportTicket(client, TENANT_A, "SUP-1");
 
     expect(outsider?.assignedToName).toBeUndefined();
+    expect(from).not.toHaveBeenCalledWith("profiles");
   });
 
   it("returns null when a ticket id belongs to another tenant", async () => {
-    const query = createQuery({ data: null, error: null });
-    const from = vi.fn(() => query);
+    const { client, requests } = supportReads({ data: [], error: null });
 
-    const ticket = await getSupportTicket(
-      { from } as never,
-      TENANT_A,
-      "SUP-1000",
-    );
+    const ticket = await getSupportTicket(client, TENANT_A, "SUP-1000");
 
     expect(ticket).toBeNull();
-    expect(query.eq).toHaveBeenCalledWith("tenant_id", TENANT_A);
-    expect(query.eq).toHaveBeenCalledWith("public_id", "SUP-1000");
+    expect(requests[0]?.searchParams.get("tenant_id")).toBe(`eq.${TENANT_A}`);
+    expect(requests[0]?.searchParams.get("public_id")).toBe("eq.SUP-1000");
   });
 
   it("creates tickets with tenant and creator fields", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const { client, rpc } = ticketWriter({
       data: {
         id: "ticket-db-id",
         public_id: "SUP-2000",
@@ -447,29 +451,24 @@ describe("admin support service tenant isolation", () => {
       error: null,
     });
 
-    const ticket = await createSupportTicket(
-      { rpc } as never,
-      TENANT_A,
-      "user-1",
-      {
-        contactId: "11111111-1111-4111-8111-111111111111",
-        contactEmail: "spoof@example.org",
-        contactName: "Spoofed",
-        priority: "normal",
-        queueId: "donor_care",
-        subject: "Need receipt",
-        summary: "Please resend the receipt.",
-      },
-    );
+    const ticket = await createSupportTicket(client, TENANT_A, "user-1", {
+      contactId: "11111111-1111-4111-8111-111111111111",
+      contactEmail: "spoof@example.org",
+      contactName: "Spoofed",
+      priority: "normal",
+      queueId: "donor_care",
+      subject: "Need receipt",
+      summary: "Please resend the receipt.",
+    });
 
-    expect(rpc).toHaveBeenCalledWith(
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
       "support_create_ticket",
       expect.objectContaining({
         p_contact_id: "11111111-1111-4111-8111-111111111111",
         p_tenant_id: TENANT_A,
-        p_public_id: expect.stringMatching(/^SUP-/),
       }),
     );
+    expect(rpc.mock.calls[0]?.[1].p_public_id).toMatch(/^SUP-/);
     expect(ticket.id).toBe("SUP-2000");
     expect(ticket.contactId).toBe("11111111-1111-4111-8111-111111111111");
     expect(ticket.contactEmailSnapshot).toBe("maria@example.org");
@@ -506,14 +505,7 @@ describe("admin support service tenant isolation", () => {
       error: null,
     };
 
-    const rpc = vi
-      .fn<
-        (
-          name: "support_create_ticket",
-          args: Database["public"]["Functions"]["support_create_ticket"]["Args"],
-        ) => Promise<typeof result>
-      >()
-      .mockResolvedValue(result);
+    const { client, rpc } = ticketWriter(result);
 
     const input = {
       contactEmail: "maria@example.org",
@@ -524,8 +516,8 @@ describe("admin support service tenant isolation", () => {
       summary: "Please resend the receipt.",
     };
 
-    await createSupportTicket({ rpc } as never, TENANT_A, "user-1", input);
-    await createSupportTicket({ rpc } as never, TENANT_A, "user-1", input);
+    await createSupportTicket(client, TENANT_A, "user-1", input);
+    await createSupportTicket(client, TENANT_A, "user-1", input);
 
     const publicIds = rpc.mock.calls.map(([, args]) => args.p_public_id);
 

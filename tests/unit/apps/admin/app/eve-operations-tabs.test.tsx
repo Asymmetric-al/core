@@ -21,12 +21,14 @@ const PANELS = {
   connections: <div id="eve-notifications">Notifications panel</div>,
 };
 
+const scrollIntoView = vi.fn();
+
 beforeEach(() => {
   window.history.replaceState(null, "", "/settings/eve");
   Object.defineProperty(Element.prototype, "scrollIntoView", {
     configurable: true,
     writable: true,
-    value: vi.fn(),
+    value: scrollIntoView,
   });
 });
 
@@ -108,10 +110,10 @@ describe("Eve operations workspace tabs", () => {
 
     fireEvent.click(screen.getByRole("link", { name: /^Budgets/ }));
     await settleFrames();
-    vi.mocked(Element.prototype.scrollIntoView).mockClear();
+    scrollIntoView.mockClear();
     fireEvent.click(screen.getByRole("link", { name: /^Budgets/ }));
     await settleFrames();
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledOnce();
+    expect(scrollIntoView).toHaveBeenCalledOnce();
   });
 
   it("opens the tab named by the link a page was opened from", async () => {

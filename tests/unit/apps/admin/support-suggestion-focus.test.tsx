@@ -149,7 +149,11 @@ function ControlledLegacyEditor() {
 
 afterEach(async () => {
   cleanup();
-  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  await waitFor(() => {
+    if (screen.queryByRole("listbox") !== null) {
+      throw new Error("The suggestion list must be removed after unmount");
+    }
+  });
   vi.restoreAllMocks();
 
   for (const [name, descriptor] of [
@@ -238,7 +242,11 @@ describe("Support real Tiptap suggestion focus", () => {
       screen.getByRole("listbox").id,
     );
     fireEvent.keyDown(editable, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => {
+      if (screen.queryByRole("listbox") !== null) {
+        throw new Error("The suggestion list must be removed after unmount");
+      }
+    });
     await act(async () => {
       fireEvent.keyDown(editable, { key: "Enter" });
     });
@@ -269,7 +277,11 @@ describe("Support real Tiptap suggestion focus", () => {
       id: "agent-riley",
       label: "Riley",
     });
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => {
+      if (screen.queryByRole("listbox") !== null) {
+        throw new Error("The suggestion list must be removed after unmount");
+      }
+    });
     expect(editable.hasAttribute("aria-controls")).toBe(false);
     expect(editable.hasAttribute("aria-activedescendant")).toBe(false);
   });
@@ -292,7 +304,11 @@ describe("Support real Tiptap suggestion focus", () => {
       previous["aria-controls"],
     );
     fireEvent.keyDown(editable, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => {
+      if (screen.queryByRole("listbox") !== null) {
+        throw new Error("The suggestion list must be removed after unmount");
+      }
+    });
     expect(document.activeElement).toBe(editable);
 
     for (const [name, value] of Object.entries(previous)) {
@@ -304,7 +320,11 @@ describe("Support real Tiptap suggestion focus", () => {
     });
     await openSuggestions(editor, editable);
     view.unmount();
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => {
+      if (screen.queryByRole("listbox") !== null) {
+        throw new Error("The suggestion list must be removed after unmount");
+      }
+    });
 
     for (const [name, value] of Object.entries(previous)) {
       expect(editable.getAttribute(name)).toBe(value);
@@ -326,7 +346,11 @@ describe("Support real Tiptap suggestion focus", () => {
     );
     editable.setAttribute("aria-controls", "another-feature-popup");
     fireEvent.keyDown(editable, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => {
+      if (screen.queryByRole("listbox") !== null) {
+        throw new Error("The suggestion list must be removed after unmount");
+      }
+    });
     expect(editable.getAttribute("aria-controls")).toBe(
       "another-feature-popup",
     );

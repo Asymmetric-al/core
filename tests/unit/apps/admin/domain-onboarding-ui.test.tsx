@@ -202,7 +202,7 @@ describe("N5 PR 1 Sites domain onboarding UI", () => {
     expect(view.queryByRole("link")).toBeNull();
 
     const checkButtons = view.getAllByRole("button", { name: /check again/i });
-    const checkButton = checkButtons[checkButtons.length - 1];
+    const checkButton = checkButtons.at(-1);
     assert.isDefined(checkButton);
     fireEvent.click(checkButton);
 

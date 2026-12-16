@@ -1,59 +1,64 @@
 // @vitest-environment jsdom
 
-import { cleanup, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LabelsReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/LabelsReport";
 
-type FilterProps = Parameters<
-  typeof import("../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters").ReportFilters
->[0];
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
-const filterProps = vi.hoisted(() =>
-  vi.fn<(props: FilterProps) => null>(() => null),
-);
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-reports",
-  () => ({ useSupportReport: () => ({ data: undefined }) }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/report-state",
-  () => ({ useSupportReportRouteState: () => ({ request: () => ({}) }) }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportFilters",
-  () => ({
-    ReportFilters: filterProps,
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu",
-  () => ({ ReportExportMenu: () => null }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart",
-  () => ({ ReportBarChart: () => null }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/reports/ReportTable",
-  () => ({ ReportTable: () => null }),
-);
-
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("Labels report", () => {
   it("offers only the filters the label mix applies: scope, no Group by, no Business hours", () => {
-    render(<LabelsReport />);
-    expect(filterProps.mock.lastCall?.[0]).toMatchObject({
-      hideGroupBy: true,
-      hideBusinessHours: true,
+    const { client, wrapper } = supportQueries();
+
+    for (const key of [
+      keys.teams,
+      keys.agents,
+      keys.inboxes,
+      keys.labels,
+      keys.businessHours,
+    ]) {
+      client.setQueryData(key, []);
+    }
+
+    client.setQueryData(keys.reports("label-mix", null), {
+      conversations: [],
+      messages: [],
     });
-    expect(filterProps.mock.lastCall?.[0]?.hideScope).toBeFalsy();
+    render(
+      <NuqsTestingAdapter>
+        <LabelsReport />
+      </NuqsTestingAdapter>,
+      { wrapper },
+    );
+    expect(screen.getByRole("combobox", { name: "Scope" })).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: /Group by/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /Business hours/ })).toBeNull();
+    expect(screen.queryByText("Group by")).toBeNull();
+    expect(screen.queryByText("Business hours only")).toBeNull();
   });
 });

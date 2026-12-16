@@ -8,8 +8,6 @@ import { WebStudioPageScope } from "../../../../apps/admin/src/cms-ui/web-studio
 import { WEB_STUDIO_SEGMENT } from "../../../../packages/auth/web-studio";
 import { DocumentScopeProvider } from "../../../../packages/database/document-scope";
 
-import type { ReactElement, ReactNode } from "react";
-
 /**
  * A client navigation inside Web Studio renders the page again but not the
  * layout, so the layout's gate alone would let a page rendered for the
@@ -90,7 +88,14 @@ vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
 
     return {
       auth: async () => ({ user: { id: "editor" } }),
-      findByID: async () => ({ id: "7", _status: "draft" }),
+      findByID: async () => ({
+        id: "7",
+        _status: "draft",
+        title: "Draft preview title",
+        layout: [],
+        content: null,
+        summary: null,
+      }),
     };
   },
 }));
@@ -98,26 +103,6 @@ vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
 vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
   createPayloadRequest: async () => ({}),
   executeAuthStrategies: async () => ({ user: { id: "editor" } }),
-}));
-
-vi.mock("../../../../apps/admin/src/cms/preview/authenticated-preview", () => ({
-  isWebStudioPreviewCollection: () => true,
-  buildWebStudioPreviewModel: () => ({
-    id: "7",
-    title: "Draft preview title",
-    content: null,
-    layout: [],
-    summary: null,
-  }),
-  getWebStudioPreviewCollectionLabel: () => "Pages",
-}));
-
-vi.mock("../../../../packages/lib/cms/public-page-renderer", () => ({
-  renderPublicCmsPageContent: () => null,
-}));
-
-vi.mock("../../../../packages/ui/components/public/blocks", () => ({
-  renderPublicBlocks: () => [],
 }));
 
 const { default: CatchAllPage } =
@@ -153,16 +138,18 @@ describe.each([
   ],
 ])("%s", (_label, open, pathname, content) => {
   it("asks the gate on its own render, before any Payload read, and renders under its scope", async () => {
-    const page: unknown = await open();
+    const element: unknown = await open();
 
     expect(state.gate).toEqual([pathname]);
     expect(state.order[0]).toBe("gate");
-    expect(isValidElement(page)).toBe(true);
+    expect(isValidElement(element)).toBe(true);
 
-    const element = page as ReactElement<{
-      scope: unknown;
-      children: ReactNode;
-    }>;
+    if (
+      !isValidElement<Parameters<typeof WebStudioPageScope>[0]>(element) ||
+      element.type !== WebStudioPageScope
+    ) {
+      throw new TypeError("Expected the Web Studio scope component");
+    }
 
     // Web Studio's own client wrapper of DocumentScopeProvider: the segment
     // carries a function, which cannot pass from this server component
@@ -171,9 +158,14 @@ describe.each([
     expect(element.props.scope).toEqual(SCOPE_B);
 
     // Valid on Web Studio's pages only, as its document's scope is.
-    const provider = WebStudioPageScope(
-      element.props as Parameters<typeof WebStudioPageScope>[0],
-    ) as ReactElement<{ scope: unknown; segment?: unknown }>;
+    const provider = WebStudioPageScope(element.props);
+
+    if (
+      !isValidElement<Parameters<typeof DocumentScopeProvider>[0]>(provider) ||
+      provider.type !== DocumentScopeProvider
+    ) {
+      throw new TypeError("Expected the document scope provider");
+    }
 
     expect(provider.type).toBe(DocumentScopeProvider);
     expect(provider.props.scope).toEqual(SCOPE_B);

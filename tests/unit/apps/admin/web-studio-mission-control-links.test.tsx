@@ -68,15 +68,6 @@ vi.mock("next/navigation", async (importOriginal) => ({
   usePathname: () => "/web-studio/collections/pages",
 }));
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  () => ({
-    StudioLayout: ({ children }: { children: React.ReactNode }) => (
-      <main>{children}</main>
-    ),
-  }),
-);
-
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -103,8 +94,6 @@ function withRouter(children: React.ReactNode) {
           replace: fixture.replace,
           refresh: vi.fn<() => void>(),
           back: vi.fn<() => void>(),
-          forward: vi.fn(),
-          prefetch: vi.fn(),
         },
       }}
     >

@@ -10,29 +10,43 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InboxToolbar } from "../../../../../../../apps/admin/features/support-hub/components/toolbar/InboxToolbar";
-import { DEFAULT_SUPPORT_INBOX_ROUTE_STATE } from "../../../../../../../apps/admin/features/support-hub/types/route-state";
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-const hooks = vi.hoisted(() => ({ q: "", setState: vi.fn() }));
+const hooks = vi.hoisted(() => ({
+  q: "",
+  setState: vi.fn(async () => new URLSearchParams()),
+}));
 
 vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/route-state",
-  () => ({
-    useSupportInboxState: () => ({
-      state: { ...DEFAULT_SUPPORT_INBOX_ROUTE_STATE, q: hooks.q },
-      setState: hooks.setState,
-    }),
+  "../../../../../../../apps/admin/node_modules/nuqs/dist/index.js",
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../../../../../apps/admin/node_modules/nuqs/dist/index.js")
+    >()),
+    useQueryStates: () => [
+      {
+        q: hooks.q,
+        view: "all",
+        layout: "board",
+        status: "all",
+        label: [],
+        assignee: "",
+        id: "",
+        section: "inbox",
+      },
+      hooks.setState,
+    ],
   }),
 );
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({ useSupportAgents: () => ({ data: [] }) }),
-);
+function mountToolbar() {
+  const { client, wrapper } = supportQueries();
+  client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.labels, []);
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [] }) }),
-);
+  return render(<InboxToolbar />, { wrapper });
+}
 
 beforeEach(() => {
   hooks.q = "";
@@ -53,7 +67,7 @@ function advance(ms: number) {
 describe("InboxToolbar search", () => {
   it("shows persisted search and debounces the latest typed draft for 200 ms", () => {
     hooks.q = "receipt";
-    render(<InboxToolbar />);
+    mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -74,7 +88,7 @@ describe("InboxToolbar search", () => {
 
   it("clears the visible search immediately and persists it after the debounce", () => {
     hooks.q = "receipt";
-    render(<InboxToolbar />);
+    mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -90,7 +104,7 @@ describe("InboxToolbar search", () => {
 
   it("replaces a pending draft when a saved view or URL changes the persisted search", () => {
     hooks.q = "receipt";
-    const { rerender } = render(<InboxToolbar />);
+    const { rerender } = mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -108,7 +122,7 @@ describe("InboxToolbar search", () => {
   });
 
   it("keeps a cleared search when the earlier debounced query lands late", () => {
-    const { rerender } = render(<InboxToolbar />);
+    const { rerender } = mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -135,7 +149,7 @@ describe("InboxToolbar search", () => {
   });
 
   it("keeps typing ahead of debounced queries that land one by one", () => {
-    const { rerender } = render(<InboxToolbar />);
+    const { rerender } = mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -169,7 +183,7 @@ describe("InboxToolbar search", () => {
 
   it("keeps typing that follows Reset filters before the reset lands", () => {
     hooks.q = "receipt";
-    const { rerender } = render(<InboxToolbar />);
+    const { rerender } = mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -179,7 +193,7 @@ describe("InboxToolbar search", () => {
     expect(hooks.setState).toHaveBeenCalledExactlyOnceWith({
       q: "",
       status: "all",
-      labelSlugs: [],
+      label: [],
       assignee: "",
     });
     fireEvent.change(search, { target: { value: "urgent" } });
@@ -192,7 +206,7 @@ describe("InboxToolbar search", () => {
   });
 
   it("follows back and forward navigation after its own query has landed", () => {
-    const { rerender } = render(<InboxToolbar />);
+    const { rerender } = mountToolbar();
 
     const search = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Search conversations",
@@ -215,7 +229,7 @@ describe("InboxToolbar search", () => {
   });
 
   it("cancels a pending URL update when the toolbar unmounts", () => {
-    const { unmount } = render(<InboxToolbar />);
+    const { unmount } = mountToolbar();
     fireEvent.change(
       screen.getByRole<HTMLInputElement>("textbox", {
         name: "Search conversations",

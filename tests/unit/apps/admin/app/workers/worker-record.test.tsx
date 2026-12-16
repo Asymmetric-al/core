@@ -17,6 +17,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { MCProvider } from "@asym/lib/mission-control/context";
 import { z } from "zod";
 
 import {
@@ -45,25 +46,6 @@ const state = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useParams: () => ({ assignmentId: "00000000-0000-4000-8000-00000000c0c1" }),
   useSearchParams: () => new URLSearchParams(state.search),
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...rest
-  }: {
-    href: string;
-    children: React.ReactNode;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => state.mc,
 }));
 
 function worker(overrides: Partial<Worker> = {}): Worker {
@@ -116,7 +98,11 @@ beforeEach(() => {
   postReply = () => ({ status: 200, body: { worker: current } });
   state.mc = { capabilities: ["safety.restrict_publication"] };
   state.search = "";
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/session"
+      ? Promise.resolve(Response.json({ user: null }))
+      : fetchMock(url, init),
+  );
   fetchMock
     .mockReset()
     .mockImplementation(async (url: string, init?: RequestInit) => {
@@ -157,7 +143,16 @@ afterEach(() => {
 function show() {
   return render(
     <QueryClientProvider client={client}>
-      <WorkerRecord />
+      <MCProvider
+        initialState={{
+          role: "staff",
+          user: null,
+          tenant: null,
+          capabilities: state.mc.capabilities,
+        }}
+      >
+        <WorkerRecord />
+      </MCProvider>
     </QueryClientProvider>,
   );
 }
@@ -1417,7 +1412,6 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(
         within(dialog).getByText("Invitation may have been created"),
       ).toBeTruthy();
-      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
       expect(
         within(dialog).queryByText(/is already waiting to be accepted/i),
       ).toBeNull();
@@ -1438,11 +1432,13 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       fails = false;
       fireEvent.click(retry);
       await expectStillHeld(dialog);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
     });
 
     it("a live invitation for that address that appears after Create, as another worker's invitation sent at the same time would, keeps the hold through Cancel and reopening (red: released as waiting, and Create offered again once Done)", async () => {
       const dialog = await inviteWithUnknownOutcome([pending]);
       await expectStillHeld(dialog);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1470,11 +1466,13 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       ]);
 
       await expectStillHeld(dialog);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
     });
 
     it("a live invitation for that address that was already waiting before Create, as for another worker sharing it, keeps the hold (red: released as this worker's invitation)", async () => {
       const dialog = await inviteWithUnknownOutcome([pending], [pending]);
       await expectStillHeld(dialog);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
     });
 
     it("a read that shows only another address's invitation keeps the hold: Create stays unavailable and the invitation is still said to be unconfirmed (red: released, and Create offered again)", async () => {
@@ -1544,7 +1542,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     await waitFor(() => expect(box.getAttribute("aria-invalid")).toBe("true"));
     const described = (box.getAttribute("aria-describedby") ?? "").split(" ");
     expect(
-      described.map((idref) => document.getElementById(idref)?.textContent),
+      described.map(
+        (idref) => document.querySelector(`[id="${idref}"]`)?.textContent,
+      ),
     ).toContain("Choose what to change.");
   });
 });

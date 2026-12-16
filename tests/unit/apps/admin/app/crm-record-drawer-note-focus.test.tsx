@@ -105,15 +105,9 @@ const contact: CrmRecord = {
 let DetailDrawer: ComponentType<DrawerProps>;
 
 function deferred() {
-  let resolve: () => void = () => undefined;
-  let reject: (error: Error) => void = () => undefined;
+  const { promise, resolve, reject } = Promise.withResolvers<undefined>();
 
-  const promise = new Promise<void>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-
-  return { promise, resolve, reject };
+  return { promise, resolve: () => resolve(undefined), reject };
 }
 
 function expectFocusKept() {
@@ -145,7 +139,10 @@ async function startSave() {
   await waitFor(() =>
     expect(dialog.contains(document.activeElement)).toBe(true),
   );
-  const field = within(dialog).getByLabelText("Add a note");
+
+  const field =
+    within(dialog).getByLabelText<HTMLTextAreaElement>("Add a note");
+
   fireEvent.change(field, { target: { value: "Called to thank him." } });
   const save = within(dialog).getByRole("button", { name: "Save note" });
   const form = save.closest("form");
@@ -201,7 +198,14 @@ describe("CRM record drawer note focus", () => {
       unobserve() {}
       disconnect() {}
     };
-    Element.prototype.getAnimations ??= () => [];
+
+    if (!("getAnimations" in Element.prototype)) {
+      Object.defineProperty(Element.prototype, "getAnimations", {
+        configurable: true,
+        writable: true,
+        value: () => [],
+      });
+    }
   });
 
   afterEach(() => {
@@ -239,7 +243,7 @@ describe("CRM record drawer note focus", () => {
     await act(async () => {
       request.resolve();
     });
-    expect((field as HTMLTextAreaElement).value).toBe("");
+    expect(field.value).toBe("");
     setPending(false);
 
     expect(document.activeElement).toBe(field);
@@ -255,7 +259,7 @@ describe("CRM record drawer note focus", () => {
       request.resolve();
     });
 
-    expect((field as HTMLTextAreaElement).value).toBe("");
+    expect(field.value).toBe("");
     expect(document.activeElement).toBe(field);
   });
 });

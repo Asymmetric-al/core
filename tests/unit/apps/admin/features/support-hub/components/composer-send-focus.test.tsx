@@ -10,7 +10,7 @@ import {
   within,
 } from "@testing-library/react";
 import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -65,11 +65,39 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-const conversation = {
+const AT = "2026-01-01T00:00:00.000Z";
+
+const conversation: SupportConversation = {
   id: "conversation-1",
-  externalContactName: "Maria",
+  tenantId: "tenant-1",
+  inboxId: "inbox-1",
+  subject: "",
+  status: "open",
+  priority: "normal",
+  channel: "email",
+  assignee: null,
+  team: null,
   externalContactEmail: "maria@example.test",
-} as SupportConversation;
+  externalContactName: "Maria",
+  contact: null,
+  labels: [],
+  unreadCount: 0,
+  messageCount: 1,
+  firstMessageAt: AT,
+  lastMessageAt: AT,
+  lastCustomerMessageAt: null,
+  lastMessageDirection: "inbound",
+  firstRespondedAt: null,
+  firstResponseDueAt: null,
+  nextResponseDueAt: null,
+  resolvedAt: null,
+  snoozedUntil: null,
+  escalatedAt: null,
+  boardOrder: 0,
+  slaPolicyId: null,
+  createdAt: AT,
+  updatedAt: AT,
+};
 
 /**
  * jsdom keeps focus on an element that stops being focusable; a browser
@@ -134,7 +162,7 @@ function holdRequests() {
     respond: (status: number, body: unknown) =>
       act(async () =>
         waiting.shift()?.(
-          new Response(JSON.stringify(body), {
+          Response.json(body, {
             status,
             headers: { "content-type": "application/json" },
           }),
@@ -164,14 +192,17 @@ function ThreadProbe() {
       {thread.data.map((message) => (
         <p key={message.id}>{message.body.text}</p>
       ))}
-      <button type="button" onClick={() => void thread.refetch()}>
+      <button
+        type="button"
+        onClick={() => {
+          thread.refetch().catch(globalThis.reportError);
+        }}
+      >
         Reload thread
       </button>
     </section>
   );
 }
-
-const AT = "2026-01-01T00:00:00.000Z";
 
 function threadMessage(id: string, text: string) {
   return {
@@ -201,7 +232,7 @@ function threadMessage(id: string, text: string) {
 }
 
 function answer(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -242,6 +273,39 @@ function planRequests(reads: Plan[], sends: Plan[]) {
 const EARLIER = "Earlier reply.";
 const REPLY = "Thanks for your gift.";
 
+/** Tiptap moves focus a frame after it is asked to. */
+const nextFrame = () =>
+  act(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      }),
+  );
+
+/** The editor behind the named textbox, holding text and focused at its end. */
+async function focusedEditorWith(name: string, html: string) {
+  const textbox = await screen.findByRole<HTMLElement & { editor?: Editor }>(
+    "textbox",
+    { name },
+  );
+  // Tiptap keeps its editor on the editor element for tests.
+
+  const editor = textbox.editor;
+
+  if (!editor) {
+    throw new Error(`No editor behind ${name}`);
+  }
+
+  await act(async () => {
+    editor.commands.setContent(html);
+    editor.commands.focus("end");
+  });
+  await waitFor(() => expect(document.activeElement).toBe(textbox));
+  await nextFrame();
+
+  return { textbox, editor };
+}
+
 async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
   const { editor } = await focusedEditorWith(
     "Reply message",
@@ -260,35 +324,6 @@ async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
   await waitFor(() => expect(editor.isEditable).toBe(true));
 
   return await screen.findByRole("button", { name: "Retry" });
-}
-
-/** Tiptap moves focus a frame after it is asked to. */
-const nextFrame = () =>
-  act(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => resolve());
-      }),
-  );
-
-/** The editor behind the named textbox, holding text and focused at its end. */
-async function focusedEditorWith(name: string, html: string) {
-  const textbox = await screen.findByRole("textbox", { name });
-  // Tiptap keeps its editor on the editor element for tests.
-  const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
-
-  if (!editor) {
-    throw new Error(`No editor behind ${name}`);
-  }
-
-  await act(async () => {
-    editor.commands.setContent(html);
-    editor.commands.focus("end");
-  });
-  await waitFor(() => expect(document.activeElement).toBe(textbox));
-  await nextFrame();
-
-  return { textbox, editor };
 }
 
 let browserFocus: ReturnType<typeof dropFocusLikeABrowser> | null = null;
@@ -559,8 +594,8 @@ describe("Support composer focus through a send", () => {
       [],
       [
         () =>
-          new Response(
-            JSON.stringify({ error: "This conversation is closed." }),
+          Response.json(
+            { error: "This conversation is closed." },
             {
               status: 409,
               headers: {
@@ -640,25 +675,25 @@ describe("Support composer focus through a send", () => {
         testCase.trigger === "Ctrl+Enter" ? composer : send,
       );
 
-      if (testCase.outcome === "success") {
-        await requests.respond(200, {
-          message: {
-            id: "message-1",
-            conversationId: conversation.id,
-            deliveryState: testCase.tab === "Reply" ? "queued" : "delivered",
-          },
-        });
-        await waitFor(() =>
-          expect(toast.success).toHaveBeenCalledWith(testCase.done),
-        );
-        await waitFor(() => expect(editor.getText()).toBe(""));
-      } else {
-        await requests.respond(502, { error: "Mail server unavailable." });
-        await waitFor(() =>
-          expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE),
-        );
-        expect(editor.getText()).toBe("Thanks for your gift.");
-      }
+      const success = testCase.outcome === "success";
+
+      await (success
+        ? requests.respond(200, {
+            message: {
+              id: "message-1",
+              conversationId: conversation.id,
+              deliveryState: testCase.tab === "Reply" ? "queued" : "delivered",
+            },
+          })
+        : requests.respond(502, { error: "Mail server unavailable." }));
+      await waitFor(() =>
+        expect(success ? toast.success : toast.error).toHaveBeenCalledWith(
+          success ? testCase.done : UNKNOWN_CHANGE,
+        ),
+      );
+      await waitFor(() =>
+        expect(editor.getText()).toBe(success ? "" : "Thanks for your gift."),
+      );
 
       // Ready for the next message (or to fix and resend the kept draft).
       await waitFor(() => expect(document.activeElement).toBe(textbox));
@@ -760,49 +795,17 @@ function holdByRequest() {
     answerLatest: (key: string, status: number, body: unknown) =>
       act(async () => waiting.get(key)?.pop()?.(answer(status, body))),
     signalOf: (key: string) =>
-      fetchMock.mock.calls
-        .filter(([path, init]) => `${init?.method ?? "GET"} ${path}` === key)
-        .at(-1)?.[1]?.signal,
+      fetchMock.mock.calls.findLast(
+        ([path, init]) => `${init?.method ?? "GET"} ${path}` === key,
+      )?.[1]?.signal,
   };
 }
 
-const { useSupportConversation: useOpenConversation } = await vi.importActual<{
-  useSupportConversation: (conversationId: string) => unknown;
-}>(
+const { useSupportConversation: useOpenConversation } = await vi.importActual<
+  typeof import("../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation")
+>(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
 );
-
-const storedConversation = {
-  id: conversation.id,
-  tenantId: "tenant-1",
-  inboxId: "inbox-1",
-  subject: "",
-  status: "open",
-  priority: "normal",
-  channel: "email",
-  assignee: null,
-  team: null,
-  externalContactEmail: "maria@example.test",
-  externalContactName: "Maria",
-  contact: null,
-  labels: [],
-  unreadCount: 0,
-  messageCount: 1,
-  firstMessageAt: AT,
-  lastMessageAt: AT,
-  lastCustomerMessageAt: null,
-  lastMessageDirection: "inbound",
-  firstRespondedAt: null,
-  firstResponseDueAt: null,
-  nextResponseDueAt: null,
-  resolvedAt: null,
-  snoozedUntil: null,
-  escalatedAt: null,
-  boardOrder: 0,
-  slaPolicyId: null,
-  createdAt: AT,
-  updatedAt: AT,
-};
 
 function ConversationViews() {
   useSupportConversations();
@@ -890,10 +893,10 @@ describe("Support Hub holds over more than one view", () => {
     );
     await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
     await waitFor(() => expect(requests.count(LIST)).toBe(1));
-    const shown = { conversations: [storedConversation] };
+    const shown = { conversations: [conversation] };
     await requests.answerLatest(LIST, 200, shown);
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
 
     const assign = screen.getByRole("button", {
@@ -914,7 +917,7 @@ describe("Support Hub holds over more than one view", () => {
     await waitFor(() => expect(requests.count(DETAIL)).toBe(3));
 
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
     await settle();
     fireEvent.click(assign);
@@ -926,10 +929,10 @@ describe("Support Hub holds over more than one view", () => {
     const { setOpen } = renderClosable(true);
     await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
     await waitFor(() => expect(requests.count(LIST)).toBe(1));
-    const shown = { conversations: [storedConversation] };
+    const shown = { conversations: [conversation] };
     await requests.answerLatest(LIST, 200, shown);
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
     setOpen(false);
     await settle();
@@ -959,7 +962,7 @@ describe("Support Hub holds over more than one view", () => {
     const { setOpen } = renderClosable(true);
     await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
     await waitFor(() => expect(requests.count(LIST)).toBe(1));
-    const shown = { conversations: [storedConversation] };
+    const shown = { conversations: [conversation] };
     await requests.answerLatest(LIST, 200, shown);
     setOpen(false);
     await settle();
@@ -982,7 +985,7 @@ describe("Support Hub holds over more than one view", () => {
     expect(requests.count(ASSIGN)).toBe(1);
 
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
     await settle();
     fireEvent.click(assign);
@@ -994,10 +997,10 @@ describe("Support Hub holds over more than one view", () => {
     const { setOpen } = renderClosable(true);
     await waitFor(() => expect(requests.count(DETAIL)).toBe(1));
     await waitFor(() => expect(requests.count(LIST)).toBe(1));
-    const shown = { conversations: [storedConversation] };
+    const shown = { conversations: [conversation] };
     await requests.answerLatest(LIST, 200, shown);
     await requests.answerLatest(DETAIL, 200, {
-      conversation: storedConversation,
+      conversation,
     });
 
     const assign = screen.getByRole("button", {

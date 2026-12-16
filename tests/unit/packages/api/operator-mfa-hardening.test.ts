@@ -60,10 +60,6 @@ vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
   recordRefusedCode: async () => undefined,
 }));
 
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
-}));
-
 function call(
   path: string,
   init: { host?: string; headers?: Record<string, string>; body?: string },
@@ -121,6 +117,7 @@ const HANDLERS = [
 ] as const;
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
   h.user = OPERATOR;
   h.listFactors
     .mockReset()

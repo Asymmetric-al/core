@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { z } from "zod";
 import {
   act,
   cleanup,
@@ -244,7 +245,7 @@ describe("Eve approval budget overrides", () => {
       );
 
       expect(post).toBeDefined();
-      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      expect(JSON.parse(z.string().parse(post?.[1]?.body))).toMatchObject({
         action: "override_budget",
         scopeId: "review",
         scopeType: "model_role",
@@ -288,7 +289,7 @@ test("requests approval for the selected action", async () => {
       ([, init]) => init?.method === "POST",
     );
 
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+    expect(JSON.parse(z.string().parse(post?.[1]?.body))).toEqual({
       action: "request_approval",
       actionId: "product.donor.write",
       targetKey: "review:tracer",
@@ -316,7 +317,7 @@ describe("Eve policy tracer form", () => {
         ([, init]) => init?.method === "POST",
       );
 
-      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      expect(JSON.parse(z.string().parse(post?.[1]?.body))).toMatchObject({
         action: "execute",
         actionId: "engineering.review_artifact.write",
         targetKey: "review:tracer",
@@ -358,8 +359,9 @@ describe("Eve policy tracer form", () => {
         });
         expect(target.getAttribute("aria-invalid")).toBe("true");
         expect(
-          document.getElementById(target.getAttribute("aria-describedby") ?? "")
-            ?.textContent,
+          document.querySelector(
+            `[id="${target.getAttribute("aria-describedby")}"]`,
+          )?.textContent,
         ).toBe(message);
         expect(document.activeElement).toBe(target);
       }

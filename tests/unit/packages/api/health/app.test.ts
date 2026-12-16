@@ -104,9 +104,9 @@ describe("app health handler", () => {
 
   it.each([{ code: "PGRST301" }, {}])(
     "does not infer connectivity from a permission message: %j",
-    async (error) => {
+    async (details) => {
       const message = "permission denied for table profiles";
-      mockClientWithQuery({ data: null, error: { ...error, message } });
+      mockClientWithQuery({ data: null, error: { ...details, message } });
 
       const response = await createAppHealthHandler("donor")();
       expect(response.status).toBe(503);

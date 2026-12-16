@@ -36,18 +36,6 @@ vi.mock("next/navigation", () => ({
 // gates have none, so it is the plain redirect (council round 1, A10).
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({}),
-}));
-
-vi.mock("@asym/lib/mission-control/bootstrap", () => ({
-  createMCBootstrapState: (input: unknown) => input,
-}));
-
 const { requireAdminAccess } =
   await import("../../../../apps/admin/lib/admin-access");
 

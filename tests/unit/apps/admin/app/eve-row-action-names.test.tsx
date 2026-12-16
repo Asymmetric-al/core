@@ -27,13 +27,40 @@ const channelConfig = {
   policyVersion: 1,
 };
 
-function stubJson(body: unknown) {
+type EveAnswer =
+  | {
+      approvals: unknown[];
+      budgets: unknown[];
+      catalog: unknown[];
+      decisions: unknown[];
+      policies: unknown[];
+    }
+  | { entries: unknown[]; history: unknown[]; settings: unknown[] }
+  | {
+      channels: unknown[];
+      recentNotifications: unknown[];
+      recipients: unknown[];
+    }
+  | {
+      artifacts: unknown[];
+      categories: unknown[];
+      holds: unknown[];
+      lifecycle: unknown[];
+    }
+  | {
+      activePolicy: { id: string; version: number; status: string };
+      budgetOverrides: unknown[];
+      canManage: boolean;
+      policies: unknown[];
+    };
+
+function stubJson(body: EveAnswer) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => ({
       ok: true,
       status: 200,
-      json: async () => ({ requestId: "request-1", ...(body as object) }),
+      json: async () => ({ requestId: "request-1", ...body }),
     })),
   );
 }

@@ -12,44 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SupportTableView } from "../../../../../../../apps/admin/features/support-hub/components/table/SupportTableView";
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
-// Keep the actual shared responsive table, installed engine, selection state,
-// bulk action composition and floating toolbar. Adapt auth/read/write boundaries.
-const mutations = vi.hoisted(() => ({
-  resolve: vi.fn().mockResolvedValue({}),
-}));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSetSupportConversationStatus: () => ({
-      mutateAsync: mutations.resolve,
-      isPending: false,
-    }),
-    useSnoozeSupportConversation: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-    useAssignSupportConversation: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-    useToggleSupportLabel: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [] }) }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => "fixture-agent" }),
-);
-
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
+import { supportQueries, supportWriteBody } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
 const first: SupportConversation = {
   id: "fixture-conversation-one",
@@ -97,7 +61,7 @@ function label(row: SupportConversation) {
 }
 
 beforeEach(() => {
-  mutations.resolve.mockClear();
+  vi.setSystemTime(new Date("2026-04-15T12:00:00.000Z"));
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
@@ -120,12 +84,44 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
 describe("Support mobile row selection", () => {
   it("selects original stable rows independently of opening detail and invokes the existing bulk status payload", async () => {
     const onOpen = vi.fn<() => void>();
+    const { client, staffWrapper, fetchSupport } = supportQueries();
+    client.setQueryData(keys.agents, [
+      {
+        id: "fixture-agent",
+        name: "Alex",
+        email: "staff@example.test",
+        title: null,
+        avatarUrl: null,
+      },
+    ]);
+    client.setQueryData(keys.labels, []);
+    fetchSupport.mockImplementation(async (url, init) => {
+      if (url === "/api/admin/support/agents") {
+        return Response.json({ agents: client.getQueryData(keys.agents) });
+      }
+
+      if (url === "/api/admin/support/labels") {
+        return Response.json({ labels: [] });
+      }
+
+      if (
+        url === `/api/admin/support/conversations/${first.id}/status` &&
+        init.method === "PATCH"
+      ) {
+        return Response.json({
+          conversation: { ...first, status: "resolved" },
+        });
+      }
+
+      throw new Error(`Unexpected support request ${url}`);
+    });
 
     const view = render(
       <SupportTableView
@@ -133,11 +129,11 @@ describe("Support mobile row selection", () => {
         selectedConversationId={first.id}
         onSelectConversation={onOpen}
       />,
+      { wrapper: staffWrapper },
     );
 
     const checkbox = await screen.findByRole("checkbox", {
       name: label(first),
-      exact: true,
     });
 
     expect(checkbox.closest("button")).toBeNull();
@@ -148,7 +144,7 @@ describe("Support mobile row selection", () => {
     );
     expect(
       screen
-        .getByRole("checkbox", { name: label(second), exact: true })
+        .getByRole("checkbox", { name: label(second) })
         .getAttribute("aria-checked"),
     ).toBe("false");
     view.rerender(
@@ -160,18 +156,26 @@ describe("Support mobile row selection", () => {
     );
     expect(
       screen
-        .getByRole("checkbox", { name: label(first), exact: true })
+        .getByRole("checkbox", { name: label(first) })
         .getAttribute("aria-checked"),
     ).toBe("true");
     fireEvent.click(
-      await screen.findByRole("button", { name: "Mark resolved", exact: true }),
+      await screen.findByRole("button", { name: "Mark resolved" }),
     );
-    await waitFor(() =>
-      expect(mutations.resolve).toHaveBeenCalledExactlyOnceWith({
-        conversationId: first.id,
-        status: "resolved",
-      }),
-    );
+    await waitFor(() => {
+      const writes = fetchSupport.mock.calls.filter(
+        ([, init]) => init.method === "PATCH",
+      );
+
+      expect(
+        writes.map(([url, init]) => [url, supportWriteBody(init)]),
+      ).toEqual([
+        [
+          `/api/admin/support/conversations/${first.id}/status`,
+          { conversationId: first.id, status: "resolved" },
+        ],
+      ]);
+    });
     // A bulk action clears the selection it acted on.
     await waitFor(() =>
       expect(

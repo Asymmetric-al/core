@@ -1,46 +1,77 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { NextRequest } from "next/server";
+import type {
+  OperationContext,
+  withOperation,
+} from "../../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { workflowSummariesAnswerSchema } from "../../../../../packages/api/src/admin/workflows/summaries-answers";
 import { describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../../packages/api/src/admin/workflows/summaries";
 
+const context = vi.hoisted(() => vi.fn<() => OperationContext>());
+
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
+  withOperation: (handler: Parameters<typeof withOperation>[0]) => () =>
+    handler(context()),
 }));
+
+function summaries(sessionClient: OperationContext["sessionClient"]) {
+  const request = new NextRequest(
+    "https://admin.example.test/api/workflows/summaries",
+  );
+
+  const auth: OperationContext["auth"] = {
+    tenantId: "tenant-1",
+    userId: "user-1",
+    profileId: "profile-1",
+    email: null,
+    isAuthenticated: true,
+    role: "admin",
+    memberships: membershipsForRole("admin", "tenant-1"),
+  };
+
+  context.mockReturnValue({
+    sessionClient,
+    auth,
+    request,
+    requestId: "req-1",
+    audit: createAuditLogger(auth, request),
+    isPlatformOperator: async () => false,
+  });
+
+  return GET(request);
+}
 
 describe("workflow summary notification overrides", () => {
   it("rejects failed policy reads without disclosing database details (D-18: AL-2677 WP4b Wave 3: summaries are read on the caller's session)", async () => {
-    const eq = vi.fn(() => query);
+    const reads: URL[] = [];
 
-    const query = {
-      select: () => query,
-      eq,
-      maybeSingle: async () => ({
-        data: null,
-        error: { message: "private database details" },
-      }),
-    };
+    const client = createFakeSupabaseClient(async (input) => {
+      reads.push(postgrestRequestUrl(input));
 
-    const rpc = vi.fn();
-    const handler = GET as unknown as (context: unknown) => Promise<unknown>;
-    await expect(
-      handler({
-        sessionClient: { from: () => query, rpc },
-        auth: { tenantId: "tenant-1" },
-      }),
-    ).rejects.toThrow(
+      return Response.json(
+        { message: "private database details" },
+        { status: 400 },
+      );
+    });
+
+    const rpc = vi.spyOn(client, "rpc");
+    await expect(summaries(client)).rejects.toThrow(
       "workflow_summaries_failed: workflow_notification_policies",
     );
-    expect(eq).toHaveBeenCalledWith("tenant_id", "tenant-1");
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.pathname).toBe("/rest/v1/workflow_notification_policies");
+    expect(reads[0]?.searchParams.get("tenant_id")).toBe("eq.tenant-1");
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("maps admin_workflow_run_summaries rows to run summaries with notification levels", async () => {
-    const query = {
-      select: () => query,
-      eq: () => query,
-      maybeSingle: async () => ({ data: null, error: null }),
-    };
-
-    const rpc = vi.fn(async () => ({
+    const result = {
       data: [
         {
           dispatch_request_id: "dispatch-1",
@@ -56,15 +87,24 @@ describe("workflow summary notification overrides", () => {
         },
       ],
       error: null,
-    }));
+    };
 
-    const handler = GET as unknown as (context: unknown) => Promise<Response>;
+    const client = createFakeSupabaseClient(async (input) => {
+      const { pathname } = postgrestRequestUrl(input);
 
-    const response = await handler({
-      sessionClient: { from: () => query, rpc },
-      auth: { tenantId: "tenant-1" },
+      if (pathname === "/rest/v1/workflow_notification_policies") {
+        return Response.json([]);
+      }
+
+      if (pathname !== "/rest/v1/rpc/admin_workflow_run_summaries") {
+        throw new Error("unexpected summary request");
+      }
+
+      return Response.json(result.data);
     });
 
+    const rpc = vi.spyOn(client, "rpc");
+    const response = await summaries(client);
     expect(rpc).toHaveBeenCalledWith("admin_workflow_run_summaries");
 
     const body = workflowSummariesAnswerSchema.parse(await response.json());
