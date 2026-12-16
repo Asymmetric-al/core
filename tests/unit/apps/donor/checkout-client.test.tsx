@@ -442,7 +442,7 @@ type Answer = { status: number; body: unknown };
 
 let calls: Call[] = [];
 let donateAnswers: Answer[] = [];
-let configAnswer: Answer;
+let configAnswer: Answer & { headers?: HeadersInit };
 let sessionUser: string | null;
 let configGate: Promise<void> | null;
 let donateGate: Promise<void> | null;
@@ -608,6 +608,7 @@ beforeEach(() => {
 
         return new Response(JSON.stringify(configAnswer.body), {
           status: configAnswer.status,
+          headers: configAnswer.headers,
         });
       }
 
@@ -780,6 +781,38 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     );
     await waitFor(() => expect(turnstile.resets).toBe(1));
     expect(stripe.confirms).toEqual([]);
+  });
+
+  it("keeps a monthly link selected until the donor switches to one payment", async () => {
+    configAnswer.headers = { "X-Asym-Monthly-Start": "2026-12-16" };
+    const client = props();
+    render(
+      <CheckoutPageClient
+        {...client}
+        link={{ ...client.link, monthly: true }}
+      />,
+    );
+
+    const monthly = await screen.findByRole("checkbox", {
+      name: "Give monthly",
+      checked: true,
+    });
+
+    await screen.findByRole("button", { name: "Give $25.00 monthly" });
+    expect(screen.getByText(/^By giving monthly, you authorize/)).toBeTruthy();
+    expect(stripe.elementsOptions.at(-1)).toMatchObject({
+      setupFutureUsage: "off_session",
+    });
+    fireEvent.click(monthly);
+    await screen.findByRole("button", { name: "Give $25.00" });
+    expect(screen.queryByText(/^By giving monthly, you authorize/)).toBeNull();
+    expect(stripe.elementsOptions.at(-1)).toMatchObject({
+      setupFutureUsage: null,
+    });
+    expect(
+      calls.filter(({ url }) => url.startsWith("/api/donate")),
+    ).toHaveLength(0);
+    expect(stripe.confirms).toHaveLength(0);
   });
 
   it("a monthly link says monthly is unavailable and gives once only after the explicit switch", async () => {
