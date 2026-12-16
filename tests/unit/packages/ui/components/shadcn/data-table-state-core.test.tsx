@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Characterization tests for `useDataTableStateCore`.

@@ -1,5 +1,5 @@
-/** @vitest-environment jsdom */
-/** @vitest-environment-options {"url": "http://localhost/"} */
+// @vitest-environment jsdom
+// @vitest-environment-options {"url": "http://localhost/"}
 
 import {
   cleanup,

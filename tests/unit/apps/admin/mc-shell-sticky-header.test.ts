@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { createElement } from "react";
 import type { PropsWithChildren } from "react";

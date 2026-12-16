@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Smoke tests for the optional `devtoolsKey` prop on the shared `DataTable`.

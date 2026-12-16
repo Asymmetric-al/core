@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { RetainedDraftProvider } from "@asym/ui/hooks";
 import {

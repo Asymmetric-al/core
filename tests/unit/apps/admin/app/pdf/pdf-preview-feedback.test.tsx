@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NativePdfDocumentBuilderSection } from "../../../../../../apps/admin/app/(app)/pdf/native-pdf-document-builder-section";

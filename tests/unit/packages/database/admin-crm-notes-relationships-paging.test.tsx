@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Notes and Relationships page past the server's first 50 rows: the hooks

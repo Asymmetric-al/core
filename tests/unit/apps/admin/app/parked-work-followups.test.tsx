@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { ownApiFetch } from "@asym/database/own-api";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {

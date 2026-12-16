@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { supportConversationWriteAnswer } from "@asym/api/admin/support-hub/answers";
 import { retireDocumentScope } from "@asym/database/document-scope";
 import { act, cleanup } from "@testing-library/react";

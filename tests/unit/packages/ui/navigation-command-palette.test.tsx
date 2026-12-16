@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { NavigationCommandPalette } from "@asym/ui/components/primitives/navigation-command-palette";
 import {

@@ -1,5 +1,5 @@
-/** @vitest-environment jsdom */
-/** @vitest-environment-options {"url": "http://localhost/"} */
+// @vitest-environment jsdom
+// @vitest-environment-options {"url": "http://localhost/"}
 
 import { readFileSync } from "node:fs";
 // jsdom's global URL rewrites file: bases; Node's own URL keeps a real

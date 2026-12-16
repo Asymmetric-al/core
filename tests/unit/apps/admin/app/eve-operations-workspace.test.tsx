@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { createDefaultEveModelPolicy } from "@asym/api/eve/model-policy";
 import { cleanup, render } from "@testing-library/react";

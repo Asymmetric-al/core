@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { Button } from "@asym/ui/components/shadcn/button";
 import {

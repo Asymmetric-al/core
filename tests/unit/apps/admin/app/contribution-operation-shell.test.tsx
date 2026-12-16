@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   CORRECTED_RECEIPT_BOUNDARY_MESSAGE,

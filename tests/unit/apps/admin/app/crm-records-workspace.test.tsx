@@ -1,5 +1,5 @@
-/** @vitest-environment jsdom */
-/** @vitest-environment-options {"url": "http://localhost/crm"} */
+// @vitest-environment jsdom
+// @vitest-environment-options {"url": "http://localhost/crm"}
 
 import { QueryProvider } from "@asym/database/providers";
 import {

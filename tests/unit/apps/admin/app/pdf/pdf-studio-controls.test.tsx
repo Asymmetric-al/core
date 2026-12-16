@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { getPDFStudioConfig } from "@asym/config/pdf-studio";
 import {

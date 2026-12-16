@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 /**
  * #2407 PR (a) criterion 15 [A]: LegacyRichTextEditor with `imagePurpose`
  * posts FormData { file, purpose } with the session bearer to

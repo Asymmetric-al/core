@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { useAdvancedFilter } from "@asym/ui/components/shadcn/data-table";
 import { act, cleanup, renderHook } from "@testing-library/react";

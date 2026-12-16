@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { MotionProvider } from "@asym/lib/motion-provider";
 import {
   act,

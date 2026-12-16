@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Behavioral test for `useAdminCrmRelationshipsGrid` query-key stability.

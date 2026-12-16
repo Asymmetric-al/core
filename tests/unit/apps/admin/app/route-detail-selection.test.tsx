@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { QueryProvider } from "@asym/database/providers";
 import {

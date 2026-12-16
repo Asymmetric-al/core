@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { siteConfig } from "@asym/config/site-client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, expect, test, vi } from "vitest";

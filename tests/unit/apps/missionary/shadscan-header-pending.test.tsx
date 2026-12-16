@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { ShortcutHelp } from "@asym/ui/components/primitives/shortcut-help";
 import {

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { QueryProvider, getQueryClient } from "@asym/database/providers";
 import { RetainedDraftProvider } from "@asym/ui/hooks";

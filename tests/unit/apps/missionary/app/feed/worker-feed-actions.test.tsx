@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderDraftHook as renderHook } from "../../../../fixtures/retained-drafts";

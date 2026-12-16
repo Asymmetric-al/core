@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * The Reports page groups giving by fund, missionary or donor over a chosen

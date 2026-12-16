@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import type { ColumnDef } from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 import {

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 /** #2407 PR (a) (B): LegacyRichTextEditor uploads through the server route. */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import React from "react";

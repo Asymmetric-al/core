@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import {
   cleanup,
   fireEvent,

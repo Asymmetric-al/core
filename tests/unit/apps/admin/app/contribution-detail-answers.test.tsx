@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";

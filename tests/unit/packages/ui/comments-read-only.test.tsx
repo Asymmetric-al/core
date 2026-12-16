@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 // Use the UI package's context under Bun's isolated peer graph.
 import {
