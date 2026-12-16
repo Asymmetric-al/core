@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { getQueryClient } from "@asym/database/providers";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { z } from "zod";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
 import type { ComponentType } from "react";
@@ -67,26 +70,22 @@ function snapshot() {
   };
 }
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: null,
-    data: snapshot(),
-  }),
-  useUpdateDonorPortal: () => ({
-    isPending: false,
-    mutateAsync: (patch: Partial<DonorState>) =>
-      new Promise<void>((resolve) => {
-        store.state.calls.push({
-          patch,
-          resolve: () => {
-            store.state.donor = { ...store.state.donor, ...patch };
-            resolve();
-          },
-        });
-      }),
-  }),
-}));
+const unexpected: string[] = [];
+
+const patchBody = z.strictObject({
+  doNotEmail: z.boolean().optional(),
+  givingPreferences: z
+    .strictObject({ defaultAnonymousToRecipient: z.boolean() })
+    .optional(),
+});
+
+function settings() {
+  return (
+    <QueryClientProvider client={getQueryClient()}>
+      <DonorSettingsPage />
+    </QueryClientProvider>
+  );
+}
 
 let DonorSettingsPage: ComponentType;
 
@@ -98,6 +97,30 @@ beforeAll(async () => {
 }, 20_000);
 
 beforeEach(() => {
+  getQueryClient().setQueryData(["donor", "portal"], snapshot());
+  vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+    if (path === "/api/donor/portal" && init.method === "PATCH") {
+      try {
+        const patch = patchBody.parse(JSON.parse(z.string().parse(init.body)));
+
+        return new Promise<Response>((resolve) => {
+          store.state.calls.push({
+            patch,
+            resolve: () => {
+              store.state.donor = { ...store.state.donor, ...patch };
+              resolve(Response.json({ saved: true, portal: snapshot() }));
+            },
+          });
+        });
+      } catch (error) {
+        unexpected.push(String(error));
+        throw error;
+      }
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected request ${path}`);
+  });
   vi.stubGlobal("innerWidth", 800);
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -111,10 +134,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
   store.reset();
+  getQueryClient().clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 test("serializes repeated email preference flips so the last click wins", async () => {
-  const view = render(<DonorSettingsPage />);
+  const view = render(settings());
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
 
   const news = await screen.findByRole("switch", {
@@ -132,13 +160,13 @@ test("serializes repeated email preference flips so the last click wins", async 
     call.resolve();
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
-  view.rerender(<DonorSettingsPage />);
+  view.rerender(settings());
   await act(async () => {
     const call1 = store.state.calls[1];
     assert.isDefined(call1);
     call1.resolve();
   });
-  view.rerender(<DonorSettingsPage />);
+  view.rerender(settings());
 
   await waitFor(() => expect(news.getAttribute("aria-checked")).toBe("true"));
   expect(store.state.donor.doNotEmail).toBe(false);
@@ -147,7 +175,7 @@ test("serializes repeated email preference flips so the last click wins", async 
 // Each save answers with the whole donor snapshot, so two preference saves in
 // flight at once could land out of order and restore the other's old value.
 test("saves different preferences one at a time, in click order", async () => {
-  render(<DonorSettingsPage />);
+  render(settings());
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
 
   const news = await screen.findByRole("switch", {

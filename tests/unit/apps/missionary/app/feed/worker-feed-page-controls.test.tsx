@@ -14,14 +14,6 @@ import { afterEach, assert, expect, test, vi } from "vitest";
 
 const composer = vi.hoisted(() => ({ setPostType: vi.fn() }));
 
-// The editor loads lazily and is not what these tests are about.
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function DynamicPlaceholder() {
-      return null;
-    },
-}));
-
 // The page's state lives in this hook; a small stateful stand-in keeps the
 // real controls wired to state without loading the feed's data layer.
 vi.mock(
@@ -94,6 +86,15 @@ afterEach(() => {
   composer.setPostType.mockClear();
 });
 
+async function renderFeed() {
+  render(<WorkerFeed />);
+  await screen.findByRole(
+    "textbox",
+    { name: "Ministry post content" },
+    { timeout: 5000 },
+  );
+}
+
 function typeChips() {
   const group = screen.getByRole("group", { name: "Type of update" });
 
@@ -101,7 +102,7 @@ function typeChips() {
 }
 
 test("names the Published and Drafts tabs and follows the tabs pattern", async () => {
-  render(<WorkerFeed />);
+  await renderFeed();
   const list = screen.getByRole("tablist", { name: "Updates" });
   expect(
     within(list)
@@ -115,8 +116,8 @@ test("names the Published and Drafts tabs and follows the tabs pattern", async (
   });
 });
 
-test("offers the type of update as one group with a single tab stop", () => {
-  render(<WorkerFeed />);
+test("offers the type of update as one group with a single tab stop", async () => {
+  await renderFeed();
   const { group, chips } = typeChips();
   expect(chips.map((chip) => chip.textContent)).toEqual([
     "Update",
@@ -137,7 +138,7 @@ test("offers the type of update as one group with a single tab stop", () => {
 });
 
 test("moves between the types with the arrow keys", async () => {
-  render(<WorkerFeed />);
+  await renderFeed();
   const { chips } = typeChips();
   const chip2 = chips[0];
   assert.isDefined(chip2);
@@ -150,8 +151,8 @@ test("moves between the types with the arrow keys", async () => {
   expect(composer.setPostType).not.toHaveBeenCalled();
 });
 
-test("chooses another type and never leaves the choice empty", () => {
-  render(<WorkerFeed />);
+test("chooses another type and never leaves the choice empty", async () => {
+  await renderFeed();
   const { chips } = typeChips();
   const chip4 = chips[2];
   assert.isDefined(chip4);
@@ -173,8 +174,8 @@ test("chooses another type and never leaves the choice empty", () => {
   expect(chip6.getAttribute("aria-pressed")).toBe("true");
 });
 
-test("keeps the filled and outline button look on the type chips", () => {
-  render(<WorkerFeed />);
+test("keeps the filled and outline button look on the type chips", async () => {
+  await renderFeed();
   const { chips } = typeChips();
   // The chosen chip is the filled Button, the rest the outline Button.
   const chip7 = chips[0];

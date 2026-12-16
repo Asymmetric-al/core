@@ -34,18 +34,19 @@ vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
 
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function MonthlyGivingChartStub() {
-      return <svg data-testid="monthly-giving-chart" />;
-    },
-}));
-
 function deferred<T>() {
   return Promise.withResolvers<T>();
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({

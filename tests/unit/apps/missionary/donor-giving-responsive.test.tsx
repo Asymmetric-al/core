@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { servePartners } from "./layout-shell";
 import {
   act,
   cleanup,
@@ -11,10 +12,7 @@ import {
 } from "@testing-library/react";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-page-detail";
 import {
   DonorsPageViewProvider,
@@ -24,26 +22,6 @@ import {
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted(() => ({ rows: [] as Donor[] }));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: fixture.rows,
-    isLoading: false,
-    error: null,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-}));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({
-    profile: { id: "giving-fixture-missionary" },
-    loading: false,
-  }),
-  // Mirror the real hook against the per-test matchMedia stub below.
-  useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
 
 // jsdom has no scrollIntoView; the stacked layout scrolls the opened partner
 // into view in real browsers.
@@ -153,14 +131,18 @@ test.each([1440, 390])(
   "keeps actual selected-partner gift records and actions visible at %ipx",
   async (width) => {
     vi.stubGlobal("innerWidth", width);
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <DonorsPageViewProvider>
-          <SelectPartner />
-          <DonorsPageDetail />
-        </DonorsPageViewProvider>
-      </QueryClientProvider>,
-    );
+    await act(async () => {
+      render(
+        <QueryClientProvider
+          client={servePartners("giving-fixture-missionary", fixture.rows)}
+        >
+          <DonorsPageViewProvider>
+            <SelectPartner />
+            <DonorsPageDetail />
+          </DonorsPageViewProvider>
+        </QueryClientProvider>,
+      );
+    });
     fireEvent.click(
       screen.getByRole("button", { name: "Select giving fixture partner" }),
     );
@@ -208,14 +190,18 @@ test.each([1440, 390])(
 
 test("names the partner's gift table instead of leaving a generic label", async () => {
   vi.stubGlobal("innerWidth", 1440);
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <DonorsPageViewProvider>
-        <SelectPartner />
-        <DonorsPageDetail />
-      </DonorsPageViewProvider>
-    </QueryClientProvider>,
-  );
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("giving-fixture-missionary", fixture.rows)}
+      >
+        <DonorsPageViewProvider>
+          <SelectPartner />
+          <DonorsPageDetail />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
   fireEvent.click(
     screen.getByRole("button", { name: "Select giving fixture partner" }),
   );
@@ -232,14 +218,18 @@ test("reveals keyboard-focused detail tabs within their horizontal rail without 
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("scrollY", 240);
   const pageScroll = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <DonorsPageViewProvider>
-        <SelectPartner />
-        <DonorsPageDetail />
-      </DonorsPageViewProvider>
-    </QueryClientProvider>,
-  );
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("giving-fixture-missionary", fixture.rows)}
+      >
+        <DonorsPageViewProvider>
+          <SelectPartner />
+          <DonorsPageDetail />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
   fireEvent.click(
     screen.getByRole("button", { name: "Select giving fixture partner" }),
   );

@@ -1,4 +1,7 @@
-import { cloneElement, isValidElement } from "react";
+import { onTestFinished, vi } from "vitest";
+import { getQueryClient } from "@asym/database/providers";
+import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
+import { createElement, isValidElement } from "react";
 import { isCallable } from "../../../../packages/ui/lib/guards";
 import type { ReactElement, ReactNode } from "react";
 
@@ -124,15 +127,90 @@ export async function shellFromLayout(): Promise<
   }
 
   return (children) =>
-    cloneElement(
-      shell,
+    createElement(
+      shell.type,
       {
-        workspace: cloneElement(
-          rendered,
-          {},
-          cloneElement(chrome, {}, children),
+        ...shell.props,
+        workspace: createElement(
+          rendered.type,
+          rendered.props,
+          createElement(chrome.type, chrome.props, children),
         ),
       },
       children,
     );
+}
+
+type Answer = (
+  path: string,
+  init: RequestInit,
+) => Response | Promise<Response> | undefined;
+
+export function serveWorkspace(profileId: string, answer: Answer) {
+  const unexpected: string[] = [];
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+
+    if (method === "GET" && path === "/api/auth/session?profile=1") {
+      return Response.json({
+        user: { id: "user-1", email: null },
+        profile: {
+          id: profileId,
+          user_id: "user-1",
+          first_name: null,
+          last_name: null,
+          display_name: null,
+          email: null,
+          avatar_url: null,
+        },
+      });
+    }
+
+    try {
+      const response = await answer(path, init);
+
+      if (response instanceof Response) {
+        return response;
+      }
+    } catch (error) {
+      unexpected.push(`${method} ${path}: ${String(error)}`);
+      throw error;
+    }
+
+    unexpected.push(`${method} ${path}`);
+    throw new Error(`Unexpected request: ${method} ${path}`);
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+
+    if (unexpected.length > 0) {
+      throw new Error(unexpected.join(", "));
+    }
+  });
+}
+
+export function servePartners(
+  profileId: string,
+  rows: Donor[],
+  write?: Answer,
+) {
+  const client = getQueryClient();
+  const page = { donors: rows, hasMore: false, nextOffset: null };
+  client.setQueryData(["donors", "missionary", profileId, "redacted"], {
+    pages: [page],
+    pageParams: [0],
+  });
+  serveWorkspace(profileId, (path, init) => {
+    if (
+      (init.method ?? "GET") === "GET" &&
+      path === "/api/missionary/donors?limit=50&offset=0"
+    ) {
+      return Response.json(page);
+    }
+
+    return write?.(path, init);
+  });
+  onTestFinished(() => client.clear());
+
+  return client;
 }

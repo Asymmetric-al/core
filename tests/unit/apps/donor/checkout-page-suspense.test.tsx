@@ -1,7 +1,15 @@
 import { isValidElement, Suspense } from "react";
 import type { ReactElement, SuspenseProps } from "react";
 import type { CheckoutPageClientProps } from "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client";
-import { assert, describe, expect, it, vi } from "vitest";
+import {
+  beforeEach,
+  afterEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";
 
@@ -15,7 +23,9 @@ const request = vi.hoisted(() => ({
   session: null as null | { answer?: unknown; throws?: boolean },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The streamed checkout needs a request store absent from Vitest. Counting host reads distinguishes the shell from the suspended body.
 vi.mock("next/headers", () => ({
+  cookies: async () => ({ getAll: () => [] }),
   headers: async () => {
     reads.headers += 1;
 
@@ -23,6 +33,7 @@ vi.mock("next/headers", () => ({
   },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The prerender check must hold connection() unresolved until the test releases it and verify no earlier user read.
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   connection: async () => {
@@ -31,15 +42,40 @@ vi.mock("next/server", async (importOriginal) => ({
   },
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createAnonymousClient: () => ({
-    rpc: async () => {
-      reads.host += 1;
+const unexpected: string[] = [];
 
-      return { data: answers.rows, error: null };
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rpc = new Request(input, init);
+
+      if (
+        rpc.method === "POST" &&
+        rpc.url === "http://127.0.0.1:54321/rest/v1/rpc/resolve_verified_host"
+      ) {
+        reads.host += 1;
+
+        return Response.json(answers.rows);
+      }
+
+      unexpected.push(`${rpc.method} ${rpc.url}`);
+      throw new Error("Unexpected host lookup");
     },
-  }),
-  createClient: async () => ({
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The checkout must distinguish a missing session from thrown, refused and unavailable getUser results without a running Auth service.
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({
     auth: {
       getUser: async () => {
         reads.user += 1;

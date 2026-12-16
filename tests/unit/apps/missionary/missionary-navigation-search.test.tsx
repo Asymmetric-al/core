@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { getQueryClient } from "@asym/database/providers";
+import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
@@ -8,56 +12,58 @@ import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
 
 import type { ReactElement, ReactNode } from "react";
 
-const navigation = vi.hoisted(() => ({ pathname: "/", push: vi.fn() }));
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-  useRouter: () => ({ push: navigation.push }),
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-  usePendingFollowRequestCount: () => ({ data: undefined }),
-}));
+const navigation = {
+  pathname: "/",
+  bfcacheId: "missionary",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  push: vi.fn(),
+  refresh: vi.fn(),
+  replace: vi.fn(),
+};
 
 // The shell as app/layout.tsx composes it, its workspace gate resolved once
 // for a workspace page (council round 1, A24; ./layout-shell.tsx).
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Provide the workspace path, tenant prefix and empty cookie store to the server gate outside a Next request.
 vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined }),
   headers: async () =>
     new Headers({
+      "x-asym-address-prefix": "/00000000-0000-0000-0000-000000000001",
       "x-asym-pathname": "/00000000-0000-0000-0000-000000000001/tasks",
     }),
 }));
 
-vi.mock("@asym/auth/context", () => ({
+vi.mock("@asym/auth/context", async (original) => ({
+  ...(await original<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => ({
     isAuthenticated: true,
     userId: "00000000-0000-4000-8000-0000000e2e40",
     tenantId: "00000000-0000-0000-0000-000000000001",
     role: "missionary",
+    memberships: [
+      {
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        role: "missionary",
+        staffRole: null,
+        isActive: true,
+        isTenantAdmin: false,
+      },
+    ],
+    assignment: {
+      tenantId: "00000000-0000-0000-0000-000000000001",
+      assignmentId: "00000000-0000-4000-8000-0000000e2e41",
+      membershipRole: "missionary",
+      staffRole: null,
+    },
   }),
-  hasAnyContextRole: () => true,
 }));
 
-vi.mock("@asym/auth/tenant-server", () => ({
-  readDocumentScope: async () => ({
-    userId: "00000000-0000-4000-8000-0000000e2e40",
-    tenantId: "00000000-0000-0000-0000-000000000001",
-    assignmentId: "00000000-0000-4000-8000-0000000e2e41",
-    addressPrefix: "/00000000-0000-0000-0000-000000000001",
-  }),
-  redirectInTenant: async () => {
-    throw new Error("the workspace gate redirected");
-  },
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The layout imports local fonts whose build-time Next transform does not run in Vitest.
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "" }) }));
 
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
-
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: vi.fn(),
-  // The sidebar identity subscribes to client auth state; stay "loading".
-  subscribeToClientAuthState: () => () => {},
-}));
+const unexpected: string[] = [];
 
 let layoutShell: (children: ReactNode) => ReactElement;
 
@@ -73,7 +79,15 @@ beforeAll(async () => {
 
 /** The shell exactly as `app/layout.tsx` composes it (A24). */
 function Shell({ children }: { children: ReactNode }) {
-  return layoutShell(children);
+  return (
+    <AppRouterContext value={navigation}>
+      <PathnameContext value={navigation.pathname}>
+        <QueryClientProvider client={getQueryClient()}>
+          {layoutShell(children)}
+        </QueryClientProvider>
+      </PathnameContext>
+    </AppRouterContext>
+  );
 }
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
@@ -82,6 +96,21 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(
 );
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+    if (
+      init.method === "GET" &&
+      [
+        "/api/auth/session?profile=1",
+        "/api/missionary/portal",
+        "/api/follower-requests?status=pending",
+      ].includes(path)
+    ) {
+      return new Promise<Response>(() => {});
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected path ${path}`);
+  });
   setPlatform("other");
   navigation.pathname = LAYOUT_PREFIX;
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
@@ -109,6 +138,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  getQueryClient().clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 
   if (scrollDescriptor) {
     Object.defineProperty(

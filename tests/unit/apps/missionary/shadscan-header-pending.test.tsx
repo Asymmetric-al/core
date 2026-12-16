@@ -13,25 +13,9 @@ import { SidebarProvider } from "@asym/ui/components/shadcn/sidebar";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { SidebarAccountMenu } from "../../../../apps/missionary/components/sidebar-account-menu";
 
-const session = vi.hoisted(() => ({ signOut: vi.fn() }));
+const session = vi.hoisted(() => ({ signOut: vi.fn<() => Promise<void>>() }));
 
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: session.signOut,
-}));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({
-    loading: false,
-    user: { email: "jordan@example.test" },
-    profile: {
-      first_name: "Jordan",
-      last_name: "Hale",
-      display_name: "Jordan Hale",
-      email: "jordan@example.test",
-      avatar_url: null,
-    },
-  }),
-}));
+const unexpected: string[] = [];
 
 function AccountMenu() {
   return (
@@ -42,6 +26,36 @@ function AccountMenu() {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    if (path === "/api/auth/session?profile=1" && init.method === "GET") {
+      return Response.json({
+        user: { id: "user-1", email: "jordan@example.test" },
+        profile: {
+          id: "missionary-1",
+          user_id: "user-1",
+          first_name: "Jordan",
+          last_name: "Hale",
+          display_name: "Jordan Hale",
+          email: "jordan@example.test",
+          avatar_url: null,
+        },
+      });
+    }
+
+    if (
+      path === "/api/auth/signout" &&
+      init.method === "POST" &&
+      session.signOut.getMockImplementation() &&
+      session.signOut.mock.calls.length === 0
+    ) {
+      await session.signOut();
+
+      return new Response(null, { status: 204 });
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected request ${path}`);
+  });
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
     matches: false,
@@ -52,7 +66,12 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  session.signOut.mockReset();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 // Sign-out lives in the account menu (the workspace bar has none). It stays
@@ -68,7 +87,7 @@ test("keeps sign-out pending until the session operation finishes", async () => 
   );
   render(<AccountMenu />);
 
-  const trigger = screen.getByRole("button", {
+  const trigger = await screen.findByRole("button", {
     name: "Account menu for Jordan Hale",
   });
 
@@ -92,7 +111,7 @@ test("keeps sign-out pending until the session operation finishes", async () => 
 test("offers settings and help from the account menu", async () => {
   render(<AccountMenu />);
   fireEvent.click(
-    screen.getByRole("button", { name: "Account menu for Jordan Hale" }),
+    await screen.findByRole("button", { name: "Account menu for Jordan Hale" }),
   );
   expect(
     (await screen.findByRole("menuitem", { name: "Settings" })).getAttribute(
@@ -122,7 +141,7 @@ test("opens the keyboard shortcuts from the account menu, showing their Shift+? 
     </>,
   );
 
-  const trigger = screen.getByRole("button", {
+  const trigger = await screen.findByRole("button", {
     name: "Account menu for Jordan Hale",
   });
 

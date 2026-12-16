@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   act,
@@ -22,33 +24,19 @@ const scrollDescriptor = Object.getOwnPropertyDescriptor(
   "scrollIntoView",
 );
 
-const navigation = vi.hoisted(() => ({
+const navigation = {
   pathname: "/donor-dashboard/history",
+  bfcacheId: "donor",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
   push: vi.fn(),
-  signOut: vi.fn(),
-}));
+  refresh: vi.fn(),
+  replace: vi.fn(),
+  signOut: vi.fn<() => Promise<void>>(),
+};
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-  useRouter: () => ({ push: navigation.push }),
-}));
-
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: navigation.signOut,
-}));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({
-    user: null,
-    loading: false,
-    profile: {
-      first_name: "Avery",
-      last_name: "Lopez",
-      email: "avery@example.test",
-      avatar_url: null,
-    },
-  }),
-}));
+const unexpected: string[] = [];
 
 beforeEach(() => {
   setPlatform("other");
@@ -71,24 +59,56 @@ function renderHeader(children?: React.ReactNode) {
     defaultOptions: { queries: { retry: false } },
   });
 
-  vi.stubGlobal("fetch", async (path: string) => {
-    if (path !== "/api/donor/portal") {
-      throw new Error(`Unexpected path ${path}`);
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    if (path === "/api/auth/session?profile=1" && init.method === "GET") {
+      return Response.json({
+        user: { id: "user-1", email: null },
+        profile: {
+          id: "donor",
+          user_id: "user-1",
+          first_name: "Avery",
+          last_name: "Lopez",
+          display_name: null,
+          email: "avery@example.test",
+          avatar_url: null,
+        },
+      });
     }
 
-    return Response.json({ error: "Profile unavailable" }, { status: 503 });
+    if (
+      path === "/api/auth/signout" &&
+      init.method === "POST" &&
+      navigation.signOut.getMockImplementation() &&
+      navigation.signOut.mock.calls.length === 0
+    ) {
+      await navigation.signOut();
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (path === "/api/donor/portal" && init.method === "GET") {
+      return Response.json({ error: "Profile unavailable" }, { status: 503 });
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected path ${path}`);
   });
 
   return render(
-    <QueryClientProvider client={client}>
-      <DonorPortalHeader />
-      {children}
-    </QueryClientProvider>,
+    <AppRouterContext value={navigation}>
+      <PathnameContext value={navigation.pathname}>
+        <QueryClientProvider client={client}>
+          <DonorPortalHeader />
+          {children}
+        </QueryClientProvider>
+      </PathnameContext>
+    </AppRouterContext>,
   );
 }
 
 afterEach(() => {
   cleanup();
+  navigation.signOut.mockReset();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 
@@ -103,6 +123,10 @@ afterEach(() => {
   }
 
   navigation.pathname = "/donor-dashboard/history";
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 test("names every portal section once and marks the current one", () => {
@@ -162,7 +186,7 @@ test("keeps the account menu in the header, with sign-out inside the menu and no
   expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 
   fireEvent.click(
-    screen.getByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
   );
   const menu = await screen.findByRole("menu");
   expect(within(menu).getByText("avery@example.test")).toBeTruthy();
@@ -261,7 +285,7 @@ test("leaves draft-editing and account-menu shortcuts with their current owner",
   expect(screen.queryByRole("dialog", { name: "Donor navigation" })).toBeNull();
 
   fireEvent.click(
-    screen.getByRole("button", { name: "Account menu for Avery Lopez" }),
+    await screen.findByRole("button", { name: "Account menu for Avery Lopez" }),
   );
   const menu = await screen.findByRole("menu");
   expect(fireEvent.keyDown(menu, { key: "k", ctrlKey: true })).toBe(true);

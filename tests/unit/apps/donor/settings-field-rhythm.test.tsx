@@ -1,38 +1,53 @@
 // @vitest-environment jsdom
+
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { assert, beforeEach, afterEach, expect, test, vi } from "vitest";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: null,
-    data: {
-      profile: {
-        displayName: "Fixture Donor",
-        email: "fixture@example.test",
-        phone: null,
-        avatarUrl: null,
-      },
-      donor: {
-        doNotEmail: false,
-        givingPreferences: {},
-        address: {
-          street: "12 Elm St",
-          street2: "",
-          city: "Portland",
-          state: "OR",
-          zip: "97201",
-          country: "",
-        },
+const unexpected: string[] = [];
+
+function showSettings() {
+  const client = getQueryClient();
+  client.setQueryDefaults(["donor", "portal"], {
+    staleTime: Infinity,
+    retry: false,
+  });
+  client.setQueryData(["donor", "portal"], {
+    profile: {
+      displayName: "Fixture Donor",
+      email: "fixture@example.test",
+      phone: null,
+      avatarUrl: null,
+    },
+    donor: {
+      doNotEmail: false,
+      givingPreferences: {},
+      address: {
+        street: "12 Elm St",
+        street2: "",
+        city: "Portland",
+        state: "OR",
+        zip: "97201",
+        country: "",
       },
     },
-  }),
-  useUpdateDonorPortal: () => ({ isPending: false, mutateAsync: vi.fn() }),
-}));
+  });
+
+  return render(
+    <QueryClientProvider client={client}>
+      <DonorSettingsPage />
+    </QueryClientProvider>,
+  );
+}
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string) => {
+    unexpected.push(path);
+    throw new Error(path);
+  });
   vi.stubGlobal("innerWidth", 800);
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
@@ -45,6 +60,11 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
+  getQueryClient().clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 /** The gap utilities on an element, so two grids can be compared. */
@@ -55,13 +75,13 @@ function gaps(element: Element) {
 // Postal changes belong to the postal record's own command, so the profile
 // form does not edit the mailing address.
 test("offers no mailing-address editor in the profile form", () => {
-  render(<DonorSettingsPage />);
+  showSettings();
   expect(screen.queryByRole("group", { name: "Mailing address" })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Street address" })).toBeNull();
 });
 
 test("keeps the contact fields together and tightens only the row gap on touch phones", () => {
-  render(<DonorSettingsPage />);
+  showSettings();
 
   const firstName = screen.getByRole("textbox", { name: "First name" });
   const phone = screen.getByRole("textbox", { name: "Phone" });
@@ -74,7 +94,7 @@ test("keeps the contact fields together and tightens only the row gap on touch p
 });
 
 test("puts the read-only sign-in email after the fields people can edit", () => {
-  render(<DonorSettingsPage />);
+  showSettings();
 
   const phone = screen.getByRole("textbox", { name: "Phone" });
   const email = screen.getByRole("group", { name: "Sign-in email" });
@@ -86,7 +106,7 @@ test("puts the read-only sign-in email after the fields people can edit", () => 
 // Each field is tied to its visible label by `for`/`id`, which assistive
 // technology and static audits both read, not only through a wrapper.
 test("ties every details field to its visible label explicitly", () => {
-  render(<DonorSettingsPage />);
+  showSettings();
 
   for (const name of ["First name", "Last name", "Phone"]) {
     const field = screen.getByRole("textbox", { name });
@@ -105,7 +125,7 @@ test.each([
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
 
     try {
-      render(<DonorSettingsPage />);
+      showSettings();
       const email = screen.getByRole("group", { name: "Sign-in email" });
       expect(email.textContent).toContain(
         "Receipts go here. Change it under Security.",

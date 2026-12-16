@@ -34,14 +34,6 @@ type Post = Parameters<
   ReturnType<typeof useWorkerFeedPageView>["handleEditDraft"]
 >[0];
 
-vi.mock("sonner", () => ({
-  toast: {
-    error: vi.fn(),
-    success: vi.fn(),
-    info: vi.fn(),
-  },
-}));
-
 function firstDraft(drafts: readonly Post[]) {
   const [draft] = drafts;
   assert.isDefined(draft);
@@ -101,14 +93,70 @@ function StrictModeWrapper({ children }: { children: ReactNode }) {
   return <StrictMode>{children}</StrictMode>;
 }
 
+const unexpected: string[] = [];
+
+function feedRequest(method: string, path: string) {
+  switch (method) {
+    case "GET": {
+      return (
+        path === "/api/follower-requests?status=pending" ||
+        /^\/api\/posts\?status=(?:published|draft)(?:&id=[^&]+&limit=1)?$/.test(
+          path,
+        )
+      );
+    }
+
+    case "POST": {
+      return (
+        path === "/api/posts" || /^\/api\/posts\/[^/?]+\/withdraw$/.test(path)
+      );
+    }
+
+    case "PATCH": {
+      return /^\/api\/(?:posts|follower-requests)\/[^/?]+$/.test(path);
+    }
+
+    case "DELETE": {
+      return /^\/api\/posts\/[^/?]+$/.test(path);
+    }
+
+    default: {
+      return false;
+    }
+  }
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.spyOn(toast, "error");
+  vi.spyOn(toast, "success");
+  vi.spyOn(toast, "info");
+  fetchMock.mockReset().mockImplementation((path) => {
+    unexpected.push(path);
+
+    throw new Error(`No response for ${path}`);
+  });
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+
+    if (!feedRequest(method, path)) {
+      unexpected.push(`${method} ${path}`);
+
+      throw new Error(`Unexpected request ${path}`);
+    }
+
+    return fetchMock(path, init);
+  });
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 describe("useWorkerFeedPageView initial loads", () => {
@@ -182,6 +230,8 @@ describe("useWorkerFeedPageView initial loads", () => {
         return jsonResponse(200, { requests: [] });
       }
 
+      unexpected.push(url);
+
       throw new Error(`unexpected fetch ${url}`);
     });
 
@@ -206,6 +256,8 @@ describe("useWorkerFeedPageView initial loads", () => {
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -265,6 +317,8 @@ describe("useWorkerFeedPageView initial loads", () => {
         return jsonResponse(200, { requests: [] });
       }
 
+      unexpected.push(url);
+
       throw new Error(`unexpected fetch ${url}`);
     });
 
@@ -303,6 +357,8 @@ describe("useWorkerFeedPageView initial loads", () => {
         });
       }
 
+      unexpected.push(url);
+
       throw new Error(`unexpected fetch ${url}`);
     });
 
@@ -339,6 +395,8 @@ describe("useWorkerFeedPageView initial loads", () => {
         return jsonResponse(200, { requests: [] });
       }
 
+      unexpected.push(url);
+
       throw new Error(`unexpected fetch ${url}`);
     });
 
@@ -372,6 +430,8 @@ describe("useWorkerFeedPageView initial loads", () => {
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -417,6 +477,8 @@ describe("useWorkerFeedPageView initial loads", () => {
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -594,6 +656,8 @@ describe("composer autosave", () => {
       if (url.startsWith("/api/posts/")) {
         return jsonResponse(200, { post: draft });
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -846,6 +910,8 @@ describe("saving moves a post to the list for its saved status", () => {
         return jsonResponse(200, { post: saved });
       }
 
+      unexpected.push(url);
+
       throw new Error(`unexpected fetch ${url}`);
     });
   }
@@ -907,6 +973,8 @@ describe("follower requests", () => {
           patchStatus === 200 ? { request } : { error: "nope" },
         );
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -986,6 +1054,8 @@ describe("drafts loading", () => {
         return jsonResponse(200, { requests: [] });
       }
 
+      unexpected.push(url);
+
       throw new Error(`unexpected fetch ${url}`);
     });
 
@@ -1011,6 +1081,8 @@ describe("unsaved writing", () => {
         return jsonResponse(200, { requests: [] });
       }
 
+      unexpected.push(url);
+
       throw new Error(`unexpected fetch ${url}`);
     });
     const { result } = renderHook(() => useWorkerFeedPageView());
@@ -1035,6 +1107,8 @@ describe("a refused save", () => {
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -1119,6 +1193,8 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -1209,6 +1285,8 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
         return jsonResponse(200, { requests: [] });
       }
 
+      unexpected.push(url);
+
       throw new Error(`unexpected fetch ${url}`);
     });
     const { result } = renderHook(() => useWorkerFeedPageView());
@@ -1294,6 +1372,8 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -1693,6 +1773,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
       }
+
+      unexpected.push(url);
 
       throw new Error(`unexpected fetch ${url}`);
     });
@@ -2896,47 +2978,52 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(view.result.current.saveHold).toBeNull();
       });
 
-      it.each(["lost", "published"] as const)(
-        "item 36: a previously autosaved draft that is %s has no remaining saved stamp",
-        async (outcome) => {
-          const srv = server({ bare: [2] });
-          const view = await editingDraft();
-          vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-          act(() => view.result.current.setPostContent("<p>Saved once</p>"));
-          await act(async () => {
-            vi.advanceTimersByTime(31_000);
-          });
-          vi.useRealTimers();
-          await waitFor(() =>
-            expect(view.result.current.lastSaved).not.toBeNull(),
-          );
+      async function autosavedDraft() {
+        const srv = server({ bare: [2] });
+        const view = await editingDraft();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        act(() => view.result.current.setPostContent("<p>Saved once</p>"));
+        await act(async () => {
+          vi.advanceTimersByTime(31_000);
+        });
+        vi.useRealTimers();
+        await waitFor(() =>
+          expect(view.result.current.lastSaved).not.toBeNull(),
+        );
 
-          if (outcome === "lost") {
-            srv.afterBareSave(() => {
-              srv.remove("draft-1");
-            });
-            await act(() => view.result.current.handlePost("draft"));
-            expect(view.result.current.editingPostId).toBeNull();
-          } else {
-            srv.holdNextAnswer();
-            let saving!: Promise<void>;
-            act(() => {
-              saving = view.result.current.handlePost("published");
-            });
-            await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
-            act(() => view.result.current.setPostContent("<p>New writing</p>"));
-            await act(async () => {
-              const heldAnswer2 = srv.heldAnswers[0];
-              assert.isDefined(heldAnswer2);
-              heldAnswer2();
-              await saving;
-            });
-            expect(view.result.current.postContent).toBe("<p>New writing</p>");
-          }
+        return { srv, view };
+      }
 
-          expect(view.result.current.lastSaved).toBeNull();
-        },
-      );
+      it("item 36: a previously autosaved draft that is lost has no remaining saved stamp", async () => {
+        const { srv, view } = await autosavedDraft();
+        srv.afterBareSave(() => {
+          srv.remove("draft-1");
+        });
+        await act(() => view.result.current.handlePost("draft"));
+        expect(view.result.current.editingPostId).toBeNull();
+
+        expect(view.result.current.lastSaved).toBeNull();
+      });
+
+      it("item 36: a previously autosaved draft that is published has no remaining saved stamp", async () => {
+        const { srv, view } = await autosavedDraft();
+
+        srv.holdNextAnswer();
+        let saving!: Promise<void>;
+        act(() => {
+          saving = view.result.current.handlePost("published");
+        });
+        await waitFor(() => expect(srv.heldAnswers).toHaveLength(1));
+        act(() => view.result.current.setPostContent("<p>New writing</p>"));
+        await act(async () => {
+          const heldAnswer2 = srv.heldAnswers[0];
+          assert.isDefined(heldAnswer2);
+          heldAnswer2();
+          await saving;
+        });
+        expect(view.result.current.postContent).toBe("<p>New writing</p>");
+        expect(view.result.current.lastSaved).toBeNull();
+      });
 
       it("fix round F1 (a): a slow Refresh read that finishes after the update was reopened at a newer revision does not put the older one back", async () => {
         const srv = server({ answerRevision: false });

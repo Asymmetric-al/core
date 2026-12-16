@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { serveWorkspace } from "../../apps/missionary/layout-shell";
 import {
   act,
   cleanup,
@@ -37,13 +38,23 @@ const mutation = vi.hoisted(() => ({
     >(),
 }));
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "missionary-1" } }),
-}));
+async function saveTask(path: string, init: RequestInit) {
+  const body: unknown = JSON.parse(await new Response(init.body).text());
+  mutation.write({ method: init.method, path, body });
+
+  const { data, error } = await mutation.single();
+
+  return error
+    ? Response.json({ error: error.message }, { status: 500 })
+    : Response.json({ task: data });
+}
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
-    if (path.startsWith("/api/missionary/donors")) {
+  serveWorkspace("missionary-1", (path, init) => {
+    if (
+      path === "/api/missionary/donors?limit=100&offset=0" &&
+      (init.method ?? "GET") === "GET"
+    ) {
       return Response.json({
         donors: [{ id: "partner-1", name: "Existing partner" }],
         hasMore: false,
@@ -51,14 +62,14 @@ beforeEach(() => {
       });
     }
 
-    const body: unknown = JSON.parse(await new Response(init.body).text());
-    mutation.write({ method: init.method, path, body });
+    if (
+      (init.method === "POST" && path === "/api/missionary/tasks") ||
+      (init.method === "PATCH" && path === "/api/missionary/tasks/task-1")
+    ) {
+      return saveTask(path, init);
+    }
 
-    const { data, error } = await mutation.single();
-
-    return error
-      ? Response.json({ error: error.message }, { status: 500 })
-      : Response.json({ task: data });
+    throw new Error(`Unexpected request ${init.method} ${path}`);
   });
 });
 
@@ -93,14 +104,16 @@ test.each([
       }),
     );
     const onSuccess = vi.fn<() => void>();
-    render(
-      <TaskDialog
-        open
-        task={editing ? task : undefined}
-        onOpenChange={vi.fn<() => void>()}
-        onSuccess={onSuccess}
-      />,
-    );
+    await act(async () => {
+      render(
+        <TaskDialog
+          open
+          task={editing ? task : undefined}
+          onOpenChange={vi.fn<() => void>()}
+          onSuccess={onSuccess}
+        />,
+      );
+    });
 
     if (!editing) {
       fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
@@ -120,10 +133,15 @@ test.each([
     fireEvent.click(button);
     // The route takes the missionary from the resolved assignment, so the
     // body names the task and never the missionary.
+
+    const expectedBody: unknown = expect.objectContaining({
+      title: task.title,
+    });
+
     expect(mutation.write).toHaveBeenCalledExactlyOnceWith({
       method: editing ? "PATCH" : "POST",
       path: editing ? "/api/missionary/tasks/task-1" : "/api/missionary/tasks",
-      body: expect.objectContaining({ title: task.title }),
+      body: expectedBody,
     });
     const firstCall = mutation.write.mock.calls[0];
     assert.isDefined(firstCall);

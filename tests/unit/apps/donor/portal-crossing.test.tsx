@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { isCallable } from "../../../../packages/ui/lib/guards";
+import { observeDocumentLoads } from "./donor-policy-navigation-fixture";
 import {
   act,
   cleanup,
@@ -7,7 +9,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { isValidElement } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import {
   assert,
   afterEach,
@@ -32,61 +34,26 @@ import {
 
 const nav = vi.hoisted(() => ({
   pathname: "/",
+  back: vi.fn(),
+  forward: vi.fn(),
+  bfcacheId: "portal",
   push: vi.fn(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
 }));
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-const loadDocument = vi.hoisted(() => vi.fn());
+let loadDocument: ReturnType<typeof observeDocumentLoads>["loadDocument"];
+let Router: typeof import("next/dist/shared/lib/app-router-context.shared-runtime").AppRouterContext;
+let Pathname: typeof import("next/dist/shared/lib/hooks-client-context.shared-runtime").PathnameContext;
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    replace: _replace,
-    ...props
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: boolean | null;
-    replace?: boolean;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../../packages/database/document-reload")
-      >();
-
-    return {
-      ...actual,
-      reloadDocument,
-      loadDocument,
-    };
-  },
-);
+function renderPage(children: ReactElement) {
+  return render(
+    <Pathname value={nav.pathname}>
+      <Router value={nav}>{children}</Router>
+    </Pathname>,
+  );
+}
 
 /** A new donor app document, loaded at `pathname`. */
 async function documentLoadedAt(pathname: string) {
@@ -116,6 +83,13 @@ async function documentLoadedAt(pathname: string) {
   nav.pathname = path;
   window.history.replaceState(null, "", pathname);
 
+  Router = (
+    await import("next/dist/shared/lib/app-router-context.shared-runtime")
+  ).AppRouterContext;
+  Pathname = (
+    await import("next/dist/shared/lib/hooks-client-context.shared-runtime")
+  ).PathnameContext;
+
   const navigation =
     await import("../../../../packages/auth/tenant-navigation");
 
@@ -131,19 +105,19 @@ beforeEach(() => {
     fn.mockReset();
   }
 
-  reloadDocument.mockReset();
-  loadDocument.mockReset();
+  loadDocument = observeDocumentLoads().loadDocument;
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
 describe("crossing the donor portal's boundary", () => {
   it("loads the target of a link out of the portal as a new document at the click", async () => {
     const mod = await documentLoadedAt("/donor-dashboard");
-    render(
+    renderPage(
       <mod.PortalSegmentBoundary>
         <mod.TenantLink href="/checkout?missionary_id=m1">
           Give again
@@ -170,7 +144,7 @@ describe("crossing the donor portal's boundary", () => {
 
   it("loads the portal as a new document from a link on the public site", async () => {
     const mod = await documentLoadedAt("/");
-    render(
+    renderPage(
       <mod.PortalSegmentBoundary>
         <mod.TenantLink href="/donor-dashboard">Donor Portal</mod.TenantLink>
         <mod.TenantLink href="/about">Our Mission</mod.TenantLink>
@@ -189,7 +163,7 @@ describe("crossing the donor portal's boundary", () => {
 
   it("leaves a modifier key, the middle button and a target to the browser", async () => {
     const mod = await documentLoadedAt("/donor-dashboard");
-    render(
+    renderPage(
       <mod.PortalSegmentBoundary>
         <mod.TenantLink href="/about-us">About us</mod.TenantLink>
         <mod.TenantLink href="/about-us" target="_blank">
@@ -239,7 +213,7 @@ describe("crossing the donor portal's boundary", () => {
         return null;
       };
 
-      render(
+      renderPage(
         <mod.PortalSegmentBoundary>
           <AuthScreen />
         </mod.PortalSegmentBoundary>,
@@ -274,7 +248,7 @@ describe("crossing the donor portal's boundary", () => {
       );
     }
 
-    render(
+    renderPage(
       <mod.PortalSegmentBoundary>
         <Page />
       </mod.PortalSegmentBoundary>,
@@ -310,7 +284,7 @@ function findElement(node: unknown, name: string): ReactElement | null {
 
   const { type } = node;
 
-  if (typeof type === "function" && type.name === name) {
+  if (isCallable(type) && type.name === name) {
     return node;
   }
 
@@ -347,7 +321,10 @@ function contains(node: unknown, target: ReactElement): boolean {
 describe("the donor app's root layout", () => {
   it("declares the portal's boundary around every page", async () => {
     vi.resetModules();
-    vi.doMock("@asym/ui/fonts", () => ({ fontVariables: "" }));
+    // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The donor root layout imports local fonts through a Next build transform absent in Vitest. The portal boundary check needs their variable names.
+    vi.doMock("next/font/local", () => ({
+      default: ({ variable }: { variable: string }) => ({ variable }),
+    }));
 
     const { default: RootLayout } =
       await import("../../../../apps/donor/app/layout");

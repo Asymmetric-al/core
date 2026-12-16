@@ -34,8 +34,9 @@ vi.mock("../../../../apps/donor/app/(public)/site-chrome", async () => {
   };
 });
 
-vi.mock("../../../../apps/donor/app/(public)/website-portal-link", () => ({
-  FooterPortalSection: () => null,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Hold the footer portal request pending in both static skip-link renders without a Next request store.
+vi.mock("next/headers", () => ({
+  headers: () => new Promise<Headers>(() => {}),
 }));
 
 function renderLayout() {
@@ -49,44 +50,40 @@ function renderLayout() {
   return container;
 }
 
-test.each([
-  { when: "in its static shell", streamed: false },
-  { when: "once the Site's header streams in", streamed: true },
-])(
-  "the public layout, which holds the page's main since the (solid) layout left (AL-2680 4e part 2b), renders one focusable main around its page, and the skip link names that main in the same render, $when",
-  ({ streamed }) => {
-    header.streamed = streamed;
-    const container = renderLayout();
+function renderAndCheckMain(streamed: boolean) {
+  header.streamed = streamed;
+  const container = renderLayout();
 
-    const mains = container.querySelectorAll("main");
-    expect(mains).toHaveLength(1);
-    const main = mains[0];
-    assert.isDefined(main);
-    expect(main.id).toBe("main-content");
-    expect(main.getAttribute("tabindex")).toBe("-1");
-    expect(main.querySelector('[data-testid="route-child"]')).not.toBeNull();
+  const mains = container.querySelectorAll("main");
+  expect(mains).toHaveLength(1);
+  const main = mains[0];
+  assert.isDefined(main);
+  expect(main.id).toBe("main-content");
+  expect(main.getAttribute("tabindex")).toBe("-1");
+  expect(main.querySelector('[data-testid="route-child"]')).not.toBeNull();
 
-    const skipLinks = [...container.querySelectorAll("a")].filter(
-      (link) => link.textContent === "Skip to main content",
-    );
+  const skipLinks = [...container.querySelectorAll("a")].filter(
+    (link) => link.textContent === "Skip to main content",
+  );
 
-    expect(skipLinks).toHaveLength(1);
-    const [skip] = skipLinks;
-    assert.isDefined(skip);
-    const href = skip.getAttribute("href") ?? "";
-    expect(href.startsWith("#")).toBe(true);
-    expect(container.querySelectorAll(`[id="${href.slice(1)}"]`)).toHaveLength(
-      1,
-    );
-    expect(container.querySelector(`[id="${href.slice(1)}"]`)).toBe(main);
+  expect(skipLinks).toHaveLength(1);
+  const [skip] = skipLinks;
+  assert.isDefined(skip);
+  const href = skip.getAttribute("href") ?? "";
+  expect(href.startsWith("#")).toBe(true);
+  expect(container.querySelectorAll(`[id="${href.slice(1)}"]`)).toHaveLength(1);
+  expect(container.querySelector(`[id="${href.slice(1)}"]`)).toBe(main);
 
-    const headerText = container.querySelector("header")?.textContent ?? "";
+  return container.querySelector("header")?.textContent ?? "";
+}
 
-    if (streamed) {
-      expect(headerText).toContain(SITE_NAME);
-    } else {
-      expect(headerText).not.toContain(SITE_NAME);
-      expect(headerText).not.toContain(siteConfig.name);
-    }
-  },
-);
+test("the public layout, which holds the page's main since the (solid) layout left (AL-2680 4e part 2b), renders one focusable main around its page, and the skip link names that main in the same render, in its static shell", () => {
+  const headerText = renderAndCheckMain(false);
+  expect(headerText).not.toContain(SITE_NAME);
+  expect(headerText).not.toContain(siteConfig.name);
+});
+
+test("the public layout, which holds the page's main since the (solid) layout left (AL-2680 4e part 2b), renders one focusable main around its page, and the skip link names that main in the same render, once the Site's header streams in", () => {
+  const headerText = renderAndCheckMain(true);
+  expect(headerText).toContain(SITE_NAME);
+});

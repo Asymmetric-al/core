@@ -14,45 +14,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
+
 import type { TaskKanbanBoard } from "../../../../../../packages/missionary/components/task-kanban-board";
 
-// jsdom has no matchMedia; the page picks its first view from screen width.
-vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: false,
-  media: query,
-  onchange: null,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-  dispatchEvent: () => false,
-}));
+const hooks = { tasks: new Array<Task>() };
 
-const hooks = vi.hoisted(() => ({ tasks: [] as Task[] }));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: null }),
-  useTasks: () => ({
-    tasks: hooks.tasks,
-    filteredTasks: hooks.tasks,
-    moveTask: vi.fn(),
-    loading: false,
-    error: null,
-    stats: {
-      notStarted: hooks.tasks.length,
-      inProgress: 0,
-      completed: 0,
-      overdue: 0,
-      dueToday: 0,
-    },
-    completeTask: vi.fn(),
-    reopenTask: vi.fn(),
-    deleteTask: vi.fn(),
-    refresh: vi.fn(),
-  }),
-}));
-
-// The board stands in as a plain list of the tasks the filters let through.
 vi.mock("@asym/missionary/components/task-kanban-board", () => ({
   TaskKanbanBoard: ({
     tasks,
@@ -63,7 +29,35 @@ vi.mock("@asym/missionary/components/task-kanban-board", () => ({
   ),
 }));
 
-beforeEach(() => {
+const unexpected: string[] = [];
+
+function offlineRequest(path: string, init?: RequestInit) {
+  const request = `${init?.method ?? "GET"} ${path}`;
+
+  if (request === "GET /api/auth/session?profile=1") {
+    return Response.json({
+      user: { id: "user-fixture", email: null },
+      profile: {
+        id: "refine-missionary",
+        user_id: "user-fixture",
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      },
+    });
+  }
+
+  if (request === "GET /api/missionary/tasks?") {
+    return Response.json({ tasks: hooks.tasks });
+  }
+
+  unexpected.push(request);
+  throw new Error(request);
+}
+
+function prepareTasks() {
   const base: Task = {
     id: "call-high",
     title: "Call partner",
@@ -95,9 +89,41 @@ beforeEach(() => {
       sort_key: 300,
     },
   ];
+}
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }));
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) =>
+    offlineRequest(path, init),
+  );
+  prepareTasks();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+});
 
 function shownTaskIds() {
   return screen.getByRole("status", { name: "Shown task IDs" }).textContent;
@@ -126,6 +152,9 @@ function checkedChoiceNames(group: HTMLElement) {
 
 test("offers task type and priority as one-of-many choices that start unfiltered", async () => {
   render(<TasksPage />);
+  await waitFor(() =>
+    expect(shownTaskIds()).toBe("call-high,email-low,meeting-none"),
+  );
 
   const type = await refineGroup("Task type");
   expect(choiceNames(type)).toEqual([
@@ -162,7 +191,9 @@ test.each([
   "filters by one %s choice and returns to every task from its all option",
   async (groupName, choice, allChoice, chip) => {
     render(<TasksPage />);
-    expect(shownTaskIds()).toBe("call-high,email-low,meeting-none");
+    await waitFor(() =>
+      expect(shownTaskIds()).toBe("call-high,email-low,meeting-none"),
+    );
     const group = await refineGroup(groupName);
 
     fireEvent.click(within(group).getByRole("menuitemradio", { name: choice }));
@@ -189,6 +220,9 @@ test.each([
 // "None" is a real priority (no priority set), not the absence of a filter.
 test("filters to tasks without a priority from the None choice", async () => {
   render(<TasksPage />);
+  await waitFor(() =>
+    expect(shownTaskIds()).toBe("call-high,email-low,meeting-none"),
+  );
   const priority = await refineGroup("Priority");
 
   fireEvent.click(

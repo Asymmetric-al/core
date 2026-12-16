@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
+import { serveWorkspace } from "./layout-shell";
+import { getQueryClient } from "@asym/database/providers";
 import {
+  act,
+  waitFor,
   cleanup,
   fireEvent,
   render,
@@ -14,29 +18,11 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted(() => ({
   rows: [] as Donor[],
-  hasMore: true,
-  isLoadingMore: false,
+
   error: null as Error | null,
-  loadMore: vi.fn(async () => {}),
+  loadMore: vi.fn(),
   // Phone width unless a test widens the screen.
   wide: false,
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: fixture.rows,
-    isLoading: false,
-    error: fixture.error,
-    hasMore: fixture.hasMore,
-    isLoadingMore: fixture.isLoadingMore,
-    loadMore: fixture.loadMore,
-  }),
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-}));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "load-more-missionary" }, loading: false }),
-  useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
 
 const { DonorsPageRoster } =
@@ -46,7 +32,7 @@ const { DonorsPageViewProvider } =
   await import("../../../../apps/missionary/app/donors/use-donors-page-view");
 
 // The app's own copy, so the page's hooks read this client.
-const { QueryClient, QueryClientProvider } =
+const { QueryClientProvider } =
   await import("../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js");
 
 function partner(id: string, name: string, lastGift: string | null): Donor {
@@ -85,8 +71,25 @@ const casey = partner("load-c", "Casey Reed", "2026-10-01");
 
 beforeEach(() => {
   fixture.rows = [avery];
-  fixture.hasMore = true;
-  fixture.isLoadingMore = false;
+  nextPage = Promise.withResolvers<Response>();
+  client.setQueryDefaults(key, { retry: false });
+  serveWorkspace("load-more-missionary", (path, init) => {
+    if (
+      path === "/api/missionary/donors?limit=50&offset=50" &&
+      (init.method ?? "GET") === "GET"
+    ) {
+      fixture.loadMore();
+
+      return nextPage.promise;
+    }
+
+    if (path === "/api/missionary/portal" && init.method === "GET") {
+      return new Promise<Response>(() => {});
+    }
+
+    throw new Error(`Unexpected partner request ${path}`);
+  });
+
   fixture.error = null;
   fixture.wide = false;
   fixture.loadMore.mockClear();
@@ -105,11 +108,14 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  client.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-const client = new QueryClient();
+const client = getQueryClient();
+const key = ["donors", "missionary", "load-more-missionary", "redacted"];
+let nextPage = Promise.withResolvers<Response>();
 
 const page = () => (
   <QueryClientProvider client={client}>
@@ -119,14 +125,25 @@ const page = () => (
   </QueryClientProvider>
 );
 
+async function renderRoster() {
+  client.setQueryData(key, {
+    pages: [{ donors: fixture.rows, hasMore: true, nextOffset: 50 }],
+    pageParams: [0],
+  });
+
+  return await act(async () => render(page()));
+}
+
 /** Presses Load more and holds it busy, as the next page is fetched. */
-function startLoadingMore() {
-  const view = render(page());
+async function startLoadingMore() {
+  const view = await renderRoster();
   const button = screen.getByRole("button", { name: "Load more partners" });
   button.focus();
   fireEvent.click(button);
   expect(fixture.loadMore).toHaveBeenCalledOnce();
-  fixture.isLoadingMore = true;
+  await waitFor(() =>
+    expect(client.getQueryState(key)?.fetchStatus).toBe("fetching"),
+  );
   view.rerender(page());
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
@@ -135,83 +152,94 @@ function startLoadingMore() {
   return { view, button };
 }
 
-function arrive(
+async function arrive(
   view: ReturnType<typeof render>,
   rows: Donor[],
   hasMore: boolean,
 ) {
-  fixture.rows = rows;
-  fixture.isLoadingMore = false;
-  fixture.hasMore = hasMore;
+  const known = new Set(fixture.rows.map((row) => row.id));
+  const donors = rows.filter((row) => !known.has(row.id));
+  await act(async () => {
+    nextPage.resolve(
+      fixture.error
+        ? Response.json({ error: fixture.error.message }, { status: 500 })
+        : Response.json({ donors, hasMore, nextOffset: hasMore ? 100 : null }),
+    );
+  });
+  await waitFor(() =>
+    expect(client.getQueryState(key)?.fetchStatus).toBe("idle"),
+  );
   view.rerender(page());
 }
 
-test("moves focus to the first newly loaded partner in roster order", () => {
-  const { view } = startLoadingMore();
-  arrive(view, [avery, blake, casey], true);
+test("moves focus to the first newly loaded partner in roster order", async () => {
+  const { view } = await startLoadingMore();
+  await arrive(view, [avery, blake, casey], true);
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: /Casey Reed/ }),
   );
 });
 
-test("moves focus to the first new partner when the last page removes the button", () => {
-  const { view, button } = startLoadingMore();
-  arrive(view, [avery, blake, casey], false);
+test("moves focus to the first new partner when the last page removes the button", async () => {
+  const { view, button } = await startLoadingMore();
+  await arrive(view, [avery, blake, casey], false);
   expect(button.isConnected).toBe(false);
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: /Casey Reed/ }),
   );
 });
 
-test("lands on the list heading when the last page brings no partner the filters show", () => {
-  const { view, button } = startLoadingMore();
+test("lands on the list heading when the last page brings no partner the filters show", async () => {
+  const { view, button } = await startLoadingMore();
   fireEvent.change(screen.getByLabelText("Search partners"), {
     target: { value: "Avery" },
   });
   button.focus();
-  arrive(view, [avery, blake, casey], false);
+  await arrive(view, [avery, blake, casey], false);
   expect(button.isConnected).toBe(false);
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { name: /All partners/ }),
   );
 });
 
-test("leaves focus on Load more when the new page shows nothing under the filters", () => {
-  const { view, button } = startLoadingMore();
+test("leaves focus on Load more when the new page shows nothing under the filters", async () => {
+  const { view, button } = await startLoadingMore();
   fireEvent.change(screen.getByLabelText("Search partners"), {
     target: { value: "Avery" },
   });
   button.focus();
-  arrive(view, [avery, blake, casey], true);
+  await arrive(view, [avery, blake, casey], true);
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
 });
 
-test("does not count a partner the filters hid before Load more as newly loaded", () => {
+test("does not count a partner the filters hid before Load more as newly loaded", async () => {
   fixture.rows = [avery, blake];
-  const view = render(page());
+  const view = await renderRoster();
   const search = screen.getByLabelText("Search partners");
   fireEvent.change(search, { target: { value: "Avery" } });
   const button = screen.getByRole("button", { name: "Load more partners" });
   button.focus();
   fireEvent.click(button);
-  fixture.isLoadingMore = true;
+  await waitFor(() =>
+    expect(client.getQueryState(key)?.fetchStatus).toBe("fetching"),
+  );
   view.rerender(page());
   // Blake was loaded already; clearing the search shows him again.
   fireEvent.change(search, { target: { value: "" } });
   button.focus();
-  arrive(view, [avery, blake, partner("load-d", "Dana Fox", null)], true);
+  await arrive(view, [avery, blake, partner("load-d", "Dana Fox", null)], true);
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: /Dana Fox/ }),
   );
 });
 
-test("moves focus to Try again when the next page fails to load", () => {
-  const { view, button } = startLoadingMore();
+test("moves focus to Try again when the next page fails to load", async () => {
+  const { view, button } = await startLoadingMore();
   // The failed page puts the list in error: the error view replaces the
   // partners and Load more, so focus would otherwise drop to the page.
   fixture.error = new Error("Partners could not be loaded");
-  arrive(view, [avery], true);
+  await arrive(view, [avery], true);
   expect(button.isConnected).toBe(false);
   expect(screen.getByRole("alert").textContent).toContain(
     "Partners could not be loaded",
@@ -221,14 +249,14 @@ test("moves focus to Try again when the next page fails to load", () => {
   );
 });
 
-test("hands focus to the new partner's row in the wide table", () => {
+test("hands focus to the new partner's row in the wide table", async () => {
   fixture.wide = true;
   // The virtualized table renders rows only into a measured scroll box.
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(640);
   vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(560);
-  const { view } = startLoadingMore();
+  const { view } = await startLoadingMore();
   expect(screen.getByRole("table")).toBeTruthy();
-  arrive(view, [avery, blake, casey], true);
+  await arrive(view, [avery, blake, casey], true);
   const focused = document.activeElement;
   assert.instanceOf(focused, HTMLElement);
   // The row's own partner button, found by the id the hand-off looks up.
@@ -250,7 +278,7 @@ test.each([
   ["the last page removes the button", false],
 ])(
   "hands focus to a rendered new partner when the long table was scrolled to Load more and %s",
-  (_case, hasMore) => {
+  async (_case, hasMore) => {
     fixture.wide = true;
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(640);
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(560);
@@ -270,7 +298,7 @@ test.each([
 
     const firstPage = rows.filter((_, place) => place % 2 === 1);
     fixture.rows = firstPage;
-    const view = render(page());
+    const view = await renderRoster();
     // The table's own scroll box, capped at the roster's 640px.
     let scrollBox = screen.getByRole("table").parentElement;
 
@@ -295,10 +323,12 @@ test.each([
     const button = screen.getByRole("button", { name: "Load more partners" });
     button.focus();
     fireEvent.click(button);
-    fixture.isLoadingMore = true;
+    await waitFor(() =>
+      expect(client.getQueryState(key)?.fetchStatus).toBe("fetching"),
+    );
     view.rerender(page());
     expect(document.activeElement).toBe(button);
-    arrive(view, rows, hasMore);
+    await arrive(view, rows, hasMore);
 
     // The newest new partner sorts to the top, outside the rendered window.
     const rendered = renderedPartnerIds();

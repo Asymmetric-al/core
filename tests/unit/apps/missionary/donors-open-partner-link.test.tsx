@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
+import { toast } from "../../../../packages/ui/node_modules/sonner";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { OpenPartnerFromLink } from "../../../../apps/missionary/app/donors/open-partner-from-link";
 
 const mocks = vi.hoisted(() => ({
@@ -9,7 +15,6 @@ const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
   selectById: vi.fn(),
   loadMore: vi.fn(),
-  toastError: vi.fn(),
   view: {
     status: { isLoading: false, error: null as string | null },
     donors: {
@@ -20,13 +25,36 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/donors",
-  useRouter: () => ({ replace: mocks.replace }),
-  useSearchParams: () => new URLSearchParams(mocks.search),
-}));
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  replace: mocks.replace,
+  push: vi.fn(),
+  refresh: vi.fn(),
+  bfcacheId: "partners",
+};
 
-vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
+function page() {
+  return (
+    <AppRouterContext value={router}>
+      <PathnameContext value="/donors">
+        <SearchParamsContext value={new URLSearchParams(mocks.search)}>
+          <OpenPartnerFromLink />
+        </SearchParamsContext>
+      </PathnameContext>
+    </AppRouterContext>
+  );
+}
+
+let toastStart = 0;
+
+function errorToasts() {
+  return toast
+    .getHistory()
+    .slice(toastStart)
+    .filter((item) => "type" in item && item.type === "error");
+}
 
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
@@ -38,6 +66,10 @@ vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
     },
   }),
 }));
+
+beforeEach(() => {
+  toastStart = toast.getHistory().length;
+});
 
 afterEach(() => {
   cleanup();
@@ -51,22 +83,22 @@ describe("Partners page partner link", () => {
   it("opens the partner a link names, then clears the request", async () => {
     mocks.search = "partner=grace&view=monthly";
     mocks.view.donors.all = [{ id: "avery" }, { id: "grace" }];
-    render(<OpenPartnerFromLink />);
+    render(page());
     await waitFor(() => expect(mocks.selectById).toHaveBeenCalledWith("grace"));
     expect(mocks.replace).toHaveBeenCalledWith("/donors?view=monthly", {
       scroll: false,
     });
-    expect(mocks.toastError).not.toHaveBeenCalled();
+    expect(errorToasts()).toEqual([]);
   });
 
   it("loads more partners when the named partner isn't loaded yet", async () => {
     mocks.search = "partner=grace";
     mocks.view.donors.all = [{ id: "avery" }];
     mocks.view.donors.hasMore = true;
-    const { rerender } = render(<OpenPartnerFromLink />);
+    const { rerender } = render(page());
     await waitFor(() => expect(mocks.loadMore).toHaveBeenCalledOnce());
     // A re-render before the page arrives must not ask for it twice.
-    rerender(<OpenPartnerFromLink />);
+    rerender(page());
     expect(mocks.loadMore).toHaveBeenCalledOnce();
     expect(mocks.selectById).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();
@@ -75,10 +107,12 @@ describe("Partners page partner link", () => {
   it("says so when the partner isn't in the list, and clears the request", async () => {
     mocks.search = "partner=gone";
     mocks.view.donors.all = [{ id: "avery" }];
-    render(<OpenPartnerFromLink />);
+    render(page());
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
-        "That partner isn’t in your list any more.",
+      expect(errorToasts()).toContainEqual(
+        expect.objectContaining({
+          title: "That partner isn’t in your list any more.",
+        }),
       ),
     );
     expect(mocks.selectById).not.toHaveBeenCalled();
@@ -88,22 +122,22 @@ describe("Partners page partner link", () => {
   it("honours a link once, even if the page re-renders before the URL clears", async () => {
     mocks.search = "partner=gone";
     mocks.view.donors.all = [{ id: "avery" }];
-    const { rerender } = render(<OpenPartnerFromLink />);
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce());
+    const { rerender } = render(page());
+    await waitFor(() => expect(errorToasts()).toHaveLength(1));
     mocks.view.donors.all = [{ id: "avery" }];
-    rerender(<OpenPartnerFromLink />);
-    expect(mocks.toastError).toHaveBeenCalledOnce();
+    rerender(page());
+    expect(errorToasts()).toHaveLength(1);
     expect(mocks.replace).toHaveBeenCalledOnce();
   });
 
   it("does nothing while the list loads, or on a plain visit", () => {
     mocks.search = "partner=grace";
     mocks.view.status.isLoading = true;
-    const { unmount } = render(<OpenPartnerFromLink />);
+    const { unmount } = render(page());
     unmount();
     mocks.search = "";
     mocks.view.status.isLoading = false;
-    render(<OpenPartnerFromLink />);
+    render(page());
     expect(mocks.selectById).not.toHaveBeenCalled();
     expect(mocks.loadMore).not.toHaveBeenCalled();
     expect(mocks.replace).not.toHaveBeenCalled();

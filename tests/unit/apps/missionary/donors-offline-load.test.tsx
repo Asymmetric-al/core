@@ -13,17 +13,42 @@ import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
-import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
-// Partners and the portal snapshot load through their real query hooks; only
-// the signed-in user and the screen width are fixtures. The user is mocked as
-// already known: this file covers a load that waits after sign-in resolved.
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "offline-missionary" }, loading: false }),
-  useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
+const unexpected: string[] = [];
+
+function offlineRequest(path: string, init?: RequestInit) {
+  const request = `${init?.method ?? "GET"} ${path}`;
+
+  if (request === "GET /api/auth/session?profile=1") {
+    return Response.json({
+      user: { id: "user-fixture", email: null },
+      profile: {
+        id: "offline-missionary",
+        user_id: "user-fixture",
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      },
+    });
+  }
+
+  if (
+    request === "GET /api/missionary/portal" ||
+    request === "GET /api/missionary/donors?limit=50&offset=0"
+  ) {
+    return dataRequest(path);
+  }
+
+  unexpected.push(request);
+  throw new Error(request);
+}
+
+let dataRequest: (url: string) => Promise<Response>;
 
 const partner = {
   id: "offline-a",
@@ -80,18 +105,26 @@ function serve(state: { failing: boolean }) {
         );
   });
 
-  vi.stubGlobal("fetch", fetchMock);
+  dataRequest = fetchMock;
+  vi.stubGlobal(
+    "fetch",
+    async (path: string, init?: RequestInit) =>
+      await offlineRequest(path, init),
+  );
 
   return fetchMock;
 }
 
-/**
- * The device's connection, set on TanStack Query's online manager itself, so
- * it holds even before a mounted provider listens for the browser's events.
- */
 function setOnline(online: boolean) {
   act(() => {
-    onlineManager.setOnline(online);
+    const client = getQueryClient();
+    client.mount();
+
+    try {
+      window.dispatchEvent(new Event(online ? "online" : "offline"));
+    } finally {
+      client.unmount();
+    }
   });
 }
 
@@ -113,6 +146,11 @@ afterEach(() => {
   cleanup();
   setOnline(true);
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   getQueryClient().clear();
 });
 

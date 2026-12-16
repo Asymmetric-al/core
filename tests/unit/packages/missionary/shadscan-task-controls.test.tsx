@@ -1,16 +1,36 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TaskDetailsSheet } from "../../../../packages/missionary/components/tasks/task-details-sheet";
 import { TaskViewTabs } from "../../../../packages/missionary/components/tasks/task-view-tabs";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
 import type { Task } from "../../../../packages/missionary/types";
 
-vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
+const unexpected: string[] = [];
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (request === "GET /api/auth/session?profile=1") {
+      return Response.json({ user: null }, { status: 401 });
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+});
 
 const task: Task = {
   id: "task-1",

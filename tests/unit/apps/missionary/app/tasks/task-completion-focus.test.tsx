@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { serveWorkspace } from "../../layout-shell";
 import {
   act,
   cleanup,
@@ -17,42 +18,12 @@ import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 import type { Task, TaskStatus } from "@asym/lib/hooks/use-tasks";
 
 // jsdom has no matchMedia; the page picks its first view from screen width.
-vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: false,
-  media: query,
-  onchange: null,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-  dispatchEvent: () => false,
-}));
 
 const tasks = vi.hoisted(() => ({
   data: [] as Task[],
-  deleteTask: vi.fn(),
-  refresh: vi.fn(),
-  completeTask: vi.fn(),
-  reopenTask: vi.fn(),
-  moveTask: vi.fn(),
-}));
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: null }),
-  useTasks: () => ({
-    ...tasks,
-    tasks: tasks.data,
-    loading: false,
-    error: null,
-    filteredTasks: tasks.data,
-    stats: {
-      notStarted: tasks.data.length,
-      inProgress: 0,
-      completed: 0,
-      overdue: 0,
-      dueToday: 0,
-    },
-  }),
+  completeTask: vi.fn<(id: string) => Promise<boolean>>(),
+  reopenTask: vi.fn<(id: string) => Promise<boolean>>(),
 }));
 
 function makeTask(id: string, title: string, sortKey: number): Task {
@@ -97,12 +68,59 @@ async function settle(view: ReturnType<typeof render>, saved = true) {
   view.rerender(<TasksPage />);
 }
 
+async function saveStatus(change: Promise<boolean>) {
+  return (await change)
+    ? Response.json({ ok: true })
+    : Response.json({ error: "Save failed" }, { status: 500 });
+}
+
 function showList() {
   fireEvent.click(screen.getByRole("button", { name: "List view" }));
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }));
   tasks.data = [anna, ben, cara];
+  serveWorkspace("missionary-1", (path, init) => {
+    if (path === "/api/missionary/tasks?" && init.method === "GET") {
+      return Response.json({ tasks: tasks.data });
+    }
+
+    const found = tasks.data.find(
+      (task) => path === `/api/missionary/tasks/${task.id}`,
+    );
+
+    if (!found || init.method !== "PATCH") {
+      throw new Error(`Unexpected request ${init.method} ${path}`);
+    }
+
+    if (init.body === JSON.stringify({ status: "completed" })) {
+      return saveStatus(tasks.completeTask(found.id));
+    }
+
+    if (init.body === JSON.stringify({ status: "not_started" })) {
+      return saveStatus(tasks.reopenTask(found.id));
+    }
+
+    throw new Error("Unexpected task status");
+  });
   tasks.completeTask
     .mockReset()
     .mockImplementation(holdStatusChange("completed"));
@@ -114,7 +132,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 test("moves focus to the next row's checkbox when a completed task leaves the list", async () => {
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   showList();
 
   const checkbox = await screen.findByRole("checkbox", {
@@ -138,7 +156,7 @@ test("moves focus to the next row's checkbox when a completed task leaves the li
 });
 
 test("moves focus to the previous row when the last row is completed", async () => {
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   showList();
 
   const checkbox = await screen.findByRole("checkbox", {
@@ -159,7 +177,7 @@ test("moves focus to the previous row when the last row is completed", async () 
 
 test("moves focus to Add task when the only row is completed", async () => {
   tasks.data = [anna];
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   showList();
 
   const checkbox = await screen.findByRole("checkbox", {
@@ -180,7 +198,7 @@ test("moves focus to Add task when the only row is completed", async () => {
 });
 
 test("moves focus to the next row's actions after Mark Complete in the row menu", async () => {
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   showList();
 
   const trigger = await screen.findByRole("button", {
@@ -241,7 +259,7 @@ test.each([
 ])(
   "moves focus to the next row's actions after Mark Complete in the row menu while focus is on %s",
   async (_where, focusTarget) => {
-    const view = render(<TasksPage />);
+    const view = await act(async () => render(<TasksPage />));
     showList();
     await markBenCompleteFromMenuWithFocusOn(focusTarget);
 
@@ -264,7 +282,7 @@ test("moves focus to the next done task when a task is reopened from Done", asyn
     { ...ben, status: "completed" },
     cara,
   ];
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   showList();
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "Done" }),
@@ -293,7 +311,7 @@ test("moves focus to the next done task when a task is reopened from Done", asyn
 });
 
 test("keeps focus on the completed task when it stays in the All list", async () => {
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   showList();
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "All" }),
@@ -322,7 +340,7 @@ test("keeps focus on the completed task when it stays in the All list", async ()
 
 test("leaves focus on another control in a row that stays in the All list", async () => {
   tasks.data = [{ ...anna, status: "completed" }, ben, cara];
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   showList();
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "All" }),
@@ -353,7 +371,7 @@ test("leaves focus on another control in a row that stays in the All list", asyn
 });
 
 test("leaves focus alone when the change fails and on later unrelated updates", async () => {
-  const view = render(<TasksPage />);
+  const view = await act(async () => render(<TasksPage />));
   showList();
 
   const checkbox = await screen.findByRole("checkbox", {
@@ -370,7 +388,7 @@ test("leaves focus alone when the change fails and on later unrelated updates", 
   const search = screen.getByRole("textbox", { name: "Search" });
   search.focus();
   tasks.data = [ben, cara];
-  view.rerender(<TasksPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh tasks" }));
   await waitFor(() =>
     expect(
       screen.queryByRole("checkbox", { name: "Mark Call Anna complete" }),

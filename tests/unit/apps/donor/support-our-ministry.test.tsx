@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import {
+  DonorPolicyBoundary,
+  observeDocumentLoads,
+} from "./donor-policy-navigation-fixture";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -19,51 +23,6 @@ const state = vi.hoisted(() => ({
   hosts: [] as string[],
 }));
 
-const loadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
-  useRouter: () => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    prefetch: vi.fn(),
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: vi.fn(),
-  }),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    replace: _replace,
-    ...props
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: boolean | null;
-    replace?: boolean;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../../packages/database/document-reload")
-      >();
-
-    return { ...actual, loadDocument };
-  },
-);
-
 vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
   givableOrganizationFunds: async (host: string) => {
     state.hosts.push(host);
@@ -71,12 +30,6 @@ vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
     return state.funds;
   },
 }));
-
-const { POLICY_PAGE_PATHS } =
-  await import("../../../../packages/auth/policy-pages.mjs");
-
-const { DocumentPolicyBoundary } =
-  await import("../../../../packages/auth/tenant-navigation");
 
 const { SupportOurMinistry } =
   await import("../../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
@@ -88,7 +41,7 @@ const BUILDING = "aaaaaaaa-0000-4000-8000-000000000002";
 beforeEach(() => {
   state.funds = [];
   state.hosts = [];
-  loadDocument.mockReset();
+
   window.history.replaceState(null, "", "/");
 
   const navigation = {
@@ -108,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function renderSection(host = HOST) {
@@ -117,11 +71,7 @@ async function renderSection(host = HOST) {
     return null;
   }
 
-  return render(
-    <DocumentPolicyBoundary pages={POLICY_PAGE_PATHS.donor}>
-      {node}
-    </DocumentPolicyBoundary>,
-  );
+  return render(<DonorPolicyBoundary>{node}</DonorPolicyBoundary>);
 }
 
 describe("AL-2681 PR 2: Support our ministry lists the organization's own listed funds (D-18, AL-2680 WP7 4e: on the home page, given the admitted name, each offered only where checkout takes the gift; D-18, AL-2680 fix round: through givableOrganizationFunds, which reads no list with giving closed, asks about twelve funds at most and bounds every read by the public read deadline, as tests/unit/packages/api/donate/giving-accepted.test.ts holds; the anchor is the page's)", () => {
@@ -195,7 +145,7 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     state.funds = [{ id: GENERAL, name: "General Fund", publicNote: null }];
 
     await renderSection();
-
+    const { loadDocument } = observeDocumentLoads();
     act(() =>
       screen.getByRole("link", { name: "Give to General Fund" }).click(),
     );

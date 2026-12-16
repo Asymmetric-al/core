@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { servePartners } from "./layout-shell";
 import {
   act,
   cleanup,
@@ -20,10 +21,7 @@ import {
 } from "vitest";
 
 // Use the app public ESM entry: Bun peer isolation gives the root a different context.
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import { DonorsPageDetailContact } from "../../../../apps/missionary/app/donors/donors-page-detail-contact";
 import { DonorsPageActivityDialogs } from "../../../../apps/missionary/app/donors/donors-page-dialogs";
@@ -40,24 +38,6 @@ const mocks = vi.hoisted(() => ({
   rows: [] as Donor[],
   transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: [...mocks.rows],
-    isLoading: false,
-    error: null,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-}));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "missionary-1" }, loading: false }),
-  useMediaQuery: () => false,
-}));
-
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function donor(anonymous = false): Donor {
   return {
@@ -112,26 +92,39 @@ function Probe() {
   );
 }
 
-function renderPage(children: React.ReactNode) {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <DonorsPageViewProvider>
-        <Probe />
-        {children}
-      </DonorsPageViewProvider>
-    </QueryClientProvider>,
-  );
+async function renderPage(children: React.ReactNode) {
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("missionary-1", mocks.rows, (path, init) => {
+          if (
+            path === "/api/missionary/donors/donor-1/activities" &&
+            init.method === "POST"
+          ) {
+            return mocks.transport(path, init);
+          }
+
+          throw new Error(`Unexpected request ${init.method} ${path}`);
+        })}
+      >
+        <DonorsPageViewProvider>
+          <Probe />
+          {children}
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
   fireEvent.click(screen.getByRole("button", { name: "Select partner" }));
 }
 
 beforeEach(() => {
   mocks.rows = [donor()];
   mocks.transport.mockReset();
-  vi.stubGlobal("fetch", mocks.transport);
+
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
-      matches: true,
+      matches: false,
       media: query,
       onchange: null,
       addEventListener: vi.fn(),
@@ -150,10 +143,10 @@ afterEach(() => {
 });
 
 describe("partner overview Post", () => {
-  function startPost() {
+  async function startPost() {
     const save = deferred();
     mocks.transport.mockReturnValueOnce(save.promise);
-    renderPage(<DonorsPageDetailOverview />);
+    await renderPage(<DonorsPageDetailOverview />);
     const note = screen.getByLabelText("Activity note");
     fireEvent.change(note, { target: { value: "Called to say thanks" } });
     const post = screen.getByRole("button", { name: /Post/ });
@@ -166,7 +159,7 @@ describe("partner overview Post", () => {
   }
 
   it("keeps focus on Post while saving, then returns it to the note field", async () => {
-    const { save, note } = startPost();
+    const { save, note } = await startPost();
     await act(async () => save.answer({ ok: true }));
     expect(note).toHaveProperty("value", "");
     expect(document.activeElement).toBe(note);
@@ -174,7 +167,7 @@ describe("partner overview Post", () => {
 
   it("leaves focus on Post when the note can't be saved", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const { save, post } = startPost();
+    const { save, post } = await startPost();
     await act(async () => save.answer({ ok: false, error: "Fixture" }));
     expect(document.activeElement).toBe(post);
     expect(post.getAttribute("aria-disabled")).not.toBe("true");
@@ -183,7 +176,7 @@ describe("partner overview Post", () => {
 
 describe("Log call dialog", () => {
   async function openDialog() {
-    renderPage(<DonorsPageActivityDialogs />);
+    await renderPage(<DonorsPageActivityDialogs />);
     fireEvent.click(screen.getByRole("button", { name: "Open call log" }));
     const dialog = await screen.findByRole("dialog", { name: "Log Call" });
     const note = within(dialog).getByLabelText("Activity note");
@@ -271,9 +264,9 @@ describe("anonymous partner actions", () => {
     expect(description).toMatch(reason);
   }
 
-  it("keeps contact Edit reachable and says why it is unavailable", () => {
+  it("keeps contact Edit reachable and says why it is unavailable", async () => {
     mocks.rows = [donor(true)];
-    renderPage(<DonorsPageDetailContact />);
+    await renderPage(<DonorsPageDetailContact />);
     expect(screen.queryByRole("dialog")).toBeNull();
     expectFocusableWithReason(
       screen.getByRole("button", { name: /^Edit/ }),

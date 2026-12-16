@@ -29,9 +29,6 @@ const h = vi.hoisted(() => ({
   auth: vi.fn(),
   linkRedirect: vi.fn(),
   unassignedRedirect: vi.fn(),
-  redirect: vi.fn((path: string) => {
-    throw new Error(`redirect:${path}`);
-  }),
 }));
 
 vi.mock("@asym/api/auth/donor-portal-admission", () => ({
@@ -42,11 +39,6 @@ vi.mock("@asym/api/auth/donor-portal-admission", () => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContextModule>()),
   getAuthContext: h.auth,
-}));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect: h.redirect,
 }));
 
 const USER = "00000000-0000-4000-9000-0000000000d1";
@@ -133,7 +125,6 @@ beforeEach(() => {
   h.auth.mockReset();
   h.linkRedirect.mockReset().mockResolvedValue(null);
   h.unassignedRedirect.mockReset().mockResolvedValue("/auth/claim");
-  h.redirect.mockClear();
 });
 
 afterEach(() => cleanup());
@@ -185,9 +176,9 @@ describe("the donor portal layout", () => {
   it("sends unlinked donors and verified unassigned givers to claim behind the shell", async () => {
     h.auth.mockResolvedValue(donorAuth());
     h.linkRedirect.mockResolvedValue("/auth/claim");
-    await expect(openGate(layoutTree().gate)).rejects.toThrow(
-      "redirect:/auth/claim",
-    );
+    await expect(openGate(layoutTree().gate)).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/auth/claim;307;",
+    });
     h.auth.mockResolvedValue(
       donorAuth({
         isAuthenticated: false,
@@ -196,9 +187,9 @@ describe("the donor portal layout", () => {
         memberships: [],
       }),
     );
-    await expect(openGate(layoutTree().gate)).rejects.toThrow(
-      "redirect:/auth/claim",
-    );
+    await expect(openGate(layoutTree().gate)).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/auth/claim;307;",
+    });
     expect(h.unassignedRedirect).toHaveBeenCalledOnce();
   });
 
@@ -234,7 +225,9 @@ describe("the donor portal layout", () => {
     h.auth.mockResolvedValue(auth);
     const { gate } = layoutTree();
 
-    await expect(openGate(gate)).rejects.toThrow(`redirect:${destination}`);
+    await expect(openGate(gate)).rejects.toMatchObject({
+      digest: `NEXT_REDIRECT;replace;${destination};307;`,
+    });
   });
 
   it("holds the header's place with a frame that keeps the skip target and reads no portal data", () => {

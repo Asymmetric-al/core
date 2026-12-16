@@ -122,11 +122,9 @@ test.each(["List view", "Board view"])(
     expect(search.value).toBe("");
     await expect(screen.findByText("Send thank-you")).resolves.toBeTruthy();
 
-    if (view === "List view") {
-      expect(
-        screen.getByRole("tab", { name: "Done", selected: true }),
-      ).toBeTruthy();
-    }
+    expect(screen.queryByRole("tab", { name: "Done", selected: true })).toBe(
+      view === "List view" ? screen.getByRole("tab", { name: "Done" }) : null,
+    );
   },
 );
 

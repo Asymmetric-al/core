@@ -25,53 +25,65 @@ const store = vi.hoisted(() => ({
   settle: [] as ((ok: boolean) => void)[],
 }));
 
-// A stateful stand-in for useTasks: a successful change moves the task between
-// the active and completed lists, as the real hook does.
-vi.mock("@asym/lib/hooks", async () => {
-  const React = await import("react");
+const unexpected: string[] = [];
 
-  return {
-    useAuth: () => ({ profile: { id: "missionary-fixture" } }),
-    useTasks: () => {
-      const [list, setList] = React.useState(() =>
-        store.initial.map((item) => ({ ...item })),
+function offlineRequest(path: string, init?: RequestInit) {
+  const request = `${init?.method ?? "GET"} ${path}`;
+
+  if (request === "GET /api/auth/session?profile=1") {
+    return Response.json({
+      user: { id: "user-fixture", email: null },
+      profile: {
+        id: "missionary-fixture",
+        user_id: "user-fixture",
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      },
+    });
+  }
+
+  if (request === "GET /api/missionary/tasks?donorId=donor-anna") {
+    return Response.json({
+      tasks: store.initial.map((row, index) => ({
+        ...row,
+        donor_id: "donor-anna",
+        priority: "none",
+        sort_key: index,
+        is_auto_generated: false,
+        created_at: "2026-10-01T00:00:00.000Z",
+        updated_at: "2026-10-01T00:00:00.000Z",
+      })),
+    });
+  }
+
+  const target = store.initial.find(
+    (row) => request === `PATCH /api/missionary/tasks/${row.id}`,
+  );
+
+  if (
+    target &&
+    init?.body ===
+      JSON.stringify({
+        status: target.status === "completed" ? "not_started" : "completed",
+      })
+  ) {
+    return new Promise<Response>((resolve) => {
+      store.settle.push((ok) =>
+        resolve(
+          ok
+            ? Response.json({ ok: true })
+            : Response.json({ error: "Task change failed" }, { status: 500 }),
+        ),
       );
+    });
+  }
 
-      const change = (id: string, status: string) =>
-        new Promise<boolean>((resolve) => {
-          store.settle.push((ok) => {
-            if (ok) {
-              setList((previous) =>
-                previous.map((item) =>
-                  item.id === id
-                    ? {
-                        ...item,
-                        status,
-                        completed_at:
-                          status === "completed"
-                            ? "2026-10-03T00:00:00.000Z"
-                            : null,
-                      }
-                    : item,
-                ),
-              );
-            }
-
-            resolve(ok);
-          });
-        });
-
-      return {
-        filteredTasks: list,
-        loading: false,
-        completeTask: (id: string) => change(id, "completed"),
-        reopenTask: (id: string) => change(id, "not_started"),
-        deleteTask: vi.fn(),
-        refresh: vi.fn(),
-      };
-    },
-  };
-});
+  unexpected.push(request);
+  throw new Error(request);
+}
 
 const { DonorTasks } =
   await import("../../../../apps/missionary/app/donors/donor-tasks");
@@ -101,6 +113,11 @@ function checkbox(title: string, checked: boolean) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (path: string, init?: RequestInit) =>
+      await offlineRequest(path, init),
+  );
   store.settle = [];
   store.initial = [
     task("task-anna", "Call Anna"),
@@ -109,10 +126,18 @@ beforeEach(() => {
   ];
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+});
 
 test("follows a completed task to its checkbox in the Completed list", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
   fireEvent.click(active);
@@ -125,6 +150,7 @@ test("follows a completed task to its checkbox in the Completed list", async () 
 
 test("follows a reopened task back to its checkbox in the active list", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
   const completed = checkbox("Thank Cara", true);
   act(() => completed.focus());
   fireEvent.click(completed);
@@ -137,6 +163,7 @@ test("follows a reopened task back to its checkbox in the active list", async ()
 
 test("follows a task completed from its row menu once the request lands", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
   const trigger = screen.getByRole("button", { name: "Actions for Email Ben" });
   act(() => trigger.focus());
   fireEvent.click(trigger);
@@ -160,6 +187,7 @@ test("does not apply a handled completion again when the page is shown again", a
   }
 
   const { rerender } = render(<Page mode="visible" />);
+  await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
   fireEvent.click(active);
@@ -182,6 +210,7 @@ test("does not apply a handled completion again when the page is shown again", a
 
 test("keeps focus on the checkbox when completing fails", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
   fireEvent.click(active);
@@ -193,6 +222,7 @@ test("keeps focus on the checkbox when completing fails", async () => {
 
 test("leaves focus alone when the user has moved on before the request lands", async () => {
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
   fireEvent.click(active);
@@ -214,6 +244,7 @@ test("falls back to the next active task when the completed one is not listed", 
     task("task-ben", "Email Ben"),
   ];
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
   fireEvent.click(active);
@@ -234,6 +265,7 @@ test("falls back to Add task when no other task can take focus", async () => {
     task("task-anna", "Call Anna"),
   ];
   render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("checkbox", { name: "Mark Call Anna complete" });
   const active = checkbox("Call Anna", false);
   act(() => active.focus());
   fireEvent.click(active);

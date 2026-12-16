@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { servePartners } from "./layout-shell";
 import {
   act,
   cleanup,
@@ -23,31 +24,11 @@ import { DonorsPageDetail } from "../../../../apps/missionary/app/donors/donors-
 import { DonorsPageRoster } from "../../../../apps/missionary/app/donors/donors-page-roster";
 import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
 import { DonorsPageViewProvider } from "../../../../apps/missionary/app/donors/use-donors-page-view";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted(() => ({ rows: [] as Donor[], width: 1440 }));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: fixture.rows,
-    isLoading: false,
-    error: null,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-}));
-
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "r21-missionary" }, loading: false }),
-  useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
 
 if (!Reflect.has(Element.prototype, "scrollIntoView")) {
   Element.prototype.scrollIntoView = () => {};
@@ -117,12 +98,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPartners(children: React.ReactNode) {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <DonorsPageViewProvider>{children}</DonorsPageViewProvider>
-    </QueryClientProvider>,
-  );
+async function renderPartners(children: React.ReactNode) {
+  await act(async () => {
+    render(
+      <QueryClientProvider
+        client={servePartners("r21-missionary", fixture.rows, (path, init) => {
+          if (path === "/api/missionary/portal" && init.method === "GET") {
+            return new Promise<Response>(() => {});
+          }
+
+          throw new Error(`Unexpected request ${init.method} ${path}`);
+        })}
+      >
+        <DonorsPageViewProvider>{children}</DonorsPageViewProvider>
+      </QueryClientProvider>,
+    );
+  });
 }
 
 /** The virtualized desktop table needs a measured scroll box to render rows. */
@@ -138,7 +129,7 @@ function openControl(name: string) {
 describe("open partner in the desktop roster", () => {
   it("marks only the open partner, quietly and without the keyboard ring", async () => {
     giveTheTableRoom();
-    renderPartners(<DonorsPageRoster />);
+    await renderPartners(<DonorsPageRoster />);
 
     // Each partner is a real control, so the keyboard can reach the list.
     const openB = await screen.findByRole("button", {
@@ -182,7 +173,7 @@ describe("open partner in the desktop roster", () => {
 
   it("gives every partner a native button in the tab order", async () => {
     giveTheTableRoom();
-    renderPartners(<DonorsPageRoster />);
+    await renderPartners(<DonorsPageRoster />);
 
     const openA = await screen.findByRole("button", {
       name: /^Roster Partner A/,
@@ -229,7 +220,7 @@ describe("open partner's giving summary", () => {
       },
     ];
     giveTheTableRoom();
-    renderPartners(
+    await renderPartners(
       <>
         <DonorsPageRoster />
         <DonorsPageDetail />
@@ -272,7 +263,7 @@ describe("partner open on a phone", () => {
 
   it("steps the summary aside for the open partner and restores it on Back", async () => {
     fixture.width = 390;
-    renderPartners(
+    await renderPartners(
       <>
         <DonorsPageStats />
         <DonorsPageRoster />
@@ -324,7 +315,7 @@ describe("partner open on a phone", () => {
 
   it("shows an edge cue for tabs past either end of the rail", async () => {
     fixture.width = 390;
-    renderPartners(
+    await renderPartners(
       <>
         <DonorsPageRoster />
         <DonorsPageDetail />
@@ -412,7 +403,7 @@ describe("partner open on a phone", () => {
         return new DOMRect(0, 0, 0, 0);
       },
     );
-    renderPartners(
+    await renderPartners(
       <>
         <DonorsPageRoster />
         <DonorsPageDetail />

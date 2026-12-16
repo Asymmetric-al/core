@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { serveWorkspace } from "../../layout-shell";
 import {
   act,
   cleanup,
@@ -10,7 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { assert, afterEach, expect, test, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -19,24 +20,8 @@ import type { Task } from "@asym/lib/hooks/use-tasks";
 // jsdom has no matchMedia; the page picks its first view from screen width.
 const media = vi.hoisted(() => ({ phone: false }));
 
-vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: media.phone && query.includes("max-width"),
-  media: query,
-  onchange: null,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-  dispatchEvent: () => false,
-}));
-
-const tasks = vi.hoisted(() => ({
-  refresh: vi.fn(),
-  completeTask: vi.fn(),
-  reopenTask: vi.fn(),
-  deleteTask: vi.fn(),
-  moveTask: vi.fn(),
-}));
+const reads = vi.fn();
+const writes = vi.fn();
 
 const task: Task = {
   id: "task-toolbar-fixture",
@@ -50,27 +35,43 @@ const task: Task = {
   updated_at: "2026-10-04T00:00:00Z",
 };
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: null }),
-  useTasks: () => ({
-    ...tasks,
-    loading: false,
-    error: null,
-    filteredTasks: [task],
-    stats: {
-      notStarted: 1,
-      inProgress: 0,
-      completed: 0,
-      overdue: 0,
-      dueToday: 0,
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
     },
-  }),
-}));
+  );
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: media.phone && query.includes("max-width"),
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }));
+  serveWorkspace("missionary-1", (path, init) => {
+    if (path === "/api/missionary/tasks?" && init.method === "GET") {
+      reads();
+
+      return Response.json({ tasks: [task] });
+    }
+
+    writes(path, init);
+    throw new Error(`Unexpected request ${init.method} ${path}`);
+  });
+});
 
 afterEach(cleanup);
 
-test("names the actual task page's icon-only view and refresh controls", () => {
-  render(<TasksPage />);
+test("names the actual task page's icon-only view and refresh controls", async () => {
+  await act(async () => {
+    render(<TasksPage />);
+  });
 
   expect(
     screen.getByRole("button", { name: "Board view", exact: true }),
@@ -84,7 +85,9 @@ test("names the actual task page's icon-only view and refresh controls", () => {
 });
 
 test("exposes the selected view while switching the actual task page content", async () => {
-  render(<TasksPage />);
+  await act(async () => {
+    render(<TasksPage />);
+  });
 
   const board = screen.getByRole("button", {
     name: "Board view",
@@ -122,7 +125,9 @@ test("exposes the selected view while switching the actual task page content", a
 });
 
 test("offers the two views as one named group with a single tab stop and arrow keys", async () => {
-  render(<TasksPage />);
+  await act(async () => {
+    render(<TasksPage />);
+  });
 
   const group = screen.getByRole("group", { name: "Task view" });
   const views = within(group).getAllByRole("button");
@@ -148,7 +153,9 @@ test("offers the two views as one named group with a single tab stop and arrow k
 });
 
 test("keeps the current view selected when its own control is activated again", async () => {
-  render(<TasksPage />);
+  await act(async () => {
+    render(<TasksPage />);
+  });
   const board = screen.getByRole("button", { name: "Board view" });
   const list = screen.getByRole("button", { name: "List view" });
 
@@ -166,18 +173,19 @@ test("keeps the current view selected when its own control is activated again", 
   ).resolves.toBeTruthy();
 });
 
-test("keeps the named refresh control connected to the existing task refresh", () => {
-  render(<TasksPage />);
+test("keeps the named refresh control connected to the existing task refresh", async () => {
+  await act(async () => {
+    render(<TasksPage />);
+  });
 
-  fireEvent.click(
-    screen.getByRole("button", { name: "Refresh tasks", exact: true }),
-  );
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Refresh tasks", exact: true }),
+    );
+  });
 
-  expect(tasks.refresh).toHaveBeenCalledOnce();
-  expect(tasks.completeTask).not.toHaveBeenCalled();
-  expect(tasks.reopenTask).not.toHaveBeenCalled();
-  expect(tasks.deleteTask).not.toHaveBeenCalled();
-  expect(tasks.moveTask).not.toHaveBeenCalled();
+  expect(reads).toHaveBeenCalledTimes(2);
+  expect(writes).not.toHaveBeenCalled();
 });
 
 /** The value shown under a summary figure's label. */
@@ -189,7 +197,9 @@ function figure(label: string) {
 // One control filters the list. The summary figures report counts; the tabs
 // filter, and use the same words as the figures.
 test("filters with the tabs only, while the summary figures just report", async () => {
-  render(<TasksPage />);
+  await act(async () => {
+    render(<TasksPage />);
+  });
 
   expect(figure("Open")).toBe("1");
   expect(figure("Done")).toBe("0");
@@ -221,15 +231,17 @@ test("filters with the tabs only, while the summary figures just report", async 
   ).resolves.toBeTruthy();
 });
 
-test("uses the same page header as the other missionary pages", () => {
-  const { container } = render(<TasksPage />);
+test("uses the same page header as the other missionary pages", async () => {
+  const { container } = await act(async () => render(<TasksPage />));
 
   expect(screen.getByRole("heading", { level: 1, name: "Tasks" })).toBeTruthy();
   expect(container.querySelector('[data-slot="page-shell-header"]')).toBeNull();
 });
 
-test("leaves no empty filter row when nothing is filtered", () => {
-  render(<TasksPage />);
+test("leaves no empty filter row when nothing is filtered", async () => {
+  await act(async () => {
+    render(<TasksPage />);
+  });
 
   expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
   const search = screen.getByRole("textbox", { name: "Search" });
@@ -237,9 +249,11 @@ test("leaves no empty filter row when nothing is filtered", () => {
   expect(bar?.children).toHaveLength(1);
 });
 
-test("opens on the list on phones, where the board would scroll sideways", () => {
+test("opens on the list on phones, where the board would scroll sideways", async () => {
   media.phone = true;
-  render(<TasksPage />);
+  await act(async () => {
+    render(<TasksPage />);
+  });
   expect(
     screen
       .getByRole("button", { name: "List view", exact: true })

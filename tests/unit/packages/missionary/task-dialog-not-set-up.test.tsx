@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "../../../../packages/ui/node_modules/sonner";
 import {
   cleanup,
   fireEvent,
@@ -16,17 +17,48 @@ import type { Task } from "@asym/lib/hooks/use-tasks";
 
 const boundary = vi.hoisted(() => ({
   fetch: vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
-  success: vi.fn(),
-  error: vi.fn(),
 }));
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "missionary-test" } }),
-}));
+const unexpected: string[] = [];
 
-vi.mock("sonner", () => ({
-  toast: { success: boundary.success, error: boundary.error },
-}));
+function offlineRequest(path: string, init?: RequestInit) {
+  const request = `${init?.method ?? "GET"} ${path}`;
+
+  if (request === "GET /api/auth/session?profile=1") {
+    return Response.json({
+      user: { id: "user-fixture", email: null },
+      profile: {
+        id: "missionary-test",
+        user_id: "user-fixture",
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      },
+    });
+  }
+
+  if (
+    request === "GET /api/missionary/donors?limit=100&offset=0" ||
+    request === "PATCH /api/missionary/tasks/task-dialog-fixture" ||
+    request === "POST /api/missionary/tasks"
+  ) {
+    return boundary.fetch(path, init);
+  }
+
+  unexpected.push(request);
+  throw new Error(request);
+}
+
+let toastStart = 0;
+
+function errorToasts() {
+  return toast
+    .getHistory()
+    .slice(toastStart)
+    .filter((item) => "type" in item && item.type === "error");
+}
 
 const NOT_SET_UP = {
   error:
@@ -75,7 +107,12 @@ function Page({ task: edited }: { task?: Task }) {
 }
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", boundary.fetch);
+  toastStart = toast.getHistory().length;
+  vi.stubGlobal(
+    "fetch",
+    async (path: string, init?: RequestInit) =>
+      await offlineRequest(path, init),
+  );
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -83,9 +120,12 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   boundary.fetch.mockReset();
-  boundary.success.mockReset();
-  boundary.error.mockReset();
 });
 
 const saveRefused = () =>
@@ -108,7 +148,7 @@ test("2884 F5: a save refused as not set up hands the answer to the page with no
     expect(screen.getByTestId("page-notice").textContent).toBe("not set up"),
   );
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(boundary.error).not.toHaveBeenCalled();
+  expect(errorToasts()).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Repair" }));
   const back = await screen.findByRole("dialog", { name: "Edit Task" });
   expect(back).toBeTruthy();

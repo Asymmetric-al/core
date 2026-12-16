@@ -12,7 +12,6 @@ import {
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import type * as RealFeedPostsModule from "../../../../packages/database/hooks/donor-feed-posts";
-import type * as EngagementModule from "@asym/ui/components/ministry-update";
 
 const feed = vi.hoisted(() => ({
   /** The loaded updates; undefined while nothing is cached. */
@@ -59,26 +58,10 @@ vi.mock("@asym/database/hooks", async () => ({
   postImages: (post: { images?: string[] }) => post.images ?? [],
 }));
 
-const engagement = vi.hoisted(() => ({
-  transport: null as ReturnType<
-    typeof EngagementModule.createMemoryEngagementTransport
-  > | null,
-}));
+const reactions =
+  vi.fn<(path: string, init?: RequestInit) => Promise<Response>>();
 
-// Keep the actual shared reaction UI/engine; inject only its public transport
-// seam so these page tests never contact a service.
-vi.mock("@asym/ui/components/ministry-update", async (importOriginal) => {
-  const actual = await importOriginal<typeof EngagementModule>();
-  const transport = actual.createMemoryEngagementTransport();
-  engagement.transport = transport;
-
-  return {
-    ...actual,
-    ReactionBar: (props: EngagementModule.ReactionBarProps) => (
-      <actual.ReactionBar {...props} transport={transport} />
-    ),
-  };
-});
+const unexpected: string[] = [];
 
 const { default: DonorFeedPage } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/feed/page-client");
@@ -108,11 +91,27 @@ beforeEach(() => {
   feed.isNextPageError = false;
   feed.realNames = false;
   vi.stubGlobal("IntersectionObserver", Observer);
+  reactions.mockReset().mockImplementation(async (path, init) => {
+    if (
+      path === "/api/posts/reaction-capability-anna/like" &&
+      init?.method === "POST"
+    ) {
+      return Response.json({ applied: true });
+    }
+
+    unexpected.push(`${init?.method ?? "GET"} ${path}`);
+    throw new Error("Unexpected engagement request");
+  });
+  vi.stubGlobal("fetch", reactions);
 });
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 /** What the page's polite live regions currently say. */
@@ -165,9 +164,7 @@ test.each(["error", "empty", "post"])(
       ]).get(state),
     );
 
-    if (state === "post") {
-      expect(screen.getByText("Anna")).toBeTruthy();
-    }
+    expect(screen.queryByText("Anna") !== null).toBe(state === "post");
   },
 );
 
@@ -403,6 +400,8 @@ test("retains the real reaction bar and targets the selected post relationship",
   }));
   render(<DonorFeedPage />);
   const cards = screen.getAllByRole("article");
+  assert.isDefined(cards[0]);
+  assert.isDefined(cards[1]);
   fireEvent.click(within(cards[0]).getByRole("button", { name: "Love 2" }));
   await within(cards[0]).findByRole("button", { name: "Love 3" });
   expect(within(cards[1]).getByRole("button", { name: "Love 9" })).toBeTruthy();
@@ -410,18 +409,11 @@ test("retains the real reaction bar and targets the selected post relationship",
   expect(
     within(cards[0]).getByRole("button", { name: "Comments 4" }),
   ).toBeTruthy();
-  const { transport } = engagement;
-  assert.isNotNull(transport);
   await waitFor(() =>
-    expect(
-      transport.calls.some(
-        (call) =>
-          call.method === "setReaction" &&
-          call.args[0] === "reaction-capability-anna" &&
-          call.args[1] === "love" &&
-          call.args[2] === true,
-      ),
-    ).toBe(true),
+    expect(reactions).toHaveBeenCalledExactlyOnceWith(
+      "/api/posts/reaction-capability-anna/like",
+      expect.objectContaining({ method: "POST" }),
+    ),
   );
 });
 
@@ -982,21 +974,20 @@ test.each([
     // Later the connection returns and the feed refetches by itself, removing
     // the button the keyboard is on. With nothing cached it loads afresh
     // first; with a result cached the error stays while it refetches.
-    if (freshLoad) {
-      feed.error = null;
-      feed.isLoading = true;
-      view.rerender(<DonorFeedPage />);
-      expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
-      feed.isLoading = false;
-    } else {
-      feed.isFetching = true;
-      view.rerender(<DonorFeedPage />);
-      expect(screen.getByRole("button", { name: "Try again" })).toBe(retry);
-      expect(document.activeElement).toBe(retry);
-      feed.isFetching = false;
-      feed.error = null;
-    }
+    feed.error = freshLoad ? null : feed.error;
+    feed.isLoading = freshLoad;
+    feed.isFetching = !freshLoad;
+    view.rerender(<DonorFeedPage />);
 
+    const retrying = freshLoad
+      ? screen.queryByRole("button", { name: /Try/ })
+      : screen.getByRole("button", { name: "Try again" });
+
+    expect(retrying).toBe(freshLoad ? null : retry);
+    expect(document.activeElement).toBe(freshLoad ? document.body : retry);
+    feed.isLoading = false;
+    feed.isFetching = false;
+    feed.error = null;
     feed.data = twoPosts();
     view.rerender(<DonorFeedPage />);
     expect(screen.getAllByRole("article")).toHaveLength(2);
@@ -1018,8 +1009,9 @@ test.each([
     if (pressFails) {
       feed.error = new Error("Still offline");
       view.rerender(<DonorFeedPage />);
-      expect(document.activeElement).toBe(retry);
     }
+
+    expect(document.activeElement).toBe(retry);
 
     feed.error = null;
     feed.data = twoPosts();

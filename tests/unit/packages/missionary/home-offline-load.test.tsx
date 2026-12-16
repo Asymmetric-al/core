@@ -11,35 +11,11 @@ import {
 import React from "react";
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
 
-import { onlineManager } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 import { DashboardHome } from "../../../../packages/missionary/components/dashboard-home";
 
-// The portal snapshot and follow-request count load through their real
-// query hooks; only the signed-in user and the giving totals are fixtures.
-vi.mock("@asym/lib/hooks", async () => {
-  const { useLocaleFormat } =
-    await import("../../../../packages/lib/hooks/use-locale-format");
-
-  const metric = { total: 0, change: null, trend: "neutral", data: [] };
-
-  return {
-    useAuth: () => ({ profile: { id: "auth-fixture" }, loading: false }),
-    useDonationMetrics: () => ({
-      currency: "USD",
-      thisMonth: metric,
-      lastMonth: metric,
-      yearToDate: metric,
-      monthlyBreakdown: [],
-      gifts: [],
-      isLoading: false,
-      error: null,
-      retry: () => {},
-    }),
-    useLocaleFormat,
-  };
-});
+const unexpected: string[] = [];
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
@@ -65,13 +41,16 @@ beforeAll(() => {
   });
 });
 
-/**
- * The device's connection, set on TanStack Query's online manager itself, so
- * it holds even before a mounted provider listens for the browser's events.
- */
 function setOnline(online: boolean) {
   act(() => {
-    onlineManager.setOnline(online);
+    const client = getQueryClient();
+    client.mount();
+
+    try {
+      window.dispatchEvent(new Event(online ? "online" : "offline"));
+    } finally {
+      client.unmount();
+    }
   });
 }
 
@@ -79,6 +58,11 @@ afterEach(() => {
   cleanup();
   setOnline(true);
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   getQueryClient().clear();
 });
 
@@ -108,7 +92,25 @@ function serve(state: { failing: boolean }) {
     return Response.json({ requests: [] }, { status: 200 });
   });
 
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (
+      request === "GET /api/missionaries/explicit-fixture/metrics?months=25"
+    ) {
+      return Response.json({ currency: "USD", donations: [] });
+    }
+
+    if (
+      request === "GET /api/missionary/portal" ||
+      request === "GET /api/follower-requests?status=pending"
+    ) {
+      return await fetchMock(path);
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
+  });
 
   return fetchMock;
 }

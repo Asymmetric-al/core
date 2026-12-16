@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { donorHistoryTransactionsCollection as history } from "../../../../packages/database/collections/donor-history";
 import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -27,30 +30,36 @@ const transactions = [
 function RouteLayer({ children }: { children: React.ReactNode }) {
   return (
     <ViewTransitionRouteLayerContext value>
-      {children}
+      <QueryClientProvider client={getQueryClient()}>
+        {children}
+      </QueryClientProvider>
     </ViewTransitionRouteLayerContext>
   );
 }
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({
-    data: transactions,
-    isLoading: false,
-    isError: false,
-  }),
-  useDonorPortalSnapshot: () => ({
-    data: { profile: { displayName: "Avery Donor" } },
-  }),
-}));
+const unexpected: string[] = [];
 
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function MonthlyGivingChartStub() {
-      return <svg data-testid="monthly-giving-chart" />;
+beforeEach(async () => {
+  vi.stubGlobal("fetch", async (path: string) => {
+    unexpected.push(path);
+    throw new Error(path);
+  });
+
+  const client = getQueryClient();
+  client.setQueryData(["donor", "portal"], {
+    profile: { displayName: "Avery Donor" },
+  });
+  client.setQueryData(["donor", "history", "transactions"], transactions);
+  await history.preload();
+
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
     },
-}));
-
-beforeEach(() => {
+  );
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -67,6 +76,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 test("names the signed-in giver and explains which offline gifts can be missing", () => {

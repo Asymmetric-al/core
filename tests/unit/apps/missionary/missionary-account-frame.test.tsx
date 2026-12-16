@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { renderToString } from "react-dom/server";
@@ -29,21 +31,23 @@ import type { ReactElement, ReactNode } from "react";
 
 const navigation = vi.hoisted(() => ({
   pathname: "/login",
+  bfcacheId: "account",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
   refresh: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-  useRouter: () => navigation,
-}));
-
 // The shell as app/layout.tsx composes it, its workspace gate resolved once
 // for a workspace page (council round 1, A24; ./layout-shell.tsx).
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Resolving the missionary workspace gate needs the incoming tenant path, prefix and cookies outside a Next request.
 vi.mock("next/headers", () => ({
+  cookies: async () => ({ getAll: () => [] }),
   headers: async () =>
     new Headers({
+      "x-asym-address-prefix": "/00000000-0000-0000-0000-000000000001",
       "x-asym-pathname": "/00000000-0000-0000-0000-000000000001/tasks",
     }),
 }));
@@ -54,34 +58,22 @@ vi.mock("@asym/auth/context", () => ({
     userId: "00000000-0000-4000-8000-0000000e2e40",
     tenantId: "00000000-0000-0000-0000-000000000001",
     role: "missionary",
+    assignment: {
+      tenantId: "00000000-0000-0000-0000-000000000001",
+      assignmentId: "00000000-0000-4000-8000-0000000e2e41",
+      membershipRole: "missionary",
+      staffRole: null,
+    },
   }),
   hasAnyContextRole: () => true,
 }));
 
-vi.mock("@asym/auth/tenant-server", () => ({
-  readDocumentScope: async () => ({
-    userId: "00000000-0000-4000-8000-0000000e2e40",
-    tenantId: "00000000-0000-0000-0000-000000000001",
-    assignmentId: "00000000-0000-4000-8000-0000000e2e41",
-    addressPrefix: "/00000000-0000-0000-0000-000000000001",
-  }),
-  redirectInTenant: async () => {
-    throw new Error("the workspace gate redirected");
-  },
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The missionary shell reads the font variables during module evaluation. Vitest cannot run the local font build transform.
+vi.mock("next/font/local", () => ({
+  default: ({ variable }: { variable: string }) => ({ variable }),
 }));
 
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
-
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: vi.fn(),
-  // The sidebar identity subscribes to client auth state; stay "loading".
-  subscribeToClientAuthState: () => () => {},
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-  usePendingFollowRequestCount: () => ({ data: undefined }),
-}));
+const unexpected: string[] = [];
 
 let layoutShell: (children: ReactNode) => ReactElement;
 
@@ -97,7 +89,13 @@ beforeAll(async () => {
 
 /** The shell exactly as `app/layout.tsx` composes it (A24). */
 function Shell({ children }: { children: ReactNode }) {
-  return layoutShell(children);
+  return (
+    <PathnameContext value={navigation.pathname}>
+      <AppRouterContext value={navigation}>
+        {layoutShell(children)}
+      </AppRouterContext>
+    </PathnameContext>
+  );
 }
 
 const clients: QueryClient[] = [];
@@ -113,7 +111,30 @@ beforeEach(() => {
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => Response.json({ roles: {} })),
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const request = `${init?.method ?? "GET"} ${path}`;
+
+      if (
+        [
+          "GET /api/auth/session?profile=1",
+          "GET /api/missionary/portal",
+          "GET /api/follower-requests?status=pending",
+        ].includes(request)
+      ) {
+        return await new Promise<Response>(() => {});
+      }
+
+      if (request === "GET /api/auth/session") {
+        return Response.json({ user: null });
+      }
+
+      if (request === "GET /api/auth/demo-account") {
+        return Response.json({ roles: {} });
+      }
+
+      unexpected.push(request);
+      throw new Error(request);
+    }),
   );
   vi.stubGlobal("matchMedia", (media: string) => ({
     matches: media.includes("max-width"),
@@ -138,6 +159,10 @@ afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 
   if (scrollDescriptor) {
     Object.defineProperty(
@@ -271,23 +296,22 @@ test.each(accountScreens)(
     // The account component owns the frame; no padded workspace ancestor remains.
     expect(view.container.firstElementChild).toBe(view.getByRole("main"));
 
-    if (pathname === "/register") {
-      expect(
-        view.getByText(/Self-service registration is not available/),
-      ).toBeTruthy();
-      expect(view.queryByRole("button", { name: "Create account" })).toBeNull();
-    }
+    expect(
+      view.queryByText(/Self-service registration is not available/) !== null,
+    ).toBe(pathname === "/register");
+    expect(view.queryByRole("button", { name: "Create account" })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Send reset link" }) !== null,
+    ).toBe(pathname === "/forgot-password");
 
-    if (pathname === "/forgot-password") {
-      expect(
-        view.getByRole("button", { name: "Send reset link" }),
-      ).toBeTruthy();
-      expect(
-        view
-          .getByRole("link", { name: "Back to sign in" })
-          .getAttribute("href"),
-      ).toBe("/login");
-    }
+    const back =
+      pathname === "/forgot-password"
+        ? view.getByRole("link", { name: "Back to sign in" })
+        : null;
+
+    expect(back?.getAttribute("href")).toBe(
+      pathname === "/forgot-password" ? "/login" : undefined,
+    );
   },
 );
 

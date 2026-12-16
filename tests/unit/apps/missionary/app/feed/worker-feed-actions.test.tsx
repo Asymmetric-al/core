@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
+import { PENDING_FOLLOW_REQUESTS_QUERY_KEY } from "../../../../../../packages/database/hooks/missionary-portal";
 import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderDraftHook as renderHook } from "../../../../fixtures/retained-drafts";
 import {
@@ -14,15 +16,7 @@ import {
 import { z } from "zod";
 import { useWorkerFeedPageView } from "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view";
 
-const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
-
-vi.mock("@asym/database/hooks", () => ({
-  refreshPendingFollowRequestCount: mocks.refresh,
-}));
-
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
+const unexpected: string[] = [];
 
 const published = {
   id: "post-1",
@@ -45,7 +39,25 @@ const fetchMock =
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (
+      [
+        "GET /api/posts?status=published",
+        "GET /api/posts?status=draft",
+        "GET /api/follower-requests?status=pending",
+        "POST /api/posts",
+        "DELETE /api/posts/post-1",
+        "PATCH /api/follower-requests/req-1",
+      ].includes(request)
+    ) {
+      return await fetchMock(path, init);
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
+  });
   vi.stubGlobal("scrollTo", vi.fn());
   fetchMock.mockImplementation(async (url, init) => {
     const method = init?.method ?? "GET";
@@ -83,6 +95,7 @@ beforeEach(() => {
       return json(200, {});
     }
 
+    unexpected.push(url);
     throw new Error(`unexpected ${method} ${url}`);
   });
 });
@@ -90,6 +103,11 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  getQueryClient().clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 async function ready() {
@@ -205,10 +223,28 @@ describe("worker feed actions", () => {
 
   it("refreshes the follow-request count after accepting someone", async () => {
     const { result } = await ready();
+    const client = getQueryClient();
+    client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, 1);
+    const invalidated = vi.fn();
+
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
+      if (
+        event.type === "updated" &&
+        event.action.type === "invalidate" &&
+        event.query.queryKey === PENDING_FOLLOW_REQUESTS_QUERY_KEY
+      ) {
+        invalidated();
+      }
+    });
+
     await act(async () => {
       await result.current.handleResolveRequest("req-1", true);
     });
-    expect(mocks.refresh).toHaveBeenCalledOnce();
+    unsubscribe();
+    expect(invalidated).toHaveBeenCalledOnce();
+    expect(
+      client.getQueryState(PENDING_FOLLOW_REQUESTS_QUERY_KEY)?.isInvalidated,
+    ).toBe(true);
     expect(
       fetchMock.mock.calls.filter(
         ([url]) => url === "/api/follower-requests/req-1",
@@ -252,6 +288,7 @@ describe("worker feed actions", () => {
         return json(500, { error: "down" });
       }
 
+      unexpected.push(url);
       throw new Error(`unexpected ${url}`);
     });
     const { result } = await ready();

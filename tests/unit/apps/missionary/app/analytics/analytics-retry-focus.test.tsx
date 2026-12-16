@@ -1,17 +1,43 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ metrics: vi.fn(), retry: vi.fn() }));
+const unexpected: string[] = [];
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "auth-fixture" }, loading: false }),
-  useDonationMetrics: mocks.metrics,
-}));
+function offlineRequest(path: string, init?: RequestInit) {
+  const request = `${init?.method ?? "GET"} ${path}`;
 
-// The year-over-year chart loads Recharts on demand; these tests never reach it.
-vi.mock("next/dynamic", () => ({ default: () => () => null }));
+  if (request === "GET /api/auth/session?profile=1") {
+    return Response.json({
+      user: { id: "user-fixture", email: null },
+      profile: {
+        id: "auth-fixture",
+        user_id: "user-fixture",
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      },
+    });
+  }
+
+  if (request === "GET /api/missionaries/auth-fixture/metrics?months=25") {
+    return metrics();
+  }
+
+  unexpected.push(request);
+  throw new Error(request);
+}
+
+const metrics = vi.fn<() => Promise<Response>>();
 
 const { default: AnalyticsPage } =
   await import("../../../../../../apps/missionary/app/analytics/page-client");
@@ -19,20 +45,30 @@ const { default: AnalyticsPage } =
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
-function metrics(state: { isLoading?: boolean; error?: Error }) {
-  mocks.metrics.mockReturnValue({
-    gifts: [],
-    isLoading: false,
-    error: null,
-    retry: mocks.retry,
-    ...state,
-  });
-}
+async function failedPage() {
+  const pending = Promise.withResolvers<Response>();
+  const retry = vi.fn(() => pending.promise);
+  metrics
+    .mockReset()
+    .mockRejectedValueOnce(new Error("Local fixture failure"))
+    .mockImplementation(retry);
+  vi.stubGlobal(
+    "fetch",
+    async (path: string, init?: RequestInit) =>
+      await offlineRequest(path, init),
+  );
+  render(<AnalyticsPage />);
+  await screen.findByRole("button", { name: "Try again" });
 
-// A new element each time, so a rerender reads the hook mock again.
-const page = () => <AnalyticsPage />;
+  return { retry, pending };
+}
 
 /** Focuses Try again and presses it, as a keyboard user would. */
 function pressTryAgain() {
@@ -44,31 +80,27 @@ function pressTryAgain() {
 }
 
 describe("analytics Try again", () => {
-  it("offers Try again in an announced error instead of asking for a refresh", () => {
-    metrics({ error: new Error("Local fixture failure") });
-    render(page());
+  it("offers Try again in an announced error instead of asking for a refresh", async () => {
+    await failedPage();
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("We couldn’t load your giving history");
     expect(alert.textContent).not.toMatch(/refresh/i);
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
   });
 
-  it("keeps focus on the button while retrying, then lands on the page heading", () => {
-    metrics({ error: new Error("Local fixture failure") });
-    const view = render(page());
+  it("keeps focus on the button while retrying, then lands on the page heading", async () => {
+    const { retry, pending } = await failedPage();
     const button = pressTryAgain();
-    expect(mocks.retry).toHaveBeenCalledOnce();
 
-    metrics({ isLoading: true });
-    view.rerender(page());
+    await waitFor(() => expect(retry).toHaveBeenCalledOnce());
     expect(button.isConnected).toBe(true);
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.textContent).toBe("Trying again…");
     expect(screen.queryByLabelText("Loading analytics")).toBeNull();
 
-    metrics({});
-    view.rerender(page());
+    pending.resolve(Response.json({ currency: "USD", donations: [] }));
+    await waitFor(() => expect(button.isConnected).toBe(false));
     expect(button.isConnected).toBe(false);
     expect(
       screen.getByText("No completed gifts in the last 12 months."),
@@ -78,15 +110,13 @@ describe("analytics Try again", () => {
     );
   });
 
-  it("leaves focus on the button and announces again when the retry fails again", () => {
-    metrics({ error: new Error("Local fixture failure") });
-    const view = render(page());
+  it("leaves focus on the button and announces again when the retry fails again", async () => {
+    const { retry, pending } = await failedPage();
     const firstAlert = screen.getByRole("alert");
     const button = pressTryAgain();
-    metrics({ isLoading: true });
-    view.rerender(page());
-    metrics({ error: new Error("Still failing") });
-    view.rerender(page());
+    await waitFor(() => expect(retry).toHaveBeenCalledOnce());
+    pending.reject(new Error("Still failing"));
+    await waitFor(() => expect(button.textContent).toBe("Try again"));
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute("aria-disabled")).not.toBe("true");
     expect(button.textContent).toBe("Try again");

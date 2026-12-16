@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
+import { serveWorkspace } from "./layout-shell";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -29,7 +31,10 @@ const boundaries = vi.hoisted(() => {
     taskWrites,
     donorRead,
     fetch: vi.fn(async (path: string, init: RequestInit = {}) => {
-      if (path.startsWith("/api/missionary/donors")) {
+      if (
+        path === "/api/missionary/donors?limit=100&offset=0" &&
+        (init.method ?? "GET") === "GET"
+      ) {
         donorRead(path);
 
         return Response.json({
@@ -52,41 +57,39 @@ const boundaries = vi.hoisted(() => {
         if (method === "post" || method === "patch" || method === "delete") {
           taskWrites[method](path, init);
         }
-
-        return Response.json(
-          { error: "Unexpected task write" },
-          { status: 500 },
-        );
       }
 
       throw new Error(`Unexpected own-API path: ${path}`);
     }),
-    completeTask: vi.fn(),
-    reopenTask: vi.fn(),
-    deleteTask: vi.fn(),
+
     refresh: vi.fn(),
     tasksNotSetUp: false,
   };
 });
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: boundaries.profile }),
-  useTasks: () => ({
-    filteredTasks: [],
-    loading: false,
-    notSetUp: boundaries.tasksNotSetUp,
-    completeTask: boundaries.completeTask,
-    reopenTask: boundaries.reopenTask,
-    deleteTask: boundaries.deleteTask,
-    refresh: boundaries.refresh,
-  }),
-}));
-
 const { DonorTasks } =
   await import("../../../../apps/missionary/app/donors/donor-tasks");
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", boundaries.fetch);
+  let initial = true;
+  serveWorkspace(boundaries.profile.id, (path, init) => {
+    if (
+      path === "/api/missionary/tasks?donorId=donor-anna-fixture" &&
+      init.method === "GET"
+    ) {
+      if (!initial) {
+        boundaries.refresh();
+      }
+
+      initial = false;
+
+      return boundaries.tasksNotSetUp
+        ? Response.json({ code: "WORKER_RECORD_NOT_SET_UP" }, { status: 409 })
+        : Response.json({ tasks: [] });
+    }
+
+    return boundaries.fetch(path, init);
+  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -120,9 +123,6 @@ function expectNoTaskWrites() {
     expect(write).not.toHaveBeenCalled();
   }
 
-  expect(boundaries.completeTask).not.toHaveBeenCalled();
-  expect(boundaries.reopenTask).not.toHaveBeenCalled();
-  expect(boundaries.deleteTask).not.toHaveBeenCalled();
   expect(boundaries.refresh).not.toHaveBeenCalled();
   expect(boundaries.fetch).not.toHaveBeenCalledWith(
     expect.stringMatching(/^\/api\/missionary\/tasks/),
@@ -133,9 +133,11 @@ function expectNoTaskWrites() {
 test.each(["Escape", "Cancel"] as const)(
   "opens the real Create Task dialog from Add Task keyboard activation and returns focus after %s without writes",
   async (dismissal) => {
-    render(
-      <DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />,
-    );
+    await act(async () => {
+      render(
+        <DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />,
+      );
+    });
     const trigger = screen.getByRole("button", { name: "Add task" });
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -181,7 +183,11 @@ test.each(["Escape", "Cancel"] as const)(
 
 test("WP7 1e, issue 2835 point 3: the task dialog reads its partners afresh each time it opens", async () => {
   boundaries.donorRead.mockClear();
-  render(<DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />);
+  await act(async () => {
+    render(
+      <DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />,
+    );
+  });
   const trigger = screen.getByRole("button", { name: "Add task" });
 
   for (const opening of [1, 2]) {
@@ -200,12 +206,14 @@ test("WP7 1e, issue 2835 point 4: when Partners comes back, a tasks panel still 
   boundaries.refresh.mockClear();
 
   try {
-    const { rerender } = render(
-      <DonorTasks
-        donorId="donor-anna-fixture"
-        donorName="Anna Fixture"
-        paused
-      />,
+    const { rerender } = await act(async () =>
+      render(
+        <DonorTasks
+          donorId="donor-anna-fixture"
+          donorName="Anna Fixture"
+          paused
+        />,
+      ),
     );
 
     expect(boundaries.refresh).not.toHaveBeenCalled();

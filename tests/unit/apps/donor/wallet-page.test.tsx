@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { getQueryClient } from "@asym/database/providers";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import type { DonorWallet } from "@asym/database/hooks";
 import {
   act,
@@ -26,7 +28,7 @@ type WalletQueryState = {
   isPaused: boolean;
   error: Error | null;
   data?: DonorWallet;
-  refetch: ReturnType<typeof vi.fn>;
+  refetch: ReturnType<typeof vi.fn<() => Promise<Response>>>;
 };
 
 const state = vi.hoisted(() => {
@@ -36,50 +38,116 @@ const state = vi.hoisted(() => {
     isPaused: false,
     error: null,
     data: undefined,
-    refetch: vi.fn(),
+    refetch: vi.fn<() => Promise<Response>>(),
   };
 
   return {
     wallet,
-    portal: { mutateAsync: vi.fn(), isPending: false, error: null },
+    portal: { mutateAsync: vi.fn<() => Promise<Response>>() },
     snapshotFailed: false,
     gift: { amountCents: 3000, currency: "usd" },
   };
 });
 
-vi.mock("@asym/database/hooks", () => ({
-  // Like TanStack Query: pending while nothing has loaded or failed.
-  useDonorWallet: () => ({
-    ...state.wallet,
-    isPending: state.wallet.data === undefined && !state.wallet.error,
-  }),
-  useCreateDonorBillingPortalSession: () => state.portal,
-  useDonorPortalSnapshot: () =>
-    state.snapshotFailed
-      ? { isLoading: false, error: new Error("snapshot down"), data: undefined }
-      : {
-          isLoading: false,
-          error: null,
-          data: {
-            recurringGifts: [
-              {
-                id: "pledge-1",
-                amountCents: state.gift.amountCents,
-                amount: 30,
-                currency: state.gift.currency,
-                frequency: "monthly",
-                status: "active",
-                designation: {
-                  id: "f1",
-                  name: "Nairobi Water Wells",
-                  type: "fund",
-                  avatarUrl: null,
-                },
-              },
-            ],
+const queryKey = ["donor", "wallet"];
+const unexpected: string[] = [];
+
+function page() {
+  return (
+    <QueryClientProvider client={getQueryClient()}>
+      <WalletPage />
+    </QueryClientProvider>
+  );
+}
+
+function renderPage() {
+  const client = getQueryClient();
+  client.setQueryDefaults(queryKey, {
+    retry: false,
+    retryOnMount: false,
+    refetchOnMount: false,
+  });
+
+  if (state.snapshotFailed) {
+    client.setQueryDefaults(["donor", "portal"], { retryOnMount: false });
+    client
+      .getQueryCache()
+      .build(
+        client,
+        client.defaultQueryOptions({ queryKey: ["donor", "portal"] }),
+      )
+      .setState({ status: "error", error: new Error("snapshot down") });
+  } else {
+    client.setQueryData(["donor", "portal"], {
+      recurringGifts: [
+        {
+          id: "pledge-1",
+          amountCents: state.gift.amountCents,
+          amount: 30,
+          currency: state.gift.currency,
+          frequency: "monthly",
+          status: "active",
+          designation: {
+            id: "f1",
+            name: "Nairobi Water Wells",
+            type: "fund",
+            avatarUrl: null,
           },
         },
-}));
+      ],
+    });
+  }
+
+  const query = client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey }));
+
+  if (state.wallet.isPaused || state.wallet.isLoading) {
+    client.setQueryDefaults(queryKey, { enabled: false });
+    query.setState({
+      status: "pending",
+      fetchStatus: state.wallet.isPaused ? "paused" : "fetching",
+    });
+  } else {
+    const data = state.wallet.data;
+
+    if (data !== undefined) {
+      client.setQueryData(queryKey, data);
+    }
+
+    if (state.wallet.error) {
+      query.setState({ status: "error", error: state.wallet.error });
+    }
+  }
+
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    try {
+      if (path === "/api/donor/payment-methods" && init.method === "GET") {
+        const response = await state.wallet.refetch();
+
+        if (response instanceof Response) {
+          return response;
+        }
+      }
+
+      if (path === "/api/donor/billing-portal" && init.method === "POST") {
+        const response = await state.portal.mutateAsync();
+
+        if (response instanceof Response) {
+          return response;
+        }
+      }
+    } catch (error) {
+      unexpected.push(String(error));
+      throw error;
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected request ${path}`);
+  });
+
+  return render(page());
+}
 
 const assign = vi.fn();
 
@@ -98,7 +166,8 @@ beforeEach(() => {
   state.wallet.isLoading = false;
   state.wallet.isPaused = false;
   state.wallet.error = null;
-  state.portal.isPending = false;
+  state.portal.mutateAsync.mockReset();
+  state.wallet.refetch.mockReset();
   state.snapshotFailed = false;
   state.gift = { amountCents: 3000, currency: "usd" };
   state.wallet.data = {
@@ -140,6 +209,15 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
+  getQueryClient().setQueryDefaults(queryKey, {});
+  getQueryClient().setQueryDefaults(["donor", "portal"], {});
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   vi.useRealTimers();
   vi.clearAllMocks();
 });
@@ -153,7 +231,7 @@ describe("WalletPage", () => {
     "formats %i minor units in %s exactly",
     (amountCents, currency, expected) => {
       state.gift = { amountCents, currency };
-      render(<WalletPage />);
+      renderPage();
 
       const visa = screen.getByRole("listitem", {
         name: "Visa ending in 4242",
@@ -173,7 +251,7 @@ describe("WalletPage", () => {
     "does not invent an amount for %s minor units in %s",
     (amountCents, currency) => {
       state.gift = { amountCents, currency };
-      render(<WalletPage />);
+      renderPage();
 
       const visa = screen.getByRole("listitem", {
         name: "Visa ending in 4242",
@@ -184,7 +262,7 @@ describe("WalletPage", () => {
   );
 
   it("shows recorded gift links without claiming current billing use", () => {
-    render(<WalletPage />);
+    renderPage();
     expect(
       screen.getByRole("heading", { name: "Payment methods" }),
     ).toBeTruthy();
@@ -214,7 +292,7 @@ describe("WalletPage", () => {
 
   it("never calls a card unused when its gifts couldn't load", () => {
     state.snapshotFailed = true;
-    render(<WalletPage />);
+    renderPage();
     const visa = screen.getByRole("listitem", { name: "Visa ending in 4242" });
     expect(
       within(visa).getByText("Recorded for 1 recurring gift"),
@@ -233,11 +311,13 @@ describe("WalletPage", () => {
   });
 
   it("opens Stripe's billing portal to add or change payment methods", async () => {
-    state.portal.mutateAsync.mockResolvedValue({
-      url: "https://billing.stripe.com/p/session/test",
-      stripeManaged: true,
-    });
-    render(<WalletPage />);
+    state.portal.mutateAsync.mockResolvedValue(
+      Response.json({
+        url: "https://billing.stripe.com/p/session/test",
+        stripeManaged: true,
+      }),
+    );
+    renderPage();
     fireEvent.click(
       screen.getByRole("button", { name: "Manage payment methods" }),
     );
@@ -250,7 +330,7 @@ describe("WalletPage", () => {
 
   it("explains how payment methods get saved when there are none", () => {
     state.wallet.data = { status: "not_linked", methods: [] };
-    render(<WalletPage />);
+    renderPage();
     expect(
       screen.getByRole("heading", { name: "No payment methods to show here" }),
     ).toBeTruthy();
@@ -263,7 +343,7 @@ describe("WalletPage", () => {
 
   it("AL-2681 part C-3, ruling 4: when billing is unavailable it says so in one sentence and offers no button", () => {
     state.wallet.data = { status: "unavailable", methods: [] };
-    render(<WalletPage />);
+    renderPage();
     expect(
       screen.getByText(
         "Saved payment methods and billing settings aren't available here yet.",
@@ -279,8 +359,13 @@ describe("WalletPage", () => {
   });
 
   it("AL-2681 part C-3, ruling 4: a portal that answers unavailable sends no one away and reads the wallet again", async () => {
-    state.portal.mutateAsync.mockResolvedValue({ status: "unavailable" });
-    render(<WalletPage />);
+    state.portal.mutateAsync.mockResolvedValue(
+      Response.json({ code: "billing_unavailable" }, { status: 503 }),
+    );
+    state.wallet.refetch.mockResolvedValue(
+      Response.json({ status: "unavailable", methods: [] }),
+    );
+    renderPage();
     fireEvent.click(
       screen.getByRole("button", { name: "Manage payment methods" }),
     );
@@ -290,7 +375,7 @@ describe("WalletPage", () => {
   });
 
   it("AL-2681 part C-3 fix round B4: under the saved methods it sends the donor to Manage payment methods, never to Recurring gifts", () => {
-    render(<WalletPage />);
+    renderPage();
     expect(screen.queryByRole("link", { name: "Recurring gifts" })).toBeNull();
     expect(
       screen.getByText(
@@ -300,10 +385,11 @@ describe("WalletPage", () => {
   });
 
   it("AL-2681 part C-3 fix round B5: the unavailable sentence arrives in a polite status region that was on the page before it, and is said once", () => {
-    const view = render(<WalletPage />);
+    const view = renderPage();
     const regionsBefore = screen.getAllByRole("status");
     state.wallet.data = { status: "unavailable", methods: [] };
-    view.rerender(<WalletPage />);
+    getQueryClient().setQueryData(queryKey, state.wallet.data);
+    view.rerender(page());
 
     const sentence = screen.getAllByText(
       "Saved payment methods and billing settings aren't available here yet.",
@@ -319,7 +405,7 @@ describe("WalletPage", () => {
 
   it("directs an empty linked wallet to Stripe without declaring it has no saved methods", () => {
     state.wallet.data = { status: "linked", methods: [] };
-    render(<WalletPage />);
+    renderPage();
     expect(
       screen.getByRole("heading", { name: "No payment methods to show here" }),
     ).toBeTruthy();
@@ -333,16 +419,18 @@ describe("WalletPage", () => {
   it("offers a retry when the payment methods couldn't load", () => {
     state.wallet.data = undefined;
     state.wallet.error = new Error("stripe down");
-    state.wallet.refetch.mockResolvedValue({ isError: true });
-    render(<WalletPage />);
+    state.wallet.refetch.mockResolvedValue(
+      Response.json({ error: "stripe down" }, { status: 500 }),
+    );
+    renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(state.wallet.refetch).toHaveBeenCalledWith();
   });
 
-  it("shows the empty wallet's Stripe button as pending while the portal opens", () => {
+  it("shows the empty wallet's Stripe button as pending while the portal opens", async () => {
     state.wallet.data = { status: "linked", methods: [] };
     state.portal.mutateAsync.mockReturnValueOnce(new Promise(() => {}));
-    const view = render(<WalletPage />);
+    const view = renderPage();
 
     const open = screen.getByRole("button", {
       name: "View payment methods in Stripe",
@@ -350,10 +438,11 @@ describe("WalletPage", () => {
 
     act(() => open.focus());
     fireEvent.click(open);
-    expect(state.portal.mutateAsync).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(state.portal.mutateAsync).toHaveBeenCalledOnce(),
+    );
 
-    state.portal.isPending = true;
-    view.rerender(<WalletPage />);
+    view.rerender(page());
     expect(open.getAttribute("aria-disabled")).toBe("true");
     expect(open.querySelector(".animate-spin")).not.toBeNull();
     expect(document.activeElement).toBe(open);
@@ -364,7 +453,7 @@ describe("WalletPage", () => {
   it("exposes the loading payment methods as a named status", () => {
     state.wallet.isLoading = true;
     state.wallet.data = undefined;
-    render(<WalletPage />);
+    renderPage();
     expect(
       screen.getByRole("status", { name: "Loading payment methods" }),
     ).toBeTruthy();
@@ -374,7 +463,7 @@ describe("WalletPage", () => {
     // Nothing has loaded or failed, and nothing is fetching.
     state.wallet.data = undefined;
     state.wallet.isPaused = true;
-    render(<WalletPage />);
+    renderPage();
     expect(
       screen.getByRole("status", { name: "Loading payment methods" }),
     ).toBeTruthy();
@@ -397,7 +486,7 @@ describe("WalletPage", () => {
     }
 
     state.wallet.error = new Error("stripe down");
-    const view = render(<WalletPage />);
+    const view = renderPage();
     const retry = screen.getByRole("button", { name: "Try again" });
     act(() => retry.focus());
 
@@ -405,7 +494,7 @@ describe("WalletPage", () => {
   }
 
   it("keeps focus on Try again while it retries, then moves it to the heading once the payment methods load", async () => {
-    const pending = deferred<unknown>();
+    const pending = deferred<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry, loaded } = failToLoad();
     fireEvent.click(retry);
@@ -415,7 +504,7 @@ describe("WalletPage", () => {
     // the button stays put instead of giving way to the skeleton.
     state.wallet.error = null;
     state.wallet.isLoading = true;
-    view.rerender(<WalletPage />);
+    view.rerender(page());
     const busy = screen.getByRole("button", { name: "Trying again…" });
     expect(busy).toBe(retry);
     expect(busy.getAttribute("aria-disabled")).toBe("true");
@@ -423,20 +512,20 @@ describe("WalletPage", () => {
 
     state.wallet.isLoading = false;
     state.wallet.data = loaded;
-    await act(async () => pending.resolve({ isError: false, data: loaded }));
+    await act(async () => pending.resolve(Response.json(loaded)));
     expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
     expect(document.activeElement).toBe(heading());
   });
 
   it("shows Try again as busy while it retries over cached payment methods, and refetches once", async () => {
-    const pending = deferred<unknown>();
+    const pending = deferred<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry, loaded } = failToLoad({ cached: true });
     fireEvent.click(retry);
 
     // With methods cached, the error stays set and nothing loads while the
     // retry runs.
-    view.rerender(<WalletPage />);
+    view.rerender(page());
     const busy = screen.getByRole("button", { name: "Trying again…" });
     expect(busy).toBe(retry);
     expect(busy.getAttribute("aria-disabled")).toBe("true");
@@ -445,13 +534,13 @@ describe("WalletPage", () => {
     expect(state.wallet.refetch).toHaveBeenCalledOnce();
 
     state.wallet.error = null;
-    await act(async () => pending.resolve({ isError: false, data: loaded }));
+    await act(async () => pending.resolve(Response.json(loaded)));
     expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
     expect(document.activeElement).toBe(heading());
   });
 
   it("returns to Try again and says so again when the retry fails", async () => {
-    const pending = deferred<unknown>();
+    const pending = deferred<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { retry, loaded } = failToLoad({ cached: true });
     const firstAlert = screen.getByRole("alert");
@@ -459,7 +548,9 @@ describe("WalletPage", () => {
 
     state.wallet.error = new Error("still down");
     await act(async () =>
-      pending.resolve({ isError: true, error: state.wallet.error }),
+      pending.resolve(
+        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+      ),
     );
     const again = screen.getByRole("button", { name: "Try again" });
     expect(again).toBe(retry);
@@ -472,7 +563,7 @@ describe("WalletPage", () => {
       "We couldn’t load your payment methods.",
     );
 
-    state.wallet.refetch.mockResolvedValue({ isError: false, data: loaded });
+    state.wallet.refetch.mockResolvedValue(Response.json(loaded));
     fireEvent.click(again);
     expect(state.wallet.refetch).toHaveBeenCalledTimes(2);
     state.wallet.error = null;
@@ -481,7 +572,7 @@ describe("WalletPage", () => {
   });
 
   it("leaves focus alone when the payment methods recover on their own after a retry that failed again", async () => {
-    const pending = deferred<unknown>();
+    const pending = deferred<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view } = failToLoad({ cached: true });
     // A tap on Safari does not focus the button; nothing holds focus.
@@ -493,44 +584,50 @@ describe("WalletPage", () => {
 
     state.wallet.error = new Error("still down");
     await act(async () =>
-      pending.resolve({ isError: true, error: state.wallet.error }),
+      pending.resolve(
+        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+      ),
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 
     // Later the connection returns and the query refetches by itself.
     state.wallet.error = null;
-    view.rerender(<WalletPage />);
+    getQueryClient().setQueryData(queryKey, state.wallet.data);
+    view.rerender(page());
     expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
     expect(document.activeElement).toBe(document.body);
     expect(heading().hasAttribute("tabindex")).toBe(false);
   });
 
   it("moves focus to the heading when the payment methods recover on their own while Try again has focus", async () => {
-    const pending = deferred<unknown>();
+    const pending = deferred<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry } = failToLoad({ cached: true });
     fireEvent.click(retry);
     state.wallet.error = new Error("still down");
     await act(async () =>
-      pending.resolve({ isError: true, error: state.wallet.error }),
+      pending.resolve(
+        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+      ),
     );
     expect(document.activeElement).toBe(retry);
 
     // Later the connection returns and the query refetches by itself,
     // removing the button the keyboard is on.
     state.wallet.error = null;
-    view.rerender(<WalletPage />);
+    getQueryClient().setQueryData(queryKey, state.wallet.data);
+    view.rerender(page());
     expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
     expect(document.activeElement).toBe(heading());
   });
 
   it("AL-2681 #2857 item 75: when cached billing is unavailable and a refetch fails, shows only the failure view and not the unavailable sentence", async () => {
-    const pending = deferred<unknown>();
+    const pending = deferred<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     state.wallet.data = { status: "unavailable", methods: [] };
     state.wallet.error = new Error("offline");
 
-    const view = render(<WalletPage />);
+    const view = renderPage();
 
     expect(screen.getByRole("alert").textContent).toBe(
       "We couldn’t load your payment methods.",
@@ -544,7 +641,7 @@ describe("WalletPage", () => {
     const retry = screen.getByRole("button", { name: "Try again" });
     act(() => retry.focus());
     fireEvent.click(retry);
-    view.rerender(<WalletPage />);
+    view.rerender(page());
 
     expect(screen.getByRole("button", { name: "Trying again…" })).toBe(retry);
     expect(
@@ -555,10 +652,7 @@ describe("WalletPage", () => {
 
     state.wallet.error = null;
     await act(async () =>
-      pending.resolve({
-        isError: false,
-        data: { status: "unavailable", methods: [] },
-      }),
+      pending.resolve(Response.json({ status: "unavailable", methods: [] })),
     );
 
     expect(screen.queryByRole("alert")).toBeNull();
@@ -573,7 +667,7 @@ describe("WalletPage", () => {
 
   it("AL-2681 #2857 item 75: when cached linked methods fail to refetch, hides Manage payment methods while the failure view is shown", () => {
     state.wallet.error = new Error("offline");
-    render(<WalletPage />);
+    renderPage();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Manage payment methods" }),

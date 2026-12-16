@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
 
+import { toast } from "../../../../packages/ui/node_modules/sonner";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   act,
   cleanup,
@@ -7,6 +13,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { createRef, useImperativeHandle } from "react";
 import {
@@ -41,7 +48,6 @@ const fixture = vi.hoisted(() => {
     updatedAt: 1,
     refetch: vi.fn(async () => {}),
     refetchInBackground: vi.fn(async () => {}),
-    toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   };
 });
 
@@ -60,22 +66,24 @@ vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
 }));
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "unset-missionary" }, loading: false }),
-  useMediaQuery: (query: string) => window.matchMedia(query).matches,
-}));
+let toastStart = 0;
 
-vi.mock("sonner", () => ({ toast: fixture.toast }));
+function errorToasts() {
+  return toast
+    .getHistory()
+    .slice(toastStart)
+    .filter((item) => "type" in item && item.type === "error");
+}
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/donors",
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
-}));
-
-vi.mock("../../../../apps/missionary/app/donors/donors-page-detail", () => ({
-  DonorsPageDetail: () => null,
-}));
+const router = {
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  replace: vi.fn(),
+  push: vi.fn(),
+  refresh: vi.fn(),
+  bfcacheId: "partners",
+};
 
 const NOT_SET_UP_BODY = {
   error:
@@ -125,24 +133,49 @@ function Probe() {
 const client = new QueryClient();
 
 const page = (children: React.ReactNode) => (
-  <QueryClientProvider client={client}>
-    <DonorsPageViewProvider>
-      {children}
-      <Probe />
-    </DonorsPageViewProvider>
-  </QueryClientProvider>
+  <AppRouterContext value={router}>
+    <PathnameContext value="/donors">
+      <SearchParamsContext value={new URLSearchParams()}>
+        <QueryClientProvider client={client}>
+          <DonorsPageViewProvider>
+            {children}
+            <Probe />
+          </DonorsPageViewProvider>
+        </QueryClientProvider>
+      </SearchParamsContext>
+    </PathnameContext>
+  </AppRouterContext>
+);
+
+function addPartner() {
+  const actions = screen.getByRole("button", {
+    name: "Export CSV",
+  }).parentElement;
+
+  assert.isNotNull(actions);
+
+  return within(actions).getByRole("button", { name: "Add partner" });
+}
+
+const unexpected: string[] = [];
+
+const scroll = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "scrollIntoView",
 );
 
 beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
   fixture.rows = [partner];
   fixture.isLoading = false;
   fixture.error = null;
   fixture.updatedAt = 1;
   fixture.refetch.mockReset().mockImplementation(async () => {});
 
-  for (const fn of Object.values(fixture.toast)) {
-    fn.mockReset();
-  }
+  toastStart = toast.getHistory().length;
 
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width"),
@@ -156,32 +189,77 @@ beforeEach(() => {
   }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => Response.json(NOT_SET_UP_BODY, { status: 409 })),
+    vi.fn(async (path: string, init?: RequestInit) => {
+      const request = `${init?.method ?? "GET"} ${path}`;
+
+      if (request === "GET /api/auth/session?profile=1") {
+        return Response.json({
+          user: { id: "user-fixture", email: null },
+          profile: {
+            id: "unset-missionary",
+            user_id: "user-fixture",
+            email: null,
+            first_name: null,
+            last_name: null,
+            display_name: null,
+            avatar_url: null,
+          },
+        });
+      }
+
+      if (
+        request === "POST /api/missionary/donors" ||
+        request === "POST /api/missionary/donors/unset-a/activities"
+      ) {
+        return Response.json(NOT_SET_UP_BODY, { status: 409 });
+      }
+
+      unexpected.push(request);
+      throw new Error(request);
+    }),
   );
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+
+  if (scroll) {
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scroll);
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
 });
 
 describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 2835 items 2 and 4)", () => {
   it("a note's save turns the page to the notice with no toast, and keeps the note (red: 'Failed to add activity' and the page stays)", async () => {
     render(page(null));
+    await waitFor(() =>
+      expect(currentView().profile?.id).toBe("unset-missionary"),
+    );
     act(() => currentView().donors.selectById("unset-a"));
     act(() => currentView().noteComposer.open("call"));
     act(() => currentView().noteComposer.setNoteInput("Called to thank"));
     await act(() => currentView().noteComposer.save());
     expect(currentView().status.notSetUp).toBe(true);
-    expect(fixture.toast.error).not.toHaveBeenCalled();
+    expect(errorToasts()).toEqual([]);
     expect(currentView().noteComposer.noteInput).toBe("Called to thank");
   });
 
   it("Add partner's refusal shows the notice in place of the page, with focus, and keeps the page and its typed partner mounted under it (red: a toast saying the form was already used)", async () => {
     const logged = vi.spyOn(console, "error");
     render(page(<DonorsPageContent />));
-    fireEvent.click(screen.getByRole("button", { name: "Add partner" }));
+    await waitFor(() =>
+      expect(currentView().profile?.id).toBe("unset-missionary"),
+    );
+    const trigger = addPartner();
+    fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: "Add partner" });
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Unconnected partner" },
@@ -200,10 +278,10 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     const notice = await screen.findByTestId("worker-record-not-set-up");
     await waitFor(() => expect(document.activeElement).toBe(notice));
     await waitFor(() => expect(dialog.isConnected).toBe(false));
-    expect(fixture.toast.error).not.toHaveBeenCalled();
+    expect(errorToasts()).toEqual([]);
     expect(
-      screen.getByRole("button", { name: "Add partner", hidden: true }),
-    ).toBeTruthy();
+      screen.getAllByRole("button", { name: "Add partner", hidden: true }),
+    ).toContain(trigger);
     expect(screen.queryByRole("button", { name: "Add partner" })).toBeNull();
     expect(logged).toHaveBeenCalledWith(
       expect.any(String),
@@ -215,6 +293,9 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     fixture.rows = [];
     fixture.error = new Error("Fixture load failure");
     const view = render(page(<DonorsPageContent />));
+    await waitFor(() =>
+      expect(currentView().profile?.id).toBe("unset-missionary"),
+    );
     const retry = screen.getByRole("button", { name: "Try again" });
     retry.focus();
     fireEvent.click(retry);
@@ -239,7 +320,10 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     fixture.rows = [];
     fixture.isLoading = true;
     const view = render(page(<DonorsPageContent />));
-    fireEvent.click(screen.getByRole("button", { name: "Add partner" }));
+    await waitFor(() =>
+      expect(currentView().profile?.id).toBe("unset-missionary"),
+    );
+    fireEvent.click(addPartner());
     await screen.findByRole("dialog", { name: "Add partner" });
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Typed while loading" },
@@ -261,6 +345,9 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
 
   it("F6: after a refusal the page asks the server again by itself and the notice offers nothing (fix round C5; the not-set-up journey); an answer older than the refusal leaves the notice, a newer one brings the page back (red: the notice stayed for the page's lifetime)", async () => {
     const view = render(page(<DonorsPageContent />));
+    await waitFor(() =>
+      expect(currentView().profile?.id).toBe("unset-missionary"),
+    );
     act(() => currentView().donors.selectById("unset-a"));
     act(() => currentView().noteComposer.open("call"));
     act(() => currentView().noteComposer.setNoteInput("Called to thank"));
@@ -291,6 +378,9 @@ describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, 
     fixture.updatedAt = 0;
     fixture.error = refused();
     const view = render(page(<DonorsPageContent />));
+    await waitFor(() =>
+      expect(currentView().profile?.id).toBe("unset-missionary"),
+    );
     await screen.findByTestId("worker-record-not-set-up");
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
@@ -312,6 +402,9 @@ describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, 
     fixture.updatedAt = 0;
     fixture.error = refused();
     const view = render(page(<DonorsPageContent />));
+    await waitFor(() =>
+      expect(currentView().profile?.id).toBe("unset-missionary"),
+    );
     await screen.findByTestId("worker-record-not-set-up");
     fixture.error = new Error("Fixture load failure");
     view.rerender(page(<DonorsPageContent />));
