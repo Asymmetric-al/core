@@ -54,7 +54,7 @@ const SUPPORT_STATUS: Record<MissionarySupportRow["status"], string> = {
   pending: "Starting",
   active: "Active",
   past_due: "Past due",
-  stop_pending: "Stopping",
+  stop_pending: "Stop pending",
   cancelled: "Cancelled",
   not_started: "Not started",
 };
@@ -79,6 +79,16 @@ async function loadMonthlySupport(donorId: string) {
 
 function formatGiftDay(value: string) {
   return format(parseDisplayDate(value), "MMM d, yyyy");
+}
+
+function supportSchedule(line: MissionarySupportRow) {
+  if (line.status === "stop_pending") {
+    return "Payments may continue until the stop is confirmed.";
+  }
+
+  return line.next_date
+    ? `Next scheduled date ${formatGiftDay(line.next_date)}`
+    : "No upcoming gift";
 }
 
 function MonthlySupportLines({ donorId }: { donorId: string }) {
@@ -109,6 +119,11 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
         <Card key={`${line.status}-${line.amount_cents}-${index}`}>
           <CardContent className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-foreground">
+              {line.status === "active" ||
+              line.status === "past_due" ||
+              line.status === "stop_pending"
+                ? "Last confirmed at "
+                : null}
               {formatCents(line.amount_cents, line.currency)} a month
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -122,9 +137,7 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
               ) : null}
             </div>
             <p className="w-full text-xs text-muted-foreground">
-              {line.next_date
-                ? `Next gift ${formatGiftDay(line.next_date)}`
-                : "No upcoming gift"}
+              {supportSchedule(line)}
             </p>
           </CardContent>
         </Card>

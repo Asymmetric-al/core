@@ -96,6 +96,8 @@ const commitment = z.object({
   status,
   revision: z.int().nonnegative(),
   ctrl_state: z.enum(["managed", "control_lost", "quarantined"]),
+  stop_failed: z.boolean().optional(),
+  amount_change: z.enum(["pending", "failed", "uncertain"]).nullish(),
   amount_cents: cents,
   currency,
   lines: z.array(line),
