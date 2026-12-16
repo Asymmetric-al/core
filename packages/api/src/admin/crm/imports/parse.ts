@@ -95,16 +95,23 @@ function hasDuplicateKeys(json: string) {
 function parseLine(
   bytes: Uint8Array,
   row_no: number,
-  truncated: boolean,
+  end: "lf" | "eof" | "window",
 ): Parsed {
   const raw_hash = createHash("sha256").update(bytes).digest("hex");
   const reject = (code: string) => ({ row_no, raw_hash, row: null, code });
 
-  if (bytes.length > IMPORT_MAX_ROW_BYTES) {
+  if (end === "window") {
+    return reject("row_too_large_remaining_rows_unchecked");
+  }
+
+  const payload =
+    end === "lf" && bytes.at(-1) === 13 ? bytes.subarray(0, -1) : bytes;
+
+  if (payload.length > IMPORT_MAX_ROW_BYTES) {
     return reject("row_too_large");
   }
 
-  if (truncated) {
+  if (end === "eof") {
     return reject("truncated_row");
   }
 
@@ -112,7 +119,7 @@ function parseLine(
     const json = new TextDecoder("utf-8", {
       fatal: true,
       ignoreBOM: true,
-    }).decode(bytes);
+    }).decode(payload);
 
     const parsed = rowSchema.safeParse(JSON.parse(json));
 
@@ -139,6 +146,7 @@ export function parseImportChunk(
   }
 
   const rows: Parsed[] = [];
+  const rangeEnd = eof ? "eof" : "window";
   let next = 0;
   let gifts = 0;
   let terminal = false;
@@ -154,14 +162,14 @@ export function parseImportChunk(
       break;
     }
 
-    if (lf === -1 && !eof && bytes.length <= IMPORT_MAX_ROW_BYTES) {
+    if (lf === -1 && !eof && bytes.length < IMPORT_MAX_CHUNK_BYTES) {
       throw new Error("incomplete_range");
     }
 
     const parsed = parseLine(
       bytes.subarray(next, lf === -1 ? bytes.length : lf),
       claim.cursor + rows.length + 1,
-      lf === -1,
+      lf === -1 ? rangeEnd : "lf",
     );
 
     rows.push(parsed);
