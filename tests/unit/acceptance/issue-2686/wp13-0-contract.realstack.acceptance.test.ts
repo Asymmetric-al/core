@@ -396,20 +396,28 @@ describe.skipIf(!ADMIN_URL)(
       expect(authRead.ok).toBe(false);
       expect(authRead.code).toBe("42501");
 
+      const directRead = await callAsService(
+        db,
+        "SELECT id FROM private.import_batches LIMIT 1",
+      );
+
+      expect(directRead.ok).toBe(false);
+      expect(directRead.code).toBe("42501");
+
       const serviceDiscovery = await callAsService(
         db,
-        "SELECT id, tenant_id, phase, state, lease_until, next_at FROM private.import_batches LIMIT 1",
+        "SELECT id, tenant_id, phase, state, lease_until, next_at FROM tenant_guard.import_batch_anchors LIMIT 1",
       );
 
       expect(serviceDiscovery.ok).toBe(true);
 
       const serviceSecretCol = await callAsService(
         db,
-        "SELECT object_key FROM private.import_batches LIMIT 1",
+        "SELECT object_key FROM tenant_guard.import_batch_anchors LIMIT 1",
       );
 
       expect(serviceSecretCol.ok).toBe(false);
-      expect(serviceSecretCol.code).toBe("42501");
+      expect(serviceSecretCol.code).toBe("42703");
 
       const serviceRows = await callAsService(
         db,

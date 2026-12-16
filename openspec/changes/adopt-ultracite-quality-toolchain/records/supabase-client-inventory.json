@@ -5436,6 +5436,36 @@
     "database": "untyped"
   },
   {
+    "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
+    "scope": "test",
+    "line": 28,
+    "column": 21,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "untyped",
+    "generic": null
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
+    "scope": "test",
+    "line": 48,
+    "column": 21,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "untyped",
+    "generic": null
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
+    "scope": "test",
+    "line": 49,
+    "column": 23,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "untyped",
+    "generic": null
+  },
+  {
     "file": "tests/unit/acceptance/issue-2674/app-health.postgrest.acceptance.test.ts",
     "scope": "test",
     "line": 31,
@@ -10994,6 +11024,24 @@
     "kind": "call",
     "name": "deps",
     "database": "structural"
+  },
+  {
+    "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
+    "scope": "test",
+    "line": 217,
+    "column": 44,
+    "kind": "call",
+    "name": "asSession",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/wp13-0/import-rpc.test.ts",
+    "scope": "test",
+    "line": 286,
+    "column": 49,
+    "kind": "call",
+    "name": "asWorker",
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/auth/context-bearer-client.test.ts",

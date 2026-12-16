@@ -7,8 +7,8 @@
 --    private.import_bindings and private.import_outcomes with forced RLS,
 --    tenant_guard isolation policies, immutability and typed-target triggers,
 --    per-tenant commit/reverse serialization (including paused), and zero
---    client grants. service_role receives USAGE on private and SELECT on the
---    six discovery columns of private.import_batches only.
+--    client grants. Worker wrappers read six discovery columns through
+--    tenant_guard.import_batch_anchors without access to the private schema.
 -- 3. Provisions private bucket core-imports with zero storage.objects policies
 --    for anon or authenticated.
 -- 4. Installs internal guard-only helpers and raising owner stubs
@@ -18,11 +18,12 @@
 --    read_import_batch, commit_import, reverse_import, resume_import) and the
 --    four worker RPCs (claim_import_chunk, stage_import_chunk,
 --    apply_import_chunk, reverse_import_chunk) in tenant_guard + public.
--- 6. Seeds baseline public.field_policies rows for parties.import_archived_at
---    and the four private import record types.
+-- 6. Seeds five baseline public.field_policies rows for
+--    public.parties.import_archived_at only.
 --
 -- Expand only: one nullable column on public.parties, four new private tables,
--- one private bucket, new functions and grants, baseline field_policies rows.
+-- one worker view, one private bucket, new functions and grants, and five policy rows
+-- for the new public column.
 -- Nothing is dropped, renamed, or revoked from existing callers.
 -- EXPAND-EXCEPTION: The final REVOKE removes only this transaction's temporary CREATE grant on tenant_guard. The role keeps USAGE and every function privilege it had. issue=AL-2686
 --
@@ -103,6 +104,7 @@
 -- DROP TABLE IF EXISTS private.import_outcomes;
 -- DROP TABLE IF EXISTS private.import_bindings;
 -- DROP TABLE IF EXISTS private.import_rows;
+-- DROP VIEW IF EXISTS tenant_guard.import_batch_anchors;
 -- DROP TABLE IF EXISTS private.import_batches;
 -- DROP FUNCTION IF EXISTS private.enforce_import_outcomes_immutable();
 -- DROP FUNCTION IF EXISTS private.enforce_import_bindings_integrity();
@@ -111,10 +113,8 @@
 -- ALTER TABLE public.parties DROP COLUMN IF EXISTS import_archived_at;
 -- DELETE FROM public.field_policies
 --  WHERE tenant_id IS NULL
---    AND (
---      (record_type = 'parties' AND field_key = 'import_archived_at')
---      OR record_type IN ('import_batches', 'import_rows', 'import_bindings', 'import_outcomes')
---    );
+--    AND record_type = 'parties'
+--    AND field_key = 'import_archived_at';
 -- DELETE FROM storage.buckets WHERE id = 'core-imports';
 -- NOTIFY pgrst, 'reload schema';
 -- COMMIT;
@@ -226,9 +226,14 @@ CREATE POLICY tenant_guard_isolation
   USING (tenant_id = tenant_guard.current_tenant_id())
   WITH CHECK (tenant_id = tenant_guard.current_tenant_id());
 
-GRANT USAGE ON SCHEMA private TO service_role;
-GRANT SELECT (id, tenant_id, phase, state, lease_until, next_at)
-  ON TABLE private.import_batches TO service_role;
+CREATE VIEW tenant_guard.import_batch_anchors AS
+  SELECT b.id, b.tenant_id, b.phase, b.state, b.lease_until, b.next_at
+    FROM private.import_batches AS b;
+ALTER VIEW tenant_guard.import_batch_anchors OWNER TO postgres;
+REVOKE ALL ON tenant_guard.import_batch_anchors
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT SELECT ON tenant_guard.import_batch_anchors TO service_role;
+
 GRANT SELECT, INSERT, UPDATE
   ON TABLE private.import_batches TO tenant_guard;
 
@@ -3009,7 +3014,7 @@ BEGIN
 
   SELECT b.id
     INTO v_batch_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.phase = p_phase
      AND b.state = CASE p_phase
                      WHEN 'validate' THEN 'validating'
@@ -3029,7 +3034,7 @@ BEGIN
 
   SELECT b.tenant_id
     INTO v_tenant_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.id = v_batch_id;
 
   IF v_tenant_id IS NULL THEN
@@ -3065,7 +3070,7 @@ DECLARE
 BEGIN
   SELECT b.tenant_id
     INTO v_tenant_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.id = p_batch_id;
 
   IF v_tenant_id IS NULL THEN
@@ -3105,7 +3110,7 @@ DECLARE
 BEGIN
   SELECT b.tenant_id
     INTO v_tenant_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.id = p_batch_id;
 
   IF v_tenant_id IS NULL THEN
@@ -3137,7 +3142,7 @@ DECLARE
 BEGIN
   SELECT b.tenant_id
     INTO v_tenant_id
-    FROM private.import_batches AS b
+    FROM tenant_guard.import_batch_anchors AS b
    WHERE b.id = p_batch_id;
 
   IF v_tenant_id IS NULL THEN
@@ -3173,63 +3178,7 @@ SELECT fields.record_type,
        fields.category::public.field_sensitivity_category
   FROM (
     VALUES
-      ('parties', 'import_archived_at', 'internal', TRUE),
-      ('import_batches', 'tenant_id', 'internal', TRUE),
-      ('import_batches', 'id', 'internal', TRUE),
-      ('import_batches', 'source', 'internal', TRUE),
-      ('import_batches', 'request_id', 'internal', FALSE),
-      ('import_batches', 'object_key', 'internal', FALSE),
-      ('import_batches', 'created_by', 'internal', TRUE),
-      ('import_batches', 'created_at', 'internal', TRUE),
-      ('import_batches', 'actor_id', 'internal', TRUE),
-      ('import_batches', 'assignment_id', 'internal', TRUE),
-      ('import_batches', 'state', 'public', TRUE),
-      ('import_batches', 'phase', 'internal', TRUE),
-      ('import_batches', 'attempt', 'internal', TRUE),
-      ('import_batches', 'lease_until', 'internal', TRUE),
-      ('import_batches', 'failures', 'internal', TRUE),
-      ('import_batches', 'next_at', 'internal', TRUE),
-      ('import_batches', 'byte_offset', 'internal', TRUE),
-      ('import_batches', 'cursor', 'internal', TRUE),
-      ('import_batches', 'digest', 'internal', TRUE),
-      ('import_batches', 'expected', 'financial', TRUE),
-      ('import_batches', 'actual', 'financial', TRUE),
-      ('import_batches', 'rejected', 'internal', TRUE),
-      ('import_batches', 'problem', 'internal', TRUE),
-      ('import_batches', 'committed_at', 'internal', TRUE),
-      ('import_batches', 'reverse_until', 'internal', TRUE),
-      ('import_batches', 'reverse_started_at', 'internal', TRUE),
-      ('import_batches', 'held', 'internal', TRUE),
-      ('import_batches', 'purge_at', 'internal', TRUE),
-      ('import_batches', 'purged_at', 'internal', TRUE),
-      ('import_rows', 'tenant_id', 'internal', TRUE),
-      ('import_rows', 'batch_id', 'internal', TRUE),
-      ('import_rows', 'row_no', 'internal', TRUE),
-      ('import_rows', 'kind', 'internal', FALSE),
-      ('import_rows', 'external_id', 'internal', FALSE),
-      ('import_rows', 'payload', 'financial', FALSE),
-      ('import_rows', 'row_hash', 'internal', FALSE),
-      ('import_rows', 'code', 'internal', TRUE),
-      ('import_bindings', 'tenant_id', 'internal', TRUE),
-      ('import_bindings', 'source', 'internal', TRUE),
-      ('import_bindings', 'external_id', 'internal', TRUE),
-      ('import_bindings', 'kind', 'internal', TRUE),
-      ('import_bindings', 'row_hash', 'internal', TRUE),
-      ('import_bindings', 'batch_id', 'internal', TRUE),
-      ('import_bindings', 'row_no', 'internal', TRUE),
-      ('import_bindings', 'target_id', 'internal', TRUE),
-      ('import_bindings', 'party_id', 'internal', TRUE),
-      ('import_bindings', 'touched_at', 'internal', TRUE),
-      ('import_bindings', 'archived_at', 'internal', TRUE),
-      ('import_outcomes', 'tenant_id', 'internal', TRUE),
-      ('import_outcomes', 'batch_id', 'internal', TRUE),
-      ('import_outcomes', 'row_no', 'internal', TRUE),
-      ('import_outcomes', 'phase', 'internal', TRUE),
-      ('import_outcomes', 'result', 'internal', TRUE),
-      ('import_outcomes', 'target_id', 'internal', TRUE),
-      ('import_outcomes', 'actor_id', 'internal', TRUE),
-      ('import_outcomes', 'assignment_id', 'internal', TRUE),
-      ('import_outcomes', 'at', 'internal', TRUE)
+      ('parties', 'import_archived_at', 'internal', TRUE)
   ) AS fields(record_type, field_key, category, mc_visible)
   CROSS JOIN (
     VALUES ('mission_control'), ('donor'), ('missionary'), ('public'), ('export')
