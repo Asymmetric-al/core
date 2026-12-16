@@ -1,5 +1,15 @@
+import type { CookieMethodsServer } from "@supabase/ssr";
+import type { SupabaseClientOptions } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
@@ -50,27 +60,56 @@ afterEach(() => {
 
 let activeSession: ReturnType<typeof sessionOver>;
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async (_request: unknown, scope: unknown) => {
-      state.sessionScopes.push(scope);
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count caller client construction and inspect the resolved gift scope separately from its many reads.
+vi.mock("@supabase/ssr", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/ssr")>();
 
-      return activeSession;
+  return {
+    ...sdk,
+    createServerClient: (
+      url: string,
+      key: string,
+      options: SupabaseClientOptions<"public"> & {
+        cookies: CookieMethodsServer;
+      },
+    ) => {
+      if (url === "http://127.0.0.1:54321") {
+        const headers = new Headers(options.global?.headers);
+        state.sessionScopes.push({
+          tenantId: headers.get("x-asym-tenant"),
+          assignmentId: headers.get("x-asym-assignment"),
+        });
+      }
+
+      return sdk.createServerClient(url, key, options);
     },
-  }),
-);
+  };
+});
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    state.adminClients += 1;
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
+});
 
-    return { client: null, error: "the gift detail reads on the session" };
-  },
-}));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect service client construction even if gift detail never sends a privileged query.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+      if (args[1] === "forbidden-admin-fixture") {
+        state.adminClients += 1;
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient(...args);
+    },
+  };
+});
 
 type Row = JsonObject;
 
@@ -78,25 +117,25 @@ function sessionOver(tables: Record<string, Row[]>, rpcAnswers: Row) {
   const selects: string[] = [];
   const rpcs: { fn: string; args: Row }[] = [];
 
-  const client = createFakeSupabaseClient(
-    strictReadFetch(
-      tables,
-      (name, columns) => {
-        selects.push(`${name}:${columns}`);
-      },
-      async (fn, args) => {
-        rpcs.push({ fn, args });
+  const read = strictReadFetch(
+    tables,
+    (name, columns) => {
+      selects.push(`${name}:${columns}`);
+    },
+    async (fn, args) => {
+      rpcs.push({ fn, args });
 
-        if (!(fn in rpcAnswers)) {
-          throw new Error(`unexpected rpc ${fn}`);
-        }
+      if (!(fn in rpcAnswers)) {
+        throw new Error(`unexpected rpc ${fn}`);
+      }
 
-        return Response.json(rpcAnswers[fn]);
-      },
-    ),
+      return Response.json(rpcAnswers[fn]);
+    },
   );
 
-  return Object.assign(client, { selects, rpcs });
+  const client = createFakeSupabaseClient(read);
+
+  return Object.assign(client, { selects, rpcs, read });
 }
 
 function donation(overrides: Row = {}) {
@@ -238,15 +277,29 @@ const HOLD_ROW = {
 };
 
 async function detailOf(id: string) {
+  const rejected: unknown[] = [];
+
+  const session = callerFetch(
+    staff,
+    async (url, request) =>
+      await activeSession.read(url, {
+        method: request.method,
+        headers: request.headers,
+        body: request.method === "POST" ? await request.text() : undefined,
+      }),
+    "session-token",
+  );
+
   vi.stubGlobal(
     "fetch",
-    callerFetch(
-      staff,
-      async () => {
-        throw new Error("Unexpected request outside session");
-      },
-      "session-token",
-    ),
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await session(input, init);
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
   );
 
   const response = await GET(
@@ -256,6 +309,8 @@ async function detailOf(id: string) {
     ),
     { params: Promise.resolve({ contributionId: id }) },
   );
+
+  expect(rejected).toEqual([]);
 
   return {
     status: response.status,

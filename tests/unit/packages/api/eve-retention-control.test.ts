@@ -618,8 +618,9 @@ describe("Eve retention controls", () => {
 
   const ROUTE_BOUNDARIES = [
     "@asym/auth/context",
-    "@asym/database/supabase/admin",
-    "@asym/database/supabase/server",
+    "@supabase/supabase-js",
+    "@supabase/ssr",
+    "next/headers",
   ] as const;
 
   async function retentionRoute(input: {
@@ -629,8 +630,11 @@ describe("Eve retention controls", () => {
   }) {
     vi.resetModules();
 
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "retention-fixture");
+
     const createClient = vi.fn(
-      async (..._args: unknown[]) => input.sessionClient,
+      (_scope: { tenantId: string; assignmentId: string } | null) =>
+        input.sessionClient,
     );
 
     vi.doMock("@asym/auth/context", async () => {
@@ -644,29 +648,48 @@ describe("Eve retention controls", () => {
         getAuthContext: vi.fn(async () => input.auth()),
       } satisfies typeof actual;
     });
-    vi.doMock("@asym/database/supabase/admin", async () => {
+    // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Isolate the retention service client so a caller command cannot silently switch to a privileged RPC.
+    vi.doMock("@supabase/supabase-js", async () => {
       const actual = await vi.importActual<
-        typeof import("@asym/database/supabase/admin")
-      >("@asym/database/supabase/admin");
+        typeof import("@supabase/supabase-js")
+      >("@supabase/supabase-js");
 
       return {
         ...actual,
-        getAdminClient: () => ({
-          client: input.serviceKey as AdminSupabaseClient,
-          error: null,
-        }),
-      } satisfies typeof actual;
+        createClient: (...args: Parameters<typeof actual.createClient>) =>
+          args[1] === "retention-fixture"
+            ? input.serviceKey
+            : actual.createClient(...args),
+      };
     });
-    vi.doMock("@asym/database/supabase/server", async () => {
-      const actual = await vi.importActual<
-        typeof import("@asym/database/supabase/server")
-      >("@asym/database/supabase/server");
+    // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply retention cookies only within the isolated route import outside the Next request store.
+    vi.doMock("next/headers", () => ({
+      cookies: async () => ({
+        getAll: () => [{ name: "sb-127-auth-token", value: "session" }],
+      }),
+    }));
+    // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe both operator and command scope at session creation even when no command follows.
+    vi.doMock("@supabase/ssr", () => ({
+      createServerClient: (
+        _url: string,
+        _key: string,
+        options: { global: { headers: HeadersInit } },
+      ) => {
+        const headers = new Headers(options.global.headers);
+        const tenantId = headers.get("x-asym-tenant");
+        const assignmentId = headers.get("x-asym-assignment");
 
-      return {
-        ...actual,
-        createClient: createClient as unknown as typeof actual.createClient,
-      } satisfies typeof actual;
-    });
+        if (tenantId === null && assignmentId === null) {
+          return createClient(null);
+        }
+
+        if (tenantId === null || assignmentId === null) {
+          throw new Error("Incomplete caller scope");
+        }
+
+        return createClient({ tenantId, assignmentId });
+      },
+    }));
 
     const { POST } =
       await import("../../../../packages/api/src/eve/retention/route");
@@ -679,6 +702,7 @@ describe("Eve retention controls", () => {
       vi.doUnmock(specifier);
     }
 
+    vi.unstubAllEnvs();
     vi.resetModules();
   }
 

@@ -3,13 +3,15 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { assert, describe, expect, it, vi } from "vitest";
+import { beforeEach, assert, describe, expect, it, vi } from "vitest";
 import { runMailPart } from "../../../../../packages/api/src/email/mail-part";
 import {
   mailSchedule,
   mailScheduleHandler,
 } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
 import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
+
+import { encryptResendApiKey } from "../../../../../packages/api/src/email/crypto";
 
 const adminClient = vi.hoisted(() => ({
   rpc: vi.fn(async (fn: string) =>
@@ -22,42 +24,69 @@ const adminClient = vi.hoisted(() => ({
   }),
 }));
 
-type AdminState = { client: Recording | null };
+type AdminState = { client: Recording | null; unavailable: boolean };
 
 const admin = vi.hoisted((): AdminState => ({
   client: null,
-}));
-
-const sendEmailMock = vi.hoisted(() => vi.fn<MailDependencies["sendEmail"]>());
-
-vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
-  requireWorkflowAdminClient: (name: string) => {
-    assert.strictEqual(name, "mail_schedule");
-
-    return admin.client ?? adminClient;
-  },
+  unavailable: false,
 }));
 
 vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/supabase/admin")>()),
-  getAdminClient: () => ({ client: admin.client ?? adminClient, error: null }),
+  getAdminClient: () =>
+    admin.unavailable
+      ? { client: null, error: "no service key" }
+      : { client: admin.client ?? adminClient, error: null },
   createAdminClient: () => admin.client ?? adminClient,
 }));
 
-vi.mock("@asym/email", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/email")>()),
-  sendEmail: sendEmailMock,
-}));
+const emailRequest = z.looseObject({
+  tags: z.array(z.looseObject({ name: z.string(), value: z.string() })),
+  attachments: z
+    .array(z.looseObject({ content: z.unknown(), content_type: z.string() }))
+    .optional(),
+});
 
-vi.mock(
-  "../../../../../packages/api/src/email/crypto",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/email/crypto")
-    >()),
-    decryptResendApiKey: () => "fixture-not-a-key",
-  }),
-);
+const delivered =
+  vi.fn<(key: string | null, message: z.infer<typeof emailRequest>) => void>();
+
+const provider = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+
+  if (
+    request.method !== "POST" ||
+    request.url !== "https://api.resend.com/emails" ||
+    request.headers.get("authorization") !== "Bearer fixture-not-a-key"
+  ) {
+    throw new Error("Unexpected mail request");
+  }
+
+  if (delivered.mock.calls.length !== 0) {
+    throw new Error("Unexpected duplicate send");
+  }
+
+  const message = emailRequest.parse(await request.json());
+  delivered(request.headers.get("idempotency-key"), message);
+
+  return Response.json({ id: "msg_1" });
+});
+
+beforeEach(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "offline-fixture-sealing-key");
+
+  vi.stubGlobal("fetch", provider);
+
+  return () => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+
+    for (const result of provider.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw new Error("Unexpected mail request", { cause: result.value });
+      }
+    }
+  };
+});
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const GIFT = "22222222-2222-4222-8222-222222222222";
@@ -149,7 +178,7 @@ function recordingClient(
       tenant_id: TENANT,
       is_connected: true,
       domain_authenticated: true,
-      resend_api_key_encrypted: "fixture-sealed",
+      resend_api_key_encrypted: encryptResendApiKey("fixture-not-a-key"),
       default_from_email: "receipts@example.test",
       default_from_name: "Receipts",
       reply_to_email: null,
@@ -398,13 +427,7 @@ async function allowedRun(file?: FileCase) {
     { file },
   );
 
-  sendEmailMock.mockReset();
-  sendEmailMock.mockResolvedValueOnce({
-    success: true,
-    messageId: "msg_1",
-    correlationId: "c",
-    recipientCount: 1,
-  });
+  delivered.mockClear();
 
   return { client, result: await underAdmin(client) };
 }
@@ -432,7 +455,7 @@ async function refusedRun() {
     },
   });
 
-  sendEmailMock.mockReset();
+  delivered.mockReset();
 
   return { client, result: await underAdmin(client) };
 }
@@ -491,6 +514,15 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     ]);
     expect(adminClient.from).not.toHaveBeenCalled();
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
+    admin.unavailable = true;
+
+    try {
+      await expect(mailScheduleHandler()).rejects.toThrow(
+        "mail_schedule_admin_client_unavailable: no service key",
+      );
+    } finally {
+      admin.unavailable = false;
+    }
   });
 
   it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle, the sender reader public.mail_read_tenant_sender and the address key public.mail_suppression_key, writes nothing, and rebuilds an older attachment-free delivery under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing (D-18: AL-2677 WP4b Wave 3: the sender is read through the mail hub's service_role reader, not a tenant_email_settings select; D-18, AL-2678 WP5-Expand: the rebuild finds the donor's login through the account link on the donor's Party, never donors.profile_id, so it also reads account_links)", async () => {
@@ -602,11 +634,11 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       expect(reached).not.toContain(id);
     }
 
-    expect(sendEmailMock).toHaveBeenCalledOnce();
-    const firstCall = sendEmailMock.mock.calls[0];
+    expect(delivered).toHaveBeenCalledOnce();
+    const firstCall = delivered.mock.calls[0];
     assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe(KEY);
     expect(firstCall[1]).toMatchObject({
-      idempotencyKey: KEY,
       tags: [{ name: "asym_record", value: "1" }],
     });
     expect(result).toMatchObject({
@@ -623,13 +655,13 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   it("uses the numeric value of the stored BIGINT byte length", async () => {
     const { result } = await allowedRun("bigint");
     expect(result).toMatchObject({ called: 1, sent: 1, failures: 0 });
-    const firstCall1 = sendEmailMock.mock.calls[0];
+    const firstCall1 = delivered.mock.calls[0];
     assert.isDefined(firstCall1);
     const attachments = firstCall1[1].attachments;
     assert.isDefined(attachments);
     const [attachment] = attachments;
     assert.isDefined(attachment);
-    expect(attachment.content).toEqual(PDF);
+    expect(attachment.content).toEqual(Buffer.from(PDF).toJSON());
   });
 
   it("returns a first claim to pending when its deferred PDF cannot be read before the provider call", async () => {
@@ -656,7 +688,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     });
 
-    sendEmailMock.mockClear();
+    delivered.mockClear();
     await expect(underAdmin(client)).resolves.toMatchObject({
       called: 0,
       failures: 1,
@@ -669,7 +701,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         p_claimed_at: "2026-12-05T00:00:00Z",
       }),
     ]);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
   });
 
   it("lets the anchored claim end a superseded active PDF before any provider call", async () => {
@@ -696,7 +728,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     });
 
-    sendEmailMock.mockClear();
+    delivered.mockClear();
     await expect(underAdmin(client)).resolves.toMatchObject({
       called: 0,
       withheld: 1,
@@ -706,17 +738,19 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       client.rpcs.filter(([n]) => n === "mail_delivery_claim_anchored"),
     ).toHaveLength(1);
     expect(client.objectReads).toEqual([]);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
   });
 
   it("W8-R42a: PDF recovery follows the stored gift, file and publication references inside the swept organization (D-18, AL-2678 WP5-Expand: and the account link on the donor's Party)", async () => {
     const { client, result } = await allowedRun("ready");
     expect(result).toMatchObject({ sent: 1, failures: 0 });
-    const firstCall2 = sendEmailMock.mock.calls[0];
+    const firstCall2 = delivered.mock.calls[0];
     assert.isDefined(firstCall2);
+    expect(firstCall2[0]).toBe(KEY);
     expect(firstCall2[1]).toMatchObject({
-      idempotencyKey: KEY,
-      attachments: [{ content: PDF, contentType: "application/pdf" }],
+      attachments: [
+        { content: Buffer.from(PDF).toJSON(), content_type: "application/pdf" },
+      ],
     });
 
     const projected = {
@@ -836,7 +870,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         );
       }
 
-      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(delivered).not.toHaveBeenCalled();
       expect(result).toMatchObject({ called: 0, sent: 0 });
       expect(client.objectReads).toEqual(
         problem === "missing" || problem === "private"
@@ -858,7 +892,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       "mail_delivery_claim_anchored",
       "record_mail_suppression_audit",
     ]);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
     expect(writesOf(client)).toEqual([]);
 
     const audit = client.rpcs.find(
@@ -1044,9 +1078,9 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
         },
       });
 
-      sendEmailMock.mockReset();
+      delivered.mockReset();
       const result = await underAdmin(client);
-      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(delivered).not.toHaveBeenCalled();
       expect(client.rpcs.slice(1)).toEqual([
         [
           "mail_delivery_claim_anchored",

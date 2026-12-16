@@ -26,6 +26,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: getAuthContextMock,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the staff cookie store that the Support Hub handlers normally read from the Next request.
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [{ name: "__Host-sb-127-auth-token", value: "session" }],

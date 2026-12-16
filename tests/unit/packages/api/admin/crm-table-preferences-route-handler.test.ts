@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { PUT } from "../../../../../packages/api/src/admin/crm/table-preferences/route";
 import type { Json } from "@asym/database/types";
 
@@ -57,31 +65,36 @@ const {
   };
 });
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      rpc: async (name: string) => {
-        adminRpcCalls.push(name);
-        throw new Error(`Unexpected service-role RPC: ${name}`);
-      },
-    },
-    error: null,
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "crm-fixture");
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the request cookie store absent when the preferences handler runs outside Next.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [{ name: "sb-127-auth-token", value: "session" }],
   }),
 }));
 
 // Cookie sessions use the shared server client; bearer sessions get an
 // anon-key client that forwards the caller's token.
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (scope: unknown) => {
-    cookieClientScopes.push(scope);
-
-    return sessionClient;
-  },
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Distinguish bearer options from cookie scope at construction before the preferences RPC.
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: (_url: string, _key: string, options: unknown) => {
-    bearerClientOptions.push(options);
+  createServerClient: (
+    _url: string,
+    _key: string,
+    options: { global: { headers: Record<string, string> } },
+  ) => {
+    const headers = new Headers(options.global.headers);
+
+    if (headers.has("authorization")) {
+      bearerClientOptions.push(options);
+    } else {
+      cookieClientScopes.push({
+        tenantId: headers.get("x-asym-tenant"),
+        assignmentId: headers.get("x-asym-assignment"),
+      });
+    }
 
     return sessionClient;
   },
@@ -147,10 +160,25 @@ function putRequest(
 
 describe("admin/crm/table-preferences PUT handler", () => {
   beforeEach(() => {
+    vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+      adminRpcCalls.push(
+        input instanceof Request ? input.url : input.toString(),
+      );
+      throw new Error("Unexpected service-role request");
+    });
     adminRpcCalls.length = 0;
     bearerClientOptions.length = 0;
     cookieClientScopes.length = 0;
     rpcCalls.length = 0;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+
+    if (adminRpcCalls.length > 0) {
+      throw new Error("Service role reached the preferences database");
+    }
   });
 
   it("sends the resolved tenant and assignment to the database, never the caller's headers (WP2b, AL-2675)", async () => {

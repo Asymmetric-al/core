@@ -1,10 +1,10 @@
 import {
-  createFakeSupabaseClient,
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
 import {
+  afterAll,
   assert,
   afterEach,
   beforeEach,
@@ -20,36 +20,17 @@ import { buildInlineContributionActions } from "../../../../../packages/api/src/
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-  requestScopeOf: vi.fn(),
-  loadTenantStripeSecretKey: vi.fn(),
-}));
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+});
 
-vi.mock("@asym/auth/context", () => ({
-  contextCapabilities: (auth: { capabilities?: string[] }) =>
-    auth.capabilities ?? [],
-  getAuthContext: mocks.getAuthContext,
-  requireAuth: mocks.requireAuth,
-  requireCapability: mocks.requireCapability,
-  requireRoleClass: vi.fn(),
-  requireTenantAdministrator: vi.fn(),
-  requestScopeOf: mocks.requestScopeOf,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/tenant-stripe-key",
-  () => ({
-    loadTenantStripeSecretKey: mocks.loadTenantStripeSecretKey,
-  }),
-);
+afterAll(() => vi.unstubAllEnvs());
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DONATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -59,6 +40,16 @@ const FUND_ID = "55555555-5555-4555-8555-555555555555";
 const PROFILE_ID = "66666666-6666-4666-8666-666666666666";
 const USER_ID = "77777777-7777-4777-8777-777777777777";
 const POSTED_GIFT_ID = "88888888-8888-4888-8888-888888888888";
+
+const staff = {
+  ...administrator,
+  tenantId: TENANT_ID,
+  userId: USER_ID,
+  profileId: PROFILE_ID,
+};
+
+const offline = vi.fn<typeof fetch>();
+const providerCalls = vi.fn();
 
 const errorBody = z.looseObject({ error: z.string().optional() });
 
@@ -294,7 +285,7 @@ function stubContributionSession(options: {
       return { data: true, error: null };
     }
 
-    return { data: null, error: null };
+    throw new Error(`Unexpected RPC ${name}`);
   }
 
   function tableRead(table: string) {
@@ -351,7 +342,24 @@ function stubContributionSession(options: {
       return { data: null, error: null };
     }
 
-    return { data: [], error: null };
+    if (
+      [
+        "contribution_operation_audit_events",
+        "contribution_corrections",
+        "contribution_correction_requests",
+        "donation_crm_links",
+        "audit_logs",
+        "staged_gift_holds",
+        "staged_gift_allocations",
+        "contribution_adjustments",
+        "contribution_receipt_delivery_policies",
+        "donor_pledges",
+      ].includes(table)
+    ) {
+      return { data: [], error: null };
+    }
+
+    throw new Error(`Unexpected table ${table}`);
   }
 
   const transport: typeof fetch = async (input, init) => {
@@ -420,23 +428,50 @@ function stubContributionSession(options: {
     return Response.json(tableRead(table).data);
   };
 
-  mocks.getAdminClient.mockReturnValue({
-    client: createFakeSupabaseClient(transport),
-    error: null,
-  });
-  vi.stubGlobal(
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
+  const caller = callerFetch(
+    staff,
+    async (url, request) => {
       if (
-        new Headers(init?.headers).get("authorization") !==
-        "Bearer contribution-fixture"
+        url.pathname !== "/rest/v1/rpc/check_staff_session" ||
+        request.method !== "POST"
       ) {
-        throw new Error("Missing contribution session");
+        throw new Error(`Unexpected session call ${url.pathname}`);
+      }
+
+      return await transport(request.url, {
+        method: request.method,
+        body: await request.text(),
+      });
+    },
+    "contribution-fixture",
+  );
+
+  offline.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (
+      url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      /stripe|payment_settings/.test(url.pathname)
+    ) {
+      providerCalls(url.pathname);
+      throw new Error("Unexpected provider access");
+    }
+
+    if (request.headers.get("authorization") === "Bearer offline-admin") {
+      if (
+        !url.pathname.startsWith("/rest/v1/") ||
+        !["GET", "POST"].includes(request.method)
+      ) {
+        throw new Error("Unexpected admin call");
       }
 
       return await transport(input, init);
-    },
-  );
+    }
+
+    return await caller(request);
+  });
+  vi.stubGlobal("fetch", offline);
 
   return { adjustmentInserts, requestInserts, refundAttemptInserts };
 }
@@ -493,26 +528,19 @@ function buildTestDetail(options: {
 describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections until posted entries have a writer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-
-    const auth = {
-      isAuthenticated: true,
-      tenantId: TENANT_ID,
-      userId: USER_ID,
-      profileId: PROFILE_ID,
-      role: "staff",
-      capabilities: ALL_CAPABILITIES,
-    };
-
-    mocks.getAuthContext.mockResolvedValue(auth);
-    mocks.requireAuth.mockReturnValue(auth);
-    mocks.requireCapability.mockReturnValue(auth);
-    mocks.requestScopeOf.mockReturnValue({ tenantId: TENANT_ID });
-
-    mocks.loadTenantStripeSecretKey.mockResolvedValue("sk_test_never_called");
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+
+    for (const result of offline.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw new Error("Unexpected contribution request", {
+          cause: result.value,
+        });
+      }
+    }
   });
 
   it("blocks refund and correction availability on a posted line-based gift with plain words", () => {
@@ -659,7 +687,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: "Bearer contribution-fixture",
+            ...callerHeaders(staff, "contribution-fixture"),
           },
           body: JSON.stringify({
             actionType: "refund",
@@ -685,7 +713,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: "Bearer contribution-fixture",
+            ...callerHeaders(staff, "contribution-fixture"),
           },
           body: JSON.stringify({
             actionType: "amount_correction",
@@ -706,7 +734,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     expect(correctionBody.error).toMatch(/posted gift/i);
     expect(correctionBody.error).toMatch(/corrections/i);
     expect(correctionBody.error).toMatch(/retired/i);
-    expect(mocks.loadTenantStripeSecretKey).not.toHaveBeenCalled();
+    expect(providerCalls).not.toHaveBeenCalled();
     expect(postedSession.adjustmentInserts).toHaveLength(0);
     expect(postedSession.requestInserts).toHaveLength(0);
     expect(postedSession.refundAttemptInserts).toHaveLength(0);
@@ -772,7 +800,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: "Bearer contribution-fixture",
+            ...callerHeaders(staff, "contribution-fixture"),
           },
           body: JSON.stringify({
             actionType: "amount_correction",
@@ -874,7 +902,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: "Bearer contribution-fixture",
+            ...callerHeaders(staff, "contribution-fixture"),
           },
           body: JSON.stringify({
             actionType: "resend_receipt",

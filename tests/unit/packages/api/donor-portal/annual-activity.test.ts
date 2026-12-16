@@ -5,9 +5,12 @@ import { GET } from "../../../../../packages/api/src/donor-portal/statements";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  session: vi.fn(),
+
   rpc: vi.fn(),
-  order: vi.fn(),
+  order:
+    vi.fn<
+      () => Promise<{ data: unknown; count: number | null; error: unknown }>
+    >(),
   send: vi.fn(),
 }));
 
@@ -15,8 +18,6 @@ vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<typeof import("@asym/auth/context")>()),
   getAuthContext: h.auth,
 }));
-
-vi.mock("@supabase/ssr", () => ({ createServerClient: h.session }));
 
 vi.mock("@asym/email", () => ({ sendEmail: h.send }));
 
@@ -72,9 +73,51 @@ function context(role: "donor" | "staff" | "missionary") {
 beforeEach(() => {
   vi.clearAllMocks();
   h.auth.mockResolvedValue(context("donor"));
-  h.session.mockReturnValue({ rpc: h.rpc });
-  h.rpc.mockReturnValue({ order: h.order });
+
+  const transport = vi.fn<typeof fetch>(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (
+      url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      request.method !== "POST" ||
+      url.pathname !== "/rest/v1/rpc/donor_annual_activity" ||
+      url.searchParams.get("order") !== "page_number.asc" ||
+      request.headers.get("authorization") !== "Bearer statement-fixture" ||
+      request.headers.get("x-asym-tenant") !== tenant ||
+      request.headers.get("x-asym-assignment") !== assignment
+    ) {
+      throw new Error("Unexpected activity query");
+    }
+
+    h.rpc(
+      "donor_annual_activity",
+      await request.json(),
+      request.headers.get("prefer"),
+    );
+    const { data, error, count } = await h.order();
+
+    if (error !== null) {
+      return Response.json(error, { status: 400 });
+    }
+
+    return Response.json(data, {
+      headers: count === null ? {} : { "Content-Range": `*/${count}` },
+    });
+  });
+
+  vi.stubGlobal("fetch", transport);
   h.order.mockResolvedValue({ data: pages(), count: 3, error: null });
+
+  return () => {
+    vi.unstubAllGlobals();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  };
 });
 
 describe("annual giving activity download", () => {
@@ -98,7 +141,7 @@ describe("annual giving activity download", () => {
     expect(h.rpc).toHaveBeenCalledWith(
       "donor_annual_activity",
       { p_year: 2024 },
-      { count: "exact" },
+      "count=exact",
     );
     expect(h.send).not.toHaveBeenCalled();
   });

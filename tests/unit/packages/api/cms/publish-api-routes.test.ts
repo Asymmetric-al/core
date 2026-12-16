@@ -7,64 +7,29 @@ import {
 import { POST as containMediaPost } from "@asym/api/cms/media/contain";
 import { POST as deleteMediaPost } from "@asym/api/cms/media/delete";
 import { fulfilSitePublish } from "@asym/api/cms/publish/fulfil";
-import { ApiHttpError } from "@asym/api/shared/http-errors";
+
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AuthContext } from "@asym/auth/context";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "../admin/organization-funds-fixture";
 
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  requestScopeOf: vi.fn(),
-  requireCapability: vi.fn(),
-  getAdminClient: vi.fn(),
-  adminRpc: vi.fn(),
-  sessionRpc: vi.fn(),
-  sessionFrom: vi.fn(),
-  sessionSelect: vi.fn(),
-  sessionEq: vi.fn(),
-  sessionMaybeSingle: vi.fn(),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    logExport: vi.fn(),
-    log: vi.fn(),
-  })),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => {
-  const original = await importOriginal<typeof import("@asym/auth/context")>();
-
-  return {
-    ...original,
-    getAuthContext: mocks.getAuthContext,
-    requestScopeOf: mocks.requestScopeOf,
-    requireCapability: mocks.requireCapability,
-  };
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
 });
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => {
-    const original =
-      await importOriginal<
-        typeof import("../../../../../packages/api/src/shared/request-session-client")
-      >();
+afterAll(() => vi.unstubAllEnvs());
 
-    return {
-      ...original,
-      createRequestSessionClient: mocks.createRequestSessionClient,
-    };
-  },
-);
+type Answer = { data: unknown; error: unknown };
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
+const mocks = {
+  adminRpc: vi.fn<(name: string, args: unknown) => Promise<Answer>>(),
+  sessionRpc: vi.fn<(name: string, args: unknown) => Promise<Answer>>(),
+  sessionFrom: vi.fn<(table: string) => Promise<Answer>>(),
+};
 
 const tenantA = randomUUID();
 const userA = randomUUID();
@@ -76,34 +41,80 @@ const pageDocA = randomUUID();
 const pageVersionA = randomUUID();
 const releaseA = randomUUID();
 
-const currentCapabilities = new Set<string>();
+const publisher = {
+  ...administrator,
+  tenantId: tenantA,
+  userId: userA,
+  assignmentId: assignmentA,
+  staffRole: "development",
+  isTenantAdmin: false,
+  email: "staff@example.test",
+} as const;
 
-function makeStaffAuth() {
-  return {
-    userId: userA,
-    email: "staff@example.test",
-    tenantId: tenantA,
-    role: "staff",
-    staffRole: "development",
-    isTenantAdmin: false,
-    profileId: null,
-    isAuthenticated: true,
-    memberships: [
-      {
-        id: assignmentA,
-        tenantId: tenantA,
-        role: "staff",
-        staffRole: "development",
-        isActive: true,
-        isTenantAdmin: false,
-      },
-    ],
-  } satisfies AuthContext & {
-    staffRole: string;
-    isTenantAdmin: boolean;
-    memberships: (AuthContext["memberships"][number] & { id: string })[];
-  };
+let staff: typeof administrator = publisher;
+
+async function answer(result: Promise<Answer>) {
+  const { data, error } = await result;
+
+  return Response.json(error ?? data, { status: error === null ? 200 : 400 });
 }
+
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+
+  if (url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected publish host");
+  }
+
+  if (request.headers.get("authorization") === "Bearer offline-admin") {
+    if (
+      url.pathname !== "/rest/v1/rpc/fulfil_site_publish" ||
+      request.method !== "POST"
+    ) {
+      throw new Error("Unexpected publication command");
+    }
+
+    return await answer(
+      mocks.adminRpc("fulfil_site_publish", await request.json()),
+    );
+  }
+
+  return await callerFetch(
+    staff,
+    async (target, call) => {
+      if (
+        call.method === "GET" &&
+        target.pathname === "/rest/v1/publication_reach_defaults"
+      ) {
+        if (target.searchParams.get("tenant_id") !== `eq.${tenantA}`) {
+          throw new Error("Unexpected publication tenant");
+        }
+
+        return await answer(mocks.sessionFrom("publication_reach_defaults"));
+      }
+
+      if (
+        call.method !== "POST" ||
+        ![
+          "/rest/v1/rpc/contain_media_asset",
+          "/rest/v1/rpc/delete_media_asset",
+          "/rest/v1/rpc/set_publication_reach_default",
+        ].includes(target.pathname)
+      ) {
+        throw new Error("Unexpected media call");
+      }
+
+      return await answer(
+        mocks.sessionRpc(
+          target.pathname.slice("/rest/v1/rpc/".length),
+          await call.json(),
+        ),
+      );
+    },
+    "test-jwt-token",
+  )(request);
+});
 
 function jsonReq(
   url: string,
@@ -113,14 +124,14 @@ function jsonReq(
   if (body === undefined) {
     return new NextRequest(url, {
       method,
-      headers: { authorization: "Bearer test-jwt-token" },
+      headers: { ...callerHeaders(staff, "test-jwt-token") },
     });
   }
 
   return new NextRequest(url, {
     method,
     headers: {
-      authorization: "Bearer test-jwt-token",
+      ...callerHeaders(staff, "test-jwt-token"),
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
@@ -128,35 +139,19 @@ function jsonReq(
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  currentCapabilities.clear();
-  currentCapabilities.add("web_studio.edit");
-  currentCapabilities.add("web_studio.publish");
-  currentCapabilities.add("sites.manage");
-  currentCapabilities.add("safety.restrict_publication");
+  vi.resetAllMocks();
+  staff = publisher;
+  vi.stubGlobal("fetch", transport);
 
-  mocks.getAuthContext.mockResolvedValue(makeStaffAuth());
-  mocks.requestScopeOf.mockReturnValue({
-    tenantId: tenantA,
-    assignmentId: assignmentA,
-  });
-  mocks.requireCapability.mockImplementation((_auth, capability: string) => {
-    if (!currentCapabilities.has(capability)) {
-      throw new ApiHttpError(403, `Missing capability: ${capability}`);
+  return () => {
+    vi.unstubAllGlobals();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
     }
-  });
-  mocks.sessionMaybeSingle.mockResolvedValue({ data: null, error: null });
-  mocks.sessionEq.mockReturnValue({ maybeSingle: mocks.sessionMaybeSingle });
-  mocks.sessionSelect.mockReturnValue({ eq: mocks.sessionEq });
-  mocks.sessionFrom.mockReturnValue({ select: mocks.sessionSelect });
-  mocks.createRequestSessionClient.mockReturnValue({
-    rpc: mocks.sessionRpc,
-    from: mocks.sessionFrom,
-  });
-  mocks.getAdminClient.mockReturnValue({
-    client: { rpc: mocks.adminRpc },
-    error: null,
-  });
+  };
 });
 
 describe("AL-2680 publish API routes & fulfilment", () => {
@@ -262,12 +257,14 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       ).rejects.toMatchObject({ status: expectedStatus });
     }
 
-    mocks.getAdminClient.mockReturnValueOnce({
-      client: null,
-      error: "missing admin key",
-    });
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+    vi.resetModules();
+
+    const { fulfilSitePublish: unconfigured } =
+      await import("@asym/api/cms/publish/fulfil");
+
     await expect(
-      fulfilSitePublish({
+      unconfigured({
         intentId: intentA,
         pageDocId: pageDocA,
         pageVersionId: pageVersionA,
@@ -303,7 +300,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
   });
 
   it("media contain requires web_studio.publish, rejects invisible reasons, and calls contain_media_asset", async () => {
-    currentCapabilities.delete("web_studio.publish");
+    staff = { ...publisher, staffRole: "finance" };
 
     const forbidden = await containMediaPost(
       jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
@@ -315,7 +312,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
     expect(forbidden.status).toBe(403);
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
 
-    currentCapabilities.add("web_studio.publish");
+    staff = publisher;
 
     const blankReason = await containMediaPost(
       jsonReq("http://localhost:3001/api/cms/media/contain", "POST", {
@@ -374,7 +371,8 @@ describe("AL-2680 publish API routes & fulfilment", () => {
   });
 
   it("publication reach default GET reads session table with no-store and PUT requires safety.restrict_publication and reason", async () => {
-    mocks.sessionMaybeSingle.mockResolvedValueOnce({
+    staff = { ...publisher, isTenantAdmin: true };
+    mocks.sessionFrom.mockResolvedValueOnce({
       data: {
         default_reach: "link_only",
         reason: "Sensitive region organization",
@@ -401,7 +399,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
       "publication_reach_defaults",
     );
 
-    currentCapabilities.delete("safety.restrict_publication");
+    staff = publisher;
 
     const noCap = await reachDefaultPut(
       jsonReq(
@@ -417,7 +415,7 @@ describe("AL-2680 publish API routes & fulfilment", () => {
     expect(noCap.status).toBe(403);
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
 
-    currentCapabilities.add("safety.restrict_publication");
+    staff = { ...publisher, isTenantAdmin: true };
 
     const badReason = await reachDefaultPut(
       jsonReq(

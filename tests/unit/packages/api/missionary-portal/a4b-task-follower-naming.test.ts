@@ -1,26 +1,33 @@
 import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import * as followers from "../../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../../packages/api/src/follower-requests/request";
 import { mapMissionaryTask } from "../../../../../packages/api/src/missionary-portal/model";
 import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { callerFetch } from "../admin/organization-funds-fixture";
 
-import type * as AuthModule from "../../../../../packages/auth/context";
 import type { Json } from "@asym/database/types";
 
 interface Fields {
   [field: string]: Json | undefined;
 }
 
-const fake = vi.hoisted(() => ({
+const fake = {
   rows: [] as unknown[],
   row: null as Fields | null,
   selects: [] as { name: string; columns: string | undefined }[],
-}));
+};
 
 const tenant = "00000000-0000-4000-8000-0000000000b1";
 const caller = "00000000-0000-4000-8000-0000000000b2";
@@ -28,55 +35,55 @@ const assignment = "00000000-0000-4000-8000-0000000000b3";
 const requestId = "00000000-0000-4000-8000-0000000000b4";
 const donorId = "00000000-0000-4000-8000-0000000000b5";
 
-function chain(name: string, result: () => { data: unknown; error: null }) {
-  const query = Object.assign(Promise.resolve().then(result), {
-    select: (columns?: string) => {
+const rejected: unknown[] = [];
+
+const missionaryCaller = {
+  userId: caller,
+  profileId: caller,
+  tenantId: tenant,
+  assignmentId: assignment,
+  role: "missionary",
+  isTenantAdmin: false,
+  staffRole: null,
+  revision: "1",
+  email: null,
+} as const;
+
+const send = callerFetch(
+  missionaryCaller,
+  async (url, request) => {
+    if (url.origin !== "http://127.0.0.1:54321" || request.method !== "POST") {
+      throw new Error("Unexpected missionary request");
+    }
+
+    const name = url.pathname.slice("/rest/v1/rpc/".length);
+    const columns = url.searchParams.get("select");
+
+    if (columns !== null) {
       fake.selects.push({ name, columns });
+    }
 
-      return query;
-    },
-    eq: () => query,
-    order: () => query,
-    range: () => query,
-    maybeSingle: async () => result(),
-  });
+    switch (url.pathname) {
+      case "/rest/v1/rpc/missionary_own_workspace_record": {
+        return Response.json([{ id: caller }]);
+      }
 
-  return query;
-}
+      case "/rest/v1/rpc/decide_follower_request": {
+        return Response.json(fake.row === null ? [] : [fake.row]);
+      }
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    rpc: (name: string) =>
-      chain(name, () => {
-        if (name === "missionary_own_workspace_record") {
-          return { data: { id: caller }, error: null };
-        }
+      case "/rest/v1/rpc/missionary_own_follower_requests":
+      case "/rest/v1/rpc/missionary_own_tasks": {
+        return Response.json(fake.rows);
+      }
 
-        return {
-          data: name === "decide_follower_request" ? fake.row : fake.rows,
-          error: null,
-        };
-      }),
-  }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: async () => ({
-    userId: caller,
-    profileId: caller,
-    tenantId: tenant,
-    isAuthenticated: true,
-    role: "missionary",
-    memberships: membershipsForRole("missionary", tenant),
-    assignment: {
-      assignmentId: assignment,
-      membershipRole: "missionary",
-      tenantId: tenant,
-      userId: caller,
-    },
-  }),
-}));
+      default: {
+        throw new Error(`Unexpected missionary RPC ${name}`);
+      }
+    }
+  },
+  "test-token",
+);
 
 const OLD_NAMED_SIGNALS = {
   donor_giving_preferences: { defaultAnonymousToRecipient: false },
@@ -134,7 +141,10 @@ const taskRow = (naming: Fields) => ({
 const listRequests = async () => {
   const response = await followers.GET(
     new NextRequest("https://app.test/api/follower-requests?status=pending", {
-      headers: { authorization: "Bearer test-token" },
+      headers: {
+        authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
+      },
     }),
   );
 
@@ -153,6 +163,7 @@ const decide = async () => {
       method: "PATCH",
       headers: {
         authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
         "content-type": "application/json",
       },
       body: JSON.stringify({ status: "approved", access_level: "view" }),
@@ -173,7 +184,10 @@ const decide = async () => {
 const listTasks = async () => {
   const response = await tasks.GET(
     new NextRequest("https://app.test/api/missionary/tasks", {
-      headers: { authorization: "Bearer test-token" },
+      headers: {
+        authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
+      },
     }),
   );
 
@@ -190,9 +204,29 @@ const selectOf = (name: string) =>
   fake.selects.findLast((select) => select.name === name)?.columns ?? "";
 
 beforeEach(() => {
+  rejected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await send(input, init);
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
+  );
   fake.rows = [];
   fake.row = null;
   fake.selects = [];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
 });
 
 describe("AL-2671 lane A4b: a follower request names its donor only when the reader's flag is exactly true", () => {

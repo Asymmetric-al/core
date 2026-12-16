@@ -1,6 +1,5 @@
 import { NextRequest } from "next/server";
 import {
-  afterAll,
   afterEach,
   assert,
   beforeEach,
@@ -11,56 +10,14 @@ import {
 } from "vitest";
 import { POST } from "../../../../../packages/api/src/invitations/accept";
 
-const network = vi.hoisted(() => {
-  const reached: string[] = [];
-
-  const fetchSpy = vi.fn(async (input: unknown) => {
-    reached.push(String(input));
-    throw new Error("a test reached the network");
-  });
-
-  vi.stubGlobal("fetch", fetchSpy);
-
-  return { reached, fetchSpy };
-});
-
-const h = vi.hoisted(() => ({
-  hasSession: vi.fn(),
-  createSessionClient: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    throw new Error("service-key client used");
-  },
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    requestCarriesSupabaseSession: h.hasSession,
-    createRequestSessionClient: h.createSessionClient,
-  }),
-);
-
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const USER = "00000000-0000-4000-8000-0000000000b2";
 
-let rpc: ReturnType<typeof vi.fn<ReturnType<typeof answerWith>>>;
-let setHeader: ReturnType<typeof vi.fn<(name: string, value: string) => void>>;
-
-function answering(answer: ReturnType<typeof accepted>) {
-  const call = Object.assign(Promise.resolve(answer), {
-    setHeader: (name: string, value: string) => {
-      setHeader(name, value);
-
-      return call;
-    },
-  });
-
-  return call;
-}
+let answer: ReturnType<typeof accepted>;
+const tenants: (string | null)[] = [];
+const rejected: unknown[] = [];
+const calls: string[] = [];
 
 function accepted(tenantId: string) {
   return {
@@ -83,7 +40,11 @@ function accept(headers: Record<string, string> = {}) {
   return POST(
     new NextRequest("http://localhost:25361/admin/api/invitations/accept", {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
+      headers: {
+        authorization: "Bearer invite-user",
+        "content-type": "application/json",
+        ...headers,
+      },
       body: JSON.stringify({
         selector: "a".repeat(32),
         verifier: "b".repeat(43),
@@ -92,34 +53,52 @@ function accept(headers: Record<string, string> = {}) {
   );
 }
 
-function answerWith(payload: ReturnType<typeof accepted>) {
-  return () => answering(payload);
-}
-
 beforeEach(() => {
-  h.hasSession.mockReturnValue(true);
-  setHeader = vi.fn();
-  rpc = vi
-    .fn<ReturnType<typeof answerWith>>()
-    .mockImplementation(answerWith(accepted(TA)));
-  h.createSessionClient.mockResolvedValue({
-    auth: {
-      getUser: vi
-        .fn()
-        .mockResolvedValue({ data: { user: { id: USER } }, error: null }),
+  answer = accepted(TA);
+  tenants.length = 0;
+  calls.length = 0;
+  rejected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        calls.push(url.pathname);
+
+        if (
+          url.origin !== "http://127.0.0.1:54321" ||
+          request.headers.get("authorization") !== "Bearer invite-user"
+        ) {
+          throw new Error("Expected an invitation request on the user session");
+        }
+
+        if (url.pathname === "/auth/v1/user" && request.method === "GET") {
+          return Response.json({ id: USER });
+        }
+
+        if (
+          url.pathname !== "/rest/v1/rpc/accept_membership_invitation" ||
+          request.method !== "POST"
+        ) {
+          throw new Error(`Unexpected invitation request ${request.url}`);
+        }
+
+        tenants.push(request.headers.get("x-asym-tenant"));
+
+        return Response.json(answer.data);
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
     },
-    rpc,
-  });
-  vi.stubGlobal("fetch", network.fetchSpy);
+  );
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  assert.deepEqual(network.reached.splice(0), []);
-});
-
-afterAll(() => {
   vi.unstubAllGlobals();
+  assert.deepEqual(rejected, []);
 });
 
 describe("on: an accepted invitation lands on the name's address", () => {
@@ -141,13 +120,15 @@ describe("on: an accepted invitation lands on the name's address", () => {
         error: "Invitation is invalid or no longer available",
         code: "INVITATION_INVALID",
       });
-      expect(rpc).not.toHaveBeenCalled();
+      expect(tenants).toEqual([]);
+      expect(calls).toEqual(["/auth/v1/user"]);
     },
   );
 
   it("sends an invitation of the name's organization to /", async () => {
     const response = await accept({ "x-asym-name-tenant": TA });
     expect(response.status).toBe(200);
+    expect(tenants).toEqual([TA]);
     await expect(response.json()).resolves.toMatchObject({
       tenant_id: TA,
       redirectPath: "/",
@@ -156,13 +137,14 @@ describe("on: an accepted invitation lands on the name's address", () => {
 
   it("names the name's organization to the database as x-asym-tenant, so the command refuses another organization's invitation before it writes (N4 1b, issue 2877 item 1)", async () => {
     await accept({ "x-asym-name-tenant": TA });
-    expect(setHeader).toHaveBeenCalledWith("x-asym-tenant", TA);
+    expect(tenants).toEqual([TA]);
   });
 
   it("sends an invitation of another organization to /no-access", async () => {
-    rpc.mockImplementation(answerWith(accepted(TB)));
+    answer = accepted(TB);
     const response = await accept({ "x-asym-name-tenant": TA });
     expect(response.status).toBe(200);
+    expect(tenants).toEqual([TA]);
     await expect(response.json()).resolves.toMatchObject({
       tenant_id: TB,
       redirectPath: "/no-access",
@@ -187,6 +169,6 @@ describe.each([
       });
     }
 
-    expect(setHeader).not.toHaveBeenCalled();
+    expect(tenants).toEqual([null, null]);
   });
 });

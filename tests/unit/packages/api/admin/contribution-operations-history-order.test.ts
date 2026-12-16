@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictReadFetch } from "./organization-funds-fixture";
 
 const TENANT = "00000000-0000-4000-8000-000000000001";
 const OTHER_TENANT = "00000000-0000-4000-8000-000000000099";
@@ -9,7 +10,7 @@ const DONATION = "00000000-0000-4000-8000-000000000002";
 const STAGED = "00000000-0000-4000-8000-000000000003";
 const POSTED = "00000000-0000-4000-8000-000000000004";
 
-function loadHistory(
+async function loadHistory(
   operationRows: { id: string; created_at: string }[],
   auditLogRows: { id: string; created_at: string }[],
 ) {
@@ -89,15 +90,28 @@ function loadHistory(
     ],
   };
 
-  const sessionClient =
-    strictTableClient<(typeof tables)[keyof typeof tables][number]>(tables);
+  const read = vi.fn(strictReadFetch(tables));
+  const rejected: unknown[] = [];
 
-  return loadContributionDetailFromSupabase({
-    sessionClient: sessionClient as never,
+  const sessionClient = createFakeSupabaseClient(async (input, init) => {
+    try {
+      return await read(input, init);
+    } catch (error) {
+      rejected.push(error);
+      throw error;
+    }
+  });
+
+  const detail = await loadContributionDetailFromSupabase({
+    sessionClient,
     tenantId: TENANT,
     contributionId: DONATION,
     withHolds: false,
   });
+
+  expect(rejected).toEqual([]);
+
+  return detail;
 }
 
 describe("merged contribution history is ordered by parsed time, newest first", () => {

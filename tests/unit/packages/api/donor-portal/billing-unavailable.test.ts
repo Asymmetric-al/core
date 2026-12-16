@@ -1,13 +1,21 @@
+import { callerFetch } from "../admin/organization-funds-fixture";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   GET as paymentMethodsGET,
   POST as billingPortalPOST,
 } from "../../../../../packages/api/src/donor-portal/billing";
 
 const state = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
   session: vi.fn(),
   provider: vi.fn(),
@@ -17,15 +25,32 @@ vi.mock("../../../../../packages/api/src/stripe/client", () => ({
   createStripeClient: state.provider,
 }));
 
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: state.getAuthContext,
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
+});
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: state.getAdminClient,
-}));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect a privileged billing client before it can read even a configured tenant key.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+      if (args[1] === "forbidden-admin-fixture") {
+        state.getAdminClient();
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient(...args);
+    },
+  };
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Check the billing bearer and assignment headers and refuse client construction before authentication.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: state.session,
 }));
@@ -33,42 +58,34 @@ vi.mock("@supabase/ssr", () => ({
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "00000000-0000-4000-8000-0000000000aa";
 
-function donorAuthContext() {
-  return {
-    isAuthenticated: true,
-    userId: "user-donor",
-    email: null,
-    tenantId: TENANT,
-    role: "donor" as const,
-    profileId: PROFILE,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "donor" as const,
-        staffRole: null,
-        isActive: true,
-        isTenantAdmin: false,
-      },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-0000000000b1",
-      userId: "user-donor",
-      tenantId: TENANT,
-      revision: "r1",
-      membershipRole: "donor" as const,
-      staffRole: null,
-      isTenantAdmin: false,
-    },
-    assignmentDenial: null,
-  };
-}
+const donor = {
+  userId: "00000000-0000-4000-8000-000000000501",
+  email: null,
+  tenantId: TENANT,
+  role: "donor",
+  profileId: PROFILE,
+  assignmentId: "00000000-0000-4000-8000-0000000000b1",
+  revision: "r1",
+  staffRole: null,
+  isTenantAdmin: false,
+} as const;
 
-function seed(key: string | null, owner = "user-donor") {
+const rejected: unknown[] = [];
+let authenticated = true;
+
+function seed(
+  key: string | null,
+  owner = "00000000-0000-4000-8000-000000000501",
+) {
   const tables = {
     tenants: [{ id: TENANT, stripe_secret_key: key }],
     account_links: [
       { tenant_id: TENANT, user_id: owner, party_id: "party" },
-      { tenant_id: "other", user_id: "user-donor", party_id: "foreign" },
+      {
+        tenant_id: "other",
+        user_id: "00000000-0000-4000-8000-000000000501",
+        party_id: "foreign",
+      },
     ],
     donors: [
       {
@@ -91,11 +108,41 @@ function seed(key: string | null, owner = "user-donor") {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.getAuthContext.mockResolvedValue(donorAuthContext());
-  state.getAdminClient.mockReturnValue({
-    client: null,
-    error: "Unexpected privileged read",
+  authenticated = true;
+
+  const session = callerFetch(donor, async (url) => {
+    throw new Error(`Unexpected billing request ${url.pathname}`);
   });
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (!authenticated && new URL(request.url).pathname === "/auth/v1/user") {
+        return Response.json({ message: "Expired session" }, { status: 401 });
+      }
+
+      try {
+        return await session(request);
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
+
+  if (state.getAdminClient.mock.calls.length > 0) {
+    throw new Error("Unexpected billing admin client");
+  }
 });
 
 describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
@@ -105,7 +152,10 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
     return handler(
       new NextRequest("https://donor.example.test/api/donor/billing", {
         method,
-        headers: { authorization: "Bearer fixture" },
+        headers: {
+          authorization: "Bearer fixture",
+          "x-asym-role-class": "donor",
+        },
       }),
     );
   }
@@ -147,7 +197,7 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
   });
 
   it("refuses an unauthenticated caller before looking up a donor", async () => {
-    state.getAuthContext.mockResolvedValue({ isAuthenticated: false });
+    authenticated = false;
     expect((await call()).status).toBe(401);
     expect(state.session).not.toHaveBeenCalled();
     expect(state.provider).not.toHaveBeenCalled();

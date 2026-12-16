@@ -1,77 +1,86 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { expect, test, vi } from "vitest";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
-
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
-}));
-
-const proof = vi.hoisted(() => vi.fn());
-
-vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
-  requireFreshProof: proof,
-}));
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
 
 test("answers 400 to a refund batch before any proof or write, because the batch API sends receipts only", async () => {
-  const { POST } =
-    await import("../../../../../packages/api/src/admin/contribution-batches/route");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+  const proof = vi.fn();
+  const write = vi.fn();
+  const caller = { ...administrator, staffRole: "development" } as const;
 
-  const auth = {
-    tenantId: "tenant_1",
-    profileId: "profile_1",
-    userId: "user_1",
-    role: "admin",
-    isAuthenticated: true,
-    memberships: membershipsForRole("admin", "tenant_1"),
-  };
+  const transport = vi.fn(
+    callerFetch(caller, async (url) => {
+      if (url.pathname === "/rest/v1/rpc/check_staff_session") {
+        proof();
 
-  const request = new Request(
-    "https://admin.example.test/api/admin/contribution-batches",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        actionType: "refund",
-        confirmationToken: "10000000-0000-4000-8000-000000000002",
-        reason: "Fixture",
-        previewSnapshot: {
-          previewId: "fixture",
-          totalCount: 1,
-          selectionHash: "fixture",
-        },
-        records: [
-          {
-            id: "00000000-0000-4000-8000-000000000001",
-            stagedGiftId: null,
-            payload: {},
-          },
-        ],
-      }),
-    },
+        return Response.json({
+          state: "active",
+          user_id: caller.userId,
+          session_id: "fixture",
+          proof: null,
+        });
+      }
+
+      write(url.pathname);
+      throw new Error("unexpected mutation");
+    }),
   );
 
-  const write = vi.fn(() => {
-    throw new Error("unexpected mutation");
-  });
+  vi.stubGlobal("fetch", transport);
 
-  const supabaseAdmin = { from: write, rpc: write };
+  try {
+    const { POST } =
+      await import("../../../../../packages/api/src/admin/contribution-batches/route");
 
-  proof
-    .mockReset()
-    .mockResolvedValue(
-      NextResponse.json({ code: "FRESH_PROOF_REQUIRED" }, { status: 403 }),
+    const request = new NextRequest(
+      "https://admin.example.test/api/admin/contribution-batches",
+      {
+        method: "POST",
+        headers: {
+          ...callerHeaders(caller),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          actionType: "refund",
+          confirmationToken: "10000000-0000-4000-8000-000000000002",
+          reason: "Fixture",
+          previewSnapshot: {
+            previewId: "fixture",
+            totalCount: 1,
+            selectionHash: "fixture",
+          },
+          records: [
+            {
+              id: "00000000-0000-4000-8000-000000000001",
+              stagedGiftId: null,
+              payload: {},
+            },
+          ],
+        }),
+      },
     );
 
-  const response = await (
-    POST as unknown as (context: unknown) => Promise<Response>
-  )({ auth, request, requestId: "fixture", supabaseAdmin });
+    const response = await POST(request);
 
-  expect(response.status).toBe(400);
-  expect(write).not.toHaveBeenCalled();
-  expect(proof).not.toHaveBeenCalled();
+    expect(response.status).toBe(400);
+    expect(write).not.toHaveBeenCalled();
+    expect(proof).not.toHaveBeenCalled();
+    expect(transport.mock.settledResults.map((result) => result.type)).toEqual([
+      "fulfilled",
+      "fulfilled",
+      "fulfilled",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
 
 test("requires each HTTP entry to the contribution action or batch engine to use the refund proof gate, except the batch route, which sends receipts only and reaches no refund or posted-gift change", () => {

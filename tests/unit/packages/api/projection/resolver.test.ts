@@ -251,11 +251,23 @@ describe("value and authority preservation", () => {
     const positive = x.policies.get("amount");
     assert.exists(positive);
 
+    const inheritedPolicy = () => {
+      const inherited = { ...positive };
+      Object.setPrototypeOf(inherited, positive);
+
+      for (const key of Object.keys(positive)) {
+        Reflect.deleteProperty(inherited, key);
+      }
+
+      return inherited;
+    };
+
+    expect(Object.keys(inheritedPolicy())).toEqual([]);
     expect(
       resolveProjection({
         ...x,
         row,
-        policies: { ...x.policies, get: () => Object.create(positive) },
+        policies: { ...x.policies, get: inheritedPolicy },
       }),
     ).toEqual({ kind: "allowed", projection: {} });
   });
@@ -367,10 +379,14 @@ describe("value and authority preservation", () => {
 test("refuses inherited policy-set bindings rather than treating prototype metadata as a ceiling", () => {
   const x = fixture();
 
-  const inherited = Object.assign(
-    Object.create({ surface: x.surface, recordType: x.recordType }),
-    { get: x.policies.get },
-  );
+  const inherited = { ...x.policies };
+  Object.setPrototypeOf(inherited, {
+    surface: x.surface,
+    recordType: x.recordType,
+  });
+  Reflect.deleteProperty(inherited, "surface");
+  Reflect.deleteProperty(inherited, "recordType");
+  expect(Object.keys(inherited)).toEqual(["get"]);
 
   expect(resolveProjection({ ...x, policies: inherited })).toEqual({
     kind: "refused",

@@ -1,5 +1,8 @@
+import { getCurrentScope } from "@sentry/nextjs";
+
 import { NextRequest } from "next/server";
 import {
+  afterAll,
   afterEach,
   assert,
   beforeEach,
@@ -38,7 +41,6 @@ const h = vi.hoisted(() => ({
   auth: vi.fn(),
   session: vi.fn(),
   serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -61,9 +63,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
+const captured = vi.spyOn(getCurrentScope(), "captureException");
+
+afterAll(() => captured.mockRestore());
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
@@ -270,7 +272,7 @@ beforeEach(() => {
   h.auth.mockReset();
   h.session.mockReset();
   h.serviceKeyUsed.mockReset();
-  h.captureError.mockReset();
+  captured.mockClear();
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -652,15 +654,17 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
       const logged = serializedForLogs([
         consoleError.mock.calls,
-        h.captureError.mock.calls,
+        captured.mock.calls,
       ]);
 
       expect(logged).not.toContain("tenant_guard:");
-      expect(h.captureError).toHaveBeenCalledTimes(status === 500 ? 1 : 0);
+      expect(captured).toHaveBeenCalledTimes(status === 500 ? 1 : 0);
 
       expect(
-        h.captureError.mock.calls.map((call: unknown[]) => call[1]),
-      ).toMatchObject(status === 500 ? [{ code: sqlstate, status: 500 }] : []);
+        captured.mock.calls.map((call) => call[1]?.captureContext),
+      ).toMatchObject(
+        status === 500 ? [{ extra: { code: sqlstate, status: 500 } }] : [],
+      );
 
       expect(
         consoleError.mock.calls.filter((call: unknown[]) =>
@@ -683,12 +687,12 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
       const logged = serializedForLogs([
         consoleError.mock.calls,
-        h.captureError.mock.calls,
+        captured.mock.calls,
       ]);
 
       expect(logged).not.toContain("Spanish site");
       expect(logged).not.toContain("Hope Givers");
-      expect(h.captureError).toHaveBeenCalledOnce();
+      expect(captured).toHaveBeenCalledOnce();
     },
   );
 
@@ -770,7 +774,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       const body = await bodyOf(response);
       expect(body.code).toBe("SITES_UNAVAILABLE");
       expect(JSON.stringify(body)).not.toContain(OTHER_TENANT);
-      expect(h.captureError).toHaveBeenCalledOnce();
+      expect(captured).toHaveBeenCalledOnce();
     },
   );
 
@@ -904,7 +908,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     await expect(bodyOf(response)).resolves.toMatchObject({
       site: { id: SITE },
     });
-    expect(h.captureError).toHaveBeenCalledOnce();
+    expect(captured).toHaveBeenCalledOnce();
     expect(
       consoleError.mock.calls.filter((call: unknown[]) =>
         String(call[0]).startsWith("[admin.sites.create.presentation]"),
@@ -913,7 +917,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
 
     const logged = serializedForLogs([
       consoleError.mock.calls,
-      h.captureError.mock.calls,
+      captured.mock.calls,
     ]);
 
     expect(logged).not.toContain("could not be presented");

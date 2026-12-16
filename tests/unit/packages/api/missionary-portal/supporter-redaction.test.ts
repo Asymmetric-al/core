@@ -1,4 +1,3 @@
-import { postgrestRequestUrl } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import type { MissionaryDonorSourceRow } from "../../../../../packages/api/src/missionary-portal/donors";
 import type { MissionaryPortalTaskRow } from "../../../../../packages/api/src/missionary-portal/model";
 import { isObjectValue } from "../../../../../packages/auth/guards";
@@ -22,9 +21,7 @@ import {
   buildMissionaryPortalSnapshot,
   mapMissionaryTask,
 } from "../../../../../packages/api/src/missionary-portal/model";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
-
-import type * as AuthModule from "../../../../../packages/auth/context";
+import { callerFetch } from "../admin/organization-funds-fixture";
 
 let followerRows: unknown[];
 let decision: ReturnType<typeof followerRow> | null;
@@ -34,52 +31,47 @@ const caller = "00000000-0000-4000-8000-0000000000a2";
 const assignment = "00000000-0000-4000-8000-0000000000a3";
 const requestId = "00000000-0000-4000-8000-0000000000a4";
 
-const followerRequest: typeof fetch = async (input, init) => {
-  const { pathname, origin } = postgrestRequestUrl(input);
+const rejected: unknown[] = [];
 
-  if (
-    origin !== "http://127.0.0.1:54321" ||
-    new Headers(init?.headers).get("authorization") !== "Bearer test-token"
-  ) {
-    throw new Error("Unexpected follower request");
-  }
+const missionaryCaller = {
+  userId: caller,
+  profileId: caller,
+  tenantId: tenant,
+  assignmentId: assignment,
+  role: "missionary",
+  isTenantAdmin: false,
+  staffRole: null,
+  revision: "1",
+  email: null,
+} as const;
 
-  switch (pathname) {
-    case "/rest/v1/rpc/missionary_own_workspace_record": {
-      return Response.json([{ id: caller }]);
+const send = callerFetch(
+  missionaryCaller,
+  async ({ pathname, origin }, request) => {
+    if (origin !== "http://127.0.0.1:54321" || request.method !== "POST") {
+      throw new Error("Unexpected follower request");
     }
 
-    case "/rest/v1/rpc/decide_follower_request": {
-      return Response.json(decision === null ? [] : [decision]);
-    }
+    switch (pathname) {
+      case "/rest/v1/rpc/missionary_own_workspace_record": {
+        return Response.json([{ id: caller }]);
+      }
 
-    case "/rest/v1/rpc/missionary_own_follower_requests": {
-      return Response.json(followerRows);
-    }
+      case "/rest/v1/rpc/decide_follower_request": {
+        return Response.json(decision === null ? [] : [decision]);
+      }
 
-    default: {
-      throw new Error(`Unexpected follower call: ${pathname}`);
-    }
-  }
-};
+      case "/rest/v1/rpc/missionary_own_follower_requests": {
+        return Response.json(followerRows);
+      }
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: async () => ({
-    userId: caller,
-    profileId: caller,
-    tenantId: tenant,
-    isAuthenticated: true,
-    role: "missionary",
-    memberships: membershipsForRole("missionary", tenant),
-    assignment: {
-      assignmentId: assignment,
-      membershipRole: "missionary",
-      tenantId: tenant,
-      userId: caller,
-    },
-  }),
-}));
+      default: {
+        throw new Error(`Unexpected follower call: ${pathname}`);
+      }
+    }
+  },
+  "test-token",
+);
 
 const ROOK = "donor-rook";
 const SAGE = "donor-sage";
@@ -546,7 +538,10 @@ const followerRow = (
 const get = () =>
   followers.GET(
     new NextRequest("https://app.test/api/follower-requests?status=pending", {
-      headers: { authorization: "Bearer test-token" },
+      headers: {
+        authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
+      },
     }),
   );
 
@@ -556,6 +551,7 @@ const approve = () =>
       method: "PATCH",
       headers: {
         authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
         "content-type": "application/json",
       },
       body: JSON.stringify({ status: "approved", access_level: "view" }),
@@ -565,12 +561,30 @@ const approve = () =>
 
 describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
   beforeEach(() => {
-    vi.stubGlobal("fetch", followerRequest);
+    rejected.length = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        try {
+          return await send(input, init);
+        } catch (error) {
+          rejected.push(error);
+          throw error;
+        }
+      }),
+    );
     followerRows = [];
     decision = null;
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+
+    if (rejected.length > 0) {
+      throw new AggregateError(
+        rejected.splice(0),
+        "Unexpected offline request",
+      );
+    }
   });
 
   it.each([

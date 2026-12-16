@@ -25,6 +25,7 @@ const state = vi.hoisted((): ChoicesState => ({
   headers: new Map<string, string>(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser reads the request host outside a Next request store. Supply the name and routing headers for the organization link cases.
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => state.headers.get(name) ?? null,

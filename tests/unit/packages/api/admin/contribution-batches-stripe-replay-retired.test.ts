@@ -6,12 +6,13 @@ import {
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
 
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { NextRequest } from "next/server";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
 import { processPersistedContributionBatch } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
-
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
-}));
 
 const RECORD = "00000000-0000-4000-8000-000000000001";
 
@@ -23,48 +24,67 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
 
-    const { POST } =
-      await import("../../../../../packages/api/src/admin/contribution-batches/route");
+    vi.resetModules();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "batch-fixture");
 
-    const records = [{ id: RECORD, stagedGiftId: null, payload: {} }];
-    const tables: string[] = [];
-
-    const supabaseAdmin = {
-      from(table: string) {
-        tables.push(table);
-        throw new Error(`no table may be touched, but ${table} was`);
-      },
+    const caller = {
+      ...administrator,
+      tenantId: "00000000-0000-4000-8000-000000000101",
+      profileId: "profile_1",
     };
 
-    const response = await (
-      POST as unknown as (context: unknown) => Promise<Response>
-    )({
-      auth: {
-        tenantId: "tenant_1",
-        profileId: "profile_1",
-        role: "admin",
-        isAuthenticated: true,
-        memberships: membershipsForRole("admin", "tenant_1"),
-      },
-      requestId: "request_1",
-      supabaseAdmin,
-      request: new Request(
-        "https://admin.example.test/api/admin/contribution-batches",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            actionType: "stripe_replay",
-            confirmationToken: "confirm",
-            reason: "Recover missed webhooks",
-            records,
-          }),
-        },
-      ),
+    const calls: string[] = [];
+
+    const session = callerFetch(caller, async () => {
+      throw new Error("No batch or item may be touched");
     });
 
-    expect(response.status).toBe(400);
-    expect(tables).toEqual([]);
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const request = new Request(input, init);
+        calls.push(new URL(request.url).pathname);
+
+        return await session(request);
+      },
+    );
+
+    const records = [{ id: RECORD, stagedGiftId: null, payload: {} }];
+
+    try {
+      const { POST } =
+        await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
+      const response = await POST(
+        new NextRequest(
+          "https://admin.example.test/api/admin/contribution-batches",
+          {
+            method: "POST",
+            headers: {
+              ...callerHeaders(caller),
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              actionType: "stripe_replay",
+              confirmationToken: "confirm",
+              reason: "Recover missed webhooks",
+              records,
+            }),
+          },
+        ),
+      );
+
+      expect(response.status).toBe(400);
+      expect(calls).toEqual([
+        "/auth/v1/user",
+        "/rest/v1/profiles",
+        "/rest/v1/rpc/current_user_assignments",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   }, 30_000);
 
   it("a persisted Replay Stripe event batch is retired without claiming items, and opens no provider_failed task", async () => {

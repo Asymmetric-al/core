@@ -47,27 +47,13 @@ const mocks = vi.hoisted(() => ({
   sessionRpc: vi.fn(),
   requestScopeOf: vi.fn(),
   requireCapability: vi.fn(),
-  getSupabasePublicConfig: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/supabase/server")>()),
-  createAnonymousClient: mocks.createAnonymousClient,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise anonymous client initialization failure and RPC construction failure before any public media request can be sent.
+vi.mock("@supabase/supabase-js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/supabase-js")>()),
+  createClient: mocks.createAnonymousClient,
 }));
-
-vi.mock("@asym/database/supabase/config", async (importOriginal) => {
-  const original =
-    await importOriginal<typeof import("@asym/database/supabase/config")>();
-
-  mocks.getSupabasePublicConfig.mockImplementation(
-    original.getSupabasePublicConfig,
-  );
-
-  return {
-    ...original,
-    getSupabasePublicConfig: mocks.getSupabasePublicConfig,
-  };
-});
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof import("@asym/auth/context")>();
@@ -918,8 +904,10 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
     mocks.createRequestSessionClient.mockRejectedValueOnce(
       new Error("auth service unreachable"),
     );
-    mocks.getSupabasePublicConfig.mockReturnValueOnce({ url: "", key: "" });
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     const unreachable = await get();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
     expect(unreachable.status).toBe(503);
     await expect(unreachable.arrayBuffer()).resolves.toHaveProperty(
       "byteLength",
@@ -1701,8 +1689,11 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     expect(errored.status).toBe(503);
     await expectRefusal(errored, "no-store");
 
-    mocks.createAnonymousClient.mockReturnValueOnce(null);
+    const configuredUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+
     const noClient = await get(orgRequest());
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", configuredUrl);
     expect(noClient.status).toBe(503);
     await expectRefusal(noClient, "no-store");
 

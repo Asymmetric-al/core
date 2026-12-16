@@ -1,5 +1,6 @@
+import { createFakeSupabaseClient } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import type { Database, Tables } from "@asym/database/types";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   readMemberCareDashboardSnapshot,
@@ -46,72 +47,76 @@ type Activity = Pick<
 
 type QueryResult<Row> = { data: Row[]; error: null };
 
+const rejected: unknown[] = [];
+
+afterEach(() => {
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
+});
+
 function createFakeSession() {
   const rpcRows: QueryResult<DirectoryFixture> = { data: [], error: null };
   const lastContactsData: QueryResult<LastContacts> = { data: [], error: null };
   const activity: QueryResult<Activity> = { data: [], error: null };
-  const select = vi.fn();
-  const eq = vi.fn();
-  const order = vi.fn();
-  const limit = vi.fn();
-  const or = vi.fn();
-  const rpc = vi.fn(async () => rpcRows);
+  const reads = new Map<string, URLSearchParams[]>();
+  const rpc: unknown[] = [];
 
-  const from = vi.fn((table: string) => {
-    let result: typeof lastContactsData | typeof activity = {
-      data: [],
-      error: null,
-    };
+  const client = createFakeSupabaseClient(async (input, init) => {
+    try {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
 
-    if (table === "missionaries") {
-      result = lastContactsData;
-    } else if (table === "member_care_activities") {
-      result = activity;
+      if (
+        request.method === "POST" &&
+        url.pathname === "/rest/v1/rpc/member_care_directory_rows"
+      ) {
+        rpc.push(await request.json());
+
+        return Response.json(rpcRows.data);
+      }
+
+      if (request.method !== "GET" || !url.pathname.startsWith("/rest/v1/")) {
+        throw new Error(`Unexpected care request ${request.url}`);
+      }
+
+      const table = url.pathname.slice("/rest/v1/".length);
+      const queries = reads.get(table) ?? [];
+      queries.push(url.searchParams);
+      reads.set(table, queries);
+
+      switch (table) {
+        case "missionaries": {
+          return Response.json(lastContactsData.data);
+        }
+
+        case "member_care_activities": {
+          return Response.json(activity.data);
+        }
+
+        case "member_care_private_notes":
+        case "member_care_goals":
+        case "member_care_requirements": {
+          return Response.json([]);
+        }
+
+        default: {
+          throw new Error(`Unexpected care table ${table}`);
+        }
+      }
+    } catch (error) {
+      rejected.push(error);
+      throw error;
     }
-
-    const chain = Object.assign(Promise.resolve(result), {
-      select: (...args: unknown[]) => {
-        select(table, ...args);
-
-        return chain;
-      },
-      eq: (...args: unknown[]) => {
-        eq(table, ...args);
-
-        return chain;
-      },
-      order: (...args: unknown[]) => {
-        order(table, ...args);
-
-        return chain;
-      },
-      limit: (...args: unknown[]) => {
-        limit(table, ...args);
-
-        return chain;
-      },
-      or: (...args: unknown[]) => {
-        or(table, ...args);
-
-        return chain;
-      },
-    });
-
-    return chain;
   });
 
   return {
-    client: { from, rpc } as never,
+    client,
+    reads,
     rpcRows,
     lastContactsData,
     activity,
-    from,
     rpc,
-    select,
-    eq,
-    order,
-    limit,
-    or,
   };
 }
 
@@ -179,6 +184,10 @@ describe("Member Care read truth", () => {
       },
     });
 
+    const contacts = fake.reads.get("missionaries");
+    expect(contacts).toHaveLength(1);
+    const query = contacts?.[0];
+
     for (const type of [
       "video_call",
       "in_person_visit",
@@ -189,36 +198,17 @@ describe("Member Care read truth", () => {
       "birthday",
       "prayer_request",
     ]) {
-      expect(fake.eq).toHaveBeenCalledWith(
-        "missionaries",
-        `${type}.tenant_id`,
-        TENANT_ID,
-      );
-      expect(fake.eq).toHaveBeenCalledWith(
-        "missionaries",
-        `${type}.type`,
-        type,
-      );
-      expect(fake.order).toHaveBeenCalledWith("missionaries", "occurred_at", {
-        referencedTable: type,
-        ascending: false,
-      });
-      expect(fake.limit).toHaveBeenCalledWith("missionaries", 1, {
-        referencedTable: type,
-      });
+      expect(query?.get(`${type}.tenant_id`)).toBe(`eq.${TENANT_ID}`);
+      expect(query?.get(`${type}.type`)).toBe(`eq.${type}`);
+      expect(query?.get(`${type}.order`)).toBe("occurred_at.desc");
+      expect(query?.get(`${type}.limit`)).toBe("1");
     }
 
-    expect(fake.or).toHaveBeenCalledWith(
-      "missionaries",
-      "title.is.null,title.neq.Care thread update",
-      { referencedTable: "pastoral_note" },
+    expect(query?.get("pastoral_note.or")).toBe(
+      "(title.is.null,title.neq.Care thread update)",
     );
-    expect(
-      fake.limit.mock.calls.filter(
-        ([table, count]) => table === "missionaries" && count === 250,
-      ),
-    ).toHaveLength(1);
-    expect(fake.rpc).toHaveBeenCalledWith("member_care_directory_rows", {
+    expect(query?.getAll("limit")).toEqual(["250"]);
+    expect(fake.rpc).toContainEqual({
       p_tenant_id: TENANT_ID,
       p_personnel_id: null,
       p_limit: 250,
@@ -238,7 +228,7 @@ describe("Member Care read truth", () => {
       TENANT_ID,
     );
 
-    expect(finance.rpc).toHaveBeenCalledOnce();
+    expect(finance.rpc).toHaveLength(1);
     expect(second).toEqual({
       lastContacts: { [MEMBER_ID]: {} },
       personnelTotal: 0,
@@ -293,20 +283,16 @@ describe("Member Care read truth", () => {
       MEMBER_ID,
       ACTOR_ID,
     );
-    expect(fake.rpc).toHaveBeenCalledWith("member_care_directory_rows", {
+    expect(fake.rpc).toContainEqual({
       p_tenant_id: TENANT_ID,
       p_personnel_id: MEMBER_ID,
       p_limit: 1,
     });
-    expect(fake.eq).toHaveBeenCalledWith(
-      "member_care_activities",
-      "missionary_id",
-      MEMBER_ID,
-    );
-    expect(fake.eq).toHaveBeenCalledWith(
-      "member_care_private_notes",
-      "author_user_id",
-      ACTOR_ID,
-    );
+    expect(
+      fake.reads.get("member_care_activities")?.[0]?.get("missionary_id"),
+    ).toBe(`eq.${MEMBER_ID}`);
+    expect(
+      fake.reads.get("member_care_private_notes")?.[0]?.get("author_user_id"),
+    ).toBe(`eq.${ACTOR_ID}`);
   });
 });

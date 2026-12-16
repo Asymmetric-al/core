@@ -1,23 +1,29 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import { isDeepStrictEqual } from "node:util";
+import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
+import { strictReadFetch } from "../admin/organization-funds-fixture";
 import type { Json } from "@asym/database/types";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const h = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
 }));
 
 vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
   ...(await importOriginal()),
   getAuthContext: h.getAuthContext,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: h.getAdminClient,
 }));
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
@@ -251,114 +257,97 @@ function fakeClient(input: {
   const downloads: string[] = [];
   const calls: string[] = [];
 
+  const read = strictReadFetch(input.tables);
+  const start = observed.from.mock.calls.length;
+
+  transport.mockImplementation(async (resource, init) => {
+    const request = new Request(resource, init);
+    const { origin, pathname, searchParams } = new URL(request.url);
+
+    if (
+      origin !== "http://127.0.0.1:54321" ||
+      request.headers.get("apikey") !== "receipt-fixture" ||
+      request.headers.get("authorization") !== "Bearer receipt-fixture" ||
+      request.method !== "GET"
+    ) {
+      calls.push(`${request.method}:${pathname}`);
+      throw new Error("Unexpected receipt request");
+    }
+
+    if (pathname.startsWith("/rest/v1/")) {
+      const table = pathname.slice("/rest/v1/".length);
+      const filters: Record<string, string | string[]> = {};
+
+      for (const [column, term] of searchParams) {
+        if (term.startsWith("eq.")) {
+          filters[column] = term.slice(3);
+        } else if (term.startsWith("in.(") && term.endsWith(")")) {
+          filters[column] = term.slice(4, -1).split(",");
+        }
+      }
+
+      reads.push({ table, filters });
+      readNames.push(table);
+
+      return await read(resource, init);
+    }
+
+    const info = pathname.startsWith("/storage/v1/object/info/");
+
+    const key = pathname.slice(
+      info ? "/storage/v1/object/info/".length : "/storage/v1/object/".length,
+    );
+
+    if (
+      !pathname.startsWith("/storage/v1/object/") ||
+      !Object.hasOwn(objects(), key) ||
+      searchParams.size !== 0
+    ) {
+      throw new Error(`Unexpected storage read ${pathname}`);
+    }
+
+    if (info) {
+      return Response.json({
+        metadata: { receiptProjection: input.receiptProjection },
+      });
+    }
+
+    downloads.push(key);
+    const bytes = input.objects?.[key];
+
+    return bytes
+      ? new Response(new Blob([bytes]).stream())
+      : Response.json(
+          { statusCode: "404", message: "Object not found" },
+          { status: 404 },
+        );
+  });
+
   return {
     reads,
     downloads,
     calls,
-    rpc(name: string) {
-      calls.push(`rpc:${name}`);
-      throw new Error("no function may be called through this client");
-    },
-    from(table: string) {
-      const filters: Record<string, Json | readonly string[] | undefined> = {};
-      reads.push({ table, filters });
-      let rows = [...(input.tables[table] ?? [])];
-      const many = () => ({ data: rows, error: null });
-
-      class ReceiptRead extends SupabaseQuery<ReturnType<typeof many>> {
-        protected async result() {
-          return many();
-        }
-      }
-
-      const builder = Object.assign(new ReceiptRead(), {
-        select: () => builder,
-        eq: (column: string, value: Json | undefined) => {
-          filters[column] = value;
-          rows = rows.filter((row) => row[column] === value);
-
-          return builder;
-        },
-        in: (
-          column: "id" | "party_id" | "fact_reason",
-          values: readonly string[],
-        ) => {
-          rows = rows.filter((row) => values.includes(String(row[column])));
-          filters[column] = values;
-
-          return builder;
-        },
-        order: (column: string, options?: { ascending?: boolean }) => {
-          const direction = options?.ascending === false ? -1 : 1;
-          rows.sort(
-            (a, b) => direction * (Number(a[column]) - Number(b[column])),
-          );
-
-          return builder;
-        },
-        limit: (count: number) => {
-          rows = rows.slice(0, count);
-
-          return builder;
-        },
-        single: async () =>
-          rows.length === 1
-            ? { data: rows[0], error: null }
-            : {
-                data: null,
-                error: { code: "PGRST116", message: "no single row" },
-              },
-        maybeSingle: async () =>
-          rows.length > 1
-            ? { data: null, error: { message: "more than one row" } }
-            : { data: rows[0] ?? null, error: null },
-        insert: () => {
-          calls.push(`insert:${table}`);
-          throw new Error("no write");
-        },
-        update: () => {
-          calls.push(`update:${table}`);
-          throw new Error("no write");
-        },
-        upsert: () => {
-          calls.push(`upsert:${table}`);
-          throw new Error("no write");
-        },
-        delete: () => {
-          calls.push(`delete:${table}`);
-          throw new Error("no write");
-        },
-      });
-
-      return builder;
-    },
-    storage: {
-      from(bucket: string) {
-        return {
-          info: async () => ({
-            data: { metadata: { receiptProjection: input.receiptProjection } },
-            error: null,
-          }),
-          download(key: string) {
-            return {
-              asStream: async () => {
-                downloads.push(`${bucket}/${key}`);
-                const bytes = input.objects?.[`${bucket}/${key}`];
-
-                return bytes
-                  ? { data: new Blob([bytes]).stream(), error: null }
-                  : {
-                      data: null,
-                      error: { statusCode: "404", message: "Object not found" },
-                    };
-              },
-            };
-          },
-        };
-      },
+    verifyReads() {
+      expect(observed.from.mock.calls.slice(start)).toEqual(
+        reads.map(({ table }) => [table]),
+      );
     },
   };
 }
+
+const receiptAuth = z.object({
+  headers: z.object({ apikey: z.literal("receipt-fixture") }),
+});
+
+const observe = () => ({
+  auth: vi.spyOn(AuthClient.prototype, "onAuthStateChange"),
+  from: vi.spyOn(SupabaseClient.prototype, "from"),
+  rpc: vi.spyOn(SupabaseClient.prototype, "rpc"),
+});
+
+let observed: ReturnType<typeof observe>;
+const readNames: string[] = [];
+const transport = vi.fn<typeof fetch>();
 
 function authOf(person: Person) {
   return {
@@ -382,6 +371,8 @@ function authOf(person: Person) {
 }
 
 async function route() {
+  vi.resetModules();
+
   return await import("../../../../../packages/api/src/receipt-files/donor-route");
 }
 
@@ -399,7 +390,6 @@ async function download(input: {
     receiptProjection: input.receiptProjection,
   });
 
-  h.getAdminClient.mockReturnValue({ client, error: null });
   h.getAuthContext.mockResolvedValue(
     input.auth ??
       (input.person
@@ -424,6 +414,8 @@ async function download(input: {
     { params: Promise.resolve({ postedGiftId: input.giftId }) },
   );
 
+  client.verifyReads();
+
   return { response, client };
 }
 
@@ -431,8 +423,45 @@ const readTables = (client: ReturnType<typeof fakeClient>) =>
   client.reads.map((read) => read.table);
 
 beforeEach(() => {
-  h.getAdminClient.mockReset();
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "receipt-fixture");
+  observed = observe();
+  readNames.length = 0;
+  vi.stubGlobal("fetch", transport);
   h.getAuthContext.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.resetModules();
+  const clients = [...observed.auth.mock.contexts];
+  const reads = [...observed.from.mock.calls];
+  const calls = [...observed.rpc.mock.calls];
+  vi.restoreAllMocks();
+
+  const failed = transport.mock.settledResults.filter(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failed.length > 0) {
+    throw new Error("Unexpected offline request", { cause: failed });
+  }
+
+  if (clients.some((client) => !receiptAuth.safeParse(client).success)) {
+    throw new Error("Unexpected receipt client");
+  }
+
+  if (
+    calls.length > 0 ||
+    !isDeepStrictEqual(
+      reads,
+      readNames.map((table) => [table]),
+    )
+  ) {
+    throw new Error(
+      "Receipt client attempted an RPC or opened an unexpected table",
+    );
+  }
 });
 
 describe("AL-2681 P4b donor receipt-file route", () => {
@@ -721,7 +750,6 @@ describe("AL-2681 P4b donor receipt-file route", () => {
 
   it("answers 500 when a ready row's stored object is missing, and reads no other object", async () => {
     const client = fakeClient({ tables: world(), objects: {} });
-    h.getAdminClient.mockReturnValue({ client, error: null });
     h.getAuthContext.mockResolvedValue(authOf(DONOR_A));
     const { GET_DONOR_RECEIPT_FILE } = await route();
 
@@ -746,7 +774,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     expect(anonymous.response.status).toBe(401);
     expect(anonymous.client.reads).toEqual([]);
 
-    h.getAdminClient.mockReturnValue({ client: null, error: "not set" });
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
     h.getAuthContext.mockResolvedValue(authOf(DONOR_A));
     const { GET_DONOR_RECEIPT_FILE } = await route();
 

@@ -1,14 +1,11 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
-import type {
-  OperationOptions,
-  OperationRouteContext,
-} from "../../../../../packages/api/src/shared/with-operation";
-import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  createFakeSupabaseClient,
-  postgrestRequestUrl,
-} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
+
 import { POST as closeFund } from "../../../../../packages/api/src/admin/funds/close";
 import { PATCH as updateFund } from "../../../../../packages/api/src/admin/funds/fund";
 import {
@@ -21,44 +18,18 @@ import {
 } from "../../../../../packages/api/src/admin/funds/shortcuts";
 import { POST as setVisibility } from "../../../../../packages/api/src/admin/funds/visibility";
 
-type FundContext = {
-  auth: { tenantId: string };
-  sessionClient: RequestSessionClient;
-  request: Request;
-  requestId: string;
-};
+const network = vi.fn<typeof fetch>();
 
-function fundRequest({ request, ...context }: FundContext) {
-  return Object.assign(new NextRequest(request), context);
-}
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 
-const capturedOptions = vi.hoisted<OperationOptions[]>(() => []);
-
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (
-    handler: (
-      context: FundContext,
-      routeContext?: OperationRouteContext,
-    ) => Promise<Response>,
-    options: OperationOptions,
-  ) => {
-    capturedOptions.push(options);
-
-    return (
-      request: ReturnType<typeof fundRequest>,
-      routeContext?: OperationRouteContext,
-    ) =>
-      handler(
-        {
-          auth: request.auth,
-          request,
-          sessionClient: request.sessionClient,
-          requestId: request.requestId,
-        },
-        routeContext,
-      );
-  },
-}));
+  for (const result of network.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw new Error("Unexpected funds request", { cause: result.value });
+    }
+  }
+});
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const ENTITY_ID = "22222222-2222-4222-8222-222222222222";
@@ -75,19 +46,63 @@ type FundResult = {
 function makeRpcClient(result?: FundResult) {
   const requests: URL[] = [];
 
-  const sessionClient = createFakeSupabaseClient(async (input) => {
-    requests.push(postgrestRequestUrl(input));
+  const rpc = vi.fn();
 
-    if (result?.error) {
-      return Response.json(result.error, { status: 400 });
+  const transport = callerFetch(administrator, async (url, request) => {
+    requests.push(url);
+
+    if (request.method === "POST" && url.pathname.startsWith("/rest/v1/rpc/")) {
+      const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+      if (
+        ![
+          "close_organization_fund",
+          "create_organization_fund",
+          "pin_organization_fund",
+          "set_organization_fund_shortcuts",
+          "set_organization_fund_visibility",
+          "update_organization_fund",
+        ].includes(name)
+      ) {
+        throw new Error("Unexpected fund command");
+      }
+
+      rpc(name, await request.json());
+    } else if (request.method !== "GET" || url.pathname !== "/rest/v1/funds") {
+      throw new Error("Unexpected fund endpoint");
     }
 
-    return Response.json(result ? result.data : null);
+    if (!result || requests.length !== 1) {
+      throw new Error("Unexpected fund request");
+    }
+
+    return result.error
+      ? Response.json(result.error, { status: 400 })
+      : Response.json(result.data);
   });
 
-  const rpc = vi.spyOn(sessionClient, "rpc");
+  return { rpc, requests, transport };
+}
 
-  return { rpc, requests, sessionClient };
+const requestId = crypto.randomUUID();
+
+function fundRequest({
+  request,
+  transport,
+}: {
+  request: Request;
+  transport: typeof fetch;
+}) {
+  network.mockImplementation(transport);
+  vi.stubGlobal("fetch", network);
+  vi.spyOn(crypto, "randomUUID").mockReturnValue(requestId);
+
+  return new NextRequest(request, {
+    headers: {
+      ...Object.fromEntries(request.headers),
+      ...callerHeaders(administrator),
+    },
+  });
 }
 
 function jsonRequest(method: string, body: unknown) {
@@ -99,12 +114,38 @@ function jsonRequest(method: string, body: unknown) {
 }
 
 describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers", () => {
-  it("gates every fund handler with withOperation and contributions.manage_settings", () => {
-    expect(capturedOptions).toHaveLength(7);
+  it("gates every fund handler with withOperation and contributions.manage_settings", async () => {
+    const staff = { ...administrator, isTenantAdmin: false };
+    network.mockImplementation(
+      callerFetch(staff, async () => {
+        throw new Error("A refused caller must not access fund data");
+      }),
+    );
+    vi.stubGlobal("fetch", network);
 
-    for (const option of capturedOptions) {
-      expect(option).toMatchObject({
-        capability: "contributions.manage_settings",
+    const routes = [
+      [listFunds, "GET"],
+      [createFund, "POST"],
+      [updateFund, "PATCH"],
+      [setVisibility, "POST"],
+      [closeFund, "POST"],
+      [setShortcuts, "PUT"],
+      [pinFund, "POST"],
+    ] as const;
+
+    expect(routes).toHaveLength(7);
+
+    for (const [handler, method] of routes) {
+      const response = await handler(
+        new NextRequest("http://admin.test/api/admin/organization-funds", {
+          method,
+          headers: callerHeaders(staff),
+        }),
+      );
+
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "Forbidden: requires contributions.manage_settings",
       });
     }
   });
@@ -126,17 +167,15 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       updated_at: "2026-12-01T00:00:00Z",
     };
 
-    const { sessionClient, requests } = makeRpcClient({
+    const { transport, requests } = makeRpcClient({
       data: [row],
       error: null,
     });
 
     const res = await listFunds(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient,
+        transport,
         request: new Request("http://admin.test/api/admin/organization-funds"),
-        requestId: "req-1",
       }),
     );
 
@@ -144,7 +183,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     expect(res.headers.get("cache-control")).toBe("no-store");
     await expect(res.json()).resolves.toEqual({
       funds: [row],
-      requestId: "req-1",
+      requestId,
     });
     expect(requests).toHaveLength(1);
     expect(requests[0]?.pathname).toBe("/rest/v1/funds");
@@ -168,15 +207,14 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
       shortcut_rank: null,
     };
 
-    const { sessionClient, rpc } = makeRpcClient({
+    const { transport, rpc } = makeRpcClient({
       data: created,
       error: null,
     });
 
     const res = await createFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient,
+        transport,
         request: jsonRequest("POST", {
           legalEntityId: ENTITY_ID,
           name: "  Ministry Fund  ",
@@ -184,14 +222,13 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
           publicVisibility: "hidden",
           publicNote: "Short note",
         }),
-        requestId: "req-2",
       }),
     );
 
     expect(res.status).toBe(201);
     await expect(res.json()).resolves.toEqual({
       fund: created,
-      requestId: "req-2",
+      requestId,
     });
     expect(rpc).toHaveBeenCalledWith("create_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -213,13 +250,11 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
       const badRes = await createFund(
         fundRequest({
-          auth: { tenantId: TENANT_ID },
-          sessionClient: badClient.sessionClient,
+          transport: badClient.transport,
           request: jsonRequest("POST", {
             legalEntityId: ENTITY_ID,
             name: badName,
           }),
-          requestId: "req-bad",
         }),
       );
 
@@ -229,21 +264,19 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
   });
 
   it("PATCH updates an organization-level fund and returns 409 with exact R1 message when restriction_class is locked", async () => {
-    const { sessionClient, rpc } = makeRpcClient({
+    const { transport, rpc } = makeRpcClient({
       data: null,
       error: { code: "23514", message: R1_MESSAGE },
     });
 
     const res = await updateFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient,
+        transport,
         request: jsonRequest("PATCH", {
           name: "Ministry Fund",
           publicNote: null,
           restrictionClass: "purpose_restricted",
         }),
-        requestId: "req-r1",
       }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
@@ -251,7 +284,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toMatchObject({
       error: R1_MESSAGE,
-      requestId: "req-r1",
+      requestId,
     });
     expect(rpc).toHaveBeenCalledWith("update_organization_fund", {
       p_tenant_id: TENANT_ID,
@@ -271,10 +304,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const renameRes = await updateFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: renameClient.sessionClient,
+        transport: renameClient.transport,
         request: jsonRequest("PATCH", { name: "  Renamed Only  " }),
-        requestId: "req-r6-rename",
       }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
@@ -296,10 +327,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const clearEmptyRes = await updateFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: clearEmptyClient.sessionClient,
+        transport: clearEmptyClient.transport,
         request: jsonRequest("PATCH", { publicNote: "" }),
-        requestId: "req-r6-clear-empty",
       }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
@@ -324,10 +353,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const setNoteRes = await updateFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: setNoteClient.sessionClient,
+        transport: setNoteClient.transport,
         request: jsonRequest("PATCH", { publicNote: "  Fresh note  " }),
-        requestId: "req-r6-set-note",
       }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
@@ -346,10 +373,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const emptyRes = await updateFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: emptyClient.sessionClient,
+        transport: emptyClient.transport,
         request: jsonRequest("PATCH", {}),
-        requestId: "req-r6-empty",
       }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
@@ -367,10 +392,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const a4Res = await updateFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: a4Client.sessionClient,
+        transport: a4Client.transport,
         request: jsonRequest("PATCH", { name: "Building repairs" }),
-        requestId: "req-a4",
       }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
@@ -378,7 +401,7 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     expect(a4Res.status).toBe(409);
     await expect(a4Res.json()).resolves.toMatchObject({
       error: a4Message,
-      requestId: "req-a4",
+      requestId,
     });
   });
 
@@ -390,13 +413,11 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const visRes = await setVisibility(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: visClient.sessionClient,
+        transport: visClient.transport,
         request: jsonRequest("POST", {
           publicVisibility: "listed",
           reason: null,
         }),
-        requestId: "req-vis",
       }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
@@ -423,10 +444,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
       const res = await closeFund(
         fundRequest({
-          auth: { tenantId: TENANT_ID },
-          sessionClient: badClose.sessionClient,
+          transport: badClose.transport,
           request: jsonRequest("POST", { reason: badReason }),
-          requestId: "req-close-bad",
         }),
         { params: Promise.resolve({ fundId: FUND_ID }) },
       );
@@ -447,10 +466,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const closeRes = await closeFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: closeClient.sessionClient,
+        transport: closeClient.transport,
         request: jsonRequest("POST", { reason: "Completed program year" }),
-        requestId: "req-close-ok",
       }),
       { params: Promise.resolve({ fundId: FUND_ID }) },
     );
@@ -473,10 +490,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const sevenRes = await setShortcuts(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: sevenClient.sessionClient,
+        transport: sevenClient.transport,
         request: jsonRequest("PUT", { fundIds: ids }),
-        requestId: "req-7",
       }),
     );
 
@@ -487,10 +502,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const dupRes = await setShortcuts(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: dupClient.sessionClient,
+        transport: dupClient.transport,
         request: jsonRequest("PUT", { fundIds: [ids[0], ids[0]] }),
-        requestId: "req-dup",
       }),
     );
 
@@ -504,10 +517,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const okRes = await setShortcuts(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: okClient.sessionClient,
+        transport: okClient.transport,
         request: jsonRequest("PUT", { fundIds: [ids[0], ids[1]] }),
-        requestId: "req-2pins",
       }),
     );
 
@@ -527,10 +538,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const zeroRes = await setShortcuts(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: zeroClient.sessionClient,
+        transport: zeroClient.transport,
         request: jsonRequest("PUT", { fundIds: [] }),
-        requestId: "req-0pins",
       }),
     );
 
@@ -543,10 +552,8 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
 
     const pinCapRes = await pinFund(
       fundRequest({
-        auth: { tenantId: TENANT_ID },
-        sessionClient: pinCapClient.sessionClient,
+        transport: pinCapClient.transport,
         request: jsonRequest("POST", { fundId: ids[6] }),
-        requestId: "req-pin-cap",
       }),
     );
 

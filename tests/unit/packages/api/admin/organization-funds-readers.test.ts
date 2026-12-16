@@ -1,5 +1,7 @@
+import type { CookieMethodsServer } from "@supabase/ssr";
+import type { SupabaseClientOptions } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -36,7 +38,8 @@ import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/r
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
+  createRequestSessionClient:
+    vi.fn<() => ReturnType<typeof createCallerClient>>(),
   getAdminClient: vi.fn(() => ({ client: {}, error: null })),
   withheld: new Set<string>(),
 }));
@@ -58,19 +61,56 @@ vi.mock("@asym/auth/context", async (importOriginal) => {
   };
 });
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Refused fund requests must never construct an admin client, even without a read.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+      if (args[1] === "forbidden-admin-fixture") {
+        mocks.getAdminClient();
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient(...args);
+    },
+  };
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the staff cookie jar for the fund routes outside a Next request scope.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [{ name: "__Host-sb-127-auth-token", value: "test-session" }],
+  }),
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count session clients even on denied fund reads and use the tenant-filtered database fixture for accepted reads.
+vi.mock("@supabase/ssr", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/ssr")>();
+
+  return {
+    ...sdk,
+    createServerClient: (
+      url: string,
+      key: string,
+      options: SupabaseClientOptions<"public"> & {
+        cookies: CookieMethodsServer;
+      },
+    ) =>
+      options.global?.fetch
+        ? sdk.createServerClient(url, key, options)
+        : mocks.createRequestSessionClient(),
+  };
+});
 
 async function getSummary(request: NextRequest): Promise<Response> {
   const { GET } =
@@ -240,7 +280,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(client);
+    mocks.createRequestSessionClient.mockReturnValue(client);
 
     const response = await getSummary(summaryRequest());
     expect(response.status).toBe(200);
@@ -297,7 +337,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }, OTHER_TENANT),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(client);
+    mocks.createRequestSessionClient.mockReturnValue(client);
 
     const response = await getSummary(summaryRequest());
     expect(response.status).toBe(200);
@@ -311,7 +351,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     ["a donor", { role: "donor" as const, staffRole: undefined }],
   ])("refuses %s with 403 before any session read", async (_label, member) => {
     mocks.getAuthContext.mockResolvedValue(makeAuthContext(member));
-    mocks.createRequestSessionClient.mockResolvedValue(
+    mocks.createRequestSessionClient.mockReturnValue(
       createCallerClient(givingTables()),
     );
 
@@ -326,7 +366,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(
+    mocks.createRequestSessionClient.mockReturnValue(
       createCallerClient(givingTables()),
     );
 
@@ -340,7 +380,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(client);
+    mocks.createRequestSessionClient.mockReturnValue(client);
 
     const response = await getSummary(summaryRequest("?dateFrom=2026-05-02"));
 
@@ -391,7 +431,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }, tenantId),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(client);
+    mocks.createRequestSessionClient.mockReturnValue(client);
 
     return client;
   }
@@ -549,7 +589,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     ["a donor", { role: "donor" as const, staffRole: undefined }],
   ])("refuses %s with 403 before any session read", async (_label, member) => {
     mocks.getAuthContext.mockResolvedValue(makeAuthContext(member));
-    mocks.createRequestSessionClient.mockResolvedValue(
+    mocks.createRequestSessionClient.mockReturnValue(
       createCallerClient(givingTables()),
     );
 

@@ -9,6 +9,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 import { domainRecordSchema } from "../../../../../packages/api/src/domains/contract";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
@@ -24,21 +25,36 @@ import type {
   RefusalProbeAnswer,
   SignedProbeResponse,
 } from "../../../../../packages/api/src/domains/ports";
-import type { recordDomainCheck } from "../../../../../packages/api/src/identity/domains";
+import type {
+  DomainWorkerRpcClient,
+  recordDomainCheck,
+} from "../../../../../packages/api/src/identity/domains";
 import type * as DomainProbe from "../../../../../packages/auth/domain-probe";
 
 const h = vi.hoisted(() => ({
-  claim: vi.fn(),
-  record: vi.fn<typeof recordDomainCheck>(),
-  issueStart: vi.fn(),
+  record:
+    vi.fn<
+      (
+        args: Parameters<DomainWorkerRpcClient["rpc"]>[1],
+      ) => ReturnType<typeof recordDomainCheck>
+    >(),
+  issueStart: vi.fn<() => Promise<string>>(),
   sign: vi.fn(),
 }));
 
-vi.mock("../../../../../packages/api/src/identity/domains", () => ({
-  claimVerifiedDomain: h.claim,
-  recordDomainCheck: h.record,
-  issueDomainCheckStart: h.issueStart,
-}));
+const workerClient: DomainWorkerRpcClient = {
+  async rpc(name, args) {
+    if (name === "issue_domain_check_start") {
+      return { data: await h.issueStart(), error: null };
+    }
+
+    if (name === "record_domain_check") {
+      return { data: await h.record(args), error: null };
+    }
+
+    throw new Error(`Unexpected domain command ${name}`);
+  },
+};
 
 vi.mock(
   "../../../../../packages/auth/domain-probe",
@@ -182,6 +198,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       domain,
       actor: { kind: "human", userId: USER_A, assignmentId: ADMIN_ROW },
       ports,
+      workerClient,
       recheckControl,
       env: { FRONT_STAMP_KEY: probeKey },
     }).finally(() => {
@@ -427,8 +444,18 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     assert.isDefined(firstCall1);
     const [payload] = firstCall1;
 
-    const refusals = payload.observations.find(
-      (o: { proofStep: string }) => o.proofStep === "refusals",
+    const observations = z
+      .array(
+        z.looseObject({
+          proof_step: z.string(),
+          passed: z.boolean(),
+          evidence: z.looseObject({}),
+        }),
+      )
+      .parse(payload?.p_observations);
+
+    const refusals = observations.find(
+      (observation) => observation.proof_step === "refusals",
     );
 
     expect(refusals).toMatchObject({ passed: false });

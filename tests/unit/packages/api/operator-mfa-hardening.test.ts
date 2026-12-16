@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GET as readHistory } from "../../../../packages/api/src/operator/history";
 import {
   GET as readState,
@@ -6,7 +14,12 @@ import {
   removePOST,
   verifyPOST,
 } from "../../../../packages/api/src/operator/mfa";
-import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+});
+
+afterAll(() => vi.unstubAllEnvs());
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -45,20 +58,46 @@ vi.mock("@asym/database/supabase/server", () => ({
   }),
 }));
 
-vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: h.take,
-  settleSignInAttempt: async () => undefined,
-}));
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
 
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: async () => "00000000-0000-4000-8000-000000000001",
-  releaseLinkIssuanceLease: async () => undefined,
-}));
+  if (
+    url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    request.headers.get("authorization") !== "Bearer offline-admin"
+  ) {
+    throw new Error("Unexpected operator client");
+  }
 
-vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
-  operatorCodesLeft: async () => true,
-  recordRefusedCode: async () => undefined,
-}));
+  switch (`${request.method} ${url.pathname}`) {
+    case "POST /rest/v1/rpc/reserve_sign_in_attempt": {
+      h.take(await request.json());
+
+      return Response.json("w-1");
+    }
+
+    case "POST /rest/v1/rpc/settle_sign_in_attempt":
+    case "POST /rest/v1/rpc/release_link_issuance_lease": {
+      return Response.json(null);
+    }
+
+    case "POST /rest/v1/rpc/take_link_issuance_lease": {
+      return Response.json("00000000-0000-4000-8000-000000000001");
+    }
+
+    case "GET /rest/v1/audit_logs": {
+      if (url.searchParams.get("user_id") !== `eq.${OPERATOR.id}`) {
+        throw new Error("Wrong operator");
+      }
+
+      return Response.json([]);
+    }
+
+    default: {
+      throw new Error(`Unexpected operator call ${url.pathname}`);
+    }
+  }
+});
 
 function call(
   path: string,
@@ -122,15 +161,20 @@ beforeEach(() => {
   h.listFactors
     .mockReset()
     .mockResolvedValue({ data: { all: [] }, error: null });
-  h.take.mockReset().mockImplementation(async (key: SignInLimitKey) => ({
-    ...key,
-    window: "w-1",
-  }));
+
+  vi.stubGlobal("fetch", transport);
   vi.stubEnv("OPERATIONS_NAMES", OPS);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes", () => {
@@ -150,8 +194,8 @@ describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes",
     });
     await HANDLERS[3][1]({});
     expect(h.take).toHaveBeenCalledWith({
-      account: `operator-totp:${OPERATOR.id}`,
-      address: `operator-totp:${VISITOR}`,
+      p_account: `operator-totp:${OPERATOR.id}`,
+      p_address: `operator-totp:${VISITOR}`,
     });
   });
 
@@ -168,10 +212,12 @@ describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes",
   it.each(HANDLERS)(
     "(b) %s answers 404 to a request carrying the front's or a page scope's headers",
     async (_name, handler) => {
-      for (const headers of [
+      const scopes: Record<string, string>[] = [
         { "x-asym-front-stamp": "v2.anything" },
         { "x-asym-tenant": "00000000-0000-0000-0000-000000000001" },
-      ]) {
+      ];
+
+      for (const headers of scopes) {
         const response = await handler({ headers });
         expect(response.status, JSON.stringify(headers)).toBe(404);
       }

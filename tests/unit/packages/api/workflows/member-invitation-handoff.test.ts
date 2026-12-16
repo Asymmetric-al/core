@@ -1,6 +1,6 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { afterEach, assert, expect, test, vi } from "vitest";
+import { afterAll, afterEach, assert, expect, test, vi } from "vitest";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   AuthMailStoreUnavailableError,
@@ -10,11 +10,65 @@ import {
 } from "../../../../../packages/api/src/identity/auth-mail-store";
 import { MEMBER_INVITATION_EVENT } from "../../../../../packages/api/src/workflows/events";
 
-const admin = vi.hoisted(() => vi.fn());
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+});
 
-vi.mock("@asym/database/supabase/admin", () => ({ getAdminClient: admin }));
+afterAll(() => vi.unstubAllEnvs());
 
-afterEach(() => vi.restoreAllMocks());
+const transport = vi.fn<typeof fetch>();
+
+function offline(handle: (url: URL, request: Request) => Promise<Response>) {
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (
+      url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      request.headers.get("authorization") !== "Bearer offline-admin"
+    ) {
+      throw new Error("Unexpected invitation client");
+    }
+
+    return await handle(url, request);
+  });
+  vi.stubGlobal("fetch", transport);
+}
+
+function commands(
+  rpc: (
+    name: string,
+    args: unknown,
+  ) => Promise<{ data: unknown; error: unknown }>,
+) {
+  offline(async (url, request) => {
+    if (
+      request.method !== "POST" ||
+      !url.pathname.startsWith("/rest/v1/rpc/")
+    ) {
+      throw new Error("Expected invitation command");
+    }
+
+    const name = z
+      .enum(["mint_member_invitation", "read_member_invitation_dispatch"])
+      .parse(url.pathname.slice("/rest/v1/rpc/".length));
+
+    const { data, error } = await rpc(name, await request.json());
+
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw new Error("Unexpected invitation request", { cause: result.value });
+    }
+  }
+});
 
 test.each(["read", "claim", "send"])(
   "reports a deferred %s using only the dispatch ID",
@@ -50,7 +104,34 @@ test.each(["read", "claim", "send"])(
         : {},
     );
 
-    admin.mockReturnValue({ client, error: null });
+    offline(async (url, request) => {
+      if (
+        request.method !== "GET" ||
+        url.pathname !== "/rest/v1/workflow_dispatch_requests"
+      ) {
+        throw new Error("Expected invitation read");
+      }
+
+      const query = client
+        .from("workflow_dispatch_requests")
+        .select(z.string().parse(url.searchParams.get("select")));
+
+      for (const [column, value] of url.searchParams) {
+        if (column === "select") {
+          continue;
+        }
+
+        if (!value.startsWith("eq.")) {
+          throw new Error("Expected dispatch equality");
+        }
+
+        query.eq(column, value.slice(3));
+      }
+
+      const { data, error } = await query;
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    });
     const dispatch = vi.fn();
 
     if (failure === "claim") {
@@ -105,7 +186,7 @@ test("returns host_remapped when mint returns 42501 for a live unminted invitati
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
 
-  admin.mockReturnValue({ client: { rpc }, error: null });
+  commands(rpc);
   await expect(mintDispatchedInvitation(ref, 1)).resolves.toEqual({
     outcome: "host_remapped",
   });
@@ -150,7 +231,7 @@ test.each([
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
 
-  admin.mockReturnValue({ client: { rpc }, error: null });
+  commands(rpc);
   await expect(mintDispatchedInvitation(ref, 1)).resolves.toBeNull();
 });
 
@@ -172,7 +253,7 @@ test("throws AuthMailStoreUnavailableError when rereading after a 42501 mint ref
     return { data: null, error: { message: "db temporarily down" } };
   });
 
-  admin.mockReturnValue({ client: { rpc }, error: null });
+  commands(rpc);
   await expect(mintDispatchedInvitation(ref, 1)).rejects.toBeInstanceOf(
     AuthMailStoreUnavailableError,
   );
@@ -233,7 +314,7 @@ test("recovers and mints when a live unminted invitation remaps A -> B -> A betw
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
 
-  admin.mockReturnValue({ client: { rpc }, error: null });
+  commands(rpc);
   await expect(mintDispatchedInvitation(ref, 1)).resolves.toEqual(
     mintedPayload,
   );
@@ -276,7 +357,7 @@ test("returns host_remapped when a flapping host remaps A -> B -> A -> B across 
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
 
-  admin.mockReturnValue({ client: { rpc }, error: null });
+  commands(rpc);
   await expect(mintDispatchedInvitation(ref, 1)).resolves.toEqual({
     outcome: "host_remapped",
   });
@@ -336,48 +417,61 @@ test.each(["pending", "dispatched", "failed"] as const)(
       },
     ];
 
-    const client = {
-      from: (table: string) => {
-        expect(table).toBe("workflow_dispatch_requests");
+    offline(async (url, request) => {
+      if (
+        request.method !== "PATCH" ||
+        url.pathname !== "/rest/v1/workflow_dispatch_requests"
+      ) {
+        throw new Error("Expected invitation update");
+      }
 
-        return {
-          update: (patch: Partial<DispatchRow>) => {
-            const filters: ((row: DispatchRow) => boolean)[] = [];
+      const patch = z
+        .strictObject({ last_error_code: z.string() })
+        .parse(await request.json());
 
-            class DispatchUpdate extends SupabaseQuery<{ error: null }> {
-              eq(col: keyof DispatchRow, value: unknown) {
-                filters.push((row) => row[col] === value);
+      const conditions = [...url.searchParams].map(([name, value]) => {
+        const column = z
+          .enum([
+            "id",
+            "tenant_id",
+            "subject_id",
+            "subject_type",
+            "product_area",
+            "workflow_name",
+            "status",
+            "last_error_code",
+          ])
+          .parse(name);
 
-                return this;
-              }
-              in(col: keyof DispatchRow, values: readonly unknown[]) {
-                filters.push((row) => values.includes(row[col]));
+        if (value.startsWith("eq.")) {
+          return (row: DispatchRow) => row[column] === value.slice(3);
+        }
 
-                return this;
-              }
-              is(col: keyof DispatchRow, value: unknown) {
-                filters.push((row) => row[col] === value);
+        if (value === "is.null") {
+          return (row: DispatchRow) => row[column] === null;
+        }
 
-                return this;
-              }
-              protected async result() {
-                for (const row of rows) {
-                  if (filters.every((keep) => keep(row))) {
-                    Object.assign(row, patch);
-                  }
-                }
+        if (
+          column === "status" &&
+          value.startsWith("in.(") &&
+          value.endsWith(")")
+        ) {
+          const allowed = value.slice(4, -1).split(",");
 
-                return { error: null };
-              }
-            }
+          return (row: DispatchRow) => allowed.includes(row.status);
+        }
 
-            return new DispatchUpdate();
-          },
-        };
-      },
-    };
+        throw new Error("Unexpected dispatch filter");
+      });
 
-    admin.mockReturnValue({ client, error: null });
+      for (const row of rows) {
+        if (conditions.every((matches) => matches(row))) {
+          Object.assign(row, patch);
+        }
+      }
+
+      return new Response(null, { status: 204 });
+    });
     await recordInvitationFailure(ref, "invitation_reissue_required");
     const row1 = rows[0];
     assert.isDefined(row1);

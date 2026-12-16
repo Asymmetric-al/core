@@ -1,20 +1,15 @@
+import { createServerClient } from "@supabase/ssr";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   GET as getDonorPortal,
   PATCH as patchDonorPortal,
 } from "../../../../../packages/api/src/donor-portal";
 
-const { createServerClientMock, getAuthContextMock, requireRoleMock } =
-  vi.hoisted(() => ({
-    createServerClientMock: vi.fn(),
-    getAuthContextMock: vi.fn(),
-    requireRoleMock: vi.fn(),
-  }));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: createServerClientMock,
+const { getAuthContextMock, requireRoleMock } = vi.hoisted(() => ({
+  getAuthContextMock: vi.fn(),
+  requireRoleMock: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", () => ({
@@ -36,33 +31,69 @@ vi.mock("@asym/auth/context", () => ({
   requireRoleClass: requireRoleMock,
 }));
 
-type QueryResult<T> = {
-  data: T | null;
-  error: { code?: string; message: string } | null;
-};
+function hasMethod<T extends object, K extends keyof T>(
+  prototype: unknown,
+  instance: T,
+  name: K,
+): prototype is Pick<T, K> {
+  if (
+    prototype === null ||
+    typeof prototype !== "object" ||
+    typeof instance[name] !== "function"
+  ) {
+    return false;
+  }
 
-function createQueryMock<T>(result: QueryResult<T>) {
-  const query = Object.assign(Promise.resolve(result), {
-    select: vi.fn(() => query),
-    eq: vi.fn(() => query),
-    gte: vi.fn(() => query),
-    lt: vi.fn(() => query),
-    order: vi.fn(() => query),
-    range: vi.fn((from: number, to: number) =>
-      Promise.resolve({
-        ...result,
-        data: Array.isArray(result.data)
-          ? result.data.slice(from, to + 1)
-          : result.data,
-      }),
-    ),
-    limit: vi.fn(() => query),
-    single: vi.fn(() => Promise.resolve(result)),
-    maybeSingle: vi.fn(() => Promise.resolve(result)),
+  const method = Object.getOwnPropertyDescriptor(prototype, name);
+
+  return method
+    ? method.value === instance[name]
+    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
+}
+
+function observeSession() {
+  const client = createServerClient("http://127.0.0.1:54321", "test-anon-key", {
+    cookies: { getAll: () => [] },
   });
 
-  return query;
+  const prototype = Reflect.getPrototypeOf(client);
+
+  if (
+    !hasMethod(prototype, client, "from") ||
+    !hasMethod(prototype, client, "rpc")
+  ) {
+    throw new Error("Session methods unavailable");
+  }
+
+  return {
+    from: vi.spyOn(prototype, "from"),
+    rpc: vi.spyOn(prototype, "rpc"),
+  };
 }
+
+let observed: ReturnType<typeof observeSession>;
+const transport = vi.fn<typeof fetch>();
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  const issued =
+    observed.from.mock.calls.length + observed.rpc.mock.calls.length;
+
+  vi.restoreAllMocks();
+
+  if (issued !== transport.mock.calls.length) {
+    throw new Error("Donor client opened an unexpected query");
+  }
+
+  const failed = transport.mock.settledResults.filter(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failed.length > 0) {
+    throw new Error("Unexpected offline request", { cause: failed });
+  }
+});
 
 function request(path = "/api/donor/portal") {
   return new NextRequest(`https://donor.example.test${path}`, {
@@ -73,11 +104,12 @@ function request(path = "/api/donor/portal") {
 describe("donor portal auth and ownership", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    observed = observeSession();
     requireRoleMock.mockReturnValue(undefined);
-    createServerClientMock.mockReturnValue({
-      from: vi.fn(),
-      rpc: vi.fn(),
+    transport.mockImplementation(async () => {
+      throw new Error("Unexpected donor portal request");
     });
+    vi.stubGlobal("fetch", transport);
     getAuthContextMock.mockResolvedValue({
       isAuthenticated: true,
       userId: "user-1",
@@ -143,55 +175,49 @@ describe("donor portal auth and ownership", () => {
   });
 
   it("returns a generic donor profile update error without exposing backend details (D-18, AL-2678 WP5 rest: the donor is read through the caller's account link and its Party, as a list of at most two)", async () => {
-    const profileLookup = createQueryMock({
-      data: { id: "profile-1", user_id: "user-1", tenant_id: "tenant-1" },
-      error: null,
-    });
-
-    const linkLookup = createQueryMock({
-      data: { party_id: "party-1" },
-      error: null,
-    });
-
-    const donorLookup = createQueryMock({
-      data: [{ id: "donor-1", tenant_id: "tenant-1" }],
-      error: null,
-    });
-
-    const profileQueries = [profileLookup];
-    const donorQueries = [donorLookup];
-
-    const supabase = {
-      from: vi.fn((table: string) => {
-        if (table === "profiles") {
-          return profileQueries.shift();
-        }
-
-        if (table === "account_links") {
-          return linkLookup;
-        }
-
-        if (table === "donors") {
-          return donorQueries.shift();
-        }
-
-        throw new Error(`Unexpected table ${table}`);
+    const replies = [
+      Response.json({
+        id: "profile-1",
+        user_id: "user-1",
+        tenant_id: "tenant-1",
       }),
-      rpc: vi.fn(async (fn: string) => {
-        if (fn === "update_donor_portal_profile") {
-          return {
-            data: null,
-            error: {
-              message: "duplicate key value violates private constraint",
-            },
-          };
-        }
+      Response.json([{ party_id: "party-1" }]),
+      Response.json([{ id: "donor-1", tenant_id: "tenant-1" }]),
+      Response.json(
+        { message: "duplicate key value violates private constraint" },
+        { status: 400 },
+      ),
+    ];
 
-        throw new Error(`Unexpected rpc ${fn}`);
-      }),
-    };
+    const requests: Request[] = [];
+    transport.mockImplementation(async (input, init) => {
+      const req = new Request(input, init);
+      const reply = replies.shift();
 
-    createServerClientMock.mockReturnValue(supabase);
+      const expected = [
+        "GET /rest/v1/profiles",
+        "GET /rest/v1/account_links",
+        "GET /rest/v1/donors",
+        "POST /rest/v1/rpc/update_donor_portal_profile",
+      ];
+
+      const url = new URL(req.url);
+
+      if (
+        url.origin !== "http://127.0.0.1:54321" ||
+        `${req.method} ${url.pathname}` !== expected[requests.length]
+      ) {
+        throw new Error("Unexpected donor request");
+      }
+
+      if (!reply) {
+        throw new Error("Unexpected additional donor request");
+      }
+
+      requests.push(req);
+
+      return reply;
+    });
 
     const response = await patchDonorPortal(
       new NextRequest("https://donor.example.test/api/donor/portal", {
@@ -204,6 +230,63 @@ describe("donor portal auth and ownership", () => {
       }),
     );
 
+    expect(
+      requests.map((req) => {
+        const url = new URL(req.url);
+
+        return [
+          url.origin,
+          req.headers.get("authorization"),
+          req.headers.get("apikey"),
+          req.headers.get("x-asym-tenant"),
+          req.headers.get("x-asym-assignment"),
+        ];
+      }),
+    ).toEqual(
+      Array.from({ length: 4 }, () => [
+        "http://127.0.0.1:54321",
+        "Bearer test-token",
+        "test-anon-key",
+        "tenant-1",
+        "assignment-1",
+      ]),
+    );
+    const profileFields: unknown = expect.stringContaining("user_id");
+    const donorFields: unknown = expect.stringContaining("id");
+    expect(
+      requests.map((req) => {
+        const url = new URL(req.url);
+
+        return [req.method, url.pathname, Object.fromEntries(url.searchParams)];
+      }),
+    ).toEqual([
+      [
+        "GET",
+        "/rest/v1/profiles",
+        { select: profileFields, id: "eq.profile-1" },
+      ],
+      [
+        "GET",
+        "/rest/v1/account_links",
+        { select: "party_id", tenant_id: "eq.tenant-1", user_id: "eq.user-1" },
+      ],
+      [
+        "GET",
+        "/rest/v1/donors",
+        {
+          select: donorFields,
+          tenant_id: "eq.tenant-1",
+          party_id: "eq.party-1",
+          limit: "2",
+        },
+      ],
+      ["POST", "/rest/v1/rpc/update_donor_portal_profile", {}],
+    ]);
+    await expect(requests[3]?.json()).resolves.toEqual({
+      p_tenant_id: "tenant-1",
+      p_profile_patch: { first_name: "Ada" },
+      p_donor_patch: {},
+    });
     expect(response.status).toBe(500);
     const body: unknown = await response.json();
     expect(body).toMatchObject({ error: "Unable to update donor profile." });

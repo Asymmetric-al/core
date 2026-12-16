@@ -1,4 +1,4 @@
-import type { SignInLimitKey } from "../../../../packages/api/src/identity/sign-in-limits";
+import { z } from "zod";
 import {
   afterEach,
   assert,
@@ -58,12 +58,24 @@ async function pass(method: string, factorId?: string) {
   await gate.opened;
 }
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (
-    _scope: unknown,
-    transport: { fetch?: typeof fetch },
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "operator-ledger-fixture");
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Provide request stores for concurrent operator sessions without a running Next handler.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ getAll: () => [] }),
+  headers: async () => new Headers({ host: "ops.example.test" }),
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Pause individual provider factor operations to reproduce overlapping enrolment and removal without changing real factors.
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: (
+    _url: string,
+    _key: string,
+    options: { global: { fetch?: typeof fetch } },
   ) => {
-    h.transport(transport);
+    h.transport(options.global);
     const session = { level: h.levels.shift() ?? "aal1" };
 
     return {
@@ -153,35 +165,90 @@ vi.mock("@asym/database/supabase/server", () => ({
   },
 }));
 
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: async () => {
-    await Promise.resolve();
+const rejected: unknown[] = [];
 
-    if (h.lease) {
-      return null;
+const database = async (request: Request) => {
+  const url = new URL(request.url);
+
+  if (
+    url.origin !== "http://127.0.0.1:54321" ||
+    request.headers.get("authorization") !== "Bearer operator-ledger-fixture"
+  ) {
+    throw new Error("Only the offline ledger may be reached");
+  }
+
+  if (url.pathname === "/rest/v1/audit_logs" && request.method === "GET") {
+    const filters = url.searchParams;
+
+    if (
+      filters.get("select") !== "created_at" ||
+      filters.get("tenant_id") !== "is.null" ||
+      filters.get("user_id") !== `eq.${OPERATOR.id}` ||
+      filters.get("action") !== "eq.operator_mfa_code_refused" ||
+      filters.get("order") !== "created_at.desc" ||
+      filters.get("limit") !== "30" ||
+      !filters.has("created_at")
+    ) {
+      throw new Error("Unexpected audit filters");
     }
 
-    h.leases += 1;
-    h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
+    return Response.json([]);
+  }
 
-    return h.lease;
-  },
-  releaseLinkIssuanceLease: async (_account: string, token: string) => {
-    if (h.lease === token) {
+  if (request.method !== "POST") {
+    throw new Error("Expected ledger command");
+  }
+
+  const args: unknown = await request.json();
+
+  switch (url.pathname) {
+    case "/rest/v1/rpc/take_link_issuance_lease": {
+      z.strictObject({ p_account: z.literal(OPERATOR.email) }).parse(args);
+
+      if (h.lease) {
+        return Response.json(null);
+      }
+
+      h.leases += 1;
+      h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
+
+      return Response.json(h.lease);
+    }
+
+    case "/rest/v1/rpc/release_link_issuance_lease": {
+      z.strictObject({
+        p_account: z.literal(OPERATOR.email),
+        p_token: z.literal(h.lease),
+      }).parse(args);
       h.lease = null;
+
+      return new Response(null, { status: 204 });
     }
-  },
-}));
 
-vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: async (key: SignInLimitKey) => ({ ...key, window: "w-1" }),
-  settleSignInAttempt: async () => undefined,
-}));
+    case "/rest/v1/rpc/reserve_sign_in_attempt": {
+      z.strictObject({ p_account: z.string(), p_address: z.string() }).parse(
+        args,
+      );
 
-vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
-  operatorCodesLeft: async () => true,
-  recordRefusedCode: async () => undefined,
-}));
+      return Response.json("w-1");
+    }
+
+    case "/rest/v1/rpc/settle_sign_in_attempt": {
+      z.strictObject({
+        p_account: z.string(),
+        p_address: z.string(),
+        p_window: z.literal("w-1"),
+        p_outcome: z.enum(["accepted", "refused", "provider_failed"]),
+      }).parse(args);
+
+      return new Response(null, { status: 204 });
+    }
+
+    default: {
+      throw new Error(`Unexpected operator request ${url.pathname}`);
+    }
+  }
+};
 
 function call(path: string, body?: unknown) {
   return new Request(`https://ops.example.test${path}`, {
@@ -224,7 +291,19 @@ const ids = (status: string) =>
   [...h.factors].flatMap(([id, s]) => (s === status ? [id] : []));
 
 beforeEach(() => {
+  rejected.length = 0;
   vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await database(new Request(input, init));
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
+  );
   vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.factors = new Map();
   h.levels = [];
@@ -240,6 +319,14 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
+
+  if (h.lease !== null) {
+    throw new Error("Operator lease was not released");
+  }
 });
 
 describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors is one serialized section, re-read before each change", () => {

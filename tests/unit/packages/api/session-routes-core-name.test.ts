@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const provider = vi.hoisted(() => ({
-  createClient: vi.fn(async () => {
+  cookies: vi.fn(async () => {
     throw new Error("the provider was reached");
   }),
   createServerClient: vi.fn(() => {
@@ -9,10 +9,12 @@ const provider = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: provider.createClient,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect cookie access before any session provider can start on an organization name.
+vi.mock("next/headers", () => ({
+  cookies: provider.cookies,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Catch direct SSR client construction even if a rejected session route never sends a request.
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@supabase/ssr")>()),
   createServerClient: provider.createServerClient,
@@ -97,7 +99,7 @@ function requestOn(host: string, path: string, method: string, headers = {}) {
 }
 
 afterEach(() => {
-  provider.createClient.mockClear();
+  provider.cookies.mockClear();
   provider.createServerClient.mockClear();
   vi.unstubAllEnvs();
 });
@@ -114,7 +116,7 @@ describe("n5 part 2 carry, item 6: each session route refuses a name that is not
 
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toContain("no-store");
-      expect(provider.createClient).not.toHaveBeenCalled();
+      expect(provider.cookies).not.toHaveBeenCalled();
       expect(provider.createServerClient).not.toHaveBeenCalled();
     },
   );
@@ -133,7 +135,7 @@ describe("n5 part 2 carry, item 6: each session route refuses a name that is not
 
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toContain("no-store");
-      expect(provider.createClient).not.toHaveBeenCalled();
+      expect(provider.cookies).not.toHaveBeenCalled();
       expect(provider.createServerClient).not.toHaveBeenCalled();
     },
   );

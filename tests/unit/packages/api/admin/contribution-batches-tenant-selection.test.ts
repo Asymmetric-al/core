@@ -1,28 +1,23 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
 import { z } from "zod";
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation:
-    (
-      handler: (
-        context: ReturnType<typeof batchContext> & { request: NextRequest },
-      ) => Promise<Response>,
-    ) =>
-    (request: NextRequest & ReturnType<typeof batchContext>) =>
-      handler({
-        request,
-        auth: request.auth,
-        requestId: request.requestId,
-        supabaseAdmin: request.supabaseAdmin,
-      }),
-}));
+const staff = { ...administrator, staffRole: "development" } as const;
+const OWN = staff.tenantId;
+const OTHER = "22222222-2222-4222-8222-222222222222";
 
-const OWN = "tenant_own";
-const OTHER = "tenant_other";
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 const gift = (n: number) =>
   `da000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
@@ -61,60 +56,83 @@ function fixture(ownCount: number) {
 
   const writes: Write[] = [];
 
-  const supabaseAdmin = {
-    from(table: string) {
-      const query = reads.from(table);
+  const auth = callerFetch(staff, async (url) => {
+    throw new Error(`Unexpected session call ${url.pathname}`);
+  });
 
-      const write = (rows: unknown) => {
-        writes.push({ table, rows });
+  const supabaseAdmin = vi.fn<typeof fetch>(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
 
-        const settled = Promise.resolve({
-          data: null,
-          error: { message: "fixture stops after the first write" },
-        });
+    if (url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      throw new Error("Unexpected batch host");
+    }
 
-        const chain: object = Object.assign(settled, {
-          select: () => ({
-            single: async () => ({ data: { id: TOKEN }, error: null }),
-          }),
-          eq: () => chain,
-          in: () => chain,
-        });
+    if (request.headers.get("authorization") !== "Bearer offline-admin") {
+      return await auth(request);
+    }
 
-        return chain;
-      };
+    if (!url.pathname.startsWith("/rest/v1/")) {
+      throw new Error("Unexpected admin endpoint");
+    }
 
-      return Object.assign(query, {
-        insert: write,
-        update: write,
-        upsert: write,
-      });
-    },
-    rpc(name: string) {
-      writes.push({ table: `rpc:${name}`, rows: null });
+    const table = url.pathname.slice("/rest/v1/".length);
 
-      return Promise.resolve({ data: null, error: { message: "no rpc" } });
-    },
-  };
+    if (request.method === "GET") {
+      const query = reads
+        .from(table)
+        .select(z.string().parse(url.searchParams.get("select")));
+
+      for (const [column, value] of url.searchParams) {
+        if (column === "select") {
+          continue;
+        }
+
+        if (value.startsWith("eq.")) {
+          query.eq(column, value.slice(3));
+        } else if (value.startsWith("in.(") && value.endsWith(")")) {
+          query.in(column, value.slice(4, -1).split(","));
+        } else {
+          throw new Error(`Unexpected selection filter ${column}`);
+        }
+      }
+
+      const { data, error } = await query;
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      return Response.json(data);
+    }
+
+    if (
+      (request.method === "POST" || request.method === "PATCH") &&
+      [
+        "contribution_operation_batches",
+        "contribution_operation_batch_items",
+      ].includes(table)
+    ) {
+      writes.push({ table, rows: await request.json() });
+
+      if (
+        request.method === "POST" &&
+        table === "contribution_operation_batches" &&
+        url.searchParams.has("select")
+      ) {
+        return Response.json({ id: TOKEN });
+      }
+
+      return Response.json(
+        { message: "fixture stops after the first write" },
+        { status: 400 },
+      );
+    }
+
+    throw new Error(`Unexpected batch write ${table}`);
+  });
 
   return { reads, writes, supabaseAdmin };
-}
-
-function batchContext(
-  supabaseAdmin: ReturnType<typeof fixture>["supabaseAdmin"],
-) {
-  return {
-    auth: {
-      tenantId: OWN,
-      profileId: "profile_own",
-      userId: "user_own",
-      role: "admin",
-      isAuthenticated: true,
-      memberships: membershipsForRole("admin", OWN),
-    },
-    requestId: "request_fixture",
-    supabaseAdmin,
-  };
 }
 
 async function post(
@@ -122,8 +140,11 @@ async function post(
   records: { id: string; stagedGiftId?: string | null }[],
   confirmationToken = TOKEN,
 ) {
-  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+  vi.stubGlobal("fetch", supabaseAdmin);
+  vi.spyOn(crypto, "randomUUID").mockReturnValue(
+    "11111111-aaaa-4000-8000-000000000001",
+  );
 
   const { POST } =
     await import("../../../../../packages/api/src/admin/contribution-batches/route");
@@ -132,7 +153,7 @@ async function post(
     "https://admin.example.test/api/admin/contribution-batches",
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { ...callerHeaders(staff), "content-type": "application/json" },
       body: JSON.stringify({
         actionType: "resend_receipt",
         confirmationToken,
@@ -141,9 +162,12 @@ async function post(
     },
   );
 
-  const response = await POST(
-    Object.assign(request, batchContext(supabaseAdmin)),
-  );
+  const response = await POST(request);
+  expect(
+    supabaseAdmin.mock.settledResults.filter(
+      (result) => result.type === "rejected",
+    ),
+  ).toEqual([]);
 
   return {
     status: response.status,

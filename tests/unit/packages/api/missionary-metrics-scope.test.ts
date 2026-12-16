@@ -25,6 +25,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The route must construct exactly one scoped session reader. Capture its initial headers because a wire trace cannot count unused clients or expose constructor options.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
