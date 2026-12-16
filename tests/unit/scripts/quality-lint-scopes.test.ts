@@ -22,6 +22,7 @@ import {
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import testRules from "../../fixtures/quality/test-rule-examples.json" with { type: "json" };
 import workspaceRules from "../../fixtures/quality/workspace-rule-examples.json" with { type: "json" };
 
 // Fixtures live at lint-scopes/<fail|clean>/<repository path>.txt so the root lint and typecheck never read them.
@@ -1018,9 +1019,9 @@ describe("lint scopes through the real root config", () => {
         {
           rule: "vitest/no-alias-methods",
           file: "tests/unit/m2-no-alias.test.ts",
-          fail: 'import { expect, test, vi } from "vitest";\n\ntest("uses alias", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toBeCalled();\n});\n',
+          fail: 'import { expect, test, vi } from "vitest";\n\ntest("uses alias", () => {\n  const fn = vi.fn();\n  fn("report");\n  expect(fn).toBeCalledWith("report");\n});\n',
           clean:
-            'import { expect, test, vi } from "vitest";\n\ntest("uses canonical", () => {\n  const fn = vi.fn();\n  fn();\n  expect(fn).toHaveBeenCalled();\n});\n',
+            'import { expect, test, vi } from "vitest";\n\ntest("uses canonical", () => {\n  const fn = vi.fn();\n  fn("report");\n  expect(fn).toHaveBeenCalledWith("report");\n});\n',
         },
         {
           rule: "vitest/padding-around-after-all-blocks",
@@ -2135,9 +2136,9 @@ describe("lint scopes through the real root config", () => {
         {
           rule: "import/first",
           file: "tests/unit/import-first.ts",
-          fail: 'const folder = "unit";\nimport { join } from "node:path";\n\nexport const root = join("tests", folder);\n',
+          fail: 'const folder = "unit";\nimport path from "node:path";\n\nexport const root = path.join("tests", folder);\n',
           clean:
-            'import { join } from "node:path";\n\nconst folder = "unit";\n\nexport const root = join("tests", folder);\n',
+            'import path from "node:path";\n\nconst folder = "unit";\n\nexport const root = path.join("tests", folder);\n',
         },
         {
           rule: "eslint/no-template-curly-in-string",
@@ -2303,6 +2304,15 @@ describe("lint scopes through the real root config", () => {
       expect(seedMisses(seeds)).toEqual([]);
     },
     timeout,
+  );
+
+  it(
+    "enforces the 123 rules restored in root tests (VR-4)",
+    () => {
+      expect(new Set(testRules.map(({ rule }) => rule)).size).toBe(123);
+      expect(seedMisses(testRules)).toEqual([]);
+    },
+    2 * timeout,
   );
 
   it(
