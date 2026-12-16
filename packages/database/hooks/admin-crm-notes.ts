@@ -2,6 +2,7 @@
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
+import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
@@ -10,11 +11,45 @@ import { readErrorText } from "../http/parse-json-response";
 
 import { useCrmNoteSubmission } from "./crm-note-submission";
 
-import type {
-  AdminCrmNotesListResponse,
-  CrmNoteSortField,
-} from "@asym/database/types";
+import type { CrmNoteRow, CrmNoteSortField } from "@asym/database/types";
 import type { SortingState } from "@tanstack/react-table";
+
+const noteSchema = z.looseObject({
+  id: z.string(),
+  tenantId: z.string(),
+  title: z.string(),
+  body: z.string(),
+  bodyPreview: z.string(),
+  authorName: z.string(),
+  linkedRecordId: z.string().nullable(),
+  linkedRecordLabel: z.string().nullable(),
+  linkedRecordType: z.string().nullable(),
+  visibility: z.enum(["standard", "restricted"]),
+  source: z.literal("local"),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+}) satisfies z.ZodType<CrmNoteRow>;
+
+const notesSchema = z.array(noteSchema);
+
+const pageSchema = z.looseObject({
+  mode: z.literal("local"),
+  configured: z.boolean(),
+  missing: z.array(z.string()),
+  rows: z.array(noteSchema.partial().required({ id: true })),
+  nextCursor: z.string().nullable(),
+  hasMore: z.boolean(),
+  totalCount: z.number().optional(),
+  limit: z.number().optional(),
+  sort: z
+    .looseObject({
+      field: z.enum(["updatedAt", "createdAt", "title"]),
+      direction: z.enum(["asc", "desc"]),
+    })
+    .optional(),
+  filters: z.looseObject({ search: z.string().nullable() }).optional(),
+  rollback: z.looseObject({ existingCrmPath: z.literal("/crm") }).optional(),
+});
 
 const CRM_NOTES_QUERY_KEY = ["admin", "crm", "notes"] as const;
 
@@ -117,7 +152,7 @@ async function fetchCrmNotes({
     );
   }
 
-  return (await response.json()) as AdminCrmNotesListResponse;
+  return pageSchema.parse(await response.json());
 }
 
 export function useAdminCrmNotesGrid() {
@@ -163,10 +198,14 @@ export function useAdminCrmNotesGrid() {
 
   const firstPage = notesQuery.data?.pages[0];
 
-  const notes = React.useMemo(
-    () => (notesQuery.data?.pages ?? []).flatMap((page) => page.rows),
-    [notesQuery.data],
-  );
+  const grid = React.useMemo(() => {
+    const notes = (notesQuery.data?.pages ?? []).flatMap((page) => page.rows);
+    const complete = notesSchema.safeParse(notes);
+
+    return complete.success
+      ? { notes: complete.data, hasIncompleteRows: false as const }
+      : { notes, hasIncompleteRows: true as const };
+  }, [notesQuery.data]);
 
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = notesQuery;
 
@@ -188,7 +227,7 @@ export function useAdminCrmNotesGrid() {
     loadMore,
     missing: firstPage?.missing ?? [],
     mode: firstPage?.mode ?? "local",
-    notes,
+    ...grid,
     onRefresh: notesQuery.refetch,
     onSearchChange: setSearch,
     onSortingChange: setSorting,
