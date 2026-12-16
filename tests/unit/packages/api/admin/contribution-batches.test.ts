@@ -579,8 +579,8 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
   it("keeps skipped and failed records with the follow-up and dispatches the next eligible receipt", async () => {
     const answer = commandAnswer(
       [
-        { status: "skipped", skipReason: "unposted_line_based_receipt" },
-        { status: "failed", errorCode: "receipt_email_unavailable" },
+        { status: "skipped", skipReason: "receipt_email_unavailable" },
+        { status: "failed", errorCode: "receipt_delivery_bounced" },
         { status: "succeeded" },
       ],
       "completed",
@@ -615,13 +615,13 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
           {
             contributionId: routeGift(1),
             status: "skipped",
-            skipReason: "unposted_line_based_receipt",
+            skipReason: "receipt_email_unavailable",
             dispatchRequestId: null,
           },
           {
             contributionId: routeGift(2),
             status: "failed",
-            errorCode: "receipt_email_unavailable",
+            errorCode: "receipt_delivery_bounced",
             dispatchRequestId: null,
             taskId,
           },

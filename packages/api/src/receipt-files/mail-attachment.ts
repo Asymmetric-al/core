@@ -17,6 +17,7 @@ import type {
   PostedReceiptFacts,
 } from "../email/gateway";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Tables } from "@asym/database/types";
 
 function receiptFileUnavailable() {
   return new ApiHttpError(
@@ -226,38 +227,38 @@ export async function pinnedReceiptPayload(
   return await verifiedReceiptPayload(client, gift, facts.data, file.data);
 }
 
-type FactsRow = {
-  id: string;
-  donor_id: string | null;
-  receipt_number: number;
-  facts_version: number;
-  fact_reason: string;
-  donor_legal_name: unknown;
-  currency: unknown;
-  gift_date: unknown;
-  total_amount_cents: unknown;
-  lines_snapshot: unknown;
-};
+type FactsRow = Pick<
+  Tables<"gift_receipt_facts">,
+  | "id"
+  | "donor_id"
+  | "receipt_number"
+  | "facts_version"
+  | "fact_reason"
+  | "donor_legal_name"
+  | "currency"
+  | "gift_date"
+  | "total_amount_cents"
+  | "lines_snapshot"
+>;
 
-type FileRow = {
-  id: string;
-  status: string;
-  storage_key: string | null;
-  sha256: string | null;
-  byte_size: unknown;
-  receipt_file_reissue_pending: boolean | null;
-  prior_delivery_event_id: string | null;
-  prior_delivery_checked_at: string | null;
-};
+type FileRow = Pick<
+  Tables<"gift_receipt_files">,
+  | "id"
+  | "status"
+  | "storage_key"
+  | "sha256"
+  | "byte_size"
+  | "receipt_file_reissue_pending"
+  | "prior_delivery_event_id"
+  | "prior_delivery_checked_at"
+>;
 
 async function verifiedReceiptPayload(
   client: AdminSupabaseClient,
   gift: ReceiptSource,
-  factsRow: FactsRow,
+  facts: FactsRow,
   row: FileRow | null,
 ) {
-  const facts = { data: factsRow };
-
   if (row?.receipt_file_reissue_pending === true) {
     throw new ApiHttpError(
       409,
@@ -284,7 +285,7 @@ async function verifiedReceiptPayload(
     client,
     gift.tenantId,
     row.storage_key,
-    facts.data.lines_snapshot,
+    facts.lines_snapshot,
   );
 
   if (publication === "unavailable") {
@@ -314,36 +315,29 @@ async function verifiedReceiptPayload(
     throw receiptFileUnavailable();
   }
 
-  const version =
-    facts.data.facts_version > 1 ? `-v${facts.data.facts_version}` : "";
+  const version = facts.facts_version > 1 ? `-v${facts.facts_version}` : "";
 
   const attachment: MailAttachment = {
-    filename: `receipt-${facts.data.receipt_number}${version}.pdf`,
+    filename: `receipt-${facts.receipt_number}${version}.pdf`,
     contentType: "application/pdf",
     content: bytes,
   };
 
   const amountCentsResult = positiveIntSchema.safeParse(
-    facts.data.total_amount_cents,
+    facts.total_amount_cents,
   );
 
-  const factsVersionResult = positiveIntSchema.safeParse(
-    facts.data.facts_version,
-  );
+  const factsVersionResult = positiveIntSchema.safeParse(facts.facts_version);
 
-  const receiptNumberResult = positiveIntSchema.safeParse(
-    facts.data.receipt_number,
-  );
+  const receiptNumberResult = positiveIntSchema.safeParse(facts.receipt_number);
 
   const donorNameResult = trimmedNonEmptyStringSchema.safeParse(
-    facts.data.donor_legal_name,
+    facts.donor_legal_name,
   );
 
-  const currencyResult = trimmedNonEmptyStringSchema.safeParse(
-    facts.data.currency,
-  );
+  const currencyResult = trimmedNonEmptyStringSchema.safeParse(facts.currency);
 
-  const giftDate = formatDateColumn(facts.data.gift_date);
+  const giftDate = formatDateColumn(facts.gift_date);
 
   if (
     !amountCentsResult.success ||
@@ -359,7 +353,7 @@ async function verifiedReceiptPayload(
   const amountCents = amountCentsResult.data;
 
   const postedFacts: PostedReceiptFacts = {
-    factsId: facts.data.id,
+    factsId: facts.id,
     factsVersion: factsVersionResult.data,
     receiptNumber: receiptNumberResult.data,
     donorName: donorNameResult.data,
@@ -372,7 +366,7 @@ async function verifiedReceiptPayload(
   };
 
   const reissueAmount =
-    facts.data.fact_reason === "worker_restricted" ? amountCents : undefined;
+    facts.fact_reason === "worker_restricted" ? amountCents : undefined;
 
   return {
     attachment,
