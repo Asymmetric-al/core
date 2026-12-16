@@ -2288,6 +2288,90 @@ describe("ContributionDetailSheet current receipt state after money went back (A
     } as Parameters<typeof ContributionDetailSheet>[0]["contribution"];
   }
 
+  it("requires explicit approval for another copy when the last copy is unknown and preserves it on retry", async () => {
+    const parent = "80000000-0000-4000-8000-000000000001";
+    const requests: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init?: RequestInit) => {
+      if (init?.body) {
+        requests.push(JSON.parse(String(init.body)));
+        throw new Error("Lost response");
+      }
+
+      return Response.json({});
+    });
+
+    try {
+      const view = render(
+        <ContributionDetailSheet
+          contribution={returnedGift({
+            state: "unknown",
+            attemptId: parent,
+            previouslyAccepted: true,
+          })}
+          onClose={vi.fn()}
+          receiptAttempt={{
+            id: parent,
+            status: "unknown",
+            reconciliation: { kind: "ordinary" },
+          }}
+          linkedResend={{
+            sourceSurface: "contribution_hub",
+            onQueued: vi.fn(),
+          }}
+        />,
+      );
+
+      fireEvent.click(
+        view.getByRole("button", { name: "Review linked resend" }),
+      );
+
+      const dialog = within(
+        view.getByRole("dialog", { name: /authorize one linked resend/i }),
+      );
+
+      const submit = dialog.getByRole("button", {
+        name: "Authorize one resend",
+      });
+
+      fireEvent.change(
+        dialog.getByLabelText("Provider message ID or submission key"),
+        {
+          target: { value: "copy-submission" },
+        },
+      );
+      fireEvent.change(dialog.getByLabelText("Evidence reference"), {
+        target: { value: "CASE-729" },
+      });
+      expect(submit).toHaveProperty("disabled", true);
+
+      const confirm = dialog.getByRole("checkbox", {
+        name: /another copy of (?:receipt )?version 2/i,
+      });
+
+      expect(confirm.getAttribute("aria-checked")).toBe("false");
+      fireEvent.submit(submit.closest("form")!);
+      expect(requests).toEqual([]);
+      fireEvent.click(confirm);
+      expect(submit).toHaveProperty("disabled", false);
+      fireEvent.click(submit);
+      await dialog.findByRole("alert");
+      fireEvent.click(submit);
+      await waitFor(() => expect(requests).toHaveLength(2));
+      expect(requests[0]).toMatchObject({
+        idempotencyKey: expect.stringMatching(UUID_PATTERN),
+        payload: { resendOf: parent, expectedFactsVersion: 2, copy: true },
+        receiptEvidence: {
+          kind: "provider_case",
+          identifier: "copy-submission",
+          reference: "CASE-729",
+        },
+      });
+      expect(requests[1]).toEqual(requests[0]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows a held replacement receipt with its version, says nothing is emailed yet, and sends that version only after the staff member reads what will happen", async () => {
     const send = vi.fn();
 

@@ -722,25 +722,37 @@ describe("single contribution actions run on the caller's session", () => {
     expect(await runAfterTasks()).toBe(0);
   });
 
-  it("passes provider evidence to the command as p_evidence", async () => {
-    const { calls } = sessionWith({
-      request_receipt_resend: {
-        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
-        error: null,
-      },
-    });
+  it.each([{}, { expectedFactsVersion: 2, copy: true }])(
+    "passes provider evidence and the reviewed choice %j together on the staff session",
+    async (choice) => {
+      const { calls } = sessionWith({
+        request_receipt_resend: {
+          data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+          error: null,
+        },
+      });
 
-    const evidence = {
-      kind: "provider_case",
-      identifier: "case-key-1",
-      reference: "CASE-101",
-    };
+      const evidence = {
+        kind: "provider_case",
+        identifier: "case-key-1",
+        reference: "CASE-101",
+      };
 
-    const response = await post({ ...resendBody, receiptEvidence: evidence });
+      const response = await post({
+        ...resendBody,
+        payload: { ...resendBody.payload, ...choice },
+        receiptEvidence: evidence,
+      });
 
-    expect(response.status).toBe(202);
-    expect(calls[0]?.[1]).toMatchObject({ p_evidence: evidence });
-  });
+      expect(response.status).toBe(202);
+      expect(calls[0]?.[1]).toMatchObject({
+        p_tenant_id: TENANT_ID,
+        p_resend_of: PARENT_DELIVERY_ID,
+        p_request_key: REQUEST_KEY,
+        p_evidence: { ...evidence, ...choice },
+      });
+    },
+  );
 
   it("maps the command's resend refusals to the staff messages", async () => {
     for (const [error, status, text] of [

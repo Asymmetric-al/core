@@ -165,6 +165,7 @@ describe.skipIf(!ADMIN_URL)(
       version: number,
       parent?: string,
       review?: Record<string, string> | boolean,
+      copy?: boolean,
     ) {
       const args = requestReceiptResendArgs({
         tenantId: g.tenantId,
@@ -176,7 +177,7 @@ describe.skipIf(!ADMIN_URL)(
         expectedFactsVersion: version,
         ...(typeof review === "boolean"
           ? { copy: review }
-          : { evidence: review }),
+          : { evidence: review, copy }),
       });
 
       return commit(() =>
@@ -796,13 +797,17 @@ describe.skipIf(!ADMIN_URL)(
           await files.readyFile(g.tenantId, g.stagedGiftId, current.id);
         }
 
-        const reviewed = outcomeOf(
-          await single(g, randomUUID(), current.version, parent.id, {
-            kind: "provider_case",
-            reference: "CASE-451",
-            identifier: parent.idempotency_key,
-          }),
-        );
+        const evidence = {
+          kind: "provider_case",
+          reference: "CASE-451",
+          identifier: parent.idempotency_key,
+        };
+
+        const request = (copy?: boolean) =>
+          single(g, randomUUID(), current.version, parent.id, evidence, copy);
+
+        expect(await request(true)).toMatchObject({ ok: false });
+        const reviewed = outcomeOf(await request());
 
         const rpc = async (name: string, args: Record<string, unknown>) => {
           if (name === "mail_delivery_claim_anchored") {
@@ -1310,35 +1315,33 @@ describe.skipIf(!ADMIN_URL)(
       expect(await logs(g.control)).toEqual([]);
     });
 
+    async function loseCopyClaim(g: Gift, leaf: string) {
+      const dispatch = outcomeOf(await single(g, randomUUID(), 1, leaf, true));
+
+      const rpc = async (name: string, args: Record<string, unknown>) => {
+        const answer = await client.rpc(name, args);
+
+        if (name === "mail_delivery_claim_anchored" && answer.data?.claimed) {
+          throw new Error("Lost claim response");
+        }
+
+        return answer;
+      };
+
+      await expect(
+        run(g, String(dispatch.dispatch_request_id), { ...client, rpc }),
+      ).rejects.toThrow("Lost claim response");
+
+      return (await logs(g)).at(-1);
+    }
+
     it("reuses the exact child and attachment after a lost claim and stops take-up 23 hours after the original request", async () => {
       const g = await setup();
       const first = outcomeOf(await single(g, randomUUID(), 1));
       await run(g, String(first.dispatch_request_id));
       const [parent] = await logs(g);
 
-      const lost = async (leaf: string) => {
-        const dispatch = outcomeOf(
-          await single(g, randomUUID(), 1, leaf, true),
-        );
-
-        const rpc = async (name: string, args: Record<string, unknown>) => {
-          const answer = await client.rpc(name, args);
-
-          if (name === "mail_delivery_claim_anchored" && answer.data?.claimed) {
-            throw new Error("Lost claim response");
-          }
-
-          return answer;
-        };
-
-        await expect(
-          run(g, String(dispatch.dispatch_request_id), { ...client, rpc }),
-        ).rejects.toThrow("Lost claim response");
-
-        return (await logs(g)).at(-1);
-      };
-
-      const stalled = await lost(parent.id);
+      const stalled = await loseCopyClaim(g, parent.id);
       expect(stalled).toMatchObject({
         status: "submitting",
         resend_of: parent.id,
@@ -1359,7 +1362,7 @@ describe.skipIf(!ADMIN_URL)(
           (c) => c.options.idempotencyKey === copy.idempotency_key,
         ),
       ).toHaveLength(1);
-      const expired = await lost(copy.id);
+      const expired = await loseCopyClaim(g, copy.id);
       await db.query(
         "update public.email_send_logs set requested_at=clock_timestamp()-interval '23 hours',claimed_at=clock_timestamp()-interval '11 minutes' where tenant_id=$1 and id=$2",
         [g.tenantId, expired.id],
@@ -1377,6 +1380,270 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([]);
       expect(await logs(g.control)).toEqual([]);
     });
+
+    it("reconciles an unknown approved copy only with its own evidence and a fresh explicit copy choice", async () => {
+      const g = await setup();
+      const first = outcomeOf(await single(g, randomUUID(), 1));
+      await run(g, String(first.dispatch_request_id));
+      const [original] = await logs(g);
+      const missed = await loseCopyClaim(g, original.id);
+      await db.query(
+        `update public.email_send_logs
+            set requested_at=clock_timestamp()-interval '23 hours',
+                claimed_at=clock_timestamp()-interval '11 minutes'
+          where tenant_id=$1 and id=$2`,
+        [g.tenantId, missed.id],
+      );
+      await sweepOnly(g);
+      expect((await logs(g)).find((l) => l.id === missed.id)).toMatchObject({
+        status: "unknown",
+        resend_of: original.id,
+        resend_message_id: null,
+      });
+
+      const evidence = {
+        kind: "provider_case",
+        reference: "CASE-729",
+        identifier: missed.idempotency_key,
+      };
+
+      for (const choice of [false, undefined]) {
+        expect(
+          await single(g, randomUUID(), 1, missed.id, evidence, choice),
+        ).toMatchObject({ ok: false });
+      }
+
+      expect(
+        outcomeOf(await batch(g, randomUUID(), 1, missed.id, "failed")),
+      ).toMatchObject({ batch: { summary: { skipped: 1, succeeded: 0 } } });
+      expect(await single(g, randomUUID(), 1, missed.id, true)).toMatchObject({
+        ok: false,
+        code: "23514",
+      });
+      const wrong = { ...evidence, identifier: original.idempotency_key };
+      expect(
+        await single(g, randomUUID(), 1, missed.id, wrong, true),
+      ).toMatchObject({ ok: false });
+      expect(await dispatches(g)).toHaveLength(2);
+
+      const answers = await loadStaffReceiptDeliveryStates(
+        sessionClient(ADMIN_URL, await humanContext(db, g.finance)) as never,
+        [g.donationId],
+      );
+
+      const delivery = answers.get(g.donationId)!.delivery!;
+      const key = randomUUID();
+      const request = () => single(g, key, 1, missed.id, evidence, true);
+      const reviewed = await request();
+      expect(reviewed.ok, reviewed.message).toBe(true);
+      expect(delivery).toMatchObject({
+        state: "unknown",
+        attemptId: missed.id,
+        factsVersion: 1,
+        previouslyAccepted: true,
+      });
+      expect(receiptDeliveryAction(delivery).blocked).toBe(true);
+
+      const id = String(outcomeOf(reviewed).dispatch_request_id);
+      const dispatch = (await dispatches(g)).at(-1);
+      expect(dispatch.context).toMatchObject({
+        resendOf: missed.id,
+        donorId: g.donorId,
+        factsId: original.metadata.receipt_facts_id,
+        factsVersion: 1,
+      });
+      expect(JSON.stringify(dispatch)).not.toContain(evidence.reference);
+      expect(JSON.stringify(dispatch)).not.toContain(evidence.identifier);
+
+      for (const [version, parent, proof, copy] of [
+        [1, missed.id, evidence, false],
+        [1, missed.id, { ...evidence, reference: "CASE-730" }, true],
+        [1, missed.id, wrong, true],
+        [2, missed.id, evidence, true],
+        [1, original.id, evidence, true],
+      ] as const) {
+        expect(
+          await single(g, key, version, parent, proof, copy),
+        ).toMatchObject({ ok: false, code: "23505" });
+      }
+
+      expect(await run(g, id)).toBe("sent");
+      expect(outcomeOf(await request())).toMatchObject({
+        outcome: "replay",
+        dispatch_request_id: id,
+      });
+      expect(await run(g, id)).toBe("already_sent");
+      expect(await dispatches(g)).toHaveLength(3);
+      const replacement = (await logs(g)).at(-1);
+      expect(replacement).toMatchObject({
+        status: "sent",
+        resend_of: missed.id,
+        metadata: {
+          receipt_dispatch_id: id,
+          receipt_facts_id: original.metadata.receipt_facts_id,
+          receipt_file_id: g.fileId,
+        },
+      });
+
+      const proof = await db.query(
+        `select evidence_ref, provider_identifier, child_id
+           from private.receipt_resend_authorizations
+          where (tenant_id, staged_gift_id, donor_id, parent_id)=($1,$2,$3,$4)`,
+        [g.tenantId, g.stagedGiftId, g.donorId, missed.id],
+      );
+
+      expect(proof.rows).toEqual([
+        {
+          evidence_ref: evidence.reference,
+          provider_identifier: evidence.identifier,
+          child_id: replacement.id,
+        },
+      ]);
+
+      const calls = transport.calls
+        .map((call) => call.options)
+        .filter((o) => o.idempotencyKey?.startsWith(original.idempotency_key));
+
+      expect(calls.map((o) => o.idempotencyKey)).toEqual([
+        original.idempotency_key,
+        `${original.idempotency_key}/resend/${missed.id}`,
+      ]);
+      expect(calls[1]?.attachments).toEqual(calls[0]?.attachments);
+      expect(calls[1]?.to).toEqual(calls[0]?.to);
+      expect(await logs(g.control)).toEqual([]);
+    });
+
+    async function uncertainReplacementCopy() {
+      const g = await setup();
+      const current = await refund(g, 500);
+      await files.readyFile(g.tenantId, g.stagedGiftId, current.id);
+      const first = outcomeOf(await single(g, randomUUID(), 2));
+      await run(g, String(first.dispatch_request_id));
+      const [original] = await logs(g);
+
+      const copy = outcomeOf(
+        await single(g, randomUUID(), 2, original.id, true),
+      );
+
+      await run(g, String(copy.dispatch_request_id));
+      const [, parent] = await logs(g);
+      await db.query(
+        "update public.email_send_logs set status='unknown',sent_at=null where tenant_id=$1 and id=$2",
+        [g.tenantId, parent.id],
+      );
+      const key = randomUUID();
+
+      const evidence = {
+        kind: "provider_case",
+        reference: "CASE-731",
+        identifier: parent.resend_message_id,
+      };
+
+      const request = () => single(g, key, 2, parent.id, evidence, true);
+
+      return { g, parent, request };
+    }
+
+    it.each([
+      "reservation",
+      "mail_delivery_receipt_request_anchored",
+      "mail_delivery_open_anchored",
+      "mail_delivery_claim_anchored",
+    ])(
+      "stops an unknown approved copy accepted before %s",
+      async (boundary) => {
+        const { g, parent, request } = await uncertainReplacementCopy();
+        const before = transport.calls.length;
+
+        if (boundary === "reservation") {
+          await providerEvent(parent, "email.delivered", 3);
+          expect(await request()).toMatchObject({ ok: false, code: "40001" });
+          expect(await dispatches(g)).toHaveLength(2);
+        } else {
+          const reviewed = await request();
+          expect(reviewed.ok, reviewed.message).toBe(true);
+          const id = String(outcomeOf(reviewed).dispatch_request_id);
+          let accepted = false;
+
+          const rpc = async (name: string, args: Record<string, unknown>) => {
+            if (name === boundary && !accepted) {
+              await providerEvent(parent, "email.delivered", 3);
+              accepted = true;
+            }
+
+            return await client.rpc(name, args);
+          };
+
+          await run(g, id, { ...client, rpc });
+          expect(accepted).toBe(true);
+          expect(outcomeOf(await request())).toMatchObject({
+            outcome: "replay",
+          });
+          await run(g, id);
+        }
+
+        const deliveries = await logs(g);
+        expect(deliveries[1]).toMatchObject({ id: parent.id, status: "sent" });
+
+        if (boundary === "mail_delivery_claim_anchored") {
+          expect(deliveries[2]).toMatchObject({
+            status: "not_sent",
+            error_code: "receipt_already_accepted",
+            resend_of: parent.id,
+          });
+        } else {
+          expect(deliveries).toHaveLength(2);
+        }
+
+        expect(await receiptState(g)).toMatchObject({
+          state: "sent",
+          attempt_id: deliveries.at(-1).id,
+        });
+        expect(transport.calls).toHaveLength(before);
+        expect(await logs(g.control)).toEqual([]);
+      },
+    );
+
+    it.each(["version", "authorization"])(
+      "withholds an unknown approved copy when its %s no longer matches at claim",
+      async (changed) => {
+        const { g, parent, request } = await uncertainReplacementCopy();
+        const reviewed = await request();
+        expect(reviewed.ok, reviewed.message).toBe(true);
+        const id = String(outcomeOf(reviewed).dispatch_request_id);
+        const before = transport.calls.length;
+
+        const rpc = async (name: string, args: Record<string, unknown>) => {
+          if (name === "mail_delivery_claim_anchored") {
+            const change =
+              changed === "version"
+                ? await db.query(
+                    `update public.workflow_dispatch_requests
+                    set context = context || '{"factsVersion":1}'::jsonb
+                  where tenant_id=$1 and id=$2`,
+                    [g.tenantId, id],
+                  )
+                : await db.query(
+                    `update private.receipt_resend_authorizations set child_id=null
+                  where tenant_id=$1 and parent_id=$2 and child_id is not null`,
+                    [g.tenantId, parent.id],
+                  );
+
+            expect(change.rowCount).toBe(1);
+          }
+
+          return await client.rpc(name, args);
+        };
+
+        await run(g, id, { ...client, rpc });
+        expect((await logs(g)).at(-1)).toMatchObject({
+          status: "not_sent",
+          error_code: "receipt_proof_failed",
+          resend_of: parent.id,
+        });
+        expect(transport.calls).toHaveLength(before);
+      },
+    );
 
     it("distinguishes a pinned request that expired before any claim from an uncertain handoff", async () => {
       const g = await setup();

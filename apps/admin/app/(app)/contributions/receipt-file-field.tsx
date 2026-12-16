@@ -15,6 +15,7 @@ import type {
 } from "@asym/api/receipt-files/staff-state";
 import { ownApiFetch } from "@asym/database/own-api";
 import { Button } from "@asym/ui/components/shadcn/button";
+import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -213,6 +214,7 @@ export function LinkedReceiptResendForm({
   stagedGiftId,
   parentId,
   expectedFactsVersion,
+  previouslyAccepted,
   previousVersion,
   revision,
   sourceSurface,
@@ -223,6 +225,7 @@ export function LinkedReceiptResendForm({
   stagedGiftId: string;
   parentId: string;
   expectedFactsVersion?: number | null;
+  previouslyAccepted?: boolean;
   previousVersion?: boolean;
   revision?: string | null;
   sourceSurface: ContributionSourceSurface;
@@ -238,9 +241,14 @@ export function LinkedReceiptResendForm({
 
   const [reference, setReference] = useState("");
   const [identifier, setIdentifier] = useState("");
+  const [copyConfirmed, setCopyConfirmed] = useState(false);
   const [key, setKey] = useState("");
   const [result, setResult] = useState("");
   const queryClient = useQueryClient();
+
+  const needsCopyConfirmation = Boolean(
+    previouslyAccepted && expectedFactsVersion && !previousVersion,
+  );
 
   const mutation = useMutation({
     retry: false,
@@ -260,6 +268,7 @@ export function LinkedReceiptResendForm({
               payload: {
                 resendOf: parentId,
                 expectedFactsVersion: expectedFactsVersion ?? undefined,
+                ...(needsCopyConfirmation && { copy: copyConfirmed }),
               },
               receiptEvidence: {
                 kind,
@@ -303,6 +312,13 @@ export function LinkedReceiptResendForm({
     },
   });
 
+  const canSubmit =
+    !disabled &&
+    !mutation.isPending &&
+    (!needsCopyConfirmation || copyConfirmed) &&
+    Boolean(identifier.trim()) &&
+    /^[A-Za-z0-9][A-Za-z0-9_./:-]{1,159}$/.test(reference.trim());
+
   return (
     <>
       <Button
@@ -311,6 +327,7 @@ export function LinkedReceiptResendForm({
         disabled={disabled || mutation.isPending || mutation.isSuccess}
         onClick={() => {
           setKey(crypto.randomUUID());
+          setCopyConfirmed(false);
           mutation.reset();
           setOpen(true);
         }}
@@ -332,9 +349,11 @@ export function LinkedReceiptResendForm({
             <DialogDescription>
               {previousVersion
                 ? `This confirms non-delivery of the earlier receipt and requests version ${expectedFactsVersion}.`
-                : "One email will go to the donor."}{" "}
+                : needsCopyConfirmation
+                  ? `The provider accepted an earlier email for receipt version ${expectedFactsVersion}. Only the latest copy is in question.`
+                  : "One email will go to the donor."}{" "}
               Confirm that the provider case or event proves this exact delivery
-              did not reach them.
+              did not reach the donor.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -342,7 +361,7 @@ export function LinkedReceiptResendForm({
             onSubmit={(event) => {
               event.preventDefault();
 
-              if (!mutation.isPending) {
+              if (canSubmit) {
                 mutation.mutate();
               }
             }}
@@ -397,6 +416,18 @@ export function LinkedReceiptResendForm({
                 onChange={(event) => setReference(event.target.value)}
               />
             </div>
+            {needsCopyConfirmation && (
+              <Label htmlFor={`${prefix}-copy`}>
+                <Checkbox
+                  id={`${prefix}-copy`}
+                  checked={copyConfirmed}
+                  onCheckedChange={setCopyConfirmed}
+                  disabled={mutation.isPending}
+                />
+                I authorize another copy of receipt version{" "}
+                {expectedFactsVersion} for this donor.
+              </Label>
+            )}
             {mutation.isError && <p role="alert">{mutation.error.message}</p>}
             <DialogFooter>
               <Button
@@ -407,15 +438,7 @@ export function LinkedReceiptResendForm({
               >
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                disabled={
-                  disabled ||
-                  mutation.isPending ||
-                  !identifier.trim() ||
-                  !/^[A-Za-z0-9][A-Za-z0-9_./:-]{1,159}$/.test(reference.trim())
-                }
-              >
+              <Button type="submit" disabled={!canSubmit}>
                 Authorize one resend
               </Button>
             </DialogFooter>

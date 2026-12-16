@@ -1522,9 +1522,10 @@ function ContributionActionsSection({
         )}
         {stagedGiftId && receiptAttempt?.reconciliation && linkedResend && (
           <LinkedReceiptResendForm
-            key={`${receiptAttempt.id}/${contribution.receiptState?.factsVersion}`}
+            key={`${receiptAttempt.id}/${contribution.receiptState?.factsVersion}/${contribution.receiptState?.previouslyAccepted}`}
             parentId={receiptAttempt.id}
             expectedFactsVersion={contribution.receiptState?.factsVersion}
+            previouslyAccepted={contribution.receiptState?.previouslyAccepted}
             previousVersion={
               contribution.receiptState?.reason ===
               "previous_receipt_unresolved"
