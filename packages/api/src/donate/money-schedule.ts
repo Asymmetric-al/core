@@ -1,5 +1,11 @@
 import { z } from "zod";
 
+import { runRecurringOperation } from "./recurring-operations/run";
+import type {
+  RecurringProviderAdapter,
+  RecurringInvoiceReader,
+} from "./recurring-contract";
+
 import {
   PAYMENT_EVENT_LEASE_SECONDS,
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
@@ -93,6 +99,7 @@ export type PaymentReader = {
 
 export type MoneyScheduleDeps = {
   rpc: MoneyScheduleRpc;
+  recurringAdapter?: () => RecurringProviderAdapter & RecurringInvoiceReader;
   paymentAdapter: () => PaymentProviderAdapter;
   accountReader: () => AccountReader;
   paymentReader?: () => PaymentReader;
@@ -114,7 +121,12 @@ export type PartResult = {
   error?: string;
 };
 
-type Due = { kind: string; id: string; detail: string | null };
+type Due = {
+  kind: string;
+  id: string;
+  detail: string | null;
+  invoice?: { account: string; invoiceId: string };
+};
 
 class CallUnfinished extends Error {
   constructor(fn: string) {
@@ -302,6 +314,17 @@ function dueRows(data: unknown): Due[] | null {
       kind: row.kind,
       id: row.id,
       detail: typeof row.detail === "string" ? row.detail : null,
+      ...(row.kind === "invoice_event" &&
+      isRecord(row.detail) &&
+      typeof row.detail.provider_account_id === "string" &&
+      typeof row.detail.invoice_id === "string"
+        ? {
+            invoice: {
+              account: row.detail.provider_account_id,
+              invoiceId: row.detail.invoice_id,
+            },
+          }
+        : {}),
     });
   }
 
@@ -495,6 +518,55 @@ export async function runMoneySchedule(
   }
 
   const rows = due;
+
+  let recurringReadFailed = false;
+
+  if (deps.recurringAdapter && withinBudget(databaseReserve)) {
+    try {
+      const reply = await bounded("recurring_due_work", {
+        p_limit: deps.limit ?? DEFAULT_LIMIT,
+      });
+
+      const recurring = reply.error ? null : dueRows(reply.data);
+
+      if (recurring) {
+        rows.unshift(...recurring);
+      } else {
+        recurringReadFailed = true;
+      }
+    } catch {
+      recurringReadFailed = true;
+    }
+  }
+
+  let recurring:
+    | (RecurringProviderAdapter & RecurringInvoiceReader)
+    | undefined;
+
+  function monthly() {
+    if (!deps.recurringAdapter) {
+      throw new Error("recurring_adapter_missing");
+    }
+
+    recurring ??= deps.recurringAdapter();
+
+    return recurring;
+  }
+
+  async function dispatchMonthly(opId: string) {
+    const report = await runRecurringOperation({
+      rpc: bounded,
+      adapter: monthly(),
+      opId,
+      clock,
+      budgetMs: budget - (clock() - started),
+    });
+
+    return isRecord(report) && LINKED.has(String(report.outcome))
+      ? true
+      : ("deferred" as const);
+  }
+
   let reader: AccountReader | null = null;
   const accountReader = () => (reader ??= deps.accountReader());
   let payments: PaymentReader | null = null;
@@ -1205,8 +1277,12 @@ export async function runMoneySchedule(
   parts.push(
     await part(
       "worker",
-      ["operation", "refund_operation"],
+      ["operation", "refund_operation", "recurring_op"],
       async (row) => {
+        if (row.kind === "recurring_op") {
+          return await dispatchMonthly(row.id);
+        }
+
         const run = await runOperation({
           rpc: operationRpc,
           adapter: adapter!,
@@ -1240,7 +1316,14 @@ export async function runMoneySchedule(
         );
       },
       () => {
-        adapter = deps.paymentAdapter();
+        if (
+          rows.some(
+            (row) =>
+              row.kind === "operation" || row.kind === "refund_operation",
+          )
+        ) {
+          adapter = deps.paymentAdapter();
+        }
       },
       () => operationReserve,
     ),
@@ -1259,8 +1342,65 @@ export async function runMoneySchedule(
     ),
     await part(
       "events",
-      ["payment_event", "account_event", "refund_event", "dispute_event"],
+      [
+        "payment_event",
+        "account_event",
+        "refund_event",
+        "dispute_event",
+        "invoice_event",
+        "subscription_event",
+      ],
       async (row) => {
+        if (row.kind === "subscription_event" || row.kind === "invoice_event") {
+          return await settleEvent(row, async (attempt) => {
+            const args = { p_event: row.id, p_attempt: attempt };
+
+            if (row.kind === "subscription_event") {
+              return await bounded("apply_subscription_state", args);
+            }
+
+            let payments: unknown;
+
+            try {
+              if (!row.invoice) {
+                throw new Error("missing_invoice");
+              }
+
+              payments = await monthly().retrieveInvoiceWithPayments({
+                ...row.invoice,
+                timeoutMs: readerReserve,
+              });
+            } catch {
+              return {
+                error: {
+                  code: "invoice_fetch_failed",
+                  message: "invoice_fetch_failed",
+                },
+              };
+            }
+
+            const applied = await bounded("apply_invoice", {
+              ...args,
+              p_payments: payments,
+            });
+
+            const disable = isRecord(applied.data)
+              ? applied.data.disable_op_id
+              : null;
+
+            if (
+              !applied.error &&
+              typeof disable === "string" &&
+              OPERATION_ID.test(disable) &&
+              withinBudget(operationReserve)
+            ) {
+              await dispatchMonthly(disable);
+            }
+
+            return applied;
+          });
+        }
+
         if (row.kind === "refund_event" || row.kind === "dispute_event") {
           const kind = row.kind === "refund_event" ? "refund" : "dispute";
 
@@ -1350,7 +1490,9 @@ export async function runMoneySchedule(
       undefined,
       (row) =>
         EVENT_CALLS * databaseReserve +
-        (row.kind === "account_event" ? readerReserve : 0),
+        (row.kind === "account_event" || row.kind === "invoice_event"
+          ? readerReserve
+          : 0),
     ),
     await part(
       "posting",
@@ -1442,6 +1584,14 @@ export async function runMoneySchedule(
           : readerReserve + databaseReserve + (paymentReader ? pageReserve : 0),
     ),
   );
+
+  const worker = parts.find((entry) => entry.part === "worker");
+
+  if (worker && recurringReadFailed) {
+    worker.status = "failed";
+    worker.error ??= "recurring_due_work_failed";
+    worker.failures += 1;
+  }
 
   return { parts };
 }

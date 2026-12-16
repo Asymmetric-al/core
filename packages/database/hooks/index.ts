@@ -1,5 +1,7 @@
 "use client";
 
+export { useDonorRecurring, useMonthlyChange } from "./donor-recurring";
+
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
 
 export { useAdminCrmRecordsInfiniteGrid } from "./admin-crm-infinite";

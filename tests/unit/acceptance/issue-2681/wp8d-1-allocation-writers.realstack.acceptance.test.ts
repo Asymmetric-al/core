@@ -118,6 +118,16 @@ const SQL_WRITERS: readonly {
       "the selected staff command locks each destination and refuses a closed or hidden fund before recording held staff lines",
   },
   {
+    fn: "private.recurring_gift",
+    rpc: "apply_invoice",
+    callers: [
+      "packages/api/src/donate/money-schedule.ts",
+      "packages/api/src/stripe/payment-events-webhook.ts",
+    ],
+    reason:
+      "copies the commitment's sealed term lines for a paid renewal (Closed Fund Rule); staff adoption of a held invoice reaches it with lines checked for an active, visible fund of the commitment's legal entity",
+  },
+  {
     fn: "public.replace_staged_gift_allocations",
     rpc: "replace_staged_gift_allocations",
     callers: [],
@@ -265,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).resolves.toEqual([
         "private.parked_held_collection",
+        "private.recurring_gift",
         "tenant_guard.begin_line_gift",
       ]);
       await expect(

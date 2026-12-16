@@ -4,6 +4,7 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
+import { previewMonthlySchedule } from "@asym/api/donate/recurring-schedule";
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import {
   isDocumentSessionAuthorityWithheld,
@@ -68,6 +69,7 @@ import {
   isCheckoutRecordValue,
   isCheckoutString,
   claimWords,
+  monthlyTerms,
   notStoredWords,
   paymentStateNotice,
   readRefusal,
@@ -103,6 +105,7 @@ type Config =
   | { state: "no_account"; guestHost: string | null }
   | {
       state: "ready";
+      monthlyStart: string | null;
       verifiedHeldKey: string | null;
       actorUserId: string | null;
       publishableKey: string;
@@ -441,6 +444,7 @@ type CheckoutConfigRequestPayload = {
 };
 
 type DonateRequestPayload = {
+  cadence?: "monthly";
   key: string;
   mode: "guest" | "signed_in";
   surface: CheckoutSurface;
@@ -497,6 +501,7 @@ function readyConfigOf(
   body: CheckoutJsonRecord,
   requestedKey: string | null,
   surface: CheckoutSurface,
+  monthlyStart: string | null,
 ): ReadyConfig | null {
   const { publishableKey, connectedAccountId: account } = body;
 
@@ -510,6 +515,7 @@ function readyConfigOf(
 
   return {
     state: "ready",
+    monthlyStart,
     verifiedHeldKey:
       requestedKey && body.verifiedHeldKey === requestedKey
         ? requestedKey
@@ -535,7 +541,14 @@ async function readConfigAnswer(
   const body = isCheckoutJsonRecord(raw) ? raw : null;
 
   const ready =
-    response.ok && body ? readyConfigOf(body, requestedKey, surface) : null;
+    response.ok && body
+      ? readyConfigOf(
+          body,
+          requestedKey,
+          surface,
+          response.headers?.get("X-Asym-Monthly-Start") ?? null,
+        )
+      : null;
 
   if (ready) {
     return { kind: "ready", config: ready };
@@ -751,6 +764,7 @@ function FinalView(props: {
 type ClaimedKeyHolder = { key: string | null };
 
 function GiveForm(props: {
+  monthly: boolean;
   client: CheckoutPageClientProps;
   config: Extract<Config, { state: "ready" }>;
   amountCents: number;
@@ -797,6 +811,17 @@ function GiveForm(props: {
   const total =
     props.amountCents + feeCents(props.amountCents, props.coverFees);
 
+  const previewTime = props.config.monthlyStart;
+
+  const schedule =
+    props.monthly && props.amountInBounds && previewTime
+      ? previewMonthlySchedule(
+          "UTC",
+          new Date(`${previewTime}T00:00:00Z`),
+          total,
+        )
+      : null;
+
   const signedIn = props.mode === "signed_in";
   const needsLegalName = signedIn && props.config.needsLegalName;
   const shown = touched ? outcome : (outcome ?? props.heldOutcome);
@@ -836,6 +861,7 @@ function GiveForm(props: {
     : "";
 
   const giftInputs = (): GiftKeyInputs => ({
+    monthly: props.monthly,
     lines: [targetLine(props.client.link.target, props.amountCents)],
     coverFees: props.coverFees,
     isAnonymous: anonymous,
@@ -1413,10 +1439,23 @@ function GiveForm(props: {
         donatePayload.repeatDecision = decision;
       }
 
-      const response = await ownApiFetch("/api/donate", {
+      let endpoint = "/api/donate";
+
+      if (props.monthly) {
+        donatePayload.cadence = "monthly";
+        endpoint = signedIn
+          ? "/api/donate/recurring"
+          : "/api/donate?cadence=monthly";
+      }
+
+      const response = await ownApiFetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(donatePayload),
+        body: JSON.stringify(
+          props.monthly && !signedIn
+            ? { monthlyGift: donatePayload }
+            : donatePayload,
+        ),
       }).finally(freshChallenge);
 
       if (gone()) {
@@ -1524,6 +1563,17 @@ function GiveForm(props: {
         }
 
         setRepeat({ ...asked, key });
+
+        return;
+      }
+
+      if (
+        props.monthly &&
+        (answer.anchorDate !== schedule?.todayDate ||
+          answer.amountCents !== total)
+      ) {
+        pageGifts.release(key);
+        setOutcome(say(CHECKOUT_WORDS.earlierUnconfirmed));
 
         return;
       }
@@ -1812,6 +1862,11 @@ function GiveForm(props: {
         onToken={setToken}
         resetSignal={resetSignal}
       />
+      {schedule ? (
+        <p aria-live="polite" className="text-sm">
+          {monthlyTerms(formatCurrency(total / 100), schedule)}
+        </p>
+      ) : null}
       <Button
         ref={giveRef}
         type="submit"
@@ -1820,7 +1875,7 @@ function GiveForm(props: {
         aria-busy={busy}
       >
         {props.amountValid && props.amountInBounds
-          ? `Give ${formatCurrency(total / 100)}`
+          ? `Give ${formatCurrency(total / 100)}${props.monthly ? " monthly" : ""}`
           : "Give"}
       </Button>
       <div role="alert" aria-atomic="true" className="min-h-24">
@@ -1891,7 +1946,7 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const { link } = props;
   const accountSurface = props.surface === "donor_account";
   const sourceSiteId = accountSurface ? link.sourceSiteId : null;
-  const [onceChosen, setOnceChosen] = useState(!link.monthly);
+  const [monthly, setMonthly] = useState(link.monthly);
 
   const [amountText, setAmountText] = useState(
     amountTextOf(link.amountCents ?? DEFAULT_CENTS),
@@ -2277,8 +2332,6 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     coverFees,
   };
 
-  const monthly = !onceChosen;
-
   const signInHref = `/login?next=${encodeURIComponent(
     checkoutPath({
       ...details,
@@ -2509,6 +2562,24 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             {COVER_FEE_LABEL}
           </label>
         </div>
+        {config.state === "ready" && config.monthlyStart ? (
+          <div className="flex items-center gap-3">
+            <Checkbox
+              id="checkout-monthly"
+              aria-labelledby="checkout-monthly-label"
+              disabled={giving || paymentUnknown}
+              checked={monthly}
+              onCheckedChange={setMonthly}
+            />
+            <label
+              htmlFor="checkout-monthly"
+              id="checkout-monthly-label"
+              className="text-sm"
+            >
+              {CHECKOUT_WORDS.monthly}
+            </label>
+          </div>
+        ) : null}
         {giveSignedInLink}
       </>
     );
@@ -2522,20 +2593,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         <AlertDescription>{CHECKOUT_WORDS.chooseDesignation}</AlertDescription>
       </Alert>
     );
-  } else if (!onceChosen) {
-    checkoutBody = noAccountNotice ? (
-      <div role="alert" aria-atomic="true">
-        {noAccountNotice}
-      </div>
-    ) : (
+  } else if (monthly && config.state === "ready" && !config.monthlyStart) {
+    checkoutBody = (
       <div className="flex flex-col gap-3">
         <Alert role="status">
-          <AlertDescription>{CHECKOUT_WORDS.monthly}</AlertDescription>
+          <AlertDescription>
+            {CHECKOUT_WORDS.monthlyUnavailable}
+          </AlertDescription>
         </Alert>
         <Button
           type="button"
           className="self-start"
-          onClick={() => setOnceChosen(true)}
+          onClick={() => setMonthly(false)}
         >
           Give once instead
         </Button>
@@ -2578,15 +2647,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         {heldReading ? null : signInLink}
         {readyConfig ? (
           <Elements
+            key={monthly ? "monthly" : "once"}
             stripe={stripePromise}
             options={{
               mode: "payment",
+              setupFutureUsage: monthly ? "off_session" : null,
               amount: boundedTotal(total),
               currency: "usd",
               allowedPaymentMethodTypes: ["card"],
             }}
           >
             <GiveForm
+              monthly={monthly}
               client={{ ...props, signedInEmail: email }}
               config={readyConfig}
               amountCents={cents}
