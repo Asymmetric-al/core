@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { adoptInvoiceCase } from "../../../../packages/api/src/admin/recurring/service";
 import {
   invoiceApplyArgs,
   subscriptionApplyArgs,
@@ -658,6 +659,36 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(tasks[0]!.description).toContain("Smart Retries");
         expect(await opsOf(A)).toHaveLength(1);
+
+        expect(
+          await rows(
+            `SELECT resolved_at IS NOT NULL AS resolved, res_outcome, res_reason
+               FROM public.recurring_invoice_cases WHERE tenant_id = $1`,
+            [A.tenant],
+          ),
+        ).toEqual([
+          {
+            resolved: true,
+            res_outcome: "dismissed",
+            res_reason: expect.stringContaining("recorded automatically"),
+          },
+        ]);
+
+        await rows(
+          "UPDATE public.recurring_groups SET status = 'cancelled' WHERE tenant_id = $1",
+          [A.tenant],
+        );
+        await rows(
+          "UPDATE public.recurring_provider_ops SET status = 'linked' WHERE tenant_id = $1",
+          [A.tenant],
+        );
+        expect(
+          await attempt(
+            db,
+            "UPDATE public.tenants SET status = 'closed' WHERE id = $1",
+            [A.tenant],
+          ),
+        ).toMatchObject({ ok: true });
       }));
 
     it("a paid renewal delivered after the cancellation it preceded yields one gift and the commitment stays cancelled; an unpaid invoice for a cancelled commitment creates no gift", () =>
@@ -807,54 +838,94 @@ describe.skipIf(!ADMIN_URL)(
           "recurring_reconciliation",
         ]);
 
-        const adopt = (who: Staff, lines: unknown, tenant = A.tenant) =>
-          asCaller(
-            db,
-            who,
-            "SELECT public.adopt_recurring_invoice_case($1::uuid, $2::uuid, $3::jsonb, $4) AS r",
-            [
-              tenant,
-              held.case_id,
-              JSON.stringify(lines),
-              "Donor raised the gift by phone",
-            ],
-          );
+        const other = await commitment(A, { status: "active" });
 
-        const refused = await adopt(development, [
-          { fund_id: c.lines[0]!.fund, amount: 9000 },
-        ]);
+        const adopt = async (
+          who: Staff,
+          lines: { line_id: string; amount_cents: number }[],
+          tenant = A.tenant,
+        ) => {
+          let code: string | undefined;
 
-        expect(refused.code).toBe("42501");
+          const session = {
+            rpc: async (name: string, args: Record<string, unknown>) => {
+              const named = Object.keys(args).map(
+                (arg, i) => `${arg} => $${i + 1}`,
+              );
 
-        const foreign = await adopt(
-          otherAdmin,
-          [{ fund_id: c.lines[0]!.fund, amount: 9000 }],
-          B.tenant,
+              const r = await asCaller(
+                db,
+                who,
+                `SELECT public.${name}(${named.join(", ")}) AS r`,
+                Object.values(args).map((v) =>
+                  typeof v === "object" && v !== null ? JSON.stringify(v) : v,
+                ),
+              );
+
+              code = r.ok ? undefined : r.code;
+
+              return {
+                data: r.rows?.[0]?.r,
+                error: r.ok ? null : { code: r.code, message: r.message ?? "" },
+              };
+            },
+          };
+
+          try {
+            return {
+              ok: true as const,
+              value: await adoptInvoiceCase(
+                session,
+                tenant,
+                held.case_id as string,
+                { lines, reason: "Donor raised the gift by phone" },
+              ),
+            };
+          } catch {
+            return { ok: false as const, code };
+          }
+        };
+
+        const line = (i: number, amount: number) => ({
+          line_id: c.lines[i]!.id,
+          amount_cents: amount,
+        });
+
+        expect((await adopt(development, [line(0, 9000)])).code).toBe("42501");
+        expect((await adopt(otherAdmin, [line(0, 9000)], B.tenant)).ok).toBe(
+          false,
         );
-
-        expect(foreign.ok).toBe(false);
+        expect((await adopt(admin, [line(0, 8000)])).code).toBe("22023");
         expect(
-          (await adopt(admin, [{ fund_id: c.lines[0]!.fund, amount: 8000 }]))
-            .code,
+          (
+            await adopt(admin, [
+              line(0, 6000),
+              { line_id: other.lines[1]!.id, amount_cents: 3000 },
+            ])
+          ).code,
         ).toBe("22023");
+        expect(
+          (
+            await adopt(admin, [
+              { ...line(0, 6000), fund_id: other.lines[1]!.fund } as never,
+              line(1, 3000),
+            ])
+          ).code,
+        ).toBe("22023");
+        expect(await giftsOf(A)).toEqual([]);
 
-        const adopted = outcomeOf(
-          await adopt(admin, [
-            { fund_id: c.lines[0]!.fund, amount: 6000 },
-            { fund_id: c.lines[1]!.fund, amount: 3000 },
-          ]),
-        );
+        const first = await adopt(admin, [line(0, 6000), line(1, 3000)]);
+        expect(first.ok).toBe(true);
+        const adopted = first.ok ? first.value : ({} as never);
 
         expect(adopted).toMatchObject({
           outcome: "adopted",
           case_id: held.case_id,
         });
 
-        const repeated = outcomeOf(
-          await adopt(admin, [{ fund_id: c.lines[0]!.fund, amount: 9000 }]),
-        );
+        const repeated = await adopt(admin, [line(0, 9000)]);
 
-        expect(repeated).toMatchObject({
+        expect(repeated.ok && repeated.value).toMatchObject({
           donation_id: adopted.donation_id,
           staged_gift_id: adopted.staged_gift_id,
         });
@@ -1173,6 +1244,91 @@ describe.skipIf(!ADMIN_URL)(
         expect(await casesOf(A)).toEqual([]);
         expect(await tasksOf(A)).toEqual([]);
         expect((await groupOf(c)).status).toBe("active");
+      }));
+
+    it("every renewal of an email match whose name differs is held like the first gift, and an adopted invoice keeps that hold", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const email = `renew-${randomUUID()}@example.test`;
+        const admin = await staff(db, A, "admin");
+
+        const donor = await existingDonor(db, A, {
+          name: "Grace Hopper",
+          email,
+        });
+
+        const c = await commitment(A, {
+          contact: { email, first: "Gracie", last: "Hopkins" },
+        });
+
+        const first = await paid(c);
+        const second = await paid(c, { cycle: 1 });
+
+        expect([first.outcome, second.outcome]).toEqual(["applied", "applied"]);
+        expect(await groupOf(c)).toMatchObject({
+          donor_id: donor,
+          needs_proof: true,
+        });
+
+        const holds = async (gift: unknown) =>
+          (
+            await rows(
+              "SELECT reason FROM public.staged_gift_holds WHERE staged_gift_id = $1 ORDER BY reason",
+              [gift],
+            )
+          ).map((h) => h.reason);
+
+        const gifts = await giftsOf(A);
+        expect(gifts).toHaveLength(2);
+
+        for (const g of gifts) {
+          expect(g).toMatchObject({
+            donor_id: donor,
+            donor_match_status: "needs_review",
+            review_reason: "held",
+          });
+          expect(await holds(g.staged_gift_id)).toEqual(["name_mismatch"]);
+        }
+
+        const wrong = invoiceObject(c, {
+          cycle: 2,
+          lines: [
+            { si: c.lines[0]!.si, amount: 6000 },
+            { si: c.lines[1]!.si, amount: 3000 },
+          ],
+        });
+
+        const held = await invoiceEvent(
+          A,
+          "invoice.paid",
+          { ...wrong, amount_paid: 9000 },
+          paymentsOf(wrong.id, sid("pi")),
+        );
+
+        expect(held.outcome).toBe("reconciliation");
+
+        const adopted = outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.adopt_recurring_invoice_case(p_tenant => $1, p_case => $2, p_lines => $3, p_reason => $4) AS r",
+            [
+              A.tenant,
+              held.case_id,
+              JSON.stringify([
+                { line_id: c.lines[0]!.id, amount_cents: 6000 },
+                { line_id: c.lines[1]!.id, amount_cents: 3000 },
+              ]),
+              "Donor raised the gift by phone",
+            ],
+          ),
+        );
+
+        expect(adopted.outcome).toBe("adopted");
+        expect(await holds(adopted.staged_gift_id)).toEqual([
+          "name_mismatch",
+          "provider_adoption_review",
+        ]);
       }));
 
     it("a guest whose email matches a donor needs proof and stores the provider customer on the commitment only; an account link records it for the donor", () =>
