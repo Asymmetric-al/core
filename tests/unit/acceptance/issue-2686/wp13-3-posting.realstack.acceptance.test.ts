@@ -13,6 +13,9 @@ import {
   deactivateTestBatches,
   readImportBatchRpc,
   resetRole,
+  resumeImportRpc,
+  reverseImportChunkRpc,
+  reverseImportRpc,
   seedImportWorld,
 } from "./wp13-0-harness";
 import type { ImportActor, ImportWorld } from "./wp13-0-harness";
@@ -28,6 +31,7 @@ import {
   installPostingRelease,
   ok,
   sealGiftFile,
+  seedDonor,
   seedGiftTargets,
 } from "./wp13-3-harness";
 import type { GiftTargets, SealedBatch } from "./wp13-3-harness";
@@ -825,6 +829,246 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0],
       ).toEqual({ void: true, n: 3 });
+    });
+
+    async function reverseUntilSettled(batchId: string): Promise<string> {
+      for (let i = 0; i < 20; i += 1) {
+        const row = await batchRow(db, batchId);
+
+        if (row.state !== "reversing") {
+          return row.state;
+        }
+
+        const claim = await claimFor(db, "reverse", batchId);
+        ok(
+          await reverseImportChunkRpc(db, {
+            p_batch_id: batchId,
+            p_attempt: claim.attempt,
+          }),
+        );
+      }
+
+      throw new Error(`batch ${batchId} did not settle its reversal`);
+    }
+
+    async function closableFund(side: ImportWorld["A"]): Promise<string> {
+      await resetRole(db);
+
+      return (
+        await db.query(
+          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, public_visibility)
+           VALUES ($1, $2, $3, 'usd', 'direct_link_only') RETURNING id`,
+          [side.tenant, side.entity, `WP13 fund ${randomUUID().slice(0, 8)}`],
+        )
+      ).rows[0]!.id as string;
+    }
+
+    function staleOf(result: Awaited<ReturnType<typeof commitSealed>>) {
+      return result.ok ? result.value.state : [result.code, result.message];
+    }
+
+    it("refuses with dry_run_stale a dry run of any source sealed before another batch of the organization started or finished its reversal", async () => {
+      const { w, targets } = await fresh();
+
+      const reversed = await importFile(w.A.admin, SOURCE, [
+        giftRow(SOURCE, "g-1", targets),
+      ]);
+
+      const before = await sealGiftFile(db, w.A.admin, "second_system", [
+        giftRow("second_system", "g-1", targets),
+      ]);
+
+      ok(
+        await reverseImportRpc(db, w.A.admin, {
+          p_batch_id: reversed.batchId,
+          p_reason: "Wrong file",
+        }),
+      );
+
+      const during = await sealGiftFile(db, w.A.admin, "third_system", [
+        giftRow("third_system", "g-1", targets),
+      ]);
+
+      expect(await reverseUntilSettled(reversed.batchId)).toBe("reversed");
+
+      const after = await sealGiftFile(db, w.A.admin, "fourth_system", [
+        giftRow("fourth_system", "g-1", targets),
+      ]);
+
+      for (const sealed of [before, during]) {
+        expect(staleOf(await commitSealed(db, w.A.admin, sealed))).toEqual([
+          "55000",
+          "dry_run_stale",
+        ]);
+        expect((await batchRow(db, sealed.batchId)).state).toBe("ready");
+      }
+
+      ok(await commitSealed(db, w.A.admin, after));
+      await applyUntilSettled(db, after.batchId);
+      expect((await batchRow(db, after.batchId)).state).toBe("committed");
+    });
+
+    it("refuses with dry_run_stale a commit that waited on another batch's final apply of the same file", async () => {
+      const { w, targets } = await fresh();
+      const rows = [giftRow(SOURCE, "g-1", targets)];
+      const first = await sealGiftFile(db, w.A.admin, SOURCE, rows);
+      const twin = await sealGiftFile(db, w.A.admin, SOURCE, rows);
+      ok(await commitSealed(db, w.A.admin, first));
+      const claim = await claimFor(db, "apply", first.batchId);
+
+      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const committer = new pg.Client({ connectionString: ADMIN_URL });
+      await holder.connect();
+      await committer.connect();
+
+      try {
+        const pid = (await committer.query("SELECT pg_backend_pid() AS pid"))
+          .rows[0]!.pid as number;
+
+        await holder.query("BEGIN");
+        await holder.query("SET LOCAL ROLE service_role");
+        await holder.query("SELECT public.apply_import_chunk($1, $2)", [
+          first.batchId,
+          claim.attempt,
+        ]);
+
+        const pending = commitSealed(committer, w.A.admin, twin);
+        let waiting = false;
+
+        for (let i = 0; i < 100 && !waiting; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          waiting =
+            (
+              await db.query(
+                "SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'",
+                [pid],
+              )
+            ).rowCount === 1;
+        }
+
+        expect(waiting).toBe(true);
+        await holder.query("COMMIT");
+
+        expect(staleOf(await pending)).toEqual(["55000", "dry_run_stale"]);
+      } finally {
+        await holder.end().catch(() => undefined);
+        await committer.end().catch(() => undefined);
+      }
+
+      expect((await batchRow(db, first.batchId)).state).toBe("committed");
+      expect((await batchRow(db, twin.batchId)).state).toBe("ready");
+    });
+
+    it("pauses without posting a gift whose fund was closed or whose donor left active status between the dry run and the commit", async () => {
+      for (const change of ["fund", "donor"] as const) {
+        const { w, targets } = await fresh();
+        const fund = await closableFund(w.A);
+        const donor = await seedDonor(db, w.A, "WP13 lapsing donor");
+
+        const sealed = await sealGiftFile(db, w.A.admin, SOURCE, [
+          giftRow(SOURCE, "g-1", targets),
+          giftRow(SOURCE, "g-2", { ...targets, fund }, { donor }),
+        ]);
+
+        expect(sealed.status.state).toBe("ready");
+        await resetRole(db);
+        await db.query(
+          change === "fund"
+            ? "UPDATE public.funds SET is_active = false WHERE id = $1"
+            : "UPDATE public.donors SET status = 'inactive' WHERE id = $1",
+          [change === "fund" ? fund : donor],
+        );
+
+        ok(await commitSealed(db, w.A.admin, sealed));
+
+        await expectPausedAtSecondRow(
+          w.A.tenant,
+          sealed,
+          "gift_target_unavailable",
+        );
+      }
+    });
+
+    it("stops a batch paused in apply for good: the stop reverses it, frees the organization's slot, and the batch can never resume or commit", async () => {
+      const { w, targets } = await fresh();
+      const fund = await closableFund(w.A);
+
+      const stuck = await sealGiftFile(db, w.A.admin, SOURCE, [
+        giftRow(SOURCE, "g-1", targets),
+        giftRow(SOURCE, "g-2", { ...targets, fund }),
+      ]);
+
+      const waiting = await sealGiftFile(db, w.A.admin, "second_system", [
+        giftRow("second_system", "g-1", targets),
+      ]);
+
+      ok(await commitSealed(db, w.A.admin, stuck));
+      await resetRole(db);
+      await db.query(
+        "UPDATE public.funds SET is_active = false WHERE id = $1",
+        [fund],
+      );
+
+      await expectPausedAtSecondRow(
+        w.A.tenant,
+        stuck,
+        "gift_target_unavailable",
+      );
+
+      const held = await commitSealed(db, w.A.admin, waiting);
+      expect(held.ok ? "committed" : held.code).toBe("23505");
+
+      const stopping = ok(
+        await reverseImportRpc(db, w.A.admin, {
+          p_batch_id: stuck.batchId,
+          p_reason: "The fund was closed",
+        }),
+      );
+
+      expect([stopping.state, stopping.phase]).toEqual([
+        "reversing",
+        "reverse",
+      ]);
+      expect(await reverseUntilSettled(stuck.batchId)).toBe("stopped");
+
+      const stopped = ok(
+        await readImportBatchRpc(db, w.A.admin, {
+          p_batch_id: stuck.batchId,
+          p_after: 0,
+        }),
+      );
+
+      expect([stopped.state, stopped.phase]).toEqual(["stopped", null]);
+
+      const again = [
+        await resumeImportRpc(db, w.A.admin, {
+          p_batch_id: stuck.batchId,
+          p_phase: "apply",
+          p_reason: "Try again",
+        }),
+        await commitSealed(db, w.A.admin, stuck),
+        await reverseImportRpc(db, w.A.admin, {
+          p_batch_id: stuck.batchId,
+          p_reason: "Again",
+        }),
+      ];
+
+      expect(again.map((r) => (r.ok ? r.value.state : r.code))).toEqual([
+        "55000",
+        "55000",
+        "55000",
+      ]);
+      expect(staleOf(await commitSealed(db, w.A.admin, waiting))).toEqual([
+        "55000",
+        "dry_run_stale",
+      ]);
+
+      const next = await importFile(w.A.admin, "second_system", [
+        giftRow("second_system", "g-1", targets),
+      ]);
+
+      expect((await batchRow(db, next.batchId)).state).toBe("committed");
+      expect((await giftTotals(w.A.tenant)).gifts).toBe(2);
     });
   },
 );

@@ -63,10 +63,10 @@ const gift: ImportGiftFileRow = {
   donor_ref: "ext:D",
   currency: "usd",
   gift_date: "2020-02-29",
-  amount: "9007199254740993",
+  amount: "999999999999999",
   is_anonymous: false,
   lines: [
-    { kind: "worker", target_ref: "ext:W", amount: "9007199254740992" },
+    { kind: "worker", target_ref: "ext:W", amount: "999999999999998" },
     { kind: "fund", target_ref: "ext:F", amount: "1" },
   ],
 };
@@ -259,6 +259,34 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     ]);
 
     expect(status).toMatchObject({ state: "rejected", rejected: 5 });
+  });
+
+  it("rejects a gift or a line above fifteen digits, the most the commit can post", async () => {
+    await stage([worker, fund, donor], false);
+
+    const status = await stage([
+      {
+        ...gift,
+        amount: "1000000000000000",
+        lines: [
+          { kind: "worker", target_ref: "ext:W", amount: "999999999999999" },
+          { kind: "fund", target_ref: "ext:F", amount: "1" },
+        ],
+      },
+      {
+        ...gift,
+        external_id: "2",
+        lines: [
+          { kind: "fund", target_ref: "ext:F", amount: "1000000000000000" },
+        ],
+      },
+    ]);
+
+    expect(status).toMatchObject({ state: "rejected", rejected: 2 });
+    expect(status.errors.map((e) => [e.row_no, e.code])).toEqual([
+      [4, "invalid_gift"],
+      [5, "invalid_allocation"],
+    ]);
   });
 
   it("requires explicit tenant entities when ambiguous and refuses a gift split across entities", async () => {
