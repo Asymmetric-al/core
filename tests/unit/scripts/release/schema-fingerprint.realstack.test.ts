@@ -58,6 +58,34 @@ import { listSourceMigrations } from "../../../../scripts/release/migration-head
 
 const created: string[] = [];
 
+interface SweptSite {
+  id: string;
+  tenantId: string;
+}
+
+function isName(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isKeyList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isName);
+}
+
+function isJsonObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
+}
+
+function isSweptSite(value: unknown): value is SweptSite {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    "tenantId" in value &&
+    typeof value.tenantId === "string"
+  );
+}
+
 /** A throwaway role of review L4's cases; dropped once its databases are. */
 const FP_ROLE = "wp13r_fp_owner";
 let first = "";
@@ -179,6 +207,10 @@ describe.skipIf(!adminDatabaseUrl)(
         ]),
       );
       expect(diff.changed).toContain("column public.tenants.name");
+      assert(
+        isKeyList(diff.unexpected) && isKeyList(diff.changed),
+        "the fingerprint keys",
+      );
       // Review H1.4: the gate sees the default privileges of postgres, which
       // decide the access lists of what a later migration creates.
       expect([...diff.unexpected, ...diff.changed]).toContain(
@@ -293,6 +325,12 @@ describe.skipIf(!adminDatabaseUrl)(
       );
 
       expect(diff.equal).toBe(false);
+      assert(
+        isKeyList(diff.missing) &&
+          isKeyList(diff.unexpected) &&
+          isKeyList(diff.changed),
+        "the fingerprint keys",
+      );
       expect([...diff.missing, ...diff.unexpected, ...diff.changed]).toEqual([
         "default privileges postgres in every schema on tables",
       ]);
@@ -454,8 +492,11 @@ function beyondAcl(
 
   const strip = (def: string | undefined) => {
     try {
-      const parsed = JSON.parse(def ?? "") as Record<string, unknown>;
-      delete parsed.acl;
+      const parsed: unknown = JSON.parse(def ?? "");
+
+      if (isJsonObject(parsed)) {
+        Reflect.deleteProperty(parsed, "acl");
+      }
 
       return JSON.stringify(parsed);
     } catch {
@@ -486,10 +527,17 @@ describe.skipIf(!adminDatabaseUrl || !harnessAdminUrl)(
     });
 
     it("differs from a plain replay in access lists only, and equals a replay made with the hosted defaults", () => {
-      const target = captureFingerprint({ databaseUrl: platform!.url });
+      assert.isDefined(platform, "the platform replay");
+      const target = captureFingerprint({ databaseUrl: platform.url });
       const oldWay = captureFingerprint({ databaseUrl: plain });
       const before = diffFingerprints(oldWay, target);
       expect(before.equal).toBe(false);
+      assert(
+        isKeyList(before.missing) &&
+          isKeyList(before.unexpected) &&
+          isKeyList(before.changed),
+        "the fingerprint keys",
+      );
 
       // Since review H1.4 the fingerprint holds postgres's default privileges,
       // which the plain replay lacks; everything else differs in access only.
@@ -758,7 +806,12 @@ describe.skipIf(!adminDatabaseUrl)(
   "first rebuild recovery (real stack)",
   { timeout: 900_000 },
   () => {
-    const source = listSourceMigrations({ root: process.cwd() });
+    const listed = listSourceMigrations({ root: process.cwd() });
+    assert(
+      isKeyList(listed.supabase) && isKeyList(listed.payload),
+      "the source migrations",
+    );
+    const source = { supabase: listed.supabase, payload: listed.payload };
     const silent = () => {};
 
     const fixtures = (url: string) =>
@@ -869,10 +922,11 @@ describe.skipIf(!adminDatabaseUrl)(
             command === "bun" &&
             args[0] === "scripts/cms/sweep-site-presentations.mjs"
           ) {
-            const sites = JSON.parse(options?.input ?? "[]") as {
-              id: string;
-              tenantId: string;
-            }[];
+            const sites: unknown = JSON.parse(options?.input ?? "[]");
+            assert(
+              Array.isArray(sites) && sites.every(isSweptSite),
+              "the sweep's input",
+            );
 
             for (const site of sites) {
               psql(

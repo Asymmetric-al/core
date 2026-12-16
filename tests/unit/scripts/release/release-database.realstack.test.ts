@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { afterAll, describe, expect, it, test } from "vitest";
+import { afterAll, assert, describe, expect, it, test } from "vitest";
 
 import {
   readAppliedMigrations,
@@ -36,7 +36,20 @@ import {
 } from "./support/test-database";
 
 const ref = "wp13rtestprojectrefx";
-const source = listSourceMigrations({ root: process.cwd() });
+
+function isMigrationName(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+const listed = listSourceMigrations({ root: process.cwd() });
+const sourceSupabase = listed.supabase;
+const sourcePayload = listed.payload;
+
+assert(sourceSupabase.every(isMigrationName), "a Supabase migration version");
+
+assert(sourcePayload.every(isMigrationName), "a Payload migration name");
+
+const source = { supabase: sourceSupabase, payload: sourcePayload };
 const created: string[] = [];
 
 function database(label: string, { contract = true, marker = true } = {}) {
@@ -152,7 +165,9 @@ describe.skipIf(!adminDatabaseUrl)(
             "SELECT has_schema_privilege('supabase_migrations', 'USAGE')",
           ),
         ).toBe("f");
-        expect(() => readSupabaseLedger(input)).toThrow(
+        expect(() => {
+          readSupabaseLedger(input);
+        }).toThrow(
           /^Could not check for the Supabase ledger\. The database refused the read\.$/,
         );
         psql(
@@ -786,13 +801,13 @@ describe.skipIf(!adminDatabaseUrl)(
 
     it("stops when the table does not exist, and writes all three pairs or none", () => {
       const absent = hostDatabase("hosts_absent", { table: false });
-      expect(() =>
+      expect(() => {
         writeCoreSurfaceHosts({
           settings: settingsOf(absent.url),
           hosts: HOSTS,
           log: () => {},
-        }),
-      ).toThrow(
+        });
+      }).toThrow(
         /private\.core_surface_hosts does not exist after the migrations/,
       );
 
@@ -801,17 +816,16 @@ describe.skipIf(!adminDatabaseUrl)(
         db.url,
         "INSERT INTO private.core_surface_hosts VALUES ('donor_account', 'old-donor.example'), ('missionary', 'old-missionary.example'), ('staff', 'old-admin.example');",
       );
-      expect(() =>
+      expect(() => {
         writeCoreSurfaceHosts({
           settings: settingsOf(db.url),
           hosts: [
-            HOSTS[0]!,
-            HOSTS[1]!,
+            ...HOSTS.slice(0, 2),
             { surface: "staff", host: "Not_A_Host" },
           ],
           log: () => {},
-        }),
-      ).toThrow(/core_surface_hosts_host_check/);
+        });
+      }).toThrow(/core_surface_hosts_host_check/);
       expect(rows(db.url)).toBe(
         "donor_account=old-donor.example,missionary=old-missionary.example,staff=old-admin.example",
       );

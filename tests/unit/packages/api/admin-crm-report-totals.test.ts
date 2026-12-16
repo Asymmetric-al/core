@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   buildAdminCrmExportGroups,
@@ -53,10 +54,10 @@ function matchesTerm(row: Row, term: string): boolean {
   const cell = row[column!];
 
   if (op === "is") {
-    return value === "null" ? cell == null : false;
+    return value === "null" && (cell === null || cell === undefined);
   }
 
-  if (cell == null) {
+  if (cell === null || cell === undefined) {
     return false;
   }
 
@@ -83,7 +84,11 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   private limitCount: number | null = null;
   private rangeWindow: { from: number; to: number } | null = null;
 
-  constructor(private readonly rows: Row[]) {}
+  private readonly rows: Row[];
+
+  constructor(rows: Row[]) {
+    this.rows = rows;
+  }
 
   select() {
     return this;
@@ -192,7 +197,7 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
 
-    if (this.limitCount != null) {
+    if (this.limitCount !== null) {
       rows = rows.slice(0, this.limitCount);
     }
 
@@ -247,7 +252,7 @@ function params(
 
 let donationSeq = 0;
 
-function donation(overrides: Row): Row {
+function donation(overrides: Row) {
   donationSeq += 1;
 
   return {
@@ -594,11 +599,11 @@ describe("CRM report period", () => {
     const { parseAdminCrmReportParams } =
       await import("../../../../packages/api/src/admin/crm/reports/query");
 
-    const params = parseAdminCrmReportParams(
+    const parsed = parseAdminCrmReportParams(
       new URLSearchParams({ dateFrom: "2026-01-01", slice: "funds" }),
     );
 
-    expect(params.filters.dateFrom).toBe("2026-01-01");
+    expect(parsed.filters.dateFrom).toBe("2026-01-01");
   });
 
   it("puts a gift in the period of its gift date, not when it was entered", async () => {
@@ -688,11 +693,13 @@ describe("CRM report period", () => {
     });
 
     const byId = new Map(result.rows.map((row) => [row.id, row]));
-    expect(byId.get("fund-1")?.lastGiftAt).toBe("2026-01-15T00:00:00.000Z");
-    expect(byId.get("fund-2")?.lastGiftAt).toBe("2026-02-10T00:00:00.000Z");
+    const firstDate = z.string().parse(byId.get("fund-1")?.lastGiftAt);
+    const secondDate = z.string().parse(byId.get("fund-2")?.lastGiftAt);
+    expect(firstDate).toBe("2026-01-15T00:00:00.000Z");
+    expect(secondDate).toBe("2026-02-10T00:00:00.000Z");
     expect(byId.get("fund-3")?.lastGiftAt).toBe("2026-01-25T15:30:00.000Z");
-    expect(new Date(byId.get("fund-2")!.lastGiftAt!).getTime()).toBeGreaterThan(
-      new Date(byId.get("fund-1")!.lastGiftAt!).getTime(),
+    expect(new Date(secondDate).getTime()).toBeGreaterThan(
+      new Date(firstDate).getTime(),
     );
   });
 });

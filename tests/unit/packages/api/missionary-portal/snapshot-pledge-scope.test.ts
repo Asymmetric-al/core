@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, string | number | string[] | null>;
 
 /**
  * A small table-backed stand-in for the admin client: each query applies its
@@ -13,129 +18,100 @@ function fakeDatabase(
   tables: Record<string, Row[]>,
   afterRead?: (table: string, rows: Row[]) => void,
 ) {
-  return {
-    rpc(name: string) {
-      if (
-        name === "missionary_own_workspace_record" ||
-        name === "missionary_workspace_record"
-      ) {
-        return this.from("missionaries").eq("tenant_id", TENANT);
-      }
+  const rpcTables = new Map([
+    ["missionary_own_workspace_record", "missionaries"],
+    ["missionary_workspace_record", "missionaries"],
+    ["missionary_own_partners", "donors"],
+    ["missionary_own_tasks", "missionary_tasks"],
+    ["missionary_workspace_tasks", "missionary_tasks"],
+    ["missionary_posted_effective_lines", "posted_gift_effective_lines"],
+    ["posted_gift_effective_lines_for_tenant", "posted_gift_effective_lines"],
+    ["missionary_own_legacy_gifts", "donations"],
+  ]);
 
-      if (name === "missionary_own_partners") {
-        return this.from("donors").eq("tenant_id", TENANT);
-      }
+  return createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+    const name = defined(url.pathname.split("/").at(-1));
+    const rpc = url.pathname.includes("/rpc/");
+    const table = rpc ? rpcTables.get(name) : name;
 
-      if (
-        name === "missionary_own_tasks" ||
-        name === "missionary_workspace_tasks"
-      ) {
-        return this.from("missionary_tasks").eq("tenant_id", TENANT);
-      }
-
-      if (
-        name === "missionary_posted_effective_lines" ||
-        name === "posted_gift_effective_lines_for_tenant"
-      ) {
-        return this.from("posted_gift_effective_lines");
-      }
-
-      if (name === "missionary_own_legacy_gifts") {
-        return this.from("donations").eq("tenant_id", TENANT);
-      }
-
+    if (table === undefined) {
       throw new Error(`Unexpected RPC ${name}`);
-    },
-    from(table: string) {
-      const filters: ((row: Row) => boolean)[] = [];
-      const orders: { column: string; ascending: boolean }[] = [];
-      let window: [number, number] = [0, Number.POSITIVE_INFINITY];
+    }
 
-      const rows = () =>
-        (tables[table] ?? [])
-          .filter((row) => filters.every((f) => f(row)))
-          .sort((a, b) => {
-            for (const { column, ascending } of orders) {
-              const left = a[column] ?? null;
-              const right = b[column] ?? null;
+    const params = url.searchParams;
+    let rows = tables[table] ?? [];
 
-              if (left === right) {
-                continue;
-              }
+    if (rpc && table !== "posted_gift_effective_lines") {
+      rows = rows.filter((row) => row.tenant_id === TENANT);
+    }
 
-              const comparison =
-                left === null
-                  ? 1
-                  : right === null
-                    ? -1
-                    : String(left).localeCompare(String(right));
+    for (const [column, filter] of params) {
+      if (filter.startsWith("eq.")) {
+        rows = rows.filter((row) => row[column] === filter.slice(3));
+      }
 
-              return ascending ? comparison : -comparison;
-            }
+      if (filter.startsWith("neq.")) {
+        rows = rows.filter((row) => row[column] !== filter.slice(4));
+      }
 
-            return 0;
-          })
-          .slice(window[0], window[1])
-          .map((row) => ({ ...row }));
+      if (filter.startsWith("gt.")) {
+        rows = rows.filter((row) => String(row[column]) > filter.slice(3));
+      }
 
-      const query = {
-        select: () => query,
-        eq: (column: string, value: unknown) => {
-          filters.push((row) => row[column] === value);
+      if (filter.startsWith("in.(")) {
+        const values = filter.slice(4, -1).split(",");
+        rows = rows.filter((row) => values.includes(String(row[column])));
+      }
+    }
 
-          return query;
-        },
-        neq: (column: string, value: unknown) => {
-          filters.push((row) => row[column] !== value);
+    const order = params.get("order")?.split(",") ?? [];
+    const offset = Number(params.get("offset"));
+    const limit = params.get("limit");
 
-          return query;
-        },
-        in: (column: string, values: unknown[]) => {
-          filters.push((row) => values.includes(row[column]));
+    const data = [...rows]
+      .sort((a, b) => {
+        for (const clause of order) {
+          const [column, direction] = clause.split(".");
+          const left = a[defined(column)] ?? null;
+          const right = b[defined(column)] ?? null;
 
-          return query;
-        },
-        gt: (column: string, value: string) => {
-          filters.push((row) => String(row[column]) > value);
+          if (left === right) {
+            continue;
+          }
 
-          return query;
-        },
-        order: (column: string, options: { ascending: boolean }) => {
-          orders.push({ column, ascending: options.ascending });
+          const sign = direction === "asc" ? 1 : -1;
 
-          return query;
-        },
-        limit: (count: number) => {
-          window = [0, count];
+          if (left === null) {
+            return sign;
+          }
 
-          return query;
-        },
-        range: (from: number, to: number) => {
-          window = [from, to + 1];
+          if (right === null) {
+            return -sign;
+          }
 
-          return query;
-        },
-        single: () => {
-          const [first] = rows();
+          return sign * String(left).localeCompare(String(right));
+        }
 
-          return Promise.resolve(
-            first
-              ? { data: first, error: null }
-              : { data: null, error: { message: "not found" } },
-          );
-        },
-        then: (resolve: (value: { data: Row[]; error: null }) => unknown) => {
-          const data = rows();
-          const result = resolve({ data, error: null });
-          afterRead?.(table, data);
+        return 0;
+      })
+      .slice(offset, limit === null ? undefined : offset + Number(limit))
+      .map((row) => ({ ...row }));
 
-          return result;
-        },
-      };
+    if (
+      new Headers(init?.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      return data[0]
+        ? Response.json(data[0])
+        : Response.json({ message: "not found" }, { status: 406 });
+    }
 
-      return query;
-    },
-  };
+    const response = Response.json(data);
+    afterRead?.(table, data);
+
+    return response;
+  });
 }
 
 const TENANT = "tenant-1";
@@ -198,7 +174,7 @@ describe("missionary portal committed support", () => {
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: supabase as never,
+      sessionClient: supabase,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
@@ -233,7 +209,7 @@ describe("missionary portal committed support", () => {
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: supabase as never,
+      sessionClient: supabase,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
@@ -263,7 +239,7 @@ describe("missionary portal committed support", () => {
     });
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: supabase as never,
+      sessionClient: supabase,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,
@@ -293,7 +269,7 @@ describe("missionary portal committed support", () => {
           return;
         }
 
-        const firstRead = pledges.find((row) => row.id === rows[0].id);
+        const firstRead = pledges.find((row) => row.id === defined(rows[0]).id);
 
         if (firstRead) {
           firstRead.status = "cancelled";
@@ -302,7 +278,7 @@ describe("missionary portal committed support", () => {
     );
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: supabase as never,
+      sessionClient: supabase,
       assignmentId: "assignment-1",
       profileId: PROFILE,
       tenantId: TENANT,

@@ -6,8 +6,21 @@ const getAuthContextMock = vi.fn();
 const requireRoleMock = vi.fn();
 const createAuditLoggerMock = vi.fn();
 const canManageMock = vi.fn();
-const loadPoliciesMock = vi.fn();
-const loadOverridesMock = vi.fn();
+
+const loadPoliciesMock =
+  vi.fn<
+    () => ReturnType<
+      typeof import("../../../../packages/api/src/eve/model-policy/store").loadEveModelPolicies
+    >
+  >();
+
+const loadOverridesMock =
+  vi.fn<
+    () => ReturnType<
+      typeof import("../../../../packages/api/src/eve/model-policy/store").loadActiveEveModelBudgetOverrides
+    >
+  >();
+
 const createDraftMock = vi.fn();
 const evaluateDraftMock = vi.fn();
 const activateMock = vi.fn();
@@ -63,15 +76,18 @@ vi.mock("../../../../packages/api/src/eve/model-policy/control", () => ({
 
 /** A signed-in request: it carries the Supabase session cookie (review WC3). */
 function request(method = "GET", body?: unknown): NextRequest {
+  const headers = new Headers({ cookie: "__Host-sb-127-auth-token=session" });
+
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest(
     "https://admin.example.test/api/admin/eve/model-policy",
     {
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {
-        cookie: "__Host-sb-127-auth-token=session",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
+      headers,
     },
   );
 }

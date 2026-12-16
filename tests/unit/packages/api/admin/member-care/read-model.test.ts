@@ -1,3 +1,4 @@
+import type { Database, Tables } from "@asym/database/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,10 +11,45 @@ const TENANT_ID = "00000000-0000-0000-0000-000000000001";
 const MEMBER_ID = "33333333-3333-4333-8333-333333333333";
 const ACTOR_ID = "11111111-1111-4111-8111-111111111111";
 
+type DirectoryRow =
+  Database["public"]["Functions"]["member_care_directory_rows"]["Returns"][number];
+
+type DirectoryFixture = Pick<
+  DirectoryRow,
+  "id" | "total_count" | "region" | "health_signals"
+> & {
+  [
+    Field in Exclude<
+      keyof DirectoryRow,
+      "id" | "total_count" | "region" | "health_signals"
+    >
+  ]: DirectoryRow[Field] | null;
+};
+
+type LastContacts = {
+  id: string;
+  video_call?: { occurred_at: string }[];
+  pastoral_note?: { occurred_at: string }[];
+};
+
+type Activity = Pick<
+  Tables<"member_care_activities">,
+  | "id"
+  | "missionary_id"
+  | "author_user_id"
+  | "author_name_snapshot"
+  | "type"
+  | "title"
+  | "description"
+  | "occurred_at"
+>;
+
+type QueryResult<Row> = { data: Row[]; error: null };
+
 function createFakeSession() {
-  const rpcRows = { data: [] as unknown[], error: null as unknown };
-  const lastContactsData = { data: [] as unknown[], error: null as unknown };
-  const activity = { data: [] as unknown[], error: null as unknown };
+  const rpcRows: QueryResult<DirectoryFixture> = { data: [], error: null };
+  const lastContactsData: QueryResult<LastContacts> = { data: [], error: null };
+  const activity: QueryResult<Activity> = { data: [], error: null };
   const select = vi.fn();
   const eq = vi.fn();
   const order = vi.fn();
@@ -22,12 +58,16 @@ function createFakeSession() {
   const rpc = vi.fn(async () => rpcRows);
 
   const from = vi.fn((table: string) => {
-    const result =
-      table === "missionaries"
-        ? lastContactsData
-        : table === "member_care_activities"
-          ? activity
-          : { data: [], error: null };
+    let result: typeof lastContactsData | typeof activity = {
+      data: [],
+      error: null,
+    };
+
+    if (table === "missionaries") {
+      result = lastContactsData;
+    } else if (table === "member_care_activities") {
+      result = activity;
+    }
 
     const chain = {
       select: (...args: unknown[]) => {
@@ -55,7 +95,7 @@ function createFakeSession() {
 
         return chain;
       },
-      then: (resolve: (value: unknown) => unknown) =>
+      then: <T>(resolve: (value: typeof result) => T) =>
         Promise.resolve(result).then(resolve),
     };
 
@@ -93,7 +133,7 @@ describe("Member Care read truth", () => {
         region: "Africa",
         mission_field: null,
         health_signals: {
-          emotional: NaN,
+          emotional: Number.NaN,
           spiritual: 120,
           physical: -10,
           financial: 0,

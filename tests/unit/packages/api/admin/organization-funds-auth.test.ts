@@ -49,14 +49,14 @@ const ENTITY_OTHER = "22222222-2222-4222-8222-222222222222";
 const CROSS_ORG_FUND = "33333333-3333-4333-8333-333333333333";
 
 function makeAuthContext(membership: Partial<AuthMembership>): AuthContext {
-  const full: AuthMembership = {
+  const full = {
     tenantId: TENANT_A,
     role: "staff",
     staffRole: "finance",
     isActive: true,
     isTenantAdmin: false,
     ...membership,
-  };
+  } satisfies AuthMembership;
 
   return {
     userId: "00000000-0000-4000-8000-0000000000b1",
@@ -79,13 +79,18 @@ function makeAuthContext(membership: Partial<AuthMembership>): AuthContext {
 }
 
 function makeRequest(method: string, path: string, body?: unknown) {
+  const headers = new Headers({
+    cookie: "__Host-sb-127-auth-token=test-session",
+  });
+
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest(`https://admin.example.test${path}`, {
     method,
-    headers: {
-      cookie: "__Host-sb-127-auth-token=test-session",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    headers,
+    body: JSON.stringify(body),
   });
 }
 

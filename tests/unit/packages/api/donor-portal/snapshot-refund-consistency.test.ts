@@ -1,119 +1,95 @@
-import { describe, expect, it, vi } from "vitest";
+import { portalClient } from "./portal-admin-fake";
+import type { JsonObject } from "../../../../../packages/database/types/json";
+import { describe, expect, it } from "vitest";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-vi.mock("next/cache", () => ({
-  cacheTag: vi.fn(),
-  cacheLife: vi.fn(),
-}));
+type Row = JsonObject & {
+  id?: string;
+  p_after?: string;
+  posted_gift_id?: string;
+  gift_date?: string;
+  donation_id?: string | null;
+  p_posted_gift_ids?: string[];
+};
 
-type Row = Record<string, unknown>;
+function tableReads(
+  tables: Map<string, Row[]>,
+  entries: Row[],
+  afterRefundRead?: (count?: number) => void,
+) {
+  return async (
+    table: string,
+    params: URLSearchParams,
+    headers: Headers,
+    head: boolean,
+  ) => {
+    const source =
+      table === "posted_gift_entries" ? entries : (tables.get(table) ?? []);
 
-class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
-  private readonly filters: ((row: Row) => boolean)[] = [];
-  private readonly orders: { column: string; ascending: boolean }[] = [];
-  private limitCount: number | null = null;
-  private window: { from: number; to: number } | null = null;
-  private columns = "";
-  private exactCount = false;
+    const rows = params.has("or")
+      ? source.filter((row) => row.outside_page_filter !== true)
+      : source;
 
-  constructor(
-    private readonly rows: () => Row[],
-    private readonly answered?: (columns: string) => void,
-  ) {}
+    const query = strictTableClient({ [table]: rows }).from(table);
+    const exact = headers.get("prefer")?.includes("count=exact") === true;
 
-  select(columns?: string, options?: { count?: string }) {
-    this.exactCount = options?.count === "exact";
-    this.columns = columns ?? "";
+    if (exact) {
+      query.select("*", { count: "exact", head });
+    }
 
-    return this;
-  }
-  eq(column: string, value: unknown) {
-    this.filters.push((row) => row[column] === value);
+    for (const [column, filter] of params) {
+      if (filter.startsWith("eq.")) {
+        query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("in.(")) {
+        query.in(column, filter.slice(4, -1).split(","));
+      } else if (filter === "is.null") {
+        query.is(column, null);
+      } else if (column === "limit") {
+        const offset = Number(params.get("offset"));
 
-    return this;
-  }
-  in(column: string, values: unknown[]) {
-    this.filters.push((row) => values.includes(row[column]));
+        query.range(offset, offset + Number(filter) - 1);
+      } else if (column === "order") {
+        for (const clause of filter.split(",")) {
+          const [key, direction] = clause.split(".");
 
-    return this;
-  }
-  is(column: string, value: unknown) {
-    this.filters.push((row) => (row[column] ?? null) === value);
+          if (key === undefined) {
+            throw new Error("Missing order column");
+          }
 
-    return this;
-  }
-  or() {
-    this.filters.push((row) => row.outside_page_filter !== true);
+          query.order(key, { ascending: direction !== "desc" });
+        }
+      } else if (
+        column !== "select" &&
+        column !== "offset" &&
+        column !== "or"
+      ) {
+        throw new Error(`Unexpected filter ${column}=${filter}`);
+      }
+    }
 
-    return this;
-  }
-  order(column: string, options?: { ascending?: boolean }) {
-    this.orders.push({ column, ascending: options?.ascending ?? true });
+    if (headers.get("accept") === "application/vnd.pgrst.object+json") {
+      query.single();
+    }
 
-    return this;
-  }
-  limit(count: number) {
-    this.limitCount = count;
+    const { data, error, count } = await query;
 
-    return this;
-  }
-  range(from: number, to: number) {
-    this.window = { from, to };
+    if (table === "posted_gift_entries") {
+      afterRefundRead?.(count);
+    }
 
-    return this;
-  }
-  private resolved() {
-    let rows = this.rows().filter((row) => this.filters.every((f) => f(row)));
+    if (error) {
+      return Response.json(error, { status: 406 });
+    }
 
-    for (const { column, ascending } of [...this.orders].reverse()) {
-      rows = [...rows].sort((left, right) => {
-        const compared = String(left[column] ?? "").localeCompare(
-          String(right[column] ?? ""),
-        );
-
-        return ascending ? compared : -compared;
+    if (head) {
+      return new Response(null, {
+        headers: { "Content-Range": `*/${count ?? "*"}` },
       });
     }
 
-    if (this.window) {
-      rows = rows.slice(this.window.from, this.window.to + 1);
-    }
-
-    if (this.limitCount !== null) {
-      rows = rows.slice(0, this.limitCount);
-    }
-
-    const data = rows.map((row) => ({ ...row }));
-    this.answered?.(this.columns);
-
-    return {
-      data,
-      count: this.exactCount ? rows.length : null,
-      error: null as null,
-    };
-  }
-  single() {
-    const [first] = this.resolved().data;
-
-    return Promise.resolve(
-      first
-        ? { data: first, error: null }
-        : { data: null, error: { code: "PGRST116", message: "not found" } },
-    );
-  }
-  maybeSingle() {
-    return Promise.resolve({
-      data: this.resolved().data[0] ?? null,
-      error: null,
-    });
-  }
-  then<T1 = { data: Row[]; error: null }, T2 = never>(
-    ok?: ((value: { data: Row[]; error: null }) => T1 | PromiseLike<T1>) | null,
-    fail?: ((reason: unknown) => T2 | PromiseLike<T2>) | null,
-  ): PromiseLike<T1 | T2> {
-    return Promise.resolve(this.resolved()).then(ok, fail);
-  }
+    return Response.json(data);
+  };
 }
 
 const TENANT = "tenant-1";
@@ -183,9 +159,8 @@ function giftPageRows(
     .filter((row) => row.outside_page_filter !== true)
     .sort(
       (left, right) =>
-        String(right.gift_date ?? "").localeCompare(
-          String(left.gift_date ?? ""),
-        ) || String(left.id).localeCompare(String(right.id)),
+        (right.gift_date ?? "").localeCompare(left.gift_date ?? "") ||
+        String(left.id).localeCompare(String(right.id)),
     );
 
   const intakesComplete = visible.length <= 250;
@@ -224,13 +199,13 @@ function giftPageRows(
     const id = String(row.id);
     slot(`i:${id}`).donation = {
       ...row,
-      ...(linesByDonation[id] ? { lines: linesByDonation[id] } : {}),
-      ...(stagedByDonation[id] ? { staged_gift: stagedByDonation[id] } : {}),
+      ...(linesByDonation[id] && { lines: linesByDonation[id] }),
+      ...(stagedByDonation[id] && { staged_gift: stagedByDonation[id] }),
     };
   }
 
   for (const line of postedLines) {
-    const donationId = line.donation_id ? String(line.donation_id) : null;
+    const donationId = line.donation_id || null;
 
     const key = donationId
       ? `i:${donationId}`
@@ -311,25 +286,27 @@ function refundLandsAfterFirstPostedRead() {
     },
   ];
 
-  const tables: Record<string, Row[]> = {
-    profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
-    account_links: [
-      { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
-    ],
-    donors: [
-      { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
-    ],
-    donations,
-    staged_gifts: [
-      { tenant_id: TENANT, donation_id: "don-recent", status: "posted" },
-    ],
-    funds: [{ id: FUND, tenant_id: TENANT, name: "General Fund" }],
-    donor_pledges: [],
-    donor_feed_preferences: [],
-  };
+  const tables = new Map<string, Row[]>(
+    Object.entries({
+      profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
+      account_links: [
+        { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
+      ],
+      donors: [
+        { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
+      ],
+      donations,
+      staged_gifts: [
+        { tenant_id: TENANT, donation_id: "don-recent", status: "posted" },
+      ],
+      funds: [{ id: FUND, tenant_id: TENANT, name: "General Fund" }],
+      donor_pledges: [],
+      donor_feed_preferences: [],
+    }),
+  );
 
-  const client = {
-    rpc(fn: string, args: Row = {}) {
+  const client = portalClient(
+    async (fn, args) => {
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const answer = giftPageRows(
           donations,
@@ -343,7 +320,7 @@ function refundLandsAfterFirstPostedRead() {
           commitRefunds();
         }
 
-        return new FakeQuery(() => answer);
+        return { data: answer, error: null };
       }
 
       if (
@@ -351,14 +328,12 @@ function refundLandsAfterFirstPostedRead() {
         fn === "donor_portal_lifetime" ||
         fn === "donor_portal_login_lifetime"
       ) {
-        return new FakeQuery(() => [{ given_cents: 0, gift_count: 0 }]);
+        return { data: [{ given_cents: 0, gift_count: 0 }], error: null };
       }
 
       if (fn === "donor_own_refund_entry_count") {
         const ids = new Set<string>(
-          Array.isArray(args.p_posted_gift_ids)
-            ? (args.p_posted_gift_ids as string[])
-            : [],
+          Array.isArray(args.p_posted_gift_ids) ? args.p_posted_gift_ids : [],
         );
 
         const count = postedGiftEntries.filter(
@@ -369,30 +344,19 @@ function refundLandsAfterFirstPostedRead() {
               row.entry_kind === "refund_reinstatement"),
         ).length;
 
-        return Promise.resolve({ data: count, error: null });
+        return { data: count, error: null };
       }
 
       if (fn === "donor_own_avatar_state") {
-        return Promise.resolve({
-          data: [{ state: "none", asset_id: null }],
-          error: null,
-        });
+        return { data: [{ state: "none", asset_id: null }], error: null };
       }
 
-      return new FakeQuery(() => []);
+      return { data: [], error: null };
     },
-    from(table: string) {
-      if (table === "posted_gift_entries") {
-        return strictTableClient({
-          posted_gift_entries: postedGiftEntries,
-        }).from(table);
-      }
+    tableReads(tables, postedGiftEntries),
+  );
 
-      return new FakeQuery(() => tables[table] ?? []);
-    },
-  };
-
-  return client as never;
+  return client;
 }
 
 type Ledger = {
@@ -420,7 +384,7 @@ function racingLedger(input: {
   const gift = donation("don-raced", date, {
     intake_format: input.legacy ? "legacy_header" : "line_based",
     amount: 10_000,
-    ...(input.offPage ? { outside_page_filter: true } : {}),
+    ...(input.offPage && { outside_page_filter: true }),
   });
 
   const line = {
@@ -481,23 +445,25 @@ function racingLedger(input: {
 
   const donations = [gift, ...(input.donations ?? [])];
 
-  const tables: Record<string, Row[]> = {
-    profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
-    account_links: [
-      { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
-    ],
-    donors: [
-      { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
-    ],
-    donations,
-    posted_gift_entries: entries,
-    staged_gifts: [
-      { tenant_id: TENANT, donation_id: "don-raced", status: "posted" },
-    ],
-    funds: [{ id: FUND, tenant_id: TENANT, name: "General Fund" }],
-    donor_pledges: [],
-    donor_feed_preferences: [],
-  };
+  const tables = new Map<string, Row[]>(
+    Object.entries({
+      profiles: [{ id: "prof-1", user_id: "user-1", display_name: "Ada" }],
+      account_links: [
+        { tenant_id: TENANT, user_id: "user-1", party_id: "party-1" },
+      ],
+      donors: [
+        { id: DONOR, tenant_id: TENANT, party_id: "party-1", name: "Ada" },
+      ],
+      donations,
+      posted_gift_entries: entries,
+      staged_gifts: [
+        { tenant_id: TENANT, donation_id: "don-raced", status: "posted" },
+      ],
+      funds: [{ id: FUND, tenant_id: TENANT, name: "General Fund" }],
+      donor_pledges: [],
+      donor_feed_preferences: [],
+    }),
+  );
 
   const linesByDonation = {
     "don-raced": [
@@ -516,8 +482,8 @@ function racingLedger(input: {
 
   const stagedByDonation = { "don-raced": { status: "posted" } };
 
-  const client = {
-    rpc(fn: string, args: Row = {}) {
+  const client = portalClient(
+    async (fn, args) => {
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const answer = giftPageRows(
           donations,
@@ -527,7 +493,7 @@ function racingLedger(input: {
           stagedByDonation,
         );
 
-        if (answer.length < Number(args.p_limit ?? 100)) {
+        if (answer.length < (args.p_limit ?? 100)) {
           input.afterRecentRead?.(++calls.recent, ledger);
 
           if (!input.legacy) {
@@ -536,7 +502,7 @@ function racingLedger(input: {
           }
         }
 
-        return new FakeQuery(() => answer);
+        return { data: answer, error: null };
       }
 
       if (
@@ -551,14 +517,12 @@ function racingLedger(input: {
         calls.lifetime += 1;
         input.afterLifetime?.(calls.lifetime, ledger);
 
-        return new FakeQuery(() => answer);
+        return { data: answer, error: null };
       }
 
       if (fn === "donor_own_refund_entry_count") {
         const ids = new Set<string>(
-          Array.isArray(args.p_posted_gift_ids)
-            ? (args.p_posted_gift_ids as string[])
-            : [],
+          Array.isArray(args.p_posted_gift_ids) ? args.p_posted_gift_ids : [],
         );
 
         const count = entries.filter(
@@ -569,60 +533,38 @@ function racingLedger(input: {
               row.entry_kind === "refund_reinstatement"),
         ).length;
 
-        return Promise.resolve({ data: count, error: null }).then((result) => {
-          calls.refundRead += 1;
-          calls.refundCounts.push(count);
-          input.afterRefundRead?.(calls.refundRead, ledger);
+        return await Promise.resolve({ data: count, error: null }).then(
+          (result) => {
+            calls.refundRead += 1;
+            calls.refundCounts.push(count);
+            input.afterRefundRead?.(calls.refundRead, ledger);
 
-          return result;
-        });
+            return result;
+          },
+        );
       }
 
       if (fn === "donor_own_avatar_state") {
-        return Promise.resolve({
-          data: [{ state: "none", asset_id: null }],
-          error: null,
-        });
+        return { data: [{ state: "none", asset_id: null }], error: null };
       }
 
-      return new FakeQuery(() => []);
+      return { data: [], error: null };
     },
-    from(table: string) {
-      if (table === "posted_gift_entries") {
-        const query = strictTableClient({
-          posted_gift_entries: entries,
-        }).from(table);
+    tableReads(tables, entries, (count) => {
+      calls.refundRead += 1;
 
-        const originalThen = query.then.bind(query);
-        query.then = <A, B = never>(
-          resolve?: Parameters<typeof originalThen<A, B>>[0],
-          reject?: Parameters<typeof originalThen<A, B>>[1],
-        ) =>
-          Promise.resolve(originalThen())
-            .then((result) => {
-              calls.refundRead += 1;
-
-              if (typeof result.count === "number") {
-                calls.refundCounts.push(result.count);
-              }
-
-              input.afterRefundRead?.(calls.refundRead, ledger);
-
-              return result;
-            })
-            .then(resolve, reject);
-
-        return query;
+      if (count !== undefined) {
+        calls.refundCounts.push(count);
       }
 
-      return new FakeQuery(() => tables[table] ?? []);
-    },
-  };
+      input.afterRefundRead?.(calls.refundRead, ledger);
+    }),
+  );
 
-  return { client: client as never, calls };
+  return { client, calls };
 }
 
-const snapshotOf = (client: never) =>
+const snapshotOf = (client: ReturnType<typeof portalClient>) =>
   getDonorPortalSnapshot({
     sessionClient: client,
     profileId: "prof-1",
@@ -765,10 +707,9 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     expect(ids.has("don-filler-000")).toBe(false);
     expect(ids.has("don-filler-001")).toBe(true);
     expect(ids.has("don-raced")).toBe(false);
-    expect(
-      snapshot.donations.find((row) => row.id === "pg-raced"),
-    ).toMatchObject({
-      date: expect.stringContaining("2026-01-02"),
+    const raced = snapshot.donations.find((row) => row.id === "pg-raced");
+    expect(raced?.date).toContain("2026-01-02");
+    expect(raced).toMatchObject({
       amountCents: 10_000,
       refundedAmountCents: 1000,
     });

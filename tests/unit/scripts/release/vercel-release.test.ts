@@ -25,6 +25,7 @@ import {
   noSleep,
   oneRoute,
   silent,
+  urlOf,
 } from "./support/vercel-release-fixtures";
 
 forbidNetwork();
@@ -51,7 +52,8 @@ describe("release job: Vercel steps", () => {
     });
 
     expect(staged).toMatchObject({ app: "donor", id: "dpl_1" });
-    const create = calls.find((c) => c.method === "POST")!;
+    const create = calls.find((c) => c.method === "POST");
+    assert.isDefined(create);
     expect(create.body).toMatchObject({
       target: "production",
       gitSource: { ref: "production", sha },
@@ -96,33 +98,30 @@ describe("release job: Vercel steps", () => {
       },
     });
 
-    const request = vi.fn(async (input: URL | string) =>
-      new URL(String(input)).pathname === PROBE_FIXTURE_PATH
+    const request = vi.fn(async (input: URL | RequestInfo) =>
+      new URL(urlOf(input)).pathname === PROBE_FIXTURE_PATH
         ? new Response(null, { status: 401 })
         : await health(input),
     );
 
-    const outcome = await deployRelease({
+    const outcome = deployRelease({
       apps: ["admin", "donor", "missionary"],
       sha,
       projectRef: ref,
       env: {},
       call,
-      request: request as unknown as typeof fetch,
+      request,
       routes: oneRoute,
       sleep: noSleep,
       log: silent,
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    });
 
+    await expect(outcome).rejects.toBeInstanceOf(Error);
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(0);
-    expect(request.mock.calls.map(([input]) => String(input))).toContainEqual(
+    expect(request.mock.calls.map(([input]) => urlOf(input))).toContainEqual(
       `https://admin-1.vercel.app${PROBE_FIXTURE_PATH}`,
     );
-    expect(outcome).toBeInstanceOf(Error);
-    expect((outcome as Error).message).toMatch(/behind this build/);
+    await expect(outcome).rejects.toThrow(/behind this build/);
   });
 
   it("promotes every staged deployment only after all pass, then confirms each production domain", async () => {
@@ -154,41 +153,49 @@ describe("release job: Vercel steps", () => {
       log: silent,
     });
 
-    expect(staged.map((s) => s.id)).toEqual(["dpl_1", "dpl_2"]);
+    expect(staged).toMatchObject([{ id: "dpl_1" }, { id: "dpl_2" }]);
 
-    const order = calls.map((c) =>
-      c.path.includes("/promote/")
-        ? "promote"
-        : c.method === "POST"
-          ? "stage"
-          : "read",
-    );
+    const order = calls.map((c) => {
+      if (c.path.includes("/promote/")) {
+        return "promote";
+      }
+
+      return c.method === "POST" ? "stage" : "read";
+    });
 
     expect(order.lastIndexOf("stage")).toBeLessThan(order.indexOf("promote"));
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(2);
 
     const hosts = request.mock.calls.map(
-      ([input]) => new URL(String(input)).host,
+      ([input]) => new URL(urlOf(input)).host,
     );
 
     expect(hosts).toContain(PRODUCTION_HOSTS.admin);
     expect(hosts).toContain(PRODUCTION_HOSTS.missionary);
 
     const adminCheck = request.mock.calls.find(([input]) =>
-      String(input).includes("admin-1.vercel.app"),
-    )!;
+      urlOf(input).includes("admin-1.vercel.app"),
+    );
 
-    expect((adminCheck[1] as RequestInit).headers).toEqual({
+    assert.isDefined(adminCheck);
+    const [, adminInit] = adminCheck;
+    assert.isDefined(adminInit);
+
+    expect(adminInit.headers).toEqual({
       "x-vercel-protection-bypass": "bypass",
     });
 
     // Council round 2, A6f: the route gives its detail only to the bypass
     // header, so the production domain's check sends it too.
     const liveCheck = request.mock.calls.find(([input]) =>
-      String(input).includes(PRODUCTION_HOSTS.admin),
-    )!;
+      urlOf(input).includes(PRODUCTION_HOSTS.admin),
+    );
 
-    expect((liveCheck[1] as RequestInit).headers).toEqual({
+    assert.isDefined(liveCheck);
+    const [, liveInit] = liveCheck;
+    assert.isDefined(liveInit);
+
+    expect(liveInit.headers).toEqual({
       "x-vercel-protection-bypass": "bypass",
     });
   });
@@ -367,10 +374,12 @@ describe("release job: Vercel steps", () => {
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
 
-      const request = vi.fn(async () => ({
-        status: 200,
-        json: async () => ({ observability: { release: { commit: sha } } }),
-      }));
+      const request = vi.fn(async () =>
+        Response.json(
+          { observability: { release: { commit: sha } } },
+          { status: 200 },
+        ),
+      );
 
       await runCli(
         ["plan"],
@@ -383,7 +392,7 @@ describe("release job: Vercel steps", () => {
           logs.push(line);
         },
         {
-          request: request as unknown as typeof fetch,
+          request,
           listChangedFiles: () => [],
         },
       );
@@ -449,27 +458,24 @@ describe("release job: Vercel steps", () => {
         const outputFile = path.join(dir, "github-output");
         const logs: string[] = [];
 
-        const liveByHost: Record<string, string> = {
-          [PRODUCTION_HOSTS.admin]: live,
-          [PRODUCTION_HOSTS.donor]: sha,
-          [PRODUCTION_HOSTS.missionary]: live,
-        };
+        const liveByHost = new Map<string, string>([
+          [PRODUCTION_HOSTS.admin, live],
+          [PRODUCTION_HOSTS.donor, sha],
+          [PRODUCTION_HOSTS.missionary, live],
+        ]);
 
-        const request = vi.fn(async (input: URL | string) => {
-          const host = new URL(String(input)).host;
+        const request = vi.fn(async (input: URL | RequestInfo) => {
+          const host = new URL(urlOf(input)).host;
 
-          return {
-            status: 200,
-            json: async () => ({
-              observability: { release: { commit: liveByHost[host] } },
-            }),
-          } as Response;
+          return Response.json(
+            { observability: { release: { commit: liveByHost.get(host) } } },
+            { status: 200 },
+          );
         });
 
-        const env: Record<string, string> = {
-          RELEASE_SHA: sha,
-          GITHUB_OUTPUT: outputFile,
-        };
+        const env: Record<string, string> = {};
+        env.RELEASE_SHA = sha;
+        env.GITHUB_OUTPUT = outputFile;
 
         if (mode !== undefined) {
           env.RELEASE_APPS_MODE = mode;
@@ -482,7 +488,7 @@ describe("release job: Vercel steps", () => {
             logs.push(line);
           },
           {
-            request: request as unknown as typeof fetch,
+            request,
             listChangedFiles: (commit: string) =>
               commit === sha
                 ? []
@@ -508,7 +514,7 @@ describe("release job: Vercel steps", () => {
 
       try {
         const outputFile = path.join(dir, "github-output");
-        const request = vi.fn();
+        const request = vi.fn<typeof fetch>();
         await expect(
           runCli(
             ["plan"],
@@ -518,7 +524,7 @@ describe("release job: Vercel steps", () => {
               GITHUB_OUTPUT: outputFile,
             },
             silent,
-            { request: request as unknown as typeof fetch },
+            { request },
           ),
         ).rejects.toThrow(/RELEASE_APPS_MODE/);
         expect(request).not.toHaveBeenCalled();
@@ -619,11 +625,10 @@ describe("release job: Vercel steps", () => {
       ).rejects.toThrow(/RELEASE_SUPABASE_PROJECT_REF/);
       expect(call).not.toHaveBeenCalled();
 
-      const env: Record<string, string> = {
-        RELEASE_APPS: "admin",
-        RELEASE_SHA: sha,
-        VERCEL_TOKEN: "token-fixture",
-      };
+      const env: Record<string, string> = {};
+      env.RELEASE_APPS = "admin";
+      env.RELEASE_SHA = sha;
+      env.VERCEL_TOKEN = "token-fixture";
 
       if (badRef !== undefined) {
         env.RELEASE_SUPABASE_PROJECT_REF = badRef;
@@ -671,21 +676,19 @@ describe("release job: Vercel steps", () => {
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
 
-      const liveByHost: Record<string, string> = {
-        [PRODUCTION_HOSTS.admin]: ancestorLive,
-        [PRODUCTION_HOSTS.donor]: divergedLive,
-        [PRODUCTION_HOSTS.missionary]: ancestorLive,
-      };
+      const liveByHost = new Map<string, string>([
+        [PRODUCTION_HOSTS.admin, ancestorLive],
+        [PRODUCTION_HOSTS.donor, divergedLive],
+        [PRODUCTION_HOSTS.missionary, ancestorLive],
+      ]);
 
-      const request = vi.fn(async (input: URL | string) => {
-        const host = new URL(String(input)).host;
+      const request = vi.fn(async (input: URL | RequestInfo) => {
+        const host = new URL(urlOf(input)).host;
 
-        return {
-          status: 200,
-          json: async () => ({
-            observability: { release: { commit: liveByHost[host] } },
-          }),
-        } as Response;
+        return Response.json(
+          { observability: { release: { commit: liveByHost.get(host) } } },
+          { status: 200 },
+        );
       });
 
       await runCli(
@@ -695,7 +698,7 @@ describe("release job: Vercel steps", () => {
           logs.push(line);
         },
         {
-          request: request as unknown as typeof fetch,
+          request,
           isAncestor: (commit: string) => commit === ancestorLive,
           listChangedFiles: () => {
             throw new Error("git diff failed");
@@ -723,27 +726,23 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
   ];
 
   function stagedAnswers(posts: number) {
-    return vi.fn(async (input: URL | string) => {
-      const url = new URL(String(input));
+    return vi.fn(async (input: URL | RequestInfo, _init?: RequestInit) => {
+      const url = new URL(urlOf(input));
 
       if (url.pathname.endsWith("/api/health/migrations")) {
         const deploymentId = url.host.startsWith("admin") ? "dpl_1" : "dpl_2";
 
-        return {
-          status: 200,
-          json: async () =>
-            healthy({ release: { commit: sha, deploymentId } }).body,
-        } as Response;
+        return Response.json(
+          healthy({ release: { commit: sha, deploymentId } }).body,
+          { status: 200 },
+        );
       }
 
       if (url.pathname === "/api/posts" && url.host.endsWith(".vercel.app")) {
         return new Response(null, { status: posts });
       }
 
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { "content-type": "application/json" },
-      });
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
     });
   }
 
@@ -781,7 +780,7 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
       projectRef: ref,
       env: { VERCEL_ADMIN_AUTOMATION_BYPASS_SECRET: "bypass" },
       call,
-      request: request as unknown as typeof fetch,
+      request,
       routes,
       sleep: noSleep,
       log: (line: string) => {
@@ -791,7 +790,7 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
     expect(calls.filter((c) => c.path.includes("/promote/"))).toHaveLength(2);
 
     const asked = request.mock.calls
-      .map(([input]) => new URL(String(input)))
+      .map(([input]) => new URL(urlOf(input)))
       .filter(
         (url) =>
           url.host.endsWith(".vercel.app") &&
@@ -823,7 +822,7 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
           logs.push(line);
         },
         {
-          request: stagedAnswers(500) as unknown as typeof fetch,
+          request: stagedAnswers(500),
           routes,
           checkoutCommit: () => sha,
         },
@@ -838,7 +837,7 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
         logs.push(line);
       },
       {
-        request: stagedAnswers(405) as unknown as typeof fetch,
+        request: stagedAnswers(405),
         routes,
         checkoutCommit: () => sha,
       },
@@ -848,11 +847,11 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
 });
 
 describe("AL-2671 route probe fix round: the release job", () => {
-  const IDS: Record<string, string> = {
-    admin: "dpl_1",
-    donor: "dpl_2",
-    missionary: "dpl_3",
-  };
+  const IDS = new Map<string, string>([
+    ["admin", "dpl_1"],
+    ["donor", "dpl_2"],
+    ["missionary", "dpl_3"],
+  ]);
 
   const routes = (app: string) => [
     { app, path: "/api/health", file: `apps/${app}/app/api/health/route.ts` },
@@ -874,8 +873,8 @@ describe("AL-2671 route probe fix round: the release job", () => {
     reached?: boolean;
     cmsPool?: string | null;
   }) {
-    return vi.fn(async (input: URL | string, _init?: RequestInit) => {
-      const url = new URL(String(input));
+    return vi.fn(async (input: URL | RequestInfo, _init?: RequestInit) => {
+      const url = new URL(urlOf(input));
       const app = url.host.split(/[-.]/)[0]!;
 
       if (url.pathname.endsWith("/api/health/migrations")) {
@@ -883,20 +882,16 @@ describe("AL-2671 route probe fix round: the release job", () => {
           return new Response("<html>401</html>", { status: 401 });
         }
 
-        const body: Record<string, unknown> = healthy({
+        const body = healthy({
           release: {
             commit: sha,
-            deploymentId: IDS[app] ?? "dpl_dev",
+            deploymentId: IDS.get(app) ?? "dpl_dev",
             serveUnderPaths,
           },
-          cmsPool,
+          cmsPool: cmsPool ?? undefined,
         }).body;
 
-        if (cmsPool === null) {
-          delete body.cmsPool;
-        }
-
-        return { status: 200, json: async () => body } as Response;
+        return Response.json(body, { status: 200 });
       }
 
       if (
@@ -923,7 +918,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
       projectRef: ref,
       env,
       call,
-      request: request as unknown as typeof fetch,
+      request,
       routes,
       sleep: noSleep,
       log: (line: string) => {
@@ -994,18 +989,15 @@ describe("AL-2671 route probe fix round: the release job", () => {
       async (_case, cmsPool, reason) => {
         const { call, calls } = fakeVercel();
 
-        const stopped = await deploy(
+        const stopped = deploy(
           answers({ routeStatus, serveUnderPaths, cmsPool }),
           { ...env },
           [],
           call,
-        ).then(
-          () => null,
-          (error: unknown) => error as Error,
         );
 
-        expect(stopped?.message).toMatch(reason);
-        expect(stopped?.message).not.toContain("db.internal.example");
+        await expect(stopped).rejects.toThrow(reason);
+        await expect(stopped).rejects.not.toThrow("db.internal.example");
         expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
       },
     );
@@ -1049,17 +1041,18 @@ describe("AL-2671 route probe fix round: the release job", () => {
         logs.push(line);
       },
       {
-        request: request as unknown as typeof fetch,
+        request,
         routes,
         sleep: noSleep,
         checkoutCommit: () => sha,
       },
     );
 
-    const calls = request.mock.calls.map(([input, init]) => ({
-      url: new URL(String(input)),
-      headers: (init as RequestInit).headers,
-    }));
+    const calls = request.mock.calls.map(([input, init]) => {
+      assert.isDefined(init);
+
+      return { url: new URL(urlOf(input)), headers: init.headers };
+    });
 
     const call1 = calls[0];
     assert.isDefined(call1);
@@ -1084,12 +1077,12 @@ describe("AL-2671 route probe fix round: the release job", () => {
         ["probe", "--app", "donor", "--url", "https://donor-dev.vercel.app"],
         {},
         silent,
-        { request: request as unknown as typeof fetch, routes, sleep: noSleep },
+        { request, routes, sleep: noSleep },
       ),
     ).rejects.toThrow(/donor: the probe could not prove it reached the app/);
     expect(
       request.mock.calls.filter(
-        ([input]) => !String(input).includes("/api/health/migrations"),
+        ([input]) => !urlOf(input).includes("/api/health/migrations"),
       ),
     ).toEqual([]);
   });
@@ -1106,7 +1099,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
         request: answers({
           routeStatus: 404,
           serveUnderPaths: true,
-        }) as unknown as typeof fetch,
+        }),
         routes,
         sleep: noSleep,
         checkoutCommit: () => sha,
@@ -1123,14 +1116,14 @@ describe("AL-2671 route probe fix round: the release job", () => {
         ["probe", "--app", "donor", "--url", "http://donor-dev.vercel.app"],
         { VERCEL_DONOR_AUTOMATION_BYPASS_SECRET: "bypass" },
         silent,
-        { request: request as unknown as typeof fetch, routes, sleep: noSleep },
+        { request, routes, sleep: noSleep },
       ),
     ).rejects.toThrow(/only over https/);
     await expect(
       checkDeploymentHealth({
         url: "http://donor-dev.vercel.app",
         bypassSecret: "bypass",
-        request: request as unknown as typeof fetch,
+        request,
         sleep: noSleep,
         attempts: 1,
       }),
@@ -1151,15 +1144,14 @@ describe("AL-2671 route probe bot fixes: a probe that found no route has not pas
   };
 
   function serving(commit: string) {
-    return vi.fn(async (input: URL | string, _init?: RequestInit) => {
-      const url = new URL(String(input));
+    return vi.fn(async (input: URL | RequestInfo, _init?: RequestInit) => {
+      const url = new URL(urlOf(input));
 
       if (url.pathname.endsWith("/api/health/migrations")) {
-        return {
-          status: 200,
-          json: async () =>
-            healthy({ release: { commit, deploymentId: "dpl_1" } }).body,
-        } as Response;
+        return Response.json(
+          healthy({ release: { commit, deploymentId: "dpl_1" } }).body,
+          { status: 200 },
+        );
       }
 
       return new Response(null, { status: 401 });
@@ -1168,7 +1160,7 @@ describe("AL-2671 route probe bot fixes: a probe that found no route has not pas
 
   const askedRoutes = (request: ReturnType<typeof serving>) =>
     request.mock.calls.filter(
-      ([input]) => !String(input).includes("/api/health/migrations"),
+      ([input]) => !urlOf(input).includes("/api/health/migrations"),
     );
 
   it.each([
@@ -1194,7 +1186,7 @@ describe("AL-2671 route probe bot fixes: a probe that found no route has not pas
           projectRef: ref,
           env: {},
           call,
-          request: request as unknown as typeof fetch,
+          request,
           routes: list,
           sleep: noSleep,
           log: silent,
@@ -1226,7 +1218,7 @@ describe("AL-2671 route probe bot fixes: a probe that found no route has not pas
           {},
           silent,
           {
-            request: request as unknown as typeof fetch,
+            request,
             routes: list,
             sleep: noSleep,
             checkoutCommit: () => sha,
@@ -1245,7 +1237,7 @@ describe("AL-2671 route probe bot fixes: a probe that found no route has not pas
         {},
         silent,
         {
-          request: request as unknown as typeof fetch,
+          request,
           routes,
           sleep: noSleep,
           checkoutCommit: () => sha,

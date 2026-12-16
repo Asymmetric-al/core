@@ -1,9 +1,26 @@
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
+import type { JsonObject } from "../../../../../packages/database/types/json";
+
 export const PORTAL_DONOR = "00000000-0000-4000-8000-000000000001";
 
 export const receiptFixtureId = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-export type Row = Record<string, unknown>;
+export type Row = JsonObject & {
+  id?: string;
+  tenant_id?: string;
+  donor_id?: string | null;
+  donation_id?: string | null;
+  posted_gift_id?: string;
+  p_posted_gift_ids?: string[];
+  p_after?: string;
+  facts_id?: string;
+};
 
 export function fixtureGiftPage(
   donations: Row[],
@@ -40,12 +57,14 @@ export function fixtureGiftPage(
   }
 
   for (const donation of donations.slice(0, 250)) {
-    row(`i:${donation.id}`).donation = donation;
+    row(`i:${String(donation.id)}`).donation = donation;
   }
 
   for (const line of postedLines) {
     row(
-      line.donation_id ? `i:${line.donation_id}` : `p:${line.posted_gift_id}`,
+      line.donation_id
+        ? `i:${line.donation_id}`
+        : `p:${String(line.posted_gift_id)}`,
     ).posted_lines.push(line);
   }
 
@@ -55,6 +74,46 @@ export function fixtureGiftPage(
     .slice(0, Number(args.p_limit));
 }
 
+const portalRpcBody = z.object({
+  p_after: z.string().optional(),
+  p_limit: z.number().optional(),
+  p_posted_gift_ids: z.array(z.string()).optional(),
+});
+
+export function portalClient(
+  rpc: (
+    name: string,
+    args: z.infer<typeof portalRpcBody>,
+    params: URLSearchParams,
+  ) => PromiseLike<{ data: unknown }>,
+  read: (
+    table: string,
+    params: URLSearchParams,
+    headers: Headers,
+    head: boolean,
+  ) => Promise<Response> | Response,
+) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+    const name = defined(url.pathname.split("/").at(-1));
+
+    if (url.pathname.includes("/rpc/")) {
+      const args = portalRpcBody.parse(await new Response(init?.body).json());
+
+      const result = await rpc(name, args, url.searchParams);
+
+      return Response.json(result.data);
+    }
+
+    return await read(
+      name,
+      url.searchParams,
+      new Headers(init?.headers),
+      init?.method === "HEAD",
+    );
+  });
+}
+
 export function fakeAdmin(input: {
   donations: Row[];
   postedLines: Row[];
@@ -62,12 +121,12 @@ export function fakeAdmin(input: {
 }) {
   const reads: {
     table: string;
-    filters: Record<string, unknown>;
-    lists: Record<string, unknown[]>;
+    filters: Record<string, string>;
+    lists: Record<string, string[]>;
   }[] = [];
 
-  const client = {
-    rpc: (fn: string, args: Row = {}) => {
+  const client = portalClient(
+    (fn, args) => {
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         const donations = input.donations.filter(
           (r) =>
@@ -103,7 +162,7 @@ export function fakeAdmin(input: {
       }
 
       if (fn === "donor_own_receipt_file_states") {
-        const ids = (args.p_posted_gift_ids as string[] | undefined) ?? [];
+        const ids = args.p_posted_gift_ids ?? [];
         reads.push({
           table: "donor_own_receipt_file_states",
           filters: { tenant_id: "t-1" },
@@ -164,7 +223,7 @@ export function fakeAdmin(input: {
         const rows: Row[] = [];
 
         for (const [fId, file] of latestFiles) {
-          const f = ownFacts.get(fId)!;
+          const f = defined(ownFacts.get(fId));
           rows.push({
             posted_gift_id: f.posted_gift_id,
             facts_id: f.id,
@@ -189,102 +248,88 @@ export function fakeAdmin(input: {
         error: null,
       });
     },
-    from(table: string) {
-      const filters: Record<string, unknown> = {};
-      const lists: Record<string, unknown[]> = {};
+    (table, params, headers, head) => {
+      const filters: Record<string, string> = {};
+      const lists: Record<string, string[]> = {};
       reads.push({ table, filters, lists });
-      let exactHeadCount = false;
-      let span: [number, number] | null = null;
 
-      const identities: Record<string, Row[]> = {
-        profiles: [
-          { id: "p-1", display_name: "Dana", user_id: "u-1" },
-          { id: "p-2", user_id: "u-2" },
-        ],
-        account_links: [
-          { tenant_id: "t-1", user_id: "u-1", party_id: "party-1" },
-          { tenant_id: "t-2", user_id: "u-1", party_id: "party-2" },
-          { tenant_id: "t-1", user_id: "u-2", party_id: "party-3" },
-        ],
-        donors: [
-          { id: PORTAL_DONOR, tenant_id: "t-1", party_id: "party-1" },
-          { id: receiptFixtureId(2), tenant_id: "t-2", party_id: "party-2" },
-          { id: receiptFixtureId(3), tenant_id: "t-1", party_id: "party-3" },
-        ],
-      };
+      const identities = new Map(
+        Object.entries({
+          profiles: [
+            { id: "p-1", display_name: "Dana", user_id: "u-1" },
+            { id: "p-2", user_id: "u-2" },
+          ],
+          account_links: [
+            { tenant_id: "t-1", user_id: "u-1", party_id: "party-1" },
+            { tenant_id: "t-2", user_id: "u-1", party_id: "party-2" },
+            { tenant_id: "t-1", user_id: "u-2", party_id: "party-3" },
+          ],
+          donors: [
+            { id: PORTAL_DONOR, tenant_id: "t-1", party_id: "party-1" },
+            { id: receiptFixtureId(2), tenant_id: "t-2", party_id: "party-2" },
+            { id: receiptFixtureId(3), tenant_id: "t-1", party_id: "party-3" },
+          ],
+        }),
+      );
 
-      let rows: Row[] | null = input.tables[table]
-        ? [...input.tables[table]]
-        : identities[table]
-          ? [...identities[table]]
-          : null;
+      const source = input.tables[table] ?? identities.get(table);
+      let rows: Row[] | null = source ? [...source] : null;
 
-      const answer = () => {
-        if (exactHeadCount) {
-          return { data: null, count: rows?.length ?? null, error: null };
-        }
+      for (const [column, filter] of params) {
+        if (filter.startsWith("eq.")) {
+          const value = filter.slice(3);
 
-        if (table === "profiles" || table === "account_links") {
-          return { data: rows?.[0] ?? null, error: null };
-        }
-
-        if (table === "donations") {
-          return { data: input.donations, error: null };
-        }
-
-        return {
-          data: span && rows ? rows.slice(span[0], span[1] + 1) : rows,
-          error: null,
-        };
-      };
-
-      const query: Row = {
-        select: (
-          _columns: string,
-          options?: { count?: string; head?: boolean },
-        ) => {
-          exactHeadCount = options?.head === true && options.count === "exact";
-
-          return query;
-        },
-        eq: (column: string, value: unknown) => {
           filters[column] = value;
           rows = rows?.filter((entry) => entry[column] === value) ?? null;
+        } else if (filter.startsWith("in.(")) {
+          const values = filter.slice(4, -1).split(",");
 
-          return query;
-        },
-        in: (column: string, values: unknown[]) => {
           lists[column] = values;
           rows =
-            rows?.filter((entry) => values.includes(entry[column])) ?? null;
+            rows?.filter((entry) =>
+              values.some((value) => entry[column] === value),
+            ) ?? null;
+        }
+      }
 
-          return query;
-        },
-        or: () => query,
-        order: () => query,
-        range: (from: number, to: number) => {
-          span = [from, to];
+      if (head && headers.get("prefer")?.includes("count=exact")) {
+        return new Response(null, {
+          headers: { "Content-Range": `*/${rows?.length ?? "*"}` },
+        });
+      }
 
-          return query;
-        },
-        limit: () => query,
-        single: () => Promise.resolve(answer()),
-        maybeSingle: () => Promise.resolve(answer()),
-        then: (ok: (value: unknown) => unknown) =>
-          Promise.resolve(answer()).then(ok),
-      };
+      if (table === "profiles") {
+        return Response.json(rows?.[0] ?? null);
+      }
 
-      return query;
+      if (table === "account_links") {
+        return Response.json(rows?.slice(0, 1) ?? []);
+      }
+
+      if (table === "donations") {
+        return Response.json(input.donations);
+      }
+
+      const offset = params.get("offset");
+      const limit = params.get("limit");
+
+      if (rows && offset !== null && limit !== null) {
+        return Response.json(
+          rows.slice(Number(offset), Number(offset) + Number(limit)),
+        );
+      }
+
+      return Response.json(rows);
     },
-  };
+  );
 
-  return { client: client as never, reads };
+  return { client, reads };
 }
 
 const minutesAgo = (minutes: number) =>
   new Date(Date.now() - minutes * 60_000).toISOString();
 
-export function fileStateCases(): Record<string, Row | null> {
+export function fileStateCases() {
   return {
     live: {
       status: "rendering",

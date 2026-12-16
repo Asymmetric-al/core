@@ -1,11 +1,19 @@
-import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { resolveAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
 import type { AuthContext } from "@asym/auth/context";
 
 const { getAuthContextMock, getSupabasePublicConfigMock, checkBearer } =
   vi.hoisted(() => ({
     checkBearer: vi.fn(),
-    getAuthContextMock: vi.fn(),
+    getAuthContextMock:
+      vi.fn<
+        (
+          request: Request,
+          options: Parameters<
+            typeof import("@asym/auth/context").getAuthContext
+          >[1],
+        ) => Promise<AuthContext>
+      >(),
     getSupabasePublicConfigMock: vi.fn(),
   }));
 
@@ -107,7 +115,8 @@ describe("Eve admin cookie authentication", () => {
       }),
     });
 
-    const verifiedRequest = getAuthContextMock.mock.calls[0]?.[0] as Request;
+    const verifiedRequest = getAuthContextMock.mock.calls[0]?.[0];
+    assert.instanceOf(verifiedRequest, Request);
     expect(verifiedRequest.headers.get("authorization")).toBe(
       "Bearer cookie-access-token",
     );

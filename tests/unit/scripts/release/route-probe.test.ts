@@ -14,7 +14,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   CATCH_ALL_SEGMENT,
@@ -26,9 +26,53 @@ import {
   routesFromFiles,
 } from "../../../../scripts/release/route-probe.mjs";
 
-const ROOT = path.resolve(__dirname, "../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const FIXTURES = path.join(ROOT, "tests/fixtures/release");
 const APPS = ["admin", "donor", "missionary"] as const;
+
+interface ProbedRoute {
+  app: string;
+  path: string;
+  file: string;
+}
+
+interface ProbeFailure {
+  path: string;
+  status: number | null;
+  reason: string;
+}
+
+function isProbedRoute(value: unknown): value is ProbedRoute {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "app" in value &&
+    typeof value.app === "string" &&
+    "path" in value &&
+    typeof value.path === "string" &&
+    "file" in value &&
+    typeof value.file === "string"
+  );
+}
+
+function isProbeFailure(value: unknown): value is ProbeFailure {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "path" in value &&
+    typeof value.path === "string" &&
+    "status" in value &&
+    (value.status === null || typeof value.status === "number") &&
+    "reason" in value &&
+    typeof value.reason === "string"
+  );
+}
+
+function isAddressInfo(
+  address: AddressInfo | string | null,
+): address is AddressInfo {
+  return typeof address === "object" && address !== null;
+}
 
 function fixtureTree(files: string[]): string {
   const root = mkdtempSync(path.join(os.tmpdir(), "route-probe-tree-"));
@@ -39,6 +83,27 @@ function fixtureTree(files: string[]): string {
   }
 
   return root;
+}
+
+type SweepAnswer = { status: number; app: string; path: string };
+
+function sweepAnswers(): SweepAnswer[] {
+  const text = readFileSync(
+    path.join(FIXTURES, "route-sweep-release9.txt"),
+    "utf-8",
+  );
+
+  return text
+    .slice(text.indexOf("\nall:\n") + 6)
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [status, app, route] = line.split(" | ");
+      assert.isDefined(app, line);
+      assert.isDefined(route, line);
+
+      return { status: Number(status), app, path: route };
+    });
 }
 
 describe("AL-2671 route probe: the route list comes from the commit being released", () => {
@@ -108,13 +173,21 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
       (route: { app: string; path: string }) => `${route.app} ${route.path}`,
     );
 
-    const swept = sweepAnswers().map(({ app, path }) => `${app} ${path}`);
+    const swept = sweepAnswers().map(
+      ({ app, path: route }) => `${app} ${route}`,
+    );
+
     expect(derived).toHaveLength(230);
     expect([...derived].sort()).toEqual([...swept].sort());
   });
 
   it("lists every route file of the three apps in this checkout, and names no route it cannot ask", () => {
-    const listed = APPS.flatMap((app) => releaseRoutes(app));
+    const listed = APPS.flatMap((app) => {
+      const routes = releaseRoutes(app);
+      assert(routes.every(isProbedRoute), app);
+
+      return routes;
+    });
 
     const tracked = spawnSync(
       "git",
@@ -220,26 +293,28 @@ describe("AL-2671 route probe: it only asks", () => {
   ];
 
   it("asks each route once with a bodiless GET on the staged deployment, under its prefix, with the protection header, following no redirect and within a timeout", async () => {
-    const request = vi.fn(async () => new Response(null, { status: 401 }));
+    const request = vi.fn(
+      async (_input: URL | RequestInfo, _init?: RequestInit) =>
+        new Response(null, { status: 401 }),
+    );
 
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes,
       pathPrefix: "/donor-prefix",
       bypassSecret: "bypass",
-      request: request as unknown as typeof fetch,
+      request,
     });
 
     expect(result).toEqual({ asked: 3, failures: [] });
     expect(request).toHaveBeenCalledTimes(3);
 
-    for (const [input, init] of request.mock.calls as unknown as [
-      URL,
-      RequestInit,
-    ][]) {
-      expect(String(input)).toMatch(
+    for (const [input, init] of request.mock.calls) {
+      assert.instanceOf(input, URL);
+      expect(input.href).toMatch(
         /^https:\/\/donor-1\.vercel\.app\/donor-prefix\/api\/[abc]$/,
       );
+      assert.isDefined(init, input.href);
       expect(init.method).toBe("GET");
       expect(init.body).toBeUndefined();
       expect(init.redirect).toBe("manual");
@@ -272,7 +347,7 @@ describe("AL-2671 route probe: it only asks", () => {
     const result = await probeRoutes({
       url: "https://admin-1.vercel.app",
       routes: many,
-      request: request as unknown as typeof fetch,
+      request,
       concurrency: 4,
     });
 
@@ -283,8 +358,9 @@ describe("AL-2671 route probe: it only asks", () => {
   it("asks again once after a network failure, never after an answer, and names each failing route with its status", async () => {
     const seen: Record<string, number> = {};
 
-    const request = vi.fn(async (input: URL) => {
-      const route = new URL(String(input)).pathname;
+    const request = vi.fn(async (input: URL | RequestInfo) => {
+      assert.instanceOf(input, URL);
+      const route = input.pathname;
       seen[route] = (seen[route] ?? 0) + 1;
 
       if (route === "/api/a" && seen[route] === 1) {
@@ -301,7 +377,7 @@ describe("AL-2671 route probe: it only asks", () => {
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes,
-      request: request as unknown as typeof fetch,
+      request,
     });
 
     expect(seen).toEqual({ "/api/a": 2, "/api/b": 2, "/api/c": 1 });
@@ -313,30 +389,25 @@ describe("AL-2671 route probe: it only asks", () => {
   });
 });
 
-type SweepAnswer = { status: number; app: string; path: string };
-
-function sweepAnswers(): SweepAnswer[] {
-  const text = readFileSync(
-    path.join(FIXTURES, "route-sweep-release9.txt"),
-    "utf-8",
-  );
-
-  return text
-    .slice(text.indexOf("\nall:\n") + 6)
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [status, app, route] = line.split(" | ");
-
-      return { status: Number(status), app: app!, path: route! };
-    });
-}
-
 describe("AL-2671 route probe: release 9 is stopped, develop passes (a server answering as production answered)", () => {
   let server: Server;
   let origin = "";
   const answers = new Map<string, number>();
   const posts = new Set<string>();
+
+  const statusFor = (release: string | string[] | undefined, key: string) => {
+    const answer = answers.get(key);
+
+    if (release === "9") {
+      return answer ?? 404;
+    }
+
+    if (posts.has(key) || answer === undefined) {
+      return 401;
+    }
+
+    return answer;
+  };
 
   beforeAll(async () => {
     for (const { status, app, path: route } of sweepAnswers()) {
@@ -351,12 +422,7 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
       const [, app, ...rest] = (incoming.url ?? "/").split("/");
       const key = `${app} /${rest.join("/")}`;
 
-      const status =
-        incoming.headers["x-release"] === "9"
-          ? (answers.get(key) ?? 404)
-          : posts.has(key) || !answers.has(key)
-            ? 401
-            : answers.get(key)!;
+      const status = statusFor(incoming.headers["x-release"], key);
 
       if (status === 500) {
         outgoing.writeHead(500).end();
@@ -377,7 +443,9 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
     await new Promise<void>((resolve) => {
       server.listen(0, "127.0.0.1", resolve);
     });
-    origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const address = server.address();
+    assert(isAddressInfo(address), "the fixture server listens on a port");
+    origin = `http://127.0.0.1:${address.port}`;
   });
 
   afterAll(
@@ -390,20 +458,18 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
   const askAs = (
     release: "9" | "develop",
     app: string,
-    routes: { app: string; path: string; file: string }[],
+    routes: ProbedRoute[],
   ) =>
     probeRoutes({
       url: origin,
       routes,
       pathPrefix: `/${app}`,
-      request: ((input: URL, init: RequestInit) =>
-        fetch(input, {
-          ...init,
-          headers: {
-            ...(init.headers as Record<string, string>),
-            "x-release": release,
-          },
-        })) as typeof fetch,
+      request: (input: URL | RequestInfo, init?: RequestInit) => {
+        const headers = new Headers(init?.headers);
+        headers.set("x-release", release);
+
+        return fetch(input, { ...init, headers });
+      },
     });
 
   it("stops release 9's commit with exactly the thirteen routes that answered an empty 500 on production", async () => {
@@ -417,7 +483,10 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
     const failed: string[] = [];
 
     for (const app of APPS) {
-      const result = await askAs("9", app, routesFromFiles(files, app));
+      const routes = routesFromFiles(files, app);
+      assert(routes.every(isProbedRoute), app);
+      const result = await askAs("9", app, routes);
+      assert(result.failures.every(isProbeFailure), app);
 
       for (const failure of result.failures) {
         expect(failure.reason).toBe("HTTP 500 with an empty body");
@@ -432,6 +501,7 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
   it("passes this checkout's routes once the posts routes answer as the hotfix made them answer on hosting", async () => {
     for (const app of APPS) {
       const routes = releaseRoutes(app);
+      assert(routes.every(isProbedRoute), app);
       const result = await askAs("develop", app, routes);
       expect(routes.length, app).toBeGreaterThan(0);
       expect(result.asked, app).toBe(routes.length);
@@ -455,7 +525,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       routes: [route("/api/health")],
       pathPrefix: "@evil.example",
       bypassSecret: "bypass",
-      request: request as unknown as typeof fetch,
+      request,
     });
 
     expect(request).not.toHaveBeenCalled();
@@ -469,18 +539,22 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
   });
 
   it("keeps every request on the deployment's own origin, a doubled or reversed slash included (R1)", async () => {
-    const request = vi.fn(async () => new Response(null, { status: 401 }));
+    const request = vi.fn(
+      async (_input: URL | RequestInfo) => new Response(null, { status: 401 }),
+    );
+
     await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes: [route("/api/health"), route("/\\evil.example")],
       pathPrefix: "/",
       bypassSecret: "bypass",
-      request: request as unknown as typeof fetch,
+      request,
     });
     expect(request).toHaveBeenCalledTimes(2);
 
-    for (const [input] of request.mock.calls as unknown as [URL][]) {
-      expect(new URL(String(input)).origin).toBe("https://donor-1.vercel.app");
+    for (const [input] of request.mock.calls) {
+      assert.instanceOf(input, URL);
+      expect(input.origin).toBe("https://donor-1.vercel.app");
     }
   });
 
@@ -491,7 +565,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
         url: "http://donor-dev.vercel.app",
         routes: [route("/api/health")],
         bypassSecret: "bypass",
-        request: request as unknown as typeof fetch,
+        request,
       }),
     ).rejects.toThrow(/only over https/);
     expect(request).not.toHaveBeenCalled();
@@ -499,18 +573,18 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       probeRoutes({
         url: "http://127.0.0.1:9",
         routes: [route("/api/health")],
-        request: request as unknown as typeof fetch,
+        request,
       }),
     ).resolves.toEqual({ asked: 1, failures: [] });
   });
 
   it("refuses two route files that would be asked on one path, naming both (R4)", () => {
-    expect(() =>
+    expect(() => {
       routesFromFiles([
         "apps/donor/app/api/x/route.ts",
         "apps/donor/app/api/[...slug]/route.ts",
-      ]),
-    ).toThrow(
+      ]);
+    }).toThrow(
       /apps\/donor\/app\/api\/x\/route\.ts.*apps\/donor\/app\/api\/\[\.\.\.slug\]\/route\.ts|apps\/donor\/app\/api\/\[\.\.\.slug\]\/route\.ts.*apps\/donor\/app\/api\/x\/route\.ts/,
     );
   });
@@ -521,7 +595,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes: [route("/api/a"), route("/api/b")],
-      request: request as unknown as typeof fetch,
+      request,
       deadline: Date.now() - 1,
     });
 
@@ -554,8 +628,9 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
 
     const seen: Record<string, number> = {};
 
-    const request = vi.fn(async (input: URL) => {
-      const name = new URL(String(input)).pathname;
+    const request = vi.fn(async (input: URL | RequestInfo) => {
+      assert.instanceOf(input, URL);
+      const name = input.pathname;
       seen[name] = (seen[name] ?? 0) + 1;
 
       if (name === "/api/long") {
@@ -579,7 +654,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes: [route("/api/long"), route("/api/cold"), route("/api/gateway")],
-      request: request as unknown as typeof fetch,
+      request,
     });
 
     expect(seen).toEqual({ "/api/long": 1, "/api/cold": 2, "/api/gateway": 2 });
@@ -610,18 +685,18 @@ describe("AL-2671 route probe bot fixes: a route tree it cannot read stops the p
   });
 
   it("stops when the app's directory is missing", () => {
-    expect(() => releaseRoutes("admin", { root: fresh() })).toThrow(
-      /could not read apps\/admin\/app \(ENOENT\)/,
-    );
+    expect(() => {
+      releaseRoutes("admin", { root: fresh() });
+    }).toThrow(/could not read apps\/admin\/app \(ENOENT\)/);
   });
 
   it("stops when the app's route tree is a file", () => {
     const root = fresh();
     mkdirSync(path.join(root, "apps/donor"), { recursive: true });
     writeFileSync(path.join(root, "apps/donor/app"), "");
-    expect(() => releaseRoutes("donor", { root })).toThrow(
-      /could not read apps\/donor\/app \(ENOTDIR\)/,
-    );
+    expect(() => {
+      releaseRoutes("donor", { root });
+    }).toThrow(/could not read apps\/donor\/app \(ENOTDIR\)/);
   });
 
   it("answers no route, and no error, for a directory it read that holds no handler", () => {
@@ -642,9 +717,9 @@ describe("AL-2671 route probe bot fixes: a route tree it cannot read stops the p
       chmodSync(locked, 0o000);
 
       try {
-        expect(() => releaseRoutes("admin", { root })).toThrow(
-          /could not read apps\/admin\/app\/api\/locked \(EACCES\)/,
-        );
+        expect(() => {
+          releaseRoutes("admin", { root });
+        }).toThrow(/could not read apps\/admin\/app\/api\/locked \(EACCES\)/);
       } finally {
         chmodSync(locked, 0o755);
       }

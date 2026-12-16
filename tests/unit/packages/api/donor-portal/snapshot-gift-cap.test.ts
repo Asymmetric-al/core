@@ -1,27 +1,29 @@
+import type { Row } from "./portal-admin-fake";
 import { describe, expect, it, test } from "vitest";
 
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 
-import { fixtureGiftPage } from "./portal-admin-fake";
-
-type Row = Record<string, unknown>;
+import { fixtureGiftPage, portalClient } from "./portal-admin-fake";
 
 /** Answers each table's query, honoring `.limit()` like PostgREST. */
 function fakeAdmin(
   donations: Row[],
   pledges: Row[] = [],
   postedLines: Row[] = [],
+  pages?: {
+    gifts: (args: Row) => Row[];
+    lines?: (from: number) => (Row | undefined)[];
+  },
 ) {
   const limits: number[] = [];
-  const rpcs: { fn: string; args: Row }[] = [];
 
-  const client = {
-    rpc: (fn: string, args: Row) => {
-      rpcs.push({ fn, args });
-
+  const client = portalClient(
+    (fn, args, params) => {
       if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         return Promise.resolve({
-          data: fixtureGiftPage(donations, postedLines, args),
+          data: pages
+            ? pages.gifts(args)
+            : fixtureGiftPage(donations, postedLines, args),
           error: null,
         });
       }
@@ -31,7 +33,7 @@ function fakeAdmin(
       }
 
       if (fn === "donor_own_pledges") {
-        const lim = typeof args.p_limit === "number" ? args.p_limit : null;
+        const lim = args.p_limit ?? null;
 
         return Promise.resolve({
           data: lim === null ? pledges : pledges.slice(0, lim),
@@ -50,14 +52,22 @@ function fakeAdmin(
         return Promise.resolve({ data: [], error: null });
       }
 
+      if (fn === "line_based_gift_lines" && pages && !pages.lines) {
+        return Promise.resolve({ data: [], error: null });
+      }
+
       if (fn === "posted_gift_effective_lines_for_tenant") {
-        return {
-          range: (from: number, to: number) =>
-            Promise.resolve({
-              data: postedLines.slice(from, to + 1),
-              error: null,
-            }),
-        };
+        const from = Number(params.get("offset"));
+        const count = params.get("limit");
+
+        const data = pages?.lines
+          ? pages.lines(from)
+          : postedLines.slice(
+              from,
+              count === null ? undefined : from + Number(count),
+            );
+
+        return Promise.resolve({ data, error: null });
       }
 
       return Promise.resolve({
@@ -70,86 +80,60 @@ function fakeAdmin(
         error: null,
       });
     },
-    from(table: string) {
-      let limit: number | null = null;
-      let exactHeadCount = false;
+    (table, params, headers, head) => {
+      const count = params.get("limit");
+      const limit = count === null ? null : Number(count);
 
-      const answer = () => {
-        if (exactHeadCount) {
-          return { data: null, count: 0, error: null };
-        }
+      if (table === "donations" && limit !== null) {
+        limits.push(limit);
+      }
 
-        if (table === "profiles") {
-          return {
-            data: { id: "p-1", display_name: "Dana", user_id: "u-1" },
-            error: null,
-          };
-        }
+      if (head && headers.get("prefer")?.includes("count=exact")) {
+        return new Response(null, { headers: { "Content-Range": "*/0" } });
+      }
 
-        if (table === "account_links") {
-          return { data: { party_id: "party-1" }, error: null };
-        }
+      if (table === "profiles") {
+        return Response.json({
+          id: "p-1",
+          display_name: "Dana",
+          user_id: "u-1",
+        });
+      }
 
-        if (table === "donors") {
-          return { data: [{ id: "d-1", tenant_id: "t-1" }], error: null };
-        }
+      if (table === "account_links") {
+        return Response.json([{ party_id: "party-1" }]);
+      }
 
-        if (table === "gift_receipt_facts" || table === "gift_receipt_files") {
-          return { data: [], error: null };
-        }
+      if (table === "donors") {
+        return Response.json([{ id: "d-1", tenant_id: "t-1" }]);
+      }
 
-        if (table === "donations") {
-          return {
-            data: limit === null ? donations : donations.slice(0, limit),
-            error: null,
-          };
-        }
+      if (table === "gift_receipt_facts" || table === "gift_receipt_files") {
+        return Response.json([]);
+      }
 
-        if (table === "donor_pledges") {
-          return {
-            data: limit === null ? pledges : pledges.slice(0, limit),
-            error: null,
-          };
-        }
+      if (table === "donations" || table === "donor_pledges") {
+        const rows = table === "donations" ? donations : pledges;
 
-        return { data: null, error: null };
-      };
+        return Response.json(limit === null ? rows : rows.slice(0, limit));
+      }
 
-      const query: Row = {
-        select: (
-          _columns?: string,
-          options?: { count?: string; head?: boolean },
-        ) => {
-          exactHeadCount = options?.head === true && options.count === "exact";
-
-          return query;
-        },
-        eq: () => query,
-        in: () => query,
-        is: () => query,
-        or: () => query,
-        order: () => query,
-        range: () => query,
-        limit: (count: number) => {
-          limit = count;
-
-          if (table === "donations") {
-            limits.push(count);
-          }
-
-          return query;
-        },
-        single: () => Promise.resolve(answer()),
-        maybeSingle: () => Promise.resolve(answer()),
-        then: (ok: (value: unknown) => unknown) =>
-          Promise.resolve(answer()).then(ok),
-      };
-
-      return query;
+      return Response.json(null);
     },
+  );
+
+  const rpcs: { fn: string; args: unknown }[] = [];
+  const schema = client.schema("public");
+
+  client.rpc = (...params) => {
+    const [fn, args] = params;
+
+    rpcs.push({ fn, args });
+
+    return schema.rpc(...params);
   };
 
-  return { client: client as never, limits, rpcs };
+  return { client, limits, rpcs };
 }
 
 function gifts(count: number): Row[] {
@@ -276,9 +260,9 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
       userId: string;
       partyId: string;
       donorId: string;
-    }) => {
-      const client = {
-        rpc: (fn: string, args: Row = {}) => {
+    }) =>
+      portalClient(
+        (fn, args) => {
           if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
             const visible =
               caller.donorId === giftDonorId && holdResolvedAt !== null;
@@ -331,56 +315,30 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
             error: null,
           });
         },
-        from(table: string) {
-          const answer = () => {
-            if (table === "profiles") {
-              return {
-                data: {
-                  id: caller.profileId,
-                  display_name: caller.donorId,
-                  user_id: caller.userId,
-                },
-                error: null,
-              };
-            }
+        (table) => {
+          if (table === "profiles") {
+            return Response.json({
+              id: caller.profileId,
+              display_name: caller.donorId,
+              user_id: caller.userId,
+            });
+          }
 
-            if (table === "account_links") {
-              return { data: { party_id: caller.partyId }, error: null };
-            }
+          if (table === "account_links") {
+            return Response.json([{ party_id: caller.partyId }]);
+          }
 
-            if (table === "donors") {
-              return {
-                data: [{ id: caller.donorId, tenant_id: "t-1" }],
-                error: null,
-              };
-            }
+          if (table === "donors") {
+            return Response.json([{ id: caller.donorId, tenant_id: "t-1" }]);
+          }
 
-            if (table === "donor_pledges") {
-              return { data: [], error: null };
-            }
+          if (table === "donor_pledges") {
+            return Response.json([]);
+          }
 
-            return { data: null, error: null };
-          };
-
-          const query: Row = {
-            select: () => query,
-            eq: () => query,
-            in: () => query,
-            or: () => query,
-            order: () => query,
-            limit: () => query,
-            single: () => Promise.resolve(answer()),
-            maybeSingle: () => Promise.resolve(answer()),
-            then: (ok: (value: unknown) => unknown) =>
-              Promise.resolve(answer()).then(ok),
-          };
-
-          return query;
+          return Response.json(null);
         },
-      };
-
-      return client as never;
-    };
+      );
 
     const holder = {
       profileId: "p-holder",
@@ -544,31 +502,14 @@ describe("the donor gift detail snapshot", () => {
       rows,
       [],
       [{ ...posted, effective_amount_cents: 10_000 }],
+      {
+        gifts(args) {
+          expect(args).toMatchObject({ p_after: "", p_limit: 100 });
+
+          return page;
+        },
+      },
     );
-
-    const db = client as { rpc: (name: string, args: Row) => unknown };
-    const original = db.rpc;
-    db.rpc = (name, args) => {
-      if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
-        expect(args).toMatchObject({
-          p_after: "",
-          p_limit: 100,
-        });
-
-        return Promise.resolve({ data: page, error: null });
-      }
-
-      if (name === "line_based_gift_lines") {
-        const chain = {
-          order: () => chain,
-          range: () => Promise.resolve({ data: [], error: null }),
-        };
-
-        return chain;
-      }
-
-      return original(name, args);
-    };
 
     return getDonorPortalSnapshot({ ...caller, sessionClient: client });
   }
@@ -600,10 +541,6 @@ describe("the donor gift detail snapshot", () => {
 });
 
 test("keeps both allocations and the gift-wide reversal together across a page boundary", async () => {
-  const { client } = fakeAdmin([]);
-  const rpcClient = client as { rpc: (name: string, args: Row) => unknown };
-  const original = rpcClient.rpc;
-
   const line = (id: string, cents: number, reversed: number) => ({
     tenant_id: "t-1",
     donor_id: "d-1",
@@ -621,19 +558,11 @@ test("keeps both allocations and the gift-wide reversal together across a page b
   const first = Array.from({ length: 999 }, () => line("first", 1, 0));
   const afterLoss = [line("split", 0, 200), line("split", 0, 200)];
   const pages: string[] = [];
-  rpcClient.rpc = (name, args) => {
-    if (name === "posted_gift_effective_lines_for_tenant") {
-      return {
-        range: (from: number) =>
-          Promise.resolve({
-            data:
-              from === 0 ? [...first, line("split", 100, 0)] : [afterLoss[1]],
-            error: null,
-          }),
-      };
-    }
 
-    if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
+  const { client } = fakeAdmin([], [], [], {
+    lines: (from) =>
+      from === 0 ? [...first, line("split", 100, 0)] : [afterLoss[1]],
+    gifts(args) {
       pages.push(String(args.p_after));
 
       const data =
@@ -653,11 +582,9 @@ test("keeps both allocations and the gift-wide reversal together across a page b
               },
             ];
 
-      return Promise.resolve({ data, error: null });
-    }
-
-    return original(name, args);
-  };
+      return data;
+    },
+  });
 
   const snapshot = await getDonorPortalSnapshot({
     sessionClient: client,

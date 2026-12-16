@@ -2,7 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
 import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 
-const queryRows = vi.hoisted((): Record<string, unknown>[] => []);
+interface AgentRow {
+  tenant_id: string;
+  id: string;
+  user_id: string | null;
+  name: string;
+  email: string;
+  avatar_url: string | null;
+  title: string | null;
+}
+
+const queryRows = vi.hoisted((): AgentRow[] => []);
 
 const { fromMock, eqMock, upsertMock } = vi.hoisted(() => {
   const eq = vi.fn();
@@ -33,7 +43,15 @@ const { fromMock, eqMock, upsertMock } = vi.hoisted(() => {
     });
   });
   selectAfterUpsert.mockReturnValue({ single });
-  const upsert = vi.fn(() => ({ select: selectAfterUpsert }));
+
+  const upsert = vi.fn(
+    (
+      _payload: Pick<
+        import("@asym/database/types").Tables<"support_labels">,
+        "tenant_id" | "name" | "slug"
+      >,
+    ) => ({ select: selectAfterUpsert }),
+  );
 
   const from = vi.fn(() => ({
     select: vi.fn(() => query),

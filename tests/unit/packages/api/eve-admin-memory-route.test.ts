@@ -12,7 +12,14 @@ const createMemoryMock = vi.fn();
 const updateMemoryMock = vi.fn();
 const setAutoSaveMock = vi.fn();
 const deleteMemoryMock = vi.fn();
-const profileSingleMock = vi.fn();
+
+const profileSingleMock =
+  vi.fn<
+    (
+      ...args: unknown[]
+    ) => Promise<{ data: object[] | null; error: { message: string } | null }>
+  >();
+
 const directoryEqMock = vi.fn();
 const directoryLimitMock = vi.fn();
 const operatorSessionMock = vi.fn();
@@ -72,7 +79,7 @@ const superAdminAuth = {
     revision: "1",
   },
   isAuthenticated: true,
-} as unknown as AuthenticatedContext;
+} satisfies AuthenticatedContext;
 
 type RouteModule =
   typeof import("../../../../packages/api/src/eve/admin-memory/route");
@@ -84,13 +91,16 @@ type RouteCase = {
 };
 
 function request(method: string, body?: unknown): NextRequest {
+  const headers = new Headers({ cookie: "__Host-sb-127-auth-token=session" });
+
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest("https://admin.example.test/api/admin/eve/memory", {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
-    headers: {
-      cookie: "__Host-sb-127-auth-token=session",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
+    headers,
   });
 }
 
@@ -169,7 +179,7 @@ function createSupabaseAdmin() {
 
       const resultPromise = Promise.resolve(profileSingleMock(...args));
 
-      const query = {
+      const query = Object.assign(resultPromise, {
         eq: (column: string, value: string) => {
           directoryEqMock(column, value);
 
@@ -180,8 +190,7 @@ function createSupabaseAdmin() {
 
           return query;
         },
-        then: resultPromise.then.bind(resultPromise),
-      };
+      });
 
       return query;
     },

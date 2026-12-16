@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   GET as GET_POLICIES,
@@ -92,7 +93,7 @@ function makeAuth(who: Who): AuthContext {
     assignmentDenial: null,
     profileId: "00000000-0000-4000-8000-000000000001",
     isAuthenticated: true,
-  } as AuthContext;
+  };
 }
 
 type Answer = { data?: unknown; error?: { code: string; message: string } };
@@ -125,9 +126,9 @@ function stubSession(answers: Record<string, Answer>) {
 
         return query;
       },
-      then: (
-        onFulfilled: (value: unknown) => unknown,
-        onRejected?: (reason: unknown) => unknown,
+      then: <T, U = never>(
+        onFulfilled: (value: Awaited<ReturnType<typeof resolveAnswer>>) => T,
+        onRejected?: (reason: unknown) => U,
       ) => resolveAnswer().then(onFulfilled, onRejected),
     };
 
@@ -148,13 +149,15 @@ function stubSession(answers: Record<string, Answer>) {
 
         return query;
       },
-      range: (from: number, to: number) => {
-        reads.push(["range", from, to]);
+      range: (start: number, end: number) => {
+        reads.push(["range", start, end]);
 
         return query;
       },
       order: () => query,
-      then: (resolve: (value: unknown) => unknown) =>
+      then: <T>(
+        resolve: (value: { data: unknown; error: Answer["error"] | null }) => T,
+      ) =>
         resolve({
           data: answers[`from:${table}`]?.data ?? [],
           error: answers[`from:${table}`]?.error ?? null,
@@ -169,24 +172,23 @@ function stubSession(answers: Record<string, Answer>) {
   return Object.assign(rpc, { reads });
 }
 
-function send(path: string, method: string, body?: unknown) {
+function send(path: string, method: string, payload?: unknown) {
   return new NextRequest(`https://core.example.test${path}`, {
     method,
     headers: {
       "content-type": "application/json",
       authorization: "Bearer review-fixture",
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    body: JSON.stringify(payload),
   });
 }
 
 const routeParams = { params: Promise.resolve({ postId: POST_ID }) };
 
 async function body(response: Response) {
-  const { requestId: _requestId, ...rest } = (await response.json()) as Record<
-    string,
-    unknown
-  >;
+  const { requestId: _requestId, ...rest } = z
+    .looseObject({ requestId: z.string().optional() })
+    .parse(await response.json());
 
   return rest;
 }
@@ -254,7 +256,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
           send(`/api/admin/posts/${POST_ID}/review`, "POST", {
             decision,
             version: 2,
-            ...(reason === undefined ? {} : { reason }),
+            reason,
           }),
           routeParams,
         );

@@ -44,7 +44,7 @@ test("maps the atomic shortcode index conflict to a safe typed API error", async
         ownerAgentId: null,
         bodyText: "Thank you",
       }),
-  ).catch((error_) => error_);
+  ).catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(SupportCannedResponseError);
   expect(mocks.upsert).toHaveBeenCalledWith(
@@ -73,7 +73,7 @@ test("does not misclassify unrelated database errors as shortcode collisions", a
         ownerAgentId: null,
         bodyText: "Thanks",
       }),
-  ).catch((error_) => error_);
+  ).catch((error_: unknown) => error_);
 
   const response = toApiErrorResponse(error, "Could not save.");
   expect(response.status).toBe(500);

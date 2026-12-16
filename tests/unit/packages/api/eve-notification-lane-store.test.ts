@@ -45,7 +45,7 @@ function row(id: string, tenant: string) {
       policyVersion: 7,
       redactionVersion: "eve-notification-redaction-v1",
       expiresAt: AT,
-    },
+    } satisfies EveNotificationRecord["envelope"],
     dedupe_key: "a".repeat(64),
     idempotency_key: `eve-notification/${id}`,
     status: "sending",
@@ -60,13 +60,25 @@ function row(id: string, tenant: string) {
 }
 
 class RpcFault {
-  constructor(readonly message: string) {}
+  readonly message: string;
+  constructor(message: string) {
+    this.message = message;
+  }
 }
 
+type NotificationArgs = {
+  p_limit?: number;
+  p_notification_id?: string;
+  p_dedupe_key?: string;
+  p_finding_id?: string;
+};
+
 function client(
-  answers: Record<string, (args: Record<string, unknown>) => unknown>,
+  answers: Partial<
+    Record<string, (args: NotificationArgs) => object | undefined>
+  >,
 ) {
-  const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (name: string, args: NotificationArgs) => {
     const answer = answers[name];
 
     if (!answer) {
@@ -95,7 +107,7 @@ function client(
   };
 }
 
-function sequence(...answers: unknown[]) {
+function sequence(...answers: object[]) {
   return () => answers.shift();
 }
 
@@ -105,8 +117,7 @@ function leased(tenant = T1): EveNotificationRecord {
     tenantId: tenant,
     channel: "discord",
     destinationClass: "discord:ops-primary",
-    envelope: row(R1, tenant)
-      .safe_envelope as EveNotificationRecord["envelope"],
+    envelope: row(R1, tenant).safe_envelope,
     dedupeKey: "a".repeat(64),
     idempotencyKey: `eve-notification/${R1}`,
     status: "sending",
@@ -117,12 +128,10 @@ function leased(tenant = T1): EveNotificationRecord {
   };
 }
 
-const noTenantArgument = (calls: unknown[][]) =>
+const noTenantArgument = (calls: [string, NotificationArgs | undefined][]) =>
   calls.every(
     ([, args]) =>
-      !Object.keys((args ?? {}) as object).some((key) =>
-        key.includes("tenant"),
-      ),
+      !Object.keys(args ?? {}).some((key) => key.includes("tenant")),
   );
 
 describe("the operator-notification lane's store calls (AL-2681)", () => {
@@ -133,17 +142,20 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         { id: R2, tenant_id: T2 },
         { id: R3, tenant_id: T1 },
       ],
-      claim_eve_notification_record: (args) =>
-        args.p_notification_id === R1
-          ? {
-              tenant_id: T1,
-              notification_id: R1,
-              claimed: true,
-              record: row(R1, T1),
-            }
-          : args.p_notification_id === R2
-            ? { tenant_id: T2, notification_id: R2, claimed: false }
-            : { outcome: "unknown_anchor", notification_id: R3 },
+      claim_eve_notification_record: ({ p_notification_id: id }) => {
+        if (id === R1) {
+          return {
+            tenant_id: T1,
+            notification_id: R1,
+            claimed: true,
+            record: row(R1, T1),
+          };
+        }
+
+        return id === R2
+          ? { tenant_id: T2, notification_id: R2, claimed: false }
+          : { outcome: "unknown_anchor", notification_id: R3 };
+      },
     });
 
     const { records } = await claimDueEveNotificationRecords({
@@ -190,24 +202,31 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           notification_id: R3,
         });
 
-        return (args: Record<string, unknown>) =>
-          args.p_notification_id === R1
-            ? {
-                tenant_id: T1,
-                notification_id: R1,
-                claimed: true,
-                record: row(R1, T1),
-              }
-            : args.p_notification_id === R2
-              ? r2()
-              : args.p_notification_id === R3
-                ? r3()
-                : {
-                    tenant_id: T2,
-                    notification_id: R4,
-                    claimed: true,
-                    record: row(R4, T2),
-                  };
+        return ({ p_notification_id: id }: NotificationArgs) => {
+          if (id === R1) {
+            return {
+              tenant_id: T1,
+              notification_id: R1,
+              claimed: true,
+              record: row(R1, T1),
+            };
+          }
+
+          if (id === R2) {
+            return r2();
+          }
+
+          if (id === R3) {
+            return r3();
+          }
+
+          return {
+            tenant_id: T2,
+            notification_id: R4,
+            claimed: true,
+            record: row(R4, T2),
+          };
+        };
       })(),
     });
 
@@ -248,12 +267,15 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           new RpcFault("canceling statement due to lock timeout"),
         );
 
-        return (args: Record<string, unknown>) =>
-          args.p_notification_id === R1
-            ? r1()
-            : args.p_notification_id === R2
-              ? r2()
-              : { tenant_id: T1, notification_id: R3, expired: true };
+        return ({ p_notification_id: id }: NotificationArgs) => {
+          if (id === R1) {
+            return r1();
+          }
+
+          return id === R2
+            ? r2()
+            : { tenant_id: T1, notification_id: R3, expired: true };
+        };
       })(),
     });
 
@@ -317,28 +339,30 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       { code: "42501", message: "permission denied for function claim" },
       { code: "PGRST202", message: "Could not find the function" },
     ]) {
-      const rpc = vi.fn(async (name: string, args: Record<string, unknown>) =>
-        name === "due_eve_notification_records"
+      const rpc = vi.fn(async (name: string, args: NotificationArgs) => {
+        if (name === "due_eve_notification_records") {
+          return {
+            data: [
+              { id: R1, tenant_id: T1 },
+              { id: R2, tenant_id: T1 },
+              { id: R3, tenant_id: T1 },
+            ],
+            error: null,
+          };
+        }
+
+        return args.p_notification_id === R1
           ? {
-              data: [
-                { id: R1, tenant_id: T1 },
-                { id: R2, tenant_id: T1 },
-                { id: R3, tenant_id: T1 },
-              ],
+              data: {
+                tenant_id: T1,
+                notification_id: R1,
+                claimed: true,
+                record: row(R1, T1),
+              },
               error: null,
             }
-          : args.p_notification_id === R1
-            ? {
-                data: {
-                  tenant_id: T1,
-                  notification_id: R1,
-                  claimed: true,
-                  record: row(R1, T1),
-                },
-                error: null,
-              }
-            : { data: null, error: fault },
-      );
+          : { data: null, error: fault };
+      });
 
       const result = await claimDueEveNotificationRecords({
         limit: 50,
@@ -359,7 +383,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
   });
 
   it("AL-2681 late finding 4: an expiry refused for the whole run ends the run with its cause and keeps what it did: the record expired before, the record that failed twice with its cause, and records remain", async () => {
-    const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
+    const rpc = vi.fn(async (name: string, args: NotificationArgs) => {
       if (name === "expired_eve_notification_records") {
         return {
           data: [
@@ -727,12 +751,15 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         { id: R2, tenant_id: T2 },
         { id: R3, tenant_id: T1 },
       ],
-      expire_eve_notification_record: (args) =>
-        args.p_notification_id === R1
-          ? { tenant_id: T1, notification_id: R1, expired: true }
-          : args.p_notification_id === R2
-            ? { tenant_id: T2, notification_id: R2, expired: false }
-            : { outcome: "unknown_anchor", notification_id: R3 },
+      expire_eve_notification_record: ({ p_notification_id: id }) => {
+        if (id === R1) {
+          return { tenant_id: T1, notification_id: R1, expired: true };
+        }
+
+        return id === R2
+          ? { tenant_id: T2, notification_id: R2, expired: false }
+          : { outcome: "unknown_anchor", notification_id: R3 };
+      },
     });
 
     await expect(
@@ -889,7 +916,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       dedupeKey: "a".repeat(64),
       deliverySeconds: 21_600,
       destinationClass: "discord:ops-primary",
-      envelope: envelope as never,
+      envelope,
       findingId: F1,
       idempotencyKey: `eve-notification/${"a".repeat(64)}`,
       supabaseAdmin,
@@ -901,7 +928,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
       dedupeKey: "b".repeat(64),
       deliverySeconds: 21_600,
       destinationClass: `platform-owner:${R2}`,
-      envelope: envelope as never,
+      envelope,
       findingId: F1,
       idempotencyKey: `eve-notification/${"b".repeat(64)}`,
       recipientProfileId: R2,
@@ -945,7 +972,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
         dedupeKey: "c".repeat(64),
         deliverySeconds: 21_600,
         destinationClass: "discord:ops-primary",
-        envelope: envelope as never,
+        envelope,
         findingId: F1,
         idempotencyKey: `eve-notification/${"c".repeat(64)}`,
         supabaseAdmin,
@@ -990,7 +1017,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
   it("late item 6: the expiry starts no call, first or repeat, once its time budget has passed: an item whose first call failed past the budget is not asked again, is counted failed, and records remain", async () => {
     let clock = 0;
 
-    const rpc = vi.fn(async (name: string) => {
+    const rpc = vi.fn(async (name: string, _args: NotificationArgs) => {
       if (name === "expired_eve_notification_records") {
         return {
           data: [

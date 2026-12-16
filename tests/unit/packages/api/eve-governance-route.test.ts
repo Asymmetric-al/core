@@ -1,5 +1,12 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+const auditResponse = z.looseObject({
+  auditHistory: z.array(
+    z.looseObject({ id: z.string(), tenantId: z.string().optional() }),
+  ),
+});
 
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
@@ -26,7 +33,7 @@ const NOT_AN_OPERATOR = {
 };
 
 const AN_OPERATOR = { data: { operator_id: "user_1" }, error: null };
-let operatorSession: { data: unknown; error: unknown } = AN_OPERATOR;
+let operatorSession: typeof AN_OPERATOR | typeof NOT_AN_OPERATOR = AN_OPERATOR;
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ rpc: operatorRpcMock, from: sessionFromMock }),
@@ -89,14 +96,17 @@ vi.mock("../../../../packages/api/src/eve/governance/control", async () => {
 
 /** A signed-in request: it carries the Supabase session cookie (review WC3). */
 function createRequest(method = "GET", body?: unknown): NextRequest {
+  const headers = new Headers({ cookie: "__Host-sb-127-auth-token=session" });
+
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest(
     "https://admin.example.test/api/admin/eve/governance",
     {
       body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {
-        cookie: "__Host-sb-127-auth-token=session",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
+      headers,
       method,
     },
   );
@@ -403,13 +413,12 @@ describe("Eve governance admin route", () => {
 
       expect(response.status).toBe(200);
 
-      const body = (await response.json()) as {
-        auditHistory: { id: string; tenantId?: string }[];
-      };
+      const body: unknown = await response.json();
+      const { auditHistory } = auditResponse.parse(body);
 
-      expect(
-        body.auditHistory.map((event) => [event.id, event.tenantId]),
-      ).toEqual([["00000000-0000-4000-8000-0000000000e1", TENANT_A]]);
+      expect(auditHistory.map((event) => [event.id, event.tenantId])).toEqual([
+        ["00000000-0000-4000-8000-0000000000e1", TENANT_A],
+      ]);
       expect(JSON.stringify(body)).not.toContain(TENANT_B);
       expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
     });
@@ -435,13 +444,12 @@ describe("Eve governance admin route", () => {
       );
       expect(setEveKillSwitchMock).toHaveBeenCalledOnce();
 
-      const body = (await response.json()) as {
-        auditHistory: { id: string; tenantId?: string }[];
-      };
+      const body: unknown = await response.json();
+      const { auditHistory } = auditResponse.parse(body);
 
-      expect(
-        body.auditHistory.map((event) => [event.id, event.tenantId]),
-      ).toEqual([["00000000-0000-4000-8000-0000000000e1", TENANT_A]]);
+      expect(auditHistory.map((event) => [event.id, event.tenantId])).toEqual([
+        ["00000000-0000-4000-8000-0000000000e1", TENANT_A],
+      ]);
       expect(JSON.stringify(body)).not.toContain(TENANT_B);
     });
   });

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
@@ -144,12 +145,12 @@ function built(receiptFiles?: ReadonlyMap<string, DonorPortalReceiptFile>) {
       line("posted-old-path", "old-path", 2500),
       line("posted-imported", null, 4000),
     ],
-    ...(receiptFiles ? { receiptFiles } : {}),
+    ...(receiptFiles && { receiptFiles }),
   });
 }
 
 const byId = (snapshot: ReturnType<typeof built>, id: string) =>
-  snapshot.donations.find((donation) => donation.id === id)!;
+  defined(snapshot.donations.find((donation) => donation.id === id));
 
 describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (rule 3)", () => {
   it("carries each posted gift's file on its history entry, by the posted gift, without legacy receiptUrl", () => {
@@ -316,7 +317,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
   });
 
   it("(item 3) asks for the file states of the gifts the snapshot shows, and of no other", async () => {
-    const line = (
+    const postedLine = (
       postedGiftId: string,
       input: { donationId?: string; date: string; cents?: number },
     ) => ({
@@ -347,10 +348,10 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     const { client, reads } = fakeAdmin({
       donations,
       postedLines: [
-        line("pg-shown", { donationId: "g-1", date: "2026-06-01" }),
-        line("pg-newer", { date: "2026-07-01" }),
-        line("pg-older", { date: "2026-01-01" }),
-        line("pg-nothing", { date: "2026-07-02", cents: 0 }),
+        postedLine("pg-shown", { donationId: "g-1", date: "2026-06-01" }),
+        postedLine("pg-newer", { date: "2026-07-01" }),
+        postedLine("pg-older", { date: "2026-01-01" }),
+        postedLine("pg-nothing", { date: "2026-07-02", cents: 0 }),
       ],
       tables: {
         posted_gift_entries: [],
@@ -374,6 +375,14 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       .filter((entry) => entry.table === "donor_own_receipt_file_states")
       .flatMap((entry) => entry.lists.posted_gift_id ?? []);
 
-    expect([...new Set(asked)].sort()).toEqual(["pg-newer", "pg-shown"]);
+    expect(
+      [...new Set(asked)].sort((left, right) => {
+        if (left === right) {
+          return 0;
+        }
+
+        return left < right ? -1 : 1;
+      }),
+    ).toEqual(["pg-newer", "pg-shown"]);
   });
 });

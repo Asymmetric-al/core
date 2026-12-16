@@ -24,18 +24,25 @@ type Call = [method: string, ...args: unknown[]];
 
 function recordingClient(rows: unknown[] = []) {
   const calls: Call[] = [];
-  const query: Record<string, unknown> = {};
 
-  for (const method of ["select", "order", "range", "eq", "ilike", "is"]) {
-    query[method] = (...args: unknown[]) => {
+  function record(method: string) {
+    return (...args: unknown[]) => {
       calls.push([method, ...args]);
 
       return query;
     };
   }
 
-  query.then = (resolve: (value: unknown) => unknown) =>
-    resolve({ data: rows, error: null });
+  const query = {
+    select: record("select"),
+    order: record("order"),
+    range: record("range"),
+    eq: record("eq"),
+    ilike: record("ilike"),
+    is: record("is"),
+    then: <T>(resolve: (value: { data: unknown[]; error: null }) => T) =>
+      resolve({ data: rows, error: null }),
+  };
 
   return {
     calls,

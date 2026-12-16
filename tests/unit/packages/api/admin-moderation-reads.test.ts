@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { GET as comments } from "../../../../packages/api/src/admin/comments/index";
 import {
@@ -40,9 +41,13 @@ vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   requestCarriesSupabaseSession: () => true,
 }));
 
-function query(result: object) {
+function query(result: {
+  data?: unknown[] | null;
+  error: { message: string } | null;
+  count?: number | null;
+}) {
   const q = {
-    select: vi.fn(),
+    select: vi.fn<(columns: string) => PromiseLike<typeof result>>(),
     eq: vi.fn(),
     in: vi.fn(),
     order: vi.fn(),
@@ -61,7 +66,16 @@ beforeEach(() => {
   mocks.auth.mockResolvedValue({ tenantId: "tenant-a", role: "admin" });
 });
 
-const authorsOf = (...rows: Record<string, unknown>[]) =>
+interface AuthorRow {
+  user_id: string;
+  profile_id: string;
+  first_name: string;
+  last_name: string;
+  full_name: string | null;
+  avatar_url: string | null;
+}
+
+const authorsOf = (...rows: AuthorRow[]) =>
   vi.fn(async () => ({ data: rows, error: null }));
 
 test.each([
@@ -103,7 +117,9 @@ test.each([
 
       expect(response.status).toBe(200);
 
-      return (await response.json()).posts;
+      return z
+        .object({ posts: z.array(z.unknown()) })
+        .parse(await response.json()).posts;
     };
 
     const all = await list("");
@@ -159,10 +175,10 @@ test("looks up comment authors by login within the authenticated tenant (D-18: A
     p_user_ids: ["person"],
   });
   expect(rows.eq).toHaveBeenCalledWith("post.tenant_id", "tenant-a");
-  const select = rows.select.mock.calls[0][0];
+  const select = z.string().parse(rows.select.mock.calls[0]?.[0]);
   expect(select).not.toContain("profiles!user_id");
   expect(select).not.toContain("missionary_id");
-  expect(select.match(/!inner\(([^)]+)\)/)?.[1].split(/,\s*/)).toEqual(
+  expect(/!inner\(([^)]+)\)/.exec(select)?.[1]?.split(/,\s*/)).toEqual(
     expect.arrayContaining([
       "id",
       "content",
@@ -171,24 +187,24 @@ test("looks up comment authors by login within the authenticated tenant (D-18: A
     ]),
   );
 
-  const {
-    comments: [comment],
-    total,
-  } = await response.json();
-
-  expect(total).toBe(1);
-  expect(comment).toMatchObject({
-    id: "comment",
-    content: "Hello",
-    created_at: "2026-01-01",
-    post: { content: "News" },
-  });
-  expect(comment.author).toMatchObject({
-    id: "person-profile",
-    first_name: "Ada",
-    last_name: "Lee",
-    full_name: "Ada Lee",
-    avatar_url: null,
+  const body: unknown = await response.json();
+  expect(body).toMatchObject({
+    total: 1,
+    comments: [
+      {
+        id: "comment",
+        content: "Hello",
+        created_at: "2026-01-01",
+        post: { content: "News" },
+        author: {
+          id: "person-profile",
+          first_name: "Ada",
+          last_name: "Lee",
+          full_name: "Ada Lee",
+          avatar_url: null,
+        },
+      },
+    ],
   });
 });
 
@@ -211,7 +227,10 @@ test("reports author lookup errors with a sanitized message (AL-2671) (D-18: AL-
   );
 
   expect(response.status).toBe(500);
-  expect((await response.json()).error).toBe("Failed to load comment authors.");
+  await expect(response.json()).resolves.toHaveProperty(
+    "error",
+    "Failed to load comment authors.",
+  );
 });
 
 test("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
@@ -226,7 +245,10 @@ test("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: author
     new NextRequest("https://core.test/api/admin/comments"),
   );
 
-  expect((await response.json()).comments[0].author).toBeNull();
+  await expect(response.json()).resolves.toHaveProperty(
+    "comments.0.author",
+    null,
+  );
 });
 
 test("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
@@ -262,12 +284,16 @@ test("supports a multi-status review queue and returns its exact filtered count,
     "pending_review",
   ]);
   expect(q.eq).toHaveBeenCalledWith("tenant_id", "tenant-a");
-  const body = await response.json();
-  expect(body.total).toBe(7);
-  expect(body.posts[0]).toMatchObject({
-    image_url: null,
-    media: [],
-    content: "News",
+  const body: unknown = await response.json();
+  expect(body).toMatchObject({
+    total: 7,
+    posts: [
+      {
+        image_url: null,
+        media: [],
+        content: "News",
+      },
+    ],
   });
 });
 
@@ -288,7 +314,7 @@ test("filters by review state and counts the updates waiting for review (AL-2680
   expect(response.status).toBe(200);
   expect(q.eq).toHaveBeenCalledWith("review_state", "submitted");
   expect(q.eq).toHaveBeenCalledWith("status", "published");
-  expect((await response.json()).stats.waiting).toBe(3);
+  await expect(response.json()).resolves.toHaveProperty("stats.waiting", 3);
 });
 
 test("reads updates and author public names/photos on the reviewer's own token via staff_post_authors without calling getAdminClient, showing restricted aliases", async () => {
@@ -330,14 +356,14 @@ test("reads updates and author public names/photos on the reviewer's own token v
   expect(rpc).toHaveBeenCalledExactlyOnceWith("staff_post_authors", {
     p_post_ids: ["post-1", "post-2"],
   });
-  const json = await response.json();
-  expect(json.posts[0].author).toEqual({
+  const json: unknown = await response.json();
+  expect(json).toHaveProperty("posts.0.author", {
     full_name: "Grace Approved",
     first_name: null,
     last_name: null,
     avatar_url: "/api/media/00000000-0000-4000-8000-000000000010",
   });
-  expect(json.posts[1].author).toEqual({
+  expect(json).toHaveProperty("posts.1.author", {
     full_name: "Alias Cedar",
     first_name: null,
     last_name: null,
@@ -365,7 +391,10 @@ test("fails the read with a sanitized message when a count fails rather than cla
   );
 
   expect(response.status).toBe(500);
-  expect((await response.json()).error).toBe("Post counts unavailable");
+  await expect(response.json()).resolves.toHaveProperty(
+    "error",
+    "Post counts unavailable",
+  );
 });
 
 test("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its POST answers 403 and opens no client", async () => {
@@ -431,15 +460,17 @@ test("T5 races.11 (AL-2680): the single-update read takes the row on the reviewe
   );
 
   expect(response.status).toBe(200);
-  expect((await response.json()).post).toMatchObject({
-    media: [],
-    image_url: null,
-    content: "News",
-    author: {
-      full_name: "Alias Cedar",
-      first_name: null,
-      last_name: null,
-      avatar_url: null,
+  await expect(response.json()).resolves.toMatchObject({
+    post: {
+      media: [],
+      image_url: null,
+      content: "News",
+      author: {
+        full_name: "Alias Cedar",
+        first_name: null,
+        last_name: null,
+        avatar_url: null,
+      },
     },
   });
   expect(order).toEqual([

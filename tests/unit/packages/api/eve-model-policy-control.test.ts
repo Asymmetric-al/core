@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { eveRpcClient } from "./eve-rpc-client";
+
 import { createDefaultEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/schema";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const assertPermissionMock = vi.fn();
 const loadPolicyMock = vi.fn();
@@ -24,7 +25,7 @@ const auth = {
   memberships: [],
   profileId: "00000000-0000-4000-8000-000000000002",
   isAuthenticated: true,
-} as AuthenticatedContext;
+} satisfies AuthenticatedContext;
 
 const operatorIdentity = {
   p_actor_id: auth.userId,
@@ -42,7 +43,11 @@ describe("Eve model-policy control", () => {
 
   it("creates an immutable hashed draft through the atomic RPC", async () => {
     const policyId = "00000000-0000-4000-8000-000000000004";
-    const rpc = vi.fn().mockResolvedValue({ data: policyId, error: null });
+
+    const { client: supabaseAdmin, rpc } = eveRpcClient({
+      data: policyId,
+      error: null,
+    });
 
     const { createEveModelPolicyDraft } =
       await import("../../../../packages/api/src/eve/model-policy/control");
@@ -52,7 +57,7 @@ describe("Eve model-policy control", () => {
         auth,
         platformOperator: true,
         policy: createDefaultEveModelPolicy(),
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       }),
     ).resolves.toBe(policyId);
 
@@ -82,7 +87,11 @@ describe("Eve model-policy control", () => {
       policy,
       policyHash,
     });
-    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+
+    const { client: supabaseAdmin, rpc } = eveRpcClient({
+      data: true,
+      error: null,
+    });
 
     const { evaluateEveModelPolicyDraft } =
       await import("../../../../packages/api/src/eve/model-policy/control");
@@ -92,7 +101,7 @@ describe("Eve model-policy control", () => {
         auth,
         platformOperator: true,
         policyId: "00000000-0000-4000-8000-000000000004",
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       }),
     ).resolves.toBeUndefined();
 
@@ -116,7 +125,7 @@ describe("Eve model-policy control", () => {
     async (action, rpcName) => {
       const policyId = "00000000-0000-4000-8000-000000000004";
 
-      const rpc = vi.fn().mockResolvedValue({
+      const { client: supabaseAdmin, rpc } = eveRpcClient({
         data: action === "override_budget" ? policyId : true,
         error: null,
       });
@@ -126,7 +135,7 @@ describe("Eve model-policy control", () => {
         platformOperator: true,
         policyId,
         expectedActivePolicyId: policyId,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       };
 
       const control =
@@ -179,7 +188,10 @@ describe("Eve model-policy control", () => {
     };
 
     it("sends the press's identity to the function that applies it once, and answers that identity", async () => {
-      const rpc = vi.fn().mockResolvedValue({ data: overrideId, error: null });
+      const { client: supabaseAdmin, rpc } = eveRpcClient({
+        data: overrideId,
+        error: null,
+      });
 
       const { createEveModelBudgetOverride } =
         await import("../../../../packages/api/src/eve/model-policy/control");
@@ -187,7 +199,7 @@ describe("Eve model-policy control", () => {
       await expect(
         createEveModelBudgetOverride({
           ...allowance,
-          supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+          supabaseAdmin,
         }),
       ).resolves.toBe(overrideId);
       expect(rpc).toHaveBeenCalledExactlyOnceWith(
@@ -207,7 +219,7 @@ describe("Eve model-policy control", () => {
     });
 
     it("refuses with a conflict when the identity was already used for other contents, by another person or in another organization", async () => {
-      const rpc = vi.fn().mockResolvedValue({
+      const { client: supabaseAdmin } = eveRpcClient({
         data: null,
         error: { message: "eve_model_budget_override_identity_reused" },
       });
@@ -218,7 +230,7 @@ describe("Eve model-policy control", () => {
       await expect(
         createEveModelBudgetOverride({
           ...allowance,
-          supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+          supabaseAdmin,
         }),
       ).rejects.toMatchObject({
         status: 409,
@@ -229,7 +241,7 @@ describe("Eve model-policy control", () => {
   });
 
   it("fails closed when activation has not passed evaluation", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const { client: supabaseAdmin } = eveRpcClient({
       data: null,
       error: { message: "eve_model_policy_eval_required" },
     });
@@ -242,7 +254,7 @@ describe("Eve model-policy control", () => {
         auth,
         policyId: "00000000-0000-4000-8000-000000000004",
         expectedActivePolicyId: null,
-        supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
+        supabaseAdmin,
       }),
     ).rejects.toMatchObject({
       status: 409,

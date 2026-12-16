@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   FEE_COVER,
@@ -86,7 +87,10 @@ function get(path: string) {
 
 async function fundIds(response: Response): Promise<string[]> {
   expect(response.status).toBe(200);
-  const body = (await response.json()) as { funds: { id: string }[] };
+
+  const body = z
+    .object({ funds: z.array(z.object({ id: z.string() })) })
+    .parse(await response.json());
 
   return body.funds.map((fund) => fund.id);
 }
@@ -101,9 +105,7 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
   });
 
   it("the fixture holds the reserved fund in the caller's organization, shaped as the database requires", () => {
-    const reserved = givingTables().funds!.find(
-      (fund) => fund.id === FEE_COVER,
-    );
+    const reserved = givingTables().funds.find((fund) => fund.id === FEE_COVER);
 
     expect(reserved).toMatchObject({
       tenant_id: TENANT,
@@ -144,9 +146,7 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
     );
 
     expect(reserved.status).toBe(404);
-    expect(
-      ((await reserved.json()) as { donationIds?: unknown }).donationIds,
-    ).toBeUndefined();
+    await expect(reserved.json()).resolves.not.toHaveProperty("donationIds");
 
     const general = await fundGifts(
       get(`/api/admin/organization-funds/gifts?fundId=${ORG_GENERAL}`),

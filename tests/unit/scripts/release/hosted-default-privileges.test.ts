@@ -74,7 +74,7 @@ describe("hosted Supabase default privileges (one source)", () => {
 
   // Review H2: every other statement of default privileges in public, in any
   // wording and across lines, is a named exception that says what it is.
-  const EXCEPTIONS: Record<string, string> = {
+  const EXCEPTIONS = {
     "scripts/sql/supabase-compat-bootstrap.sql":
       "not a statement of hosted Supabase's defaults",
     "scripts/release/release-database.mjs":
@@ -85,7 +85,7 @@ describe("hosted Supabase default privileges (one source)", () => {
       "Review K3: while postgres's defaults in public grant anon or",
     "tests/unit/scripts/release/hosted-default-privileges.test.ts":
       "Review H2: every other statement of default privileges in public",
-  };
+  } satisfies Record<string, string>;
 
   it("names every other statement of default privileges in public, and each says what it is", () => {
     const files = execFileSync(

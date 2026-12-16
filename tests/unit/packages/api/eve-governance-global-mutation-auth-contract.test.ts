@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { NextRequest, NextResponse } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, assert, describe, expect, it, vi } from "vitest";
 
 import { withPlatformOperation } from "../../../../packages/api/src/shared/with-operation";
 import type { OperationOptions } from "../../../../packages/api/src/shared/with-operation";
@@ -68,10 +68,10 @@ function readHandlerSource(
 
 /** The wrapper's gate option, read from the route source. */
 function readGate(handlerSource: string): OperationOptions {
-  const gate = handlerSource.match(/\n {2}(\{[^\n]*\}),\n\);\s*$/)?.[1];
-  expect(gate).toBeDefined();
-  const admin = /\btenantAdministrator:\s*true\b/.test(gate!);
-  const operator = /\bplatformOperator:\s*true\b/.test(gate!);
+  const gate = /\n {2}(\{[^\n]*\}),\n\);\s*$/.exec(handlerSource)?.[1];
+  assert.isDefined(gate);
+  const admin = /\btenantAdministrator:\s*true\b/.test(gate);
+  const operator = /\bplatformOperator:\s*true\b/.test(gate);
   expect(operator).toBe(true);
 
   return admin

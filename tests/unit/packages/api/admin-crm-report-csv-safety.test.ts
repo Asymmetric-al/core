@@ -101,7 +101,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
   const csv = serializeAdminCrmReportCsv(buildReportResponse(params, rows));
 
   it("prepends a UTF-8 BOM so Excel renders non-ASCII names", () => {
-    expect(csv.charCodeAt(0)).toBe(0xfe_ff);
+    expect(csv.codePointAt(0)).toBe(0xfe_ff);
   });
 
   it("emits CRLF record separators (one header + one row per data row)", () => {
@@ -149,7 +149,7 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
 });
 
 describe("serializeAdminCrmReportCsv — coverage", () => {
-  const CRLF = String.fromCharCode(13, 10);
+  const CRLF = String.fromCodePoint(13, 10);
 
   const records = (csv: string) =>
     csv

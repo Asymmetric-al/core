@@ -53,10 +53,10 @@ function matchesTerm(row: Row, term: string): boolean {
   const cell = row[column!];
 
   if (op === "is") {
-    return value === "null" ? cell == null : false;
+    return value === "null" && (cell === null || cell === undefined);
   }
 
-  if (cell == null) {
+  if (cell === null || cell === undefined) {
     return false;
   }
 
@@ -91,7 +91,11 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   private rangeWindow: { from: number; to: number } | null = null;
   private limitCount: number | null = null;
 
-  constructor(private readonly rows: Row[]) {}
+  private readonly rows: Row[];
+
+  constructor(rows: Row[]) {
+    this.rows = rows;
+  }
 
   select() {
     return this;
@@ -183,12 +187,15 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
           const a = left[column];
           const b = right[column];
 
-          if (a == null || b == null) {
-            if (a == null && b == null) {
+          const missingA = a === null || a === undefined;
+          const missingB = b === null || b === undefined;
+
+          if (missingA || missingB) {
+            if (missingA && missingB) {
               continue;
             }
 
-            return (a == null) === nullsFirst ? -1 : 1;
+            return missingA === nullsFirst ? -1 : 1;
           }
 
           const compared =
@@ -209,7 +216,7 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
 
-    if (this.limitCount != null) {
+    if (this.limitCount !== null) {
       rows = rows.slice(0, this.limitCount);
     }
 
@@ -249,7 +256,7 @@ export function createCallerClient(
   };
 }
 
-function fund(row: Row): Row {
+function fund(row: Row) {
   return {
     tenant_id: TENANT,
     currency: "usd",
@@ -312,7 +319,12 @@ export const FUNDS: Row[] = [
 
 let donationSeq = 0;
 
-function donation(row: Row): Row {
+function donation(row: {
+  fund_id: string;
+  tenant_id?: string;
+  donor_id?: string;
+  amount?: number;
+}) {
   donationSeq += 1;
 
   return {
@@ -394,7 +406,7 @@ export const ADJUSTMENTS: Row[] = [
   },
 ];
 
-function line(row: Row): Row {
+function line(row: Row) {
   return {
     tenant_id: TENANT,
     missionary_id: null,
@@ -488,7 +500,7 @@ export const STAGED_ALLOCATIONS: Row[] = [
   },
 ];
 
-export const POSTED_DONATION_IDS: Record<string, string> = {
+export const POSTED_DONATION_IDS = {
   [POSTED_ORG_GIFT]: "dddddddd-0000-4000-8000-0000000000a1",
   [POSTED_ZEROED]: "dddddddd-0000-4000-8000-0000000000a2",
   [POSTED_USD_MERCY]: "dddddddd-0000-4000-8000-0000000000a3",
@@ -507,7 +519,7 @@ export const POSTED_GIFTS: Row[] = [
   },
 ];
 
-export function givingTables(): Record<string, Row[]> {
+export function givingTables() {
   return {
     funds: FUNDS,
     donations: [

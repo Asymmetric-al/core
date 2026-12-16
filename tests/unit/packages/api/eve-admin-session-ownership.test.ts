@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   createServiceEveSessionIdentity,
@@ -50,7 +50,12 @@ function adminIdentity() {
   return result.identity;
 }
 
-function ownershipRow(overrides: Record<string, unknown> = {}) {
+function ownershipRow(overrides?: {
+  tenant_id?: string;
+  owner_actor_id?: string;
+  owner_profile_id?: string;
+  identity_mode?: string;
+}) {
   return {
     session_id: "session-owned",
     tenant_id: TENANT_ID,
@@ -102,12 +107,12 @@ describe("Eve admin auth and session ownership", () => {
       }),
     });
 
-    if (result.ok) {
-      expect(JSON.stringify(result.identity)).not.toContain("prompt-tenant");
-      expect(JSON.stringify(result.identity)).not.toContain(
-        "model-selected-user",
-      );
-    }
+    assert(result.ok);
+
+    expect(JSON.stringify(result.identity)).not.toContain("prompt-tenant");
+    expect(JSON.stringify(result.identity)).not.toContain(
+      "model-selected-user",
+    );
   });
 
   it("fails closed for incomplete or non-admin verified contexts", () => {
@@ -156,7 +161,7 @@ describe("Eve admin auth and session ownership", () => {
         serviceId: "eve-system",
         tenantId: TENANT_ID,
       }),
-    ).toThrow();
+    ).toThrow("initiatorId");
   });
 
   it("binds background sessions to both service and explicit initiator", async () => {
@@ -311,6 +316,7 @@ describe("Eve admin auth and session ownership", () => {
   it("refuses the next request once the flag or the membership is revoked; the running turn keeps its snapshot", async () => {
     const turnSnapshot = toEveSessionAuthSnapshot(adminIdentity());
     const row = verifiedAdmin.memberships[0];
+    assert.isDefined(row);
 
     const afterRevocation: AuthContext[] = [
       // The flag is cleared: the person stays staff.

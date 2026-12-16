@@ -179,7 +179,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     answer(NOT_OPERATOR, { data: [], error: null });
     const res = await GET(request());
     expect(res.status).toBe(403);
-    const body = await res.json();
+    const body: unknown = await res.json();
     expect(body).not.toHaveProperty("operators");
     expect(h.rpc).not.toHaveBeenCalledWith(
       "tenant_operators",

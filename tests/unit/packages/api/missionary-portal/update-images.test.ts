@@ -8,7 +8,7 @@ type Input = Parameters<typeof buildMissionaryPortalSnapshot>[0];
 
 type PostRow = Input["posts"][number];
 
-const base: Omit<Input, "posts"> = {
+const base = {
   profile: {
     id: "profile-1",
     email: "missionary@example.com",
@@ -34,7 +34,7 @@ const base: Omit<Input, "posts"> = {
     region: null,
     cover_url: null,
     social_links: null,
-  } as unknown as Input["missionary"],
+  } satisfies Input["missionary"] & { profile_id: string },
   donations: [],
   donors: [],
   tasks: [],

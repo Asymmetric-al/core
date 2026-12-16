@@ -62,17 +62,37 @@ function sessionClient(result: { data: unknown; error: unknown }) {
   const calls: Call[] = [];
 
   const query = {
-    eq: (...a: unknown[]) => (calls.push(["eq", ...a]), query),
-    order: (...a: unknown[]) => (calls.push(["order", ...a]), query),
-    range: (...a: unknown[]) => (calls.push(["range", ...a]), query),
-    setHeader: (...a: unknown[]) => (calls.push(["setHeader", ...a]), query),
-    then: (resolve: (value: unknown) => unknown) => resolve(result),
+    eq: (...args: unknown[]) => {
+      calls.push(["eq", ...args]);
+
+      return query;
+    },
+    order: (...args: unknown[]) => {
+      calls.push(["order", ...args]);
+
+      return query;
+    },
+    range: (...args: unknown[]) => {
+      calls.push(["range", ...args]);
+
+      return query;
+    },
+    setHeader: (...args: unknown[]) => {
+      calls.push(["setHeader", ...args]);
+
+      return query;
+    },
+    then: <T>(resolve: (value: typeof result) => T) => resolve(result),
   };
 
   return {
     calls,
     client: {
-      rpc: (...a: unknown[]) => (calls.push(["rpc", ...a]), query),
+      rpc: (...args: unknown[]) => {
+        calls.push(["rpc", ...args]);
+
+        return query;
+      },
     },
   };
 }
@@ -123,7 +143,7 @@ beforeEach(() => {
     assignmentDenial: null,
     profileId: "00000000-0000-4000-8000-000000000001",
     isAuthenticated: true,
-  } as AuthContext);
+  } satisfies AuthContext);
   h.session.mockReset();
   h.serviceKeyUsed.mockReset();
 });
@@ -156,8 +176,7 @@ describe("the Mission Control users list (council round 1 on WP2a, F8)", () => {
       tenantId: TENANT,
       assignmentId: ROW,
     });
-    const body = (await response.json()) as { users: unknown[] };
-    expect(body.users).toEqual([
+    await expect(response.json()).resolves.toHaveProperty("users", [
       {
         id: directoryRow.profile_id,
         user_id: directoryRow.user_id,

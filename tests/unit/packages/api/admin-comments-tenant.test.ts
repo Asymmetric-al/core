@@ -3,10 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH } from "../../../../packages/api/src/admin/comments/comment";
 import { GET } from "../../../../packages/api/src/admin/comments/index";
 
-const { getAuthContextMock, session } = vi.hoisted(() => ({
-  getAuthContextMock: vi.fn(),
-  session: { client: null as unknown },
-}));
+const { getAuthContextMock, session } = vi.hoisted(() => {
+  const requestSession: {
+    client: {
+      from?: () => ReturnType<typeof commentsQuery>;
+      rpc: (
+        name: string,
+      ) => Promise<{ data: unknown; error: unknown }> | undefined;
+    } | null;
+  } = { client: null };
+
+  return { getAuthContextMock: vi.fn(), session: requestSession };
+});
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: getAuthContextMock,
@@ -45,7 +53,9 @@ function authContext(tenantId: string) {
   };
 }
 
-function authorRow(overrides: Record<string, unknown> = {}) {
+function authorRow(
+  overrides: { full_name?: string | null; avatar_url?: string | null } = {},
+) {
   return {
     user_id: "author",
     profile_id: "author-profile",
@@ -58,16 +68,6 @@ function authorRow(overrides: Record<string, unknown> = {}) {
 }
 
 function commentsQuery(rows: unknown[]) {
-  const query: Record<string, ReturnType<typeof vi.fn>> & {
-    then?: PromiseLike<{
-      data: unknown[];
-      error: null;
-      count: number;
-    }>["then"];
-  } = {};
-
-  const returnQuery = () => query;
-
   const then: PromiseLike<{
     data: unknown[];
     error: null;
@@ -78,13 +78,13 @@ function commentsQuery(rows: unknown[]) {
       onRejected,
     );
 
-  Object.assign(query, {
-    select: vi.fn(returnQuery),
-    eq: vi.fn(returnQuery),
-    order: vi.fn(returnQuery),
-    range: vi.fn(returnQuery),
+  const query = {
+    select: vi.fn((_columns: string) => query),
+    eq: vi.fn(() => query),
+    order: vi.fn(() => query),
+    range: vi.fn(() => query),
     then,
-  });
+  };
 
   return query;
 }
@@ -93,9 +93,12 @@ function sessionRequest(
   url: string,
   init: ConstructorParameters<typeof NextRequest>[1] = {},
 ): NextRequest {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", "Bearer fixture");
+
   return new NextRequest(url, {
     ...init,
-    headers: { ...init.headers, authorization: "Bearer fixture" },
+    headers,
   });
 }
 
@@ -137,10 +140,15 @@ describe("admin comments tenant isolation", () => {
       expect(rpc).toHaveBeenCalledWith("admin_comment_authors", {
         p_user_ids: ["author"],
       });
-      const body = await response.json();
-      expect(body.comments[0].author).toMatchObject({
-        id: "author-profile",
-        full_name: expected,
+      await expect(response.json()).resolves.toMatchObject({
+        comments: [
+          {
+            author: {
+              id: "author-profile",
+              full_name: expected,
+            },
+          },
+        ],
       });
     },
   );
@@ -160,7 +168,7 @@ describe("admin comments tenant isolation", () => {
     );
 
     expect(response.status).toBe(500);
-    const body = await response.json();
+    const body: unknown = await response.json();
     expect(body).toMatchObject({
       error: "Failed to load comment authors.",
     });
@@ -210,10 +218,12 @@ describe("admin comments tenant isolation", () => {
       p_comment_id: "comment-1",
       p_content: "  Edited comment  ",
     });
-    expect((await response.json()).comment).toMatchObject({
-      id: "comment-1",
-      content: "Edited comment",
-      author: { id: "author-profile", full_name: "Ada Lovelace" },
+    await expect(response.json()).resolves.toMatchObject({
+      comment: {
+        id: "comment-1",
+        content: "Edited comment",
+        author: { id: "author-profile", full_name: "Ada Lovelace" },
+      },
     });
   });
 
@@ -232,8 +242,9 @@ describe("admin comments tenant isolation", () => {
     expect(response.status).toBe(200);
     expect(query.eq).toHaveBeenCalledWith("post.tenant_id", TENANT_A);
     expect(String(query.select.mock.calls[0]?.[0])).toContain("!inner");
-    const body = (await response.json()) as { comments: { id: string }[] };
-    expect(body.comments.map((c) => c.id)).toEqual(["c-a1", "c-a2"]);
+    await expect(response.json()).resolves.toMatchObject({
+      comments: [{ id: "c-a1" }, { id: "c-a2" }],
+    });
   });
 
   it(`names the composite key in the reader's post embed, never the single-column key, so that key can be dropped later (WP7 1d, item 7a; red: posts!post_id) ${D18}`, async () => {
@@ -243,7 +254,7 @@ describe("admin comments tenant isolation", () => {
     await GET(sessionRequest("http://localhost/api/admin/comments?limit=5"));
 
     const embeds = query.select.mock.calls
-      .map(([select]) => String(select))
+      .map(([select]) => select)
       .filter((select) => select.includes("post:"));
 
     expect(embeds).toHaveLength(1);
@@ -270,11 +281,10 @@ describe("admin comments tenant isolation", () => {
 
     expect(getRes.status).toBe(200);
 
-    const getBody = (await getRes.json()) as {
-      comments: { author: { avatar_url: string | null } | null }[];
-    };
-
-    expect(getBody.comments[0]?.author?.avatar_url).toBeNull();
+    await expect(getRes.json()).resolves.toHaveProperty(
+      "comments.0.author.avatar_url",
+      null,
+    );
 
     session.client = {
       rpc: vi.fn(async (name: string) =>
@@ -293,10 +303,9 @@ describe("admin comments tenant isolation", () => {
 
     expect(patchRes.status).toBe(200);
 
-    const patchBody = (await patchRes.json()) as {
-      comment: { author: { avatar_url: string | null } | null };
-    };
-
-    expect(patchBody.comment.author?.avatar_url).toBeNull();
+    await expect(patchRes.json()).resolves.toHaveProperty(
+      "comment.author.avatar_url",
+      null,
+    );
   });
 });

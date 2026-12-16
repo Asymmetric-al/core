@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
 import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import {
@@ -132,13 +133,12 @@ describe("notification preferences routes", () => {
       }),
     );
 
-    const body = (await response.json()) as {
-      preferences: { agentId: string }[];
-      access: unknown;
-    };
-
-    expect(body.preferences.map((row) => row.agentId)).toEqual([DAVID]);
-    expect(body.access).toEqual({ agentId: DAVID, canManageAll: false });
+    const body: unknown = await response.json();
+    expect(body).toMatchObject({ preferences: [{ agentId: DAVID }] });
+    expect(body).toHaveProperty("access", {
+      agentId: DAVID,
+      canManageAll: false,
+    });
   });
 
   it("answers 403 with a plain reason when staff change someone else's preferences", async () => {
@@ -167,7 +167,8 @@ describe("saved view routes", () => {
     signIn("care@givehope.org", "staff");
     const response = await postView(json("POST", view("Team", "workspace")));
     expect(response.status).toBe(403);
-    expect(((await response.json()) as { error: string }).error).toBe(
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
       "Only support admins can share a view with the whole workspace.",
     );
   });
@@ -177,32 +178,44 @@ describe("saved view routes", () => {
     const response = await postView(json("POST", view("Mine", "personal")));
     expect(response.status).toBe(201);
 
-    const body = (await response.json()) as {
-      savedView: { ownerAgentId: string | null };
-    };
-
-    expect(body.savedView.ownerAgentId).toBe(DAVID);
+    await expect(response.json()).resolves.toHaveProperty(
+      "savedView.ownerAgentId",
+      DAVID,
+    );
   });
 
   it("refuses staff renaming or deleting another agent's view", async () => {
     signIn("admin@givehope.org", "admin");
 
-    const created = (await (
-      await postView(json("POST", view("Emily only", "personal")))
-    ).json()) as { savedView: { id: string; ownerAgentId: string | null } };
+    const created = z
+      .object({
+        savedView: z.object({
+          id: z.string(),
+          ownerAgentId: z.string().nullable(),
+        }),
+      })
+      .parse(
+        await (
+          await postView(json("POST", view("Emily only", "personal")))
+        ).json(),
+      );
 
     expect(created.savedView.ownerAgentId).toBe(EMILY);
     const id = created.savedView.id;
 
     signIn("care@givehope.org", "staff");
 
-    const listed = (await (
-      await getViews(
-        new Request("https://example.org/api/admin/support", {
-          headers: { cookie: SESSION_COOKIE },
-        }),
-      )
-    ).json()) as { savedViews: { id: string }[] };
+    const listed = z
+      .object({ savedViews: z.array(z.object({ id: z.string() })) })
+      .parse(
+        await (
+          await getViews(
+            new Request("https://example.org/api/admin/support", {
+              headers: { cookie: SESSION_COOKIE },
+            }),
+          )
+        ).json(),
+      );
 
     expect(listed.savedViews.map((row) => row.id)).not.toContain(id);
 

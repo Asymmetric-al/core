@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSupportTicket,
@@ -25,24 +26,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function createQuery(result: unknown) {
-  const query: Record<string, ReturnType<typeof vi.fn>> & {
-    then?: PromiseLike<unknown>["then"];
-  } = {
-    eq: vi.fn(() => query),
-    ilike: vi.fn(() => query),
-    in: vi.fn(() => query),
-    insert: vi.fn(() => query),
-    limit: vi.fn(() => query),
+function createQuery<T>(result: T) {
+  const then: PromiseLike<T>["then"] = (onFulfilled, onRejected) =>
+    Promise.resolve(result).then(onFulfilled, onRejected);
+
+  const query = {
+    eq: vi.fn(),
+    ilike: vi.fn(),
+    in: vi.fn(),
+    insert: vi.fn(),
+    limit: vi.fn(),
     maybeSingle: vi.fn(() => Promise.resolve(result)),
-    order: vi.fn(() => query),
-    or: vi.fn(() => query),
-    select: vi.fn(() => query),
+    order: vi.fn(),
+    or: vi.fn<(expression: string) => PromiseLike<T>>(),
+    select: vi.fn(),
     single: vi.fn(() => Promise.resolve(result)),
+    then,
   };
 
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
+  for (const method of [
+    query.eq,
+    query.ilike,
+    query.in,
+    query.insert,
+    query.limit,
+    query.order,
+    query.or,
+    query.select,
+  ]) {
+    method.mockReturnValue(query);
+  }
 
   return query;
 }
@@ -227,7 +240,8 @@ describe("admin support service tenant isolation", () => {
     expect(query.eq).toHaveBeenNthCalledWith(1, "tenant_id", TENANT_A);
     expect(query.eq).toHaveBeenCalledWith("queue_id", "donor_care");
     expect(query.eq).toHaveBeenCalledWith("status", "open");
-    const orExpr = query.or.mock.calls[0]?.[0] as string;
+    const orExpr = query.or.mock.calls[0]?.[0];
+    expect(orExpr).toBeTypeOf("string");
     expect(orExpr).toContain("subject.ilike.%receipt%");
     expect(orExpr).toContain("tags.cs.{receipt}");
   });
@@ -280,10 +294,8 @@ describe("admin support service tenant isolation", () => {
 
     const builder = {
       select: () => builder,
-      eq: (column: string, value: unknown) => {
-        filters.push(
-          (row) => (row as Record<string, unknown>)[column] === value,
-        );
+      eq: (column: keyof (typeof rows)[number], value: unknown) => {
+        filters.push((row) => row[column] === value);
 
         return builder;
       },
@@ -293,18 +305,23 @@ describe("admin support service tenant isolation", () => {
           terms.some((term) => {
             const ilikeMatch = /^([a-z_]+)\.ilike\.%(.*)%$/.exec(term);
 
-            if (ilikeMatch) {
-              const value = String(
-                (row as Record<string, unknown>)[ilikeMatch[1]!] ?? "",
+            const column = ilikeMatch?.[1];
+            const pattern = ilikeMatch?.[2];
+
+            if (column !== undefined && pattern !== undefined) {
+              const entry = Object.entries(row).find(
+                ([name]) => name === column,
               );
 
-              return value.toLowerCase().includes(ilikeMatch[2]!.toLowerCase());
+              const value = String(entry?.[1] ?? "");
+
+              return value.toLowerCase().includes(pattern.toLowerCase());
             }
 
-            const csMatch = /^tags\.cs\.\{([^}]+)\}$/.exec(term);
+            const tag = /^tags\.cs\.\{([^}]+)\}$/.exec(term)?.[1];
 
-            if (csMatch) {
-              return row.tags.includes(csMatch[1]!);
+            if (tag !== undefined) {
+              return row.tags.includes(tag);
             }
 
             return false;
@@ -338,7 +355,8 @@ describe("admin support service tenant isolation", () => {
       search: 'vip},subject.eq."pwn',
     });
 
-    const orExpr = query.or.mock.calls[0]?.[0] as string;
+    const orExpr = query.or.mock.calls[0]?.[0];
+    expect(orExpr).toBeTypeOf("string");
     expect(orExpr).not.toContain('subject.eq."pwn');
     expect(orExpr).not.toContain("tags.cs.{vip}");
   });
@@ -464,7 +482,7 @@ describe("admin support service tenant isolation", () => {
       .mockReturnValueOnce("11111111-aaaa-4aaa-8aaa-111111111111")
       .mockReturnValueOnce("22222222-bbbb-4bbb-8bbb-222222222222");
 
-    const rpc = vi.fn().mockResolvedValue({
+    const result = {
       data: {
         id: "ticket-db-id",
         public_id: "SUP-2000",
@@ -486,7 +504,16 @@ describe("admin support service tenant isolation", () => {
         updated_at: "2026-05-01T00:00:00.000Z",
       },
       error: null,
-    });
+    };
+
+    const rpc = vi
+      .fn<
+        (
+          name: "support_create_ticket",
+          args: Database["public"]["Functions"]["support_create_ticket"]["Args"],
+        ) => Promise<typeof result>
+      >()
+      .mockResolvedValue(result);
 
     const input = {
       contactEmail: "maria@example.org",
@@ -500,9 +527,7 @@ describe("admin support service tenant isolation", () => {
     await createSupportTicket({ rpc } as never, TENANT_A, "user-1", input);
     await createSupportTicket({ rpc } as never, TENANT_A, "user-1", input);
 
-    const publicIds = rpc.mock.calls.map(
-      ([, args]) => (args as { p_public_id: string }).p_public_id,
-    );
+    const publicIds = rpc.mock.calls.map(([, args]) => args.p_public_id);
 
     expect(publicIds).toEqual([
       "SUP-1777629895863-11111111AAAA",

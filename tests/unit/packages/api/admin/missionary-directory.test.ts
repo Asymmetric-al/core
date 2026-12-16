@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { GET } from "../../../../../packages/api/src/admin/missionary-directory";
 
 const { getAdminClientMock } = vi.hoisted(() => ({
@@ -85,9 +86,9 @@ describe("admin missionary directory", () => {
       { p_limit: 25, p_offset: 10 },
     );
 
-    const body = (await response.json()) as {
-      missionaries: Record<string, unknown>[];
-    };
+    const body = z
+      .object({ missionaries: z.array(z.unknown()) })
+      .parse(await response.json());
 
     expect(body.missionaries).toEqual([
       {

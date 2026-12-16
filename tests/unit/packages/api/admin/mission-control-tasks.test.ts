@@ -14,40 +14,66 @@ import {
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
+import type { Tables, TablesInsert } from "@asym/database/types";
+
+type TaskWrite =
+  | TablesInsert<"mission_control_tasks">
+  | TablesInsert<"mission_control_task_events">
+  | TablesInsert<"mission_control_task_links">;
+
+type AttentionRow = Pick<
+  Tables<"mission_control_attention_items">,
+  | "id"
+  | "task_id"
+  | "issue_type"
+  | "urgency"
+  | "status"
+  | "summary"
+  | "dedupe_key"
+  | "first_seen_at"
+  | "last_seen_at"
+  | "details"
+>;
+
 interface StubState {
-  queues: Record<string, unknown>[];
-  tasks: Record<string, unknown>[];
-  links: Record<string, unknown>[];
-  events: Record<string, unknown>[];
-  attentionRows: Record<string, unknown>[];
+  queues: TablesInsert<"mission_control_queues">[];
+  tasks: (TaskWrite | TaskWrite[])[];
+  links: TaskWrite[];
+  events: (TaskWrite | TaskWrite[])[];
+  attentionRows: AttentionRow[];
   excludedIssueTypes?: string[];
 }
 
 class QueryBuilder {
-  private operation: "select" | "insert" | "upsert" = "select";
-  private payload: unknown = null;
+  private operation:
+    | { kind: "select" }
+    | { kind: "insert"; payload: TaskWrite | TaskWrite[] }
+    | { kind: "upsert"; payload: TablesInsert<"mission_control_queues"> } = {
+    kind: "select",
+  };
   private statusFilter: string | null = null;
   private excludedIssueTypes: string[] = [];
 
-  constructor(
-    private readonly table: string,
-    private readonly state: StubState,
-  ) {}
+  private readonly table: string;
+  private readonly state: StubState;
+
+  constructor(table: string, state: StubState) {
+    this.table = table;
+    this.state = state;
+  }
 
   select() {
     return this;
   }
 
-  insert(payload: unknown) {
-    this.operation = "insert";
-    this.payload = payload;
+  insert(payload: TaskWrite | TaskWrite[]) {
+    this.operation = { kind: "insert", payload };
 
     return this;
   }
 
-  upsert(payload: unknown) {
-    this.operation = "upsert";
-    this.payload = payload;
+  upsert(payload: TablesInsert<"mission_control_queues">) {
+    this.operation = { kind: "upsert", payload };
 
     return this;
   }
@@ -85,32 +111,31 @@ class QueryBuilder {
     return this;
   }
 
-  private resolve(): {
-    data: unknown;
-    error: { message: string } | null;
-  } {
+  private resolve() {
+    const operation = this.operation;
+
     if (this.table === "mission_control_queues") {
-      if (this.operation === "upsert") {
-        this.state.queues.push(this.payload as Record<string, unknown>);
+      if (operation.kind === "upsert") {
+        this.state.queues.push(operation.payload);
       }
 
       return { data: { id: "queue_1" }, error: null };
     }
 
     if (this.table === "mission_control_tasks") {
-      if (this.operation === "insert") {
-        this.state.tasks.push(this.payload as Record<string, unknown>);
+      if (operation.kind === "insert") {
+        this.state.tasks.push(operation.payload);
       }
 
       return { data: { id: "task_1" }, error: null };
     }
 
     if (this.table === "mission_control_task_links") {
-      if (this.operation === "insert") {
+      if (operation.kind === "insert") {
         this.state.links.push(
-          ...((Array.isArray(this.payload)
-            ? this.payload
-            : [this.payload]) as Record<string, unknown>[]),
+          ...(Array.isArray(operation.payload)
+            ? operation.payload
+            : [operation.payload]),
         );
       }
 
@@ -118,8 +143,8 @@ class QueryBuilder {
     }
 
     if (this.table === "mission_control_task_events") {
-      if (this.operation === "insert") {
-        this.state.events.push(this.payload as Record<string, unknown>);
+      if (operation.kind === "insert") {
+        this.state.events.push(operation.payload);
       }
 
       return { data: null, error: null };
@@ -132,9 +157,7 @@ class QueryBuilder {
               (row) => row.status === this.statusFilter,
             )
           : this.state.attentionRows
-      ).filter(
-        (row) => !this.excludedIssueTypes.includes(String(row.issue_type)),
-      );
+      ).filter((row) => !this.excludedIssueTypes.includes(row.issue_type));
 
       return { data: rows, error: null };
     }

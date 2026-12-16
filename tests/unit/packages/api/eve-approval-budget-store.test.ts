@@ -11,14 +11,13 @@ function createQuery(
 ) {
   const result = Promise.resolve(resultValue);
 
-  const query = {
+  const query = Object.assign(result, {
     eq: vi.fn(),
     gt: vi.fn(),
     limit: vi.fn(),
     order: vi.fn(),
     select: vi.fn(),
-    then: result.then.bind(result),
-  };
+  });
 
   query.eq.mockReturnValue(query);
   query.gt.mockReturnValue(query);
@@ -153,7 +152,7 @@ describe("Eve approval and budget store", () => {
   it("names each active emergency override on its budget, so a read can show a grant that was asked for (R1)", async () => {
     const budgetId = "22222222-2222-4222-8222-222222222222";
 
-    const rows: Record<string, unknown[]> = {
+    const rows = {
       eve_operational_budgets: [
         {
           id: budgetId,
@@ -186,9 +185,11 @@ describe("Eve approval and budget store", () => {
       ],
     };
 
+    const byTable = new Map(Object.entries(rows));
+
     const client = {
       from: vi.fn((table: string) =>
-        createQuery({ data: rows[table] ?? [], error: null }),
+        createQuery({ data: byTable.get(table) ?? [], error: null }),
       ),
     } as unknown as AdminSupabaseClient;
 

@@ -10,19 +10,74 @@ import { buildServerSupportReportSeries } from "../../../../../../packages/api/s
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 import { policies } from "../../projection/fixtures";
 
-const { auditInsert, loadPoliciesMock, tables } = vi.hoisted(() => ({
+import type { Tables } from "@asym/database/types";
+
+type Conversation = Pick<
+  Tables<"support_conversations">,
+  | "id"
+  | "tenant_id"
+  | "inbox_id"
+  | "status"
+  | "assignee_agent_id"
+  | "team_id"
+  | "first_message_at"
+  | "first_responded_at"
+  | "last_customer_message_at"
+  | "last_message_direction"
+  | "snoozed_until"
+  | "resolved_at"
+  | "created_at"
+>;
+
+type Message = Pick<
+  Tables<"support_messages">,
+  | "id"
+  | "tenant_id"
+  | "conversation_id"
+  | "type"
+  | "direction"
+  | "is_private"
+  | "posted_at"
+>;
+
+type LabelLink = Pick<
+  Tables<"support_conversation_labels">,
+  "tenant_id" | "conversation_id" | "label_id"
+>;
+
+interface ReportTables {
+  support_conversations: Conversation[];
+  support_messages: Message[];
+  support_labels: Pick<Tables<"support_labels">, "id" | "tenant_id" | "name">[];
+  support_conversation_labels: LabelLink[];
+  support_agents: Pick<Tables<"support_agents">, "id" | "tenant_id" | "name">[];
+  support_teams: Pick<Tables<"support_teams">, "id" | "tenant_id" | "name">[];
+  support_business_hours: Pick<
+    Tables<"support_business_hours">,
+    "id" | "tenant_id" | "is_default" | "weekly_schedule" | "holidays"
+  >[];
+}
+
+type ReportRow = Partial<Conversation & Message & LabelLink>;
+
+type ReportDate = "created_at" | "posted_at" | "resolved_at";
+
+type ReportOrder = "id" | "conversation_id" | "label_id";
+
+const { auditInsert, loadPoliciesMock } = vi.hoisted(() => ({
   auditInsert: vi.fn(),
   loadPoliciesMock: vi.fn(),
-  tables: {
-    support_conversations: [] as Record<string, unknown>[],
-    support_messages: [] as Record<string, unknown>[],
-    support_labels: [] as Record<string, unknown>[],
-    support_conversation_labels: [] as Record<string, unknown>[],
-    support_agents: [] as Record<string, unknown>[],
-    support_teams: [] as Record<string, unknown>[],
-    support_business_hours: [] as Record<string, unknown>[],
-  },
 }));
+
+const tables: ReportTables = {
+  support_conversations: [],
+  support_messages: [],
+  support_labels: [],
+  support_conversation_labels: [],
+  support_agents: [],
+  support_teams: [],
+  support_business_hours: [],
+};
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
 
@@ -51,48 +106,50 @@ const ASSIGNMENT = {
   isTenantAdmin: false,
 };
 
-function createPagedSessionClient(
-  source: Record<string, Record<string, unknown>[]>,
-) {
+function createPagedSessionClient(source: ReportTables) {
   const rangeCalls: { table: string; from: number; to: number }[] = [];
 
-  const makeQuery = (table: string, rows: Record<string, unknown>[]) => {
-    const predicates: ((row: Record<string, unknown>) => boolean)[] = [];
-    const orders: [string, boolean][] = [];
+  const makeQuery = (table: keyof ReportTables, rows: ReportRow[]) => {
+    const predicates: ((row: ReportRow) => boolean)[] = [];
+    const orders: [ReportOrder, boolean][] = [];
     let slice: [number, number] | null = null;
 
-    const chain: Record<string, unknown> = {
+    const chain = {
       select: () => chain,
-      eq: (col: string, val: unknown) => {
+      eq: (col: keyof ReportRow, val: unknown) => {
         predicates.push((row) => row[col] === val);
 
         return chain;
       },
-      neq: (col: string, val: unknown) => {
+      neq: (col: keyof ReportRow, val: unknown) => {
         predicates.push((row) => row[col] !== val);
 
         return chain;
       },
-      in: (col: string, vals: unknown[]) => {
+      in: (col: keyof ReportRow, vals: unknown[]) => {
         predicates.push((row) => vals.includes(row[col]));
 
         return chain;
       },
-      gte: (col: string, val: unknown) => {
-        predicates.push(
-          (row) => row[col] != null && String(row[col]) >= String(val),
-        );
+      gte: (col: ReportDate, val: string) => {
+        predicates.push((row) => {
+          const date = row[col];
+
+          return date !== null && date !== undefined && date >= val;
+        });
 
         return chain;
       },
-      lt: (col: string, val: unknown) => {
-        predicates.push(
-          (row) => row[col] != null && String(row[col]) < String(val),
-        );
+      lt: (col: ReportDate, val: string) => {
+        predicates.push((row) => {
+          const date = row[col];
+
+          return date !== null && date !== undefined && date < val;
+        });
 
         return chain;
       },
-      order: (col: string, opts?: { ascending?: boolean }) => {
+      order: (col: ReportOrder, opts?: { ascending?: boolean }) => {
         orders.push([col, opts?.ascending ?? true]);
 
         return chain;
@@ -103,22 +160,17 @@ function createPagedSessionClient(
 
         return chain;
       },
-      then(
-        resolve: (value: {
-          data: Record<string, unknown>[];
-          error: null;
-        }) => void,
-      ) {
+      then(resolve: (value: { data: ReportRow[]; error: null }) => void) {
         let out = rows.filter((row) => predicates.every((fn) => fn(row)));
 
         if (orders.length > 0) {
           out = [...out].sort((a, b) => {
             for (const [col, asc] of orders) {
-              const av = String(a[col] ?? "");
-              const bv = String(b[col] ?? "");
+              const av = a[col] ?? "";
+              const bv = b[col] ?? "";
 
               if (av !== bv) {
-                return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+                return av < bv === asc ? -1 : 1;
               }
             }
 
@@ -140,14 +192,14 @@ function createPagedSessionClient(
   return {
     rangeCalls,
     client: {
-      from: vi.fn((table: string) => makeQuery(table, source[table] ?? [])),
+      from: vi.fn((table: keyof ReportTables) =>
+        makeQuery(table, source[table] ?? []),
+      ),
     },
   };
 }
 
-function makeConv(
-  overrides: Partial<Record<string, unknown>> & { id: string },
-): Record<string, unknown> {
+function makeConv(overrides: Partial<Conversation> & { id: string }) {
   return {
     tenant_id: TENANT_ID,
     inbox_id: "inbox-1",
@@ -339,13 +391,9 @@ describe("Support Hub server report export series parity", () => {
 
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      total: number;
-      buckets: { key: string; value: number }[];
-    };
-
-    expect(body.total).toBe(1);
-    expect(body.buckets).toEqual([
+    const body: unknown = await res.json();
+    expect(body).toHaveProperty("total", 1);
+    expect(body).toHaveProperty("buckets", [
       { key: "2026-06-01", label: "2026-06-01", value: 1, secondary: null },
     ]);
   });
@@ -420,11 +468,10 @@ describe("Support Hub server report export series parity", () => {
 
     expect(nyRes.status).toBe(200);
 
-    const nyBody = (await nyRes.json()) as {
-      buckets: { key: string; value: number }[];
-    };
-
-    expect(nyBody.buckets[0]?.key).toBe("2026-06-01");
+    await expect(nyRes.json()).resolves.toHaveProperty(
+      "buckets.0.key",
+      "2026-06-01",
+    );
 
     const utcRes = await callExportRoute(
       "slice=volume&format=json&from=2026-06-01T00:00:00.000Z&to=2026-06-03T00:00:00.000Z&tz=UTC",
@@ -432,11 +479,10 @@ describe("Support Hub server report export series parity", () => {
 
     expect(utcRes.status).toBe(200);
 
-    const utcBody = (await utcRes.json()) as {
-      buckets: { key: string; value: number }[];
-    };
-
-    expect(utcBody.buckets[0]?.key).toBe("2026-06-02");
+    await expect(utcRes.json()).resolves.toHaveProperty(
+      "buckets.0.key",
+      "2026-06-02",
+    );
 
     const invalidTz = await callExportRoute(
       "slice=volume&format=json&tz=Mars/Olympus_Mons",
@@ -662,10 +708,10 @@ describe("Support Hub server report export series parity", () => {
       null,
     );
 
-    const parsed = JSON.parse(jsonOut.body) as Record<string, unknown>;
-    expect("total" in parsed).toBe(false);
-    expect(parsed.columns).toEqual(["key", "label", "secondary"]);
-    expect(parsed.buckets).toEqual([
+    const parsed: unknown = JSON.parse(jsonOut.body);
+    expect(parsed).not.toHaveProperty("total");
+    expect(parsed).toHaveProperty("columns", ["key", "label", "secondary"]);
+    expect(parsed).toHaveProperty("buckets", [
       { key: "2026-06-01", label: "2026-06-01", secondary: null },
     ]);
 

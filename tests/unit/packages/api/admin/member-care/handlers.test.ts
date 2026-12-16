@@ -121,7 +121,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
       or: vi.fn().mockResolvedValue({ data: [], error: null }),
-      then: (resolve: (v: unknown) => unknown) =>
+      then: <T>(resolve: (v: { data: never[]; error: null }) => T) =>
         Promise.resolve({ data: [], error: null }).then(resolve),
     });
   });
@@ -381,7 +381,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       for (const c of cases) {
         const res = await c.call();
         expect(res.status, `${c.name} 22023`).toBe(422);
-        const body = await res.json();
+        const body: unknown = await res.json();
         expect(body, `${c.name} 22023 body`).toEqual({
           error: "Invalid request payload.",
           requestId: expect.any(String),
@@ -423,12 +423,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
     } as never;
 
     await expect(
-      (
-        readMemberCareDirectorySnapshot as (
-          sessionClient: unknown,
-          tenantId: string,
-        ) => Promise<unknown>
-      )(fakeSession, TENANT_ID),
+      readMemberCareDirectorySnapshot(fakeSession, TENANT_ID),
     ).rejects.toMatchObject({ name: "ZodError" });
 
     state.rpcMock.mockResolvedValueOnce({
@@ -436,13 +431,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
       error: null,
     });
     await expect(
-      (
-        createCareThreadPost as (
-          sessionClient: unknown,
-          tenantId: string,
-          input: { personnelId: string; content: string },
-        ) => Promise<unknown>
-      )(fakeSession, TENANT_ID, {
+      createCareThreadPost(fakeSession, TENANT_ID, {
         personnelId: MISSIONARY_ID,
         content: "Hello",
       }),

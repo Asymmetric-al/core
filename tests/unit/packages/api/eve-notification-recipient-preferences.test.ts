@@ -41,7 +41,12 @@ function tenantWithManyPreferenceRows() {
     },
   ];
 
-  const preferences: Record<string, unknown>[] = [];
+  const preferences: {
+    tenant_id: string;
+    profile_id: string;
+    enabled: boolean;
+    opted_out: boolean;
+  }[] = [];
 
   // Rows left by people who are administrators no longer; their profile ids
   // sort before the administrator's.

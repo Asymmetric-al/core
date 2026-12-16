@@ -1,19 +1,28 @@
 import { readdirSync } from "node:fs";
-import path from "node:path";
+import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { isPlainObject } from "../../../../packages/api/src/eve/value-guards";
+import { defined } from "../../../../packages/api/tests/fixtures/defined";
 import { admittedEveRouteExamples as ADMITTED } from "../../../../packages/api/tests/fixtures/eve-operator-route-examples";
 
 import type { AuthContext } from "@asym/auth/context";
 
-const h = vi.hoisted(() => ({
-  auth: null as unknown,
+type RouteState = {
+  auth: AuthContext | null;
+  operator: boolean;
+  operatorCheckFails: boolean;
+  calls: string[];
+};
+
+const h = vi.hoisted((): RouteState => ({
+  auth: null,
   operator: false,
   operatorCheckFails: false,
-  calls: [] as string[],
+  calls: [],
 }));
 
 function recordingClient() {
@@ -44,18 +53,20 @@ function recordingClient() {
     },
     rpc: (name: string) => {
       if (name === "platform_operator_session") {
+        if (h.operatorCheckFails) {
+          return Promise.resolve({
+            data: null,
+            error: { code: "08006", message: "connection failure" },
+          });
+        }
+
         return Promise.resolve(
-          h.operatorCheckFails
-            ? {
+          h.operator
+            ? { data: { operator_id: USER }, error: null }
+            : {
                 data: null,
-                error: { code: "08006", message: "connection failure" },
-              }
-            : h.operator
-              ? { data: { operator_id: USER }, error: null }
-              : {
-                  data: null,
-                  error: { code: "42501", message: "not an operator" },
-                },
+                error: { code: "42501", message: "not an operator" },
+              },
         );
       }
 
@@ -98,7 +109,7 @@ const EVE_ROUTE_ROOT = fileURLToPath(
 
 function routeFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name);
+    const full = nodePath.join(dir, entry.name);
 
     if (entry.isDirectory()) {
       return routeFiles(full);
@@ -115,9 +126,9 @@ const ROUTES: Record<string, Record<string, unknown>> = Object.fromEntries(
     ROUTE_FILES.map(
       async (file) =>
         [
-          path
-            .relative(EVE_ROUTE_ROOT, path.dirname(file))
-            .split(path.sep)
+          nodePath
+            .relative(EVE_ROUTE_ROOT, nodePath.dirname(file))
+            .split(nodePath.sep)
             .join("/"),
           (await import(file)) as Record<string, unknown>,
         ] as const,
@@ -136,8 +147,10 @@ const METHODS = [
 ] as const;
 
 const CASES = Object.entries(ROUTES).flatMap(([path, route]) =>
-  METHODS.filter((method) => typeof route[method] === "function").map(
-    (method) => [`${method} /api/admin/eve/${path}`, path, method] as const,
+  METHODS.flatMap((method) =>
+    typeof route[method] === "function"
+      ? [[`${method} /api/admin/eve/${path}`, path, method] as const]
+      : [],
   ),
 );
 
@@ -167,34 +180,45 @@ function caller(isTenantAdmin: boolean): AuthContext {
       staffRole: "development",
       isTenantAdmin,
     },
-  } as unknown as AuthContext;
+  };
 }
 
 function requestFor(path: string, method: (typeof METHODS)[number]) {
   const origin = "https://admin.example.test";
   const carriesBody = method !== "GET" && method !== "HEAD";
 
+  const headers = new Headers({
+    cookie: "__Host-sb-127-auth-token=session",
+    origin,
+    "sec-fetch-site": "same-origin",
+  });
+
+  if (carriesBody) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest(`${origin}/api/admin/eve/${path}`, {
     method,
-    headers: {
-      cookie: "__Host-sb-127-auth-token=session",
-      origin,
-      "sec-fetch-site": "same-origin",
-      ...(carriesBody ? { "content-type": "application/json" } : {}),
-    },
+    headers,
     body: carriesBody ? "{}" : undefined,
   });
 }
 
 function call(path: string, method: (typeof METHODS)[number]) {
-  const handler = ROUTES[path]![method] as Handler;
+  const handler = defined(ROUTES[path])[method] as Handler;
 
   return handler(requestFor(path, method));
 }
 
 async function errorOf(response: Response): Promise<unknown> {
   try {
-    return ((await response.clone().json()) as { error?: unknown }).error;
+    const body: unknown = await response.clone().json();
+
+    if (isPlainObject(body) && "error" in body) {
+      return body.error;
+    }
+
+    return undefined;
   } catch {
     return undefined;
   }
@@ -215,9 +239,9 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
     );
 
     for (const [route, exports] of Object.entries(ROUTES)) {
-      const handlers = Object.entries(exports)
-        .filter(([, value]) => typeof value === "function")
-        .map(([name]) => name);
+      const handlers = Object.entries(exports).flatMap(([name, value]) =>
+        typeof value === "function" ? [name] : [],
+      );
 
       expect(handlers.length, `${route} exports no handler`).toBeGreaterThan(0);
 
@@ -282,7 +306,7 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
     async (name, path, method) => {
       h.auth = caller(true);
       h.operator = true;
-      const expected = ADMITTED[name]!;
+      const expected = defined(ADMITTED[name]);
       const response = await call(path, method);
       expect(response.status).toBe(expected.status);
       expect(h.calls[0] ?? null).toBe(expected.firstCall);

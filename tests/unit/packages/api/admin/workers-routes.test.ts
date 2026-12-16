@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   POST_CONFIRM,
@@ -17,6 +18,7 @@ import {
   GET_UNREVIEWED_COUNT,
 } from "../../../../../packages/api/src/admin/workers/read";
 
+import type { JsonObject } from "@asym/database/types";
 import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
@@ -60,7 +62,9 @@ vi.mock("@asym/auth/staff-session", () => ({
 vi.mock(
   "../../../../../packages/api/src/auth/invitation-link",
   async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
+    ...(await importActual<
+      typeof import("../../../../../packages/api/src/auth/invitation-link")
+    >()),
     readyToInvite: h.inviteReady,
     mailInvitationLink: h.inviteMail,
   }),
@@ -146,10 +150,20 @@ function makeAuth(who: Who): AuthContext {
     assignmentDenial: null,
     profileId: "00000000-0000-4000-8000-000000000001",
     isAuthenticated: true,
-  } as AuthContext;
+  };
 }
 
-function row(overrides: Record<string, unknown> = {}) {
+function row(
+  overrides: {
+    assignment_id?: string;
+    display_name?: string;
+    public_alias?: string | null;
+    security_level?: string;
+    security_level_source?: string;
+    has_legal_identity?: boolean | null;
+    has_login?: boolean;
+  } = {},
+) {
   return {
     assignment_id: WORKER,
     party_id: PARTY,
@@ -165,7 +179,13 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function commandAnswer(overrides: Record<string, unknown> = {}) {
+function commandAnswer(
+  overrides: {
+    tenant_id?: string;
+    party_id?: string;
+    legal_name?: string;
+  } = {},
+) {
   return {
     tenant_id: TENANT,
     party_id: PARTY,
@@ -198,7 +218,7 @@ function stubSession(
   const ranges: [number, number][] = [];
   let pages = 0;
 
-  const rpc = vi.fn((fn: string) => {
+  const rpc = vi.fn((fn: string, _args?: JsonObject) => {
     const order: string[] = [];
     orders.push(order);
     let range: [number, number] | null = null;
@@ -270,14 +290,9 @@ function post(path: string, body: unknown, type = "application/json") {
 async function read(response: Response) {
   expect(response.headers.get("cache-control")).toBe("no-store");
 
-  const { requestId, ...body } = (await response.json()) as Record<
-    string,
-    unknown
-  >;
-
-  if (requestId !== undefined) {
-    expect(requestId).toBeTypeOf("string");
-  }
+  const { requestId, ...body } = z
+    .looseObject({ requestId: z.string().optional() })
+    .parse(await response.json());
 
   return body;
 }
@@ -358,9 +373,9 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     const response = await GET(get("/api/admin/workers"));
     expect(response.status).toBe(200);
 
-    const body = (await read(response)) as {
-      workers: { assignmentId: string }[];
-    };
+    const body = z
+      .object({ workers: z.array(z.object({ assignmentId: z.string() })) })
+      .parse(await read(response));
 
     expect(body.workers.map((w) => w.assignmentId)).toEqual(ids);
     expect(rpc.orders.length).toBeGreaterThan(1);
@@ -394,7 +409,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     );
     const response = await GET(get("/api/admin/workers"));
     expect(response.status).toBe(500);
-    const raw = (await response.clone().json()) as Record<string, unknown>;
+
+    const raw = z
+      .looseObject({ requestId: z.string() })
+      .parse(await response.clone().json());
+
     expect(raw.requestId).toBeTypeOf("string");
     await expect(read(response)).resolves.toEqual({ error: FAILURE });
     expect(h.captureError).toHaveBeenCalledOnce();
@@ -973,7 +992,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
       expect(response.status).toBe(403);
       expect(response.headers.get("cache-control")).toBe("no-store");
-      const raw = (await response.json()) as Record<string, unknown>;
+      const raw: unknown = await response.json();
       expect(raw).toEqual({
         error: NOT_PERMITTED,
         code: "NOT_PERMITTED",
@@ -1019,7 +1038,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       );
 
       expect(response.status).toBe(500);
-      const raw = (await response.clone().json()) as Record<string, unknown>;
+
+      const raw = z
+        .looseObject({ requestId: z.string() })
+        .parse(await response.clone().json());
+
       expect(raw.requestId).toBeTypeOf("string");
       const answer = await read(response);
       expect(answer).toEqual({
@@ -1319,7 +1342,9 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   const SELECTOR = "s".repeat(32);
   const VERIFIER = "v".repeat(43);
 
-  const inviteAnswer = (overrides: Record<string, unknown> = {}) => ({
+  const inviteAnswer = (
+    overrides: { tenant_id?: string; party_id?: string; extra?: number } = {},
+  ) => ({
     invitation_id: INVITATION,
     tenant_id: TENANT,
     selector: SELECTOR,
@@ -1633,9 +1658,21 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     const calls: unknown[][] = [];
 
     const query = {
-      select: (...args: unknown[]) => (calls.push(["select", ...args]), query),
-      eq: (...args: unknown[]) => (calls.push(["eq", ...args]), query),
-      order: (...args: unknown[]) => (calls.push(["order", ...args]), query),
+      select: (...args: unknown[]) => {
+        calls.push(["select", ...args]);
+
+        return query;
+      },
+      eq: (...args: unknown[]) => {
+        calls.push(["eq", ...args]);
+
+        return query;
+      },
+      order: (...args: unknown[]) => {
+        calls.push(["order", ...args]);
+
+        return query;
+      },
       then: <R>(resolve: (value: { data: unknown; error: null }) => R) =>
         Promise.resolve(
           resolve({

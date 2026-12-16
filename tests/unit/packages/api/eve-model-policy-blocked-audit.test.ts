@@ -1,6 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { EveModelPolicyDocument } from "../../../../packages/api/src/eve/model-policy/types";
+import { eveRpcClient } from "./eve-rpc-client";
+
+import { createDefaultEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/schema";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -44,7 +46,7 @@ vi.mock("../../../../packages/api/src/eve/audit/redaction", () => ({
 const POLICY_ID = "00000000-0000-4000-8000-000000000004";
 const POLICY_HASH = "a".repeat(64);
 const OVERRIDE_ID = "00000000-0000-4000-8000-000000000005";
-const policy = {} as EveModelPolicyDocument;
+const policy = createDefaultEveModelPolicy();
 
 const auth = {
   userId: "user_1",
@@ -54,14 +56,16 @@ const auth = {
   memberships: [],
   profileId: "00000000-0000-4000-8000-000000000002",
   isAuthenticated: true,
-} as AuthenticatedContext;
+} satisfies AuthenticatedContext;
 
 type ControlModule =
   typeof import("../../../../packages/api/src/eve/model-policy/control");
 
 type MutationCase = {
   blockedResult: null | false;
-  invoke: (supabaseAdmin: AdminSupabaseClient) => Promise<unknown>;
+  invoke: (
+    supabaseAdmin: AdminSupabaseClient,
+  ) => Promise<void> | Promise<string>;
   name: string;
   rpcName: string;
   successResult: string | true;
@@ -150,12 +154,9 @@ function adminClientWithResult(
   data: unknown,
   error: { message: string } | null,
 ) {
-  const rpc = vi.fn().mockResolvedValue({ data, error });
+  const { client: supabaseAdmin, rpc } = eveRpcClient({ data, error });
 
-  return {
-    rpc,
-    supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
-  };
+  return { rpc, supabaseAdmin };
 }
 
 describe("Eve model-policy blocked mutation sentinels", () => {
@@ -204,10 +205,11 @@ describe("Eve model-policy blocked mutation sentinels", () => {
 
   it.each(mutationCases())(
     "accepts only the declared $name success result",
-    async ({ invoke, successResult }) => {
-      const { supabaseAdmin } = adminClientWithResult(successResult, null);
+    async ({ invoke, successResult, rpcName }) => {
+      const { supabaseAdmin, rpc } = adminClientWithResult(successResult, null);
 
       await invoke(supabaseAdmin);
+      expect(rpc).toHaveBeenCalledWith(rpcName, expect.any(Object));
     },
   );
 

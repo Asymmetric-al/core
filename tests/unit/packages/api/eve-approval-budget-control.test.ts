@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { eveRpcClient } from "./eve-rpc-client";
+
+import type { CommandClient } from "../../../../packages/api/src/posts/command-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
-import type { EveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/types";
+import { createServiceEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
 
 const auth = {
   userId: "user_1",
@@ -13,7 +15,7 @@ const auth = {
   role: "super_admin",
   memberships: [],
   isAuthenticated: true,
-} as AuthenticatedContext;
+} satisfies AuthenticatedContext;
 
 const OVERRIDE_ID = "00000000-0000-4000-8000-000000000010";
 
@@ -32,7 +34,7 @@ describe("an emergency override is applied once per identity (R1)", () => {
   };
 
   it("sends the press's identity to the organization's own command on the caller's session, naming neither the organization nor the actor, and answers that identity", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const { client: sessionClient, rpc } = eveRpcClient({
       data: { overrideId: OVERRIDE_ID },
       error: null,
     });
@@ -43,7 +45,7 @@ describe("an emergency override is applied once per identity (R1)", () => {
     await expect(
       createEveBudgetEmergencyOverride({
         ...override,
-        sessionClient: { rpc } as unknown as RequestSessionClient,
+        sessionClient,
       }),
     ).resolves.toBe(OVERRIDE_ID);
     expect(rpc).toHaveBeenCalledExactlyOnceWith(
@@ -63,7 +65,7 @@ describe("an emergency override is applied once per identity (R1)", () => {
   });
 
   it("refuses with a conflict when the identity was already used for other contents, by another person or in another organization", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const { client: sessionClient } = eveRpcClient({
       data: null,
       error: { code: "23505", message: "eve_budget_override_identity_reused" },
     });
@@ -74,7 +76,7 @@ describe("an emergency override is applied once per identity (R1)", () => {
     await expect(
       createEveBudgetEmergencyOverride({
         ...override,
-        sessionClient: { rpc } as unknown as RequestSessionClient,
+        sessionClient,
       }),
     ).rejects.toMatchObject({
       status: 409,
@@ -94,15 +96,16 @@ describe("Eve approval and budget controls", () => {
       reason: "operational_policy_allowed",
     };
 
-    const rpc = vi.fn().mockResolvedValue({ data: result, error: null });
+    const rpc = vi
+      .fn<CommandClient["rpc"]>()
+      .mockResolvedValue({ data: result, error: null });
 
-    const identity = {
-      actorId: "github-app:123",
-      identityMode: "service",
+    const identity = createServiceEveSessionIdentity({
+      serviceId: "github-app:123",
       initiatorId: "installation:123",
       initiatorType: "system",
       tenantId: auth.tenantId,
-    } as EveSessionIdentity;
+    });
 
     const { executeEveRuntimePolicyConsult } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
@@ -125,7 +128,7 @@ describe("Eve approval and budget controls", () => {
         p_tenant_id: auth.tenantId,
       }),
     );
-    const params = rpc.mock.calls[0]?.[1] as Record<string, unknown>;
+    const params = rpc.mock.calls[0]?.[1];
     expect(params).not.toHaveProperty("p_identity_mode");
     expect(params).not.toHaveProperty("p_governance_domain");
     expect(params).not.toHaveProperty("p_request_cost");
@@ -140,7 +143,9 @@ describe("Eve approval and budget controls", () => {
       reason: "operational_policy_allowed",
     };
 
-    const rpc = vi.fn().mockResolvedValue({ data: result, error: null });
+    const rpc = vi
+      .fn<CommandClient["rpc"]>()
+      .mockResolvedValue({ data: result, error: null });
 
     const { executeEvePolicyTracer } =
       await import("../../../../packages/api/src/eve/approval-budget/control");
@@ -162,14 +167,14 @@ describe("Eve approval and budget controls", () => {
         p_tenant_id: auth.tenantId,
       }),
     );
-    const params = rpc.mock.calls[0]?.[1] as Record<string, unknown>;
+    const params = rpc.mock.calls[0]?.[1];
     expect(params).not.toHaveProperty("p_trust_zone");
     expect(params).not.toHaveProperty("p_write_class");
     expect(params).not.toHaveProperty("p_request_cost");
   });
 
   it("fails a permissioned mutation closed when its dedicated grant is absent", async () => {
-    const rpc = vi.fn().mockResolvedValue({
+    const { client: sessionClient } = eveRpcClient({
       data: null,
       error: {
         code: "42501",
@@ -191,7 +196,7 @@ describe("Eve approval and budget controls", () => {
         additionalOutputTokens: 0,
         expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
         reason: "Critical tracer proof",
-        sessionClient: { rpc } as unknown as RequestSessionClient,
+        sessionClient,
       }),
     ).rejects.toMatchObject({ status: 403 });
   });

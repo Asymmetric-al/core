@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../../../packages/api/src/admin/crm/notes";
@@ -6,7 +7,13 @@ const { getAuthContextMock, createRequestSessionClientMock, rpcMock } =
   vi.hoisted(() => ({
     getAuthContextMock: vi.fn(),
     createRequestSessionClientMock: vi.fn(),
-    rpcMock: vi.fn(),
+    rpcMock:
+      vi.fn<
+        (
+          name: "create_crm_note",
+          args: Database["public"]["Functions"]["create_crm_note"]["Args"],
+        ) => Promise<{ data: unknown; error: null }>
+      >(),
   }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
@@ -132,8 +139,7 @@ describe("POST /api/admin/crm/notes idempotency key validation", () => {
 
     expect(response.status).toBe(201);
     expect(rpcMock).toHaveBeenCalledOnce();
-    const args = rpcMock.mock.calls[0]?.[1] as { p_idempotency_key: string };
-    expect(args.p_idempotency_key).toMatch(UUID);
+    expect(rpcMock.mock.calls[0]?.[1].p_idempotency_key).toMatch(UUID);
   });
 
   it("accepts and lowercases a valid UUID Idempotency-Key", async () => {

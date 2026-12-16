@@ -17,7 +17,9 @@ const input = {
 beforeEach(() => {
   vi.clearAllMocks();
   fixtures.list.mockResolvedValue([]);
-  fixtures.save.mockImplementation(async (value) => value);
+  fixtures.save.mockImplementation(
+    async (value: Parameters<typeof saveSupportCannedResponse>[0]) => value,
+  );
 });
 
 describe("canned response shortcode saves", () => {

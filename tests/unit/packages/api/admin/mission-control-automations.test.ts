@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   assertAutomationPermission,
@@ -47,11 +48,14 @@ class MissionControlAutomationsQueryStub {
   limitCount?: number;
   rangeWindow?: { from: number; to: number };
 
-  constructor(
-    readonly table: string,
-    private readonly result: QueryResult,
-    private readonly calls: QueryCall[],
-  ) {
+  readonly table: string;
+  private readonly result: QueryResult;
+  private readonly calls: QueryCall[];
+
+  constructor(table: string, result: QueryResult, calls: QueryCall[]) {
+    this.table = table;
+    this.result = result;
+    this.calls = calls;
     this.calls.push(this);
   }
 
@@ -271,7 +275,7 @@ describe("mission control automation schemas", () => {
         runMode: "automatic",
         enabled: false,
       }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("compiles simple mode into the same declarative rule shape", () => {
@@ -303,7 +307,7 @@ describe("mission control automation schemas", () => {
           runMode: "review_first",
           enabled: false,
         }),
-      ).toThrow();
+      ).toThrow(z.ZodError);
     },
   );
 
@@ -353,7 +357,7 @@ describe("mission control automation preview and evaluation", () => {
         action: "create_task",
       }),
     );
-    expect(fetchCandidates).toHaveBeenCalled();
+    expect(fetchCandidates).toHaveBeenCalledExactlyOnceWith();
   });
 
   it("does not match records from the wrong trigger kind", () => {
@@ -916,21 +920,21 @@ describe("mission control automation dashboard summary", () => {
 
     expect(activityCall?.selected).toContain("rule_id");
 
-    const byId = Object.fromEntries(
+    const byId = new Map(
       dashboard.automationRules.map((rule) => [rule.id, rule]),
     );
 
-    expect(byId.rule_failing).toMatchObject({
+    expect(byId.get("rule_failing")).toMatchObject({
       runs24h: 3,
       failedRuns24h: 2,
       lastFailureAt: "2026-11-10T09:30:00.000Z",
     });
-    expect(byId.rule_clean).toMatchObject({
+    expect(byId.get("rule_clean")).toMatchObject({
       runs24h: 1,
       failedRuns24h: 0,
       lastFailureAt: null,
     });
-    expect(byId.rule_idle).toMatchObject({
+    expect(byId.get("rule_idle")).toMatchObject({
       runs24h: 0,
       failedRuns24h: 0,
       lastFailureAt: null,
@@ -1158,7 +1162,7 @@ describe("mission control automation dashboard summary", () => {
       ([operator, column]) => operator === "gte" && column === "created_at",
     );
 
-    const cutoff = Date.parse(String(cutoffFilter?.[2] ?? ""));
+    const cutoff = Date.parse(z.string().parse(cutoffFilter?.[2]));
 
     expect(Number.isNaN(cutoff)).toBe(false);
     expect(cutoff).toBeGreaterThanOrEqual(earliestExpectedCutoff);
@@ -1233,12 +1237,18 @@ describe("automation activity beyond one page", () => {
       tenantId: "tenant_1",
     });
 
-    const byId = Object.fromEntries(
+    const byId = new Map(
       dashboard.automationRules.map((rule) => [rule.id, rule]),
     );
 
-    expect(byId.rule_quiet).toMatchObject({ runs24h: 1300, failedRuns24h: 1 });
-    expect(byId.rule_busy).toMatchObject({ runs24h: 1200, failedRuns24h: 0 });
+    expect(byId.get("rule_quiet")).toMatchObject({
+      runs24h: 1300,
+      failedRuns24h: 1,
+    });
+    expect(byId.get("rule_busy")).toMatchObject({
+      runs24h: 1200,
+      failedRuns24h: 0,
+    });
     expect(dashboard.summary).toMatchObject({
       executions24h: 2500,
       failedRuns24h: 1,
