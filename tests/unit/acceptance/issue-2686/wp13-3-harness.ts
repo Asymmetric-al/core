@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
-import type pg from "pg";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, expect } from "vitest";
 
 import type {
   Claim,
@@ -15,6 +16,10 @@ import type {
 } from "@asym/database/types";
 
 import {
+  ADMIN_URL,
+  connectImportSuite,
+  deactivateTestBatches,
+  seedImportWorld,
   applyImportChunkRpc,
   callAsActor,
   chainImportDigest,
@@ -28,6 +33,7 @@ import {
   startImportDryRunRpc,
 } from "./wp13-0-harness";
 import type {
+  ImportWorld,
   ImportActor,
   ImportTenantFixture,
   RpcCallResult,
@@ -39,6 +45,14 @@ export function ok<T>(result: RpcCallResult<T>): T {
   }
 
   return result.value;
+}
+
+export function fixtureId(id: unknown): string {
+  if (typeof id !== "string" || !id) {
+    throw new Error("Expected a nonempty ID from the import fixture");
+  }
+
+  return id;
 }
 
 export interface GiftTargets {
@@ -61,12 +75,14 @@ export async function seedDonor(
     [party, side.tenant, name],
   );
 
-  return (
-    await db.query(
-      "INSERT INTO public.donors (tenant_id, party_id, name, email, id) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-      [side.tenant, party, name, email, id],
-    )
-  ).rows[0]!.id as string;
+  return fixtureId(
+    (
+      await db.query<{ id: unknown }>(
+        "INSERT INTO public.donors (tenant_id, party_id, name, email, id) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        [side.tenant, party, name, email, id],
+      )
+    ).rows[0]?.id,
+  );
 }
 
 export async function postPriorGiving(
@@ -112,25 +128,29 @@ export async function seedGiftTargets(
 ): Promise<GiftTargets> {
   await resetRole(db);
 
-  const fund = (
-    await db.query(
-      `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, public_visibility)
+  const fund = fixtureId(
+    (
+      await db.query<{ id: unknown }>(
+        `INSERT INTO public.funds (tenant_id, legal_entity_id, name, currency, public_visibility)
        VALUES ($1, $2, 'WP13 general fund', 'usd', 'direct_link_only') RETURNING id`,
-      [side.tenant, side.entity],
-    )
-  ).rows[0]!.id as string;
+        [side.tenant, side.entity],
+      )
+    ).rows[0]?.id,
+  );
 
-  const worker = (
-    await db.query(
-      `WITH party AS (
+  const worker = fixtureId(
+    (
+      await db.query<{ id: unknown }>(
+        `WITH party AS (
          INSERT INTO public.parties (tenant_id, display_name, public_alias, security_level, security_level_source)
          VALUES ($1, 'WP13 worker', 'Field partner', 'standard', 'manual') RETURNING id
        )
        INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
        SELECT $1, $2, id FROM party RETURNING id`,
-      [side.tenant, side.entity],
-    )
-  ).rows[0]!.id as string;
+        [side.tenant, side.entity],
+      )
+    ).rows[0]?.id,
+  );
 
   const donor = await seedDonor(db, side, "WP13 donor");
 
@@ -193,12 +213,18 @@ export async function batchRow(
 ): Promise<BatchRow> {
   await resetRole(db);
 
-  return (
-    await db.query(
+  const row = (
+    await db.query<BatchRow>(
       "SELECT state, phase, cursor, problem, attempt, expected, actual, committed_at FROM private.import_batches WHERE id = $1",
       [batchId],
     )
-  ).rows[0] as BatchRow;
+  ).rows[0];
+
+  if (!row) {
+    throw new Error(`Missing import batch ${batchId}`);
+  }
+
+  return row;
 }
 
 export async function claimFor(
@@ -420,12 +446,14 @@ export async function donorViewer(
     [user, email],
   );
 
-  const assignment = (
-    await db.query(
-      "INSERT INTO authz.memberships (user_id, tenant_id, role) VALUES ($1, $2, 'donor') RETURNING id",
-      [user, side.tenant],
-    )
-  ).rows[0]!.id as string;
+  const assignment = fixtureId(
+    (
+      await db.query<{ id: unknown }>(
+        "INSERT INTO authz.memberships (user_id, tenant_id, role) VALUES ($1, $2, 'donor') RETURNING id",
+        [user, side.tenant],
+      )
+    ).rows[0]?.id,
+  );
 
   const donor = await seedDonor(db, side, "Avery Imported", email);
   await db.query(
@@ -447,4 +475,103 @@ export function annualActivity(
     "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number",
     [year],
   );
+}
+
+export function setupPostingSuite() {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const createdTenants: string[] = [];
+
+  beforeAll(() => connectImportSuite(db));
+
+  afterEach(async () => {
+    await deactivateTestBatches(db, createdTenants);
+    createdTenants.length = 0;
+  });
+
+  afterAll(() => db.end());
+
+  async function fresh(): Promise<{
+    w: ImportWorld;
+    targets: GiftTargets;
+    targetsB: GiftTargets;
+  }> {
+    const w = await seedImportWorld(db);
+    createdTenants.push(w.A.tenant, w.B.tenant);
+
+    return {
+      w,
+      targets: await seedGiftTargets(db, w.A),
+      targetsB: await seedGiftTargets(db, w.B),
+    };
+  }
+
+  async function importFile(
+    actor: ImportActor,
+    source: string,
+    rows: ImportGiftFileRow[],
+  ): Promise<SealedBatch> {
+    const sealed = await sealGiftFile(db, actor, source, rows);
+    expect(sealed.status.state).toBe("ready");
+    ok(await commitSealed(db, actor, sealed));
+    const run = await applyUntilSettled(db, sealed.batchId);
+    expect(
+      run.ticks.map((t) => (t.ok ? t.value.state : t.message)).at(-1),
+    ).toBe("committed");
+
+    return sealed;
+  }
+
+  async function giftTotals(tenant: string) {
+    await resetRole(db);
+
+    const result = (
+      await db.query<{
+        gifts: number;
+        keys: number;
+        amount: string;
+        lines: string;
+      }>(
+        `SELECT (SELECT count(*)::int FROM public.posted_gifts WHERE tenant_id = $1) AS gifts,
+                  (SELECT count(DISTINCT source_occurrence_key)::int FROM public.posted_gifts WHERE tenant_id = $1) AS keys,
+                  (SELECT COALESCE(sum(amount), 0)::text FROM public.posted_gifts WHERE tenant_id = $1) AS amount,
+                  (SELECT COALESCE(sum(amount), 0)::text FROM public.posted_gift_lines WHERE tenant_id = $1) AS lines`,
+        [tenant],
+      )
+    ).rows[0];
+
+    if (!result) {
+      throw new Error("Expected gift totals");
+    }
+
+    return result;
+  }
+
+  async function outcomes(tenant: string, batchId: string) {
+    await resetRole(db);
+
+    return (
+      await db.query<{ row_no: number; result: string; target_id: string }>(
+        `SELECT row_no::int AS row_no, result, target_id
+             FROM private.import_outcomes
+            WHERE tenant_id = $1 AND batch_id = $2 AND phase = 'apply'
+            ORDER BY row_no`,
+        [tenant, batchId],
+      )
+    ).rows;
+  }
+
+  function summary(
+    rows: ImportGiftFileRow[],
+    entity: string,
+    created: number,
+  ): Summary {
+    return {
+      counts: { worker: 0, fund: 0, donor: 0, gift: rows.length },
+      totals: fileTotals(rows, entity),
+      created,
+      unchanged: rows.length - created,
+    };
+  }
+
+  return { db, fresh, importFile, giftTotals, outcomes, summary };
 }
