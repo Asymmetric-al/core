@@ -32,6 +32,13 @@ export { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 export const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
+export async function connectImportSuite(db: pg.Client): Promise<void> {
+  await db.connect();
+  await db.query(
+    "SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtextextended('AL-2686 import work queue', 0))",
+  );
+}
+
 export type SqlResult<T = Record<string, unknown>> =
   | { ok: true; rows: T[] }
   | {
@@ -268,6 +275,7 @@ export async function callAsActor<T = Record<string, unknown>>(
     "x-asym-tenant": actor.tenant,
     "x-asym-assignment": actor.assignment,
   },
+  rollbackSetup?: () => Promise<void>,
 ): Promise<SqlResult<T>> {
   await resetRole(db);
 
@@ -281,6 +289,7 @@ export async function callAsActor<T = Record<string, unknown>>(
   await db.query("BEGIN");
 
   try {
+    await rollbackSetup?.();
     await db.query(
       `SELECT pg_catalog.set_config('request.jwt.claims', $1, true),
               pg_catalog.set_config('request.jwt.claim.sub', '', true),
@@ -297,7 +306,7 @@ export async function callAsActor<T = Record<string, unknown>>(
     );
     await db.query("SET LOCAL ROLE authenticated");
     const result = await runGuardedQuery<T>(db, sql, params);
-    await db.query("COMMIT");
+    await db.query(rollbackSetup ? "ROLLBACK" : "COMMIT");
 
     return result;
   } catch (error) {
@@ -358,28 +367,6 @@ export async function callAsAnon<T = Record<string, unknown>>(
   }
 }
 
-export async function setImportsEnabled(
-  db: pg.Client,
-  enabled: boolean,
-): Promise<void> {
-  await resetRole(db);
-  await db.query(`
-    CREATE OR REPLACE FUNCTION tenant_guard.import_enabled()
-    RETURNS BOOLEAN
-    LANGUAGE sql
-    STABLE
-    PARALLEL SAFE
-    SECURITY INVOKER
-    SET search_path = ''
-    AS $$
-      SELECT ${enabled ? "TRUE" : "FALSE"};
-    $$;
-    ALTER FUNCTION tenant_guard.import_enabled() OWNER TO postgres;
-    REVOKE ALL ON FUNCTION tenant_guard.import_enabled() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
-    GRANT EXECUTE ON FUNCTION tenant_guard.import_enabled() TO tenant_guard;
-  `);
-}
-
 export async function deactivateTestBatches(
   db: pg.Client,
   tenantIds: string[],
@@ -426,6 +413,7 @@ export async function issueImportUploadRpc(
   actor: ImportActor,
   args: IssueImportUploadArgs,
   headers?: Record<string, string> | null,
+  rollbackSetup?: () => Promise<void>,
 ): Promise<RpcCallResult<Upload>> {
   const built = importArgs.issue_import_upload(args);
 
@@ -435,6 +423,7 @@ export async function issueImportUploadRpc(
     "SELECT public.issue_import_upload(p_source => $1, p_request_id => $2) AS r",
     [built.p_source, built.p_request_id],
     headers,
+    rollbackSetup,
   );
 
   return mapRpcRow(res, (value) => importUploadSchema.parse(value));
@@ -543,14 +532,23 @@ export async function resumeImportRpc(
 export async function claimImportChunkRpc(
   db: pg.Client,
   args: ClaimImportChunkArgs,
+  batchId?: string,
 ): Promise<RpcCallResult<Claim | null>> {
   const built = importArgs.claim_import_chunk(args);
 
-  const res = await callAsService<{ r: unknown }>(
-    db,
-    "SELECT public.claim_import_chunk(p_phase => $1) AS r",
-    [built.p_phase],
-  );
+  const res =
+    batchId === undefined
+      ? await callAsService<{ r: unknown }>(
+          db,
+          "SELECT public.claim_import_chunk(p_phase => $1) AS r",
+          [built.p_phase],
+        )
+      : await callAsService<{ r: unknown }>(
+          db,
+          `SELECT tenant_guard.claim_import_chunk(b.tenant_id, $1, b.id) AS r
+           FROM tenant_guard.import_batch_anchors AS b WHERE b.id = $2`,
+          [built.p_phase, batchId],
+        );
 
   return mapRpcRow(res, (value) =>
     value === null ? null : importClaimSchema.parse(value),

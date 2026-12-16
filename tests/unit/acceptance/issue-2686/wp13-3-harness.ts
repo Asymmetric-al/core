@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
 import type pg from "pg";
@@ -18,6 +17,7 @@ import type {
 import {
   applyImportChunkRpc,
   callAsActor,
+  chainImportDigest,
   claimImportChunkRpc,
   commitImportRpc,
   issueImportUploadRpc,
@@ -32,16 +32,6 @@ import type {
   ImportTenantFixture,
   RpcCallResult,
 } from "./wp13-0-harness";
-
-const POSTING_MIGRATION = new URL(
-  "../../../../supabase/migrations/20270243010000_al2686_wp13_posting.sql",
-  import.meta.url,
-);
-
-export async function installPostingRelease(db: pg.Client): Promise<void> {
-  await resetRole(db);
-  await db.query(readFileSync(POSTING_MIGRATION, "utf-8"));
-}
 
 export function ok<T>(result: RpcCallResult<T>): T {
   if (!result.ok) {
@@ -148,94 +138,6 @@ export function fileTotals(
   return { [`${entity}/usd`]: total.toString() };
 }
 
-const PASS_THROUGH_VALIDATOR = `
-CREATE OR REPLACE FUNCTION tenant_guard.validate_import_row(
-  p_tenant_id UUID,
-  p_batch_id UUID,
-  p_row_no BIGINT,
-  p_input JSONB
-)
-RETURNS JSONB
-LANGUAGE plpgsql
-VOLATILE
-PARALLEL UNSAFE
-SECURITY INVOKER
-SET search_path = ''
-AS $fn$
-DECLARE
-  v_source TEXT;
-  v_id UUID;
-  v_entity UUID;
-  v_lines JSONB;
-  v_first UUID;
-BEGIN
-  SELECT b.source INTO v_source
-    FROM private.import_batches AS b
-   WHERE b.tenant_id = p_tenant_id AND b.id = p_batch_id;
-
-  SELECT ib.target_id INTO v_id
-    FROM private.import_bindings AS ib
-   WHERE ib.tenant_id = p_tenant_id
-     AND ib.source = v_source
-     AND ib.external_id = p_input->>'external_id';
-
-  SELECT pg_catalog.jsonb_agg(
-           l.value || pg_catalog.jsonb_build_object(
-             'target_ref', pg_catalog.regexp_replace(l.value->>'target_ref', '^core:', '')
-           )
-           ORDER BY l.ord
-         )
-    INTO v_lines
-    FROM pg_catalog.jsonb_array_elements(p_input->'lines') WITH ORDINALITY AS l(value, ord);
-
-  v_first := pg_catalog.regexp_replace(p_input->'lines'->0->>'target_ref', '^core:', '')::uuid;
-
-  SELECT t.legal_entity_id INTO v_entity
-    FROM (
-      SELECT f.legal_entity_id FROM public.funds AS f WHERE f.tenant_id = p_tenant_id AND f.id = v_first
-      UNION ALL
-      SELECT m.legal_entity_id FROM public.missionaries AS m WHERE m.tenant_id = p_tenant_id AND m.id = v_first
-    ) AS t
-   LIMIT 1;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'kind', p_input->>'kind',
-    'external_id', p_input->>'external_id',
-    'row_hash', pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_input::text, 'UTF8')), 'hex'),
-    'code', NULL,
-    'payload', p_input || pg_catalog.jsonb_build_object(
-      'id', COALESCE(v_id, pg_catalog.gen_random_uuid()),
-      'donor_ref', pg_catalog.regexp_replace(p_input->>'donor_ref', '^core:', ''),
-      'lines', v_lines,
-      'legal_entity_id', v_entity
-    )
-  );
-END;
-$fn$;
-`;
-
-export async function withPassThroughValidator<T>(
-  db: pg.Client,
-  fn: () => Promise<T>,
-): Promise<T> {
-  await resetRole(db);
-
-  const original = (
-    await db.query(
-      "SELECT pg_catalog.pg_get_functiondef('tenant_guard.validate_import_row(uuid,uuid,bigint,jsonb)'::regprocedure) AS def",
-    )
-  ).rows[0]!.def as string;
-
-  await db.query(PASS_THROUGH_VALIDATOR);
-
-  try {
-    return await fn();
-  } finally {
-    await resetRole(db);
-    await db.query(original);
-  }
-}
-
 export interface BatchRow {
   state: string;
   phase: string | null;
@@ -266,23 +168,17 @@ export async function claimFor(
   phase: ImportActivePhase,
   batchId: string,
 ): Promise<Claim> {
-  for (let i = 0; i < 20; i += 1) {
-    const claim = ok(await claimImportChunkRpc(db, { p_phase: phase }));
+  const claim = ok(await claimImportChunkRpc(db, { p_phase: phase }, batchId));
 
-    if (claim?.batch_id === batchId) {
-      return claim;
-    }
-
+  if (claim?.batch_id !== batchId || claim.phase !== phase) {
     const row = await batchRow(db, batchId);
 
-    if (row.phase !== phase) {
-      throw new Error(
-        `batch ${batchId} is ${row.state}/${row.phase ?? "-"} (${row.problem ?? "no problem"}), not claimable in ${phase}`,
-      );
-    }
+    throw new Error(
+      `batch ${batchId} is ${row.state}/${row.phase ?? "-"} (${row.problem ?? "no problem"}), not claimable in ${phase}`,
+    );
   }
 
-  throw new Error(`no ${phase} claim reached batch ${batchId}`);
+  return claim;
 }
 
 export interface SealedBatch {
@@ -291,13 +187,11 @@ export interface SealedBatch {
   stageMs: number[];
 }
 
-export async function sealGiftFile(
+async function beginGiftFile(
   db: pg.Client,
   actor: ImportActor,
   source: string,
-  rows: ImportGiftFileRow[],
-  rowsPerChunk = 25,
-): Promise<SealedBatch> {
+): Promise<string> {
   const upload = ok(
     await issueImportUploadRpc(db, actor, {
       p_source: source,
@@ -308,44 +202,112 @@ export async function sealGiftFile(
   const batchId = upload.batch_id;
   ok(await startImportDryRunRpc(db, actor, { p_batch_id: batchId }));
 
+  return batchId;
+}
+
+export async function seedForeignDonorBatch(
+  db: pg.Client,
+  side: ImportTenantFixture,
+  source: string,
+  targets: GiftTargets,
+  foreignDonor: string,
+): Promise<SealedBatch> {
+  const batchId = await beginGiftFile(db, side.admin, source);
+  const staged: { row_hash: string; body: string }[] = [];
+
+  const rows = [targets.donor, foreignDonor].map((donor, index) =>
+    giftRow(source, `g-${index + 1}`, targets, { donor }),
+  );
+
+  for (const [index, row] of rows.entries()) {
+    const payload = {
+      ...row,
+      id: randomUUID(),
+      legal_entity_id: side.entity,
+      donor_ref: row.donor_ref.slice("core:".length),
+      lines: row.lines.map((line) => ({ ...line, target_ref: targets.fund })),
+    };
+
+    const inserted = await db.query<{ row_hash: string; body: string }>(
+      `INSERT INTO private.import_rows
+         (tenant_id, batch_id, row_no, kind, external_id, payload, row_hash)
+       VALUES ($1, $2, $3, 'gift', $4, $5::jsonb, encode(sha256(convert_to($6::jsonb::text, 'UTF8')), 'hex'))
+       RETURNING row_hash, payload::text AS body`,
+      [side.tenant, batchId, index + 1, row.external_id, payload, row],
+    );
+
+    staged.push(inserted.rows[0]!);
+  }
+
+  const expected: Summary = {
+    counts: { worker: 0, fund: 0, donor: 0, gift: 2 },
+    totals: fileTotals(rows, side.entity),
+    created: 2,
+    unchanged: 0,
+  };
+
+  await db.query(
+    `UPDATE private.import_batches
+        SET state = 'ready', phase = NULL, cursor = 2, next_at = NULL,
+            digest = $3, expected = $4::jsonb
+      WHERE tenant_id = $1 AND id = $2 AND state = 'validating'`,
+    [side.tenant, batchId, chainImportDigest(staged), expected],
+  );
+
+  const status = ok(
+    await readImportBatchRpc(db, side.admin, {
+      p_batch_id: batchId,
+      p_after: 0,
+    }),
+  );
+
+  return { batchId, status, stageMs: [] };
+}
+
+export async function sealGiftFile(
+  db: pg.Client,
+  actor: ImportActor,
+  source: string,
+  rows: ImportGiftFileRow[],
+  rowsPerChunk = 25,
+): Promise<SealedBatch> {
+  const batchId = await beginGiftFile(db, actor, source);
   const lines = rows.map((row) => JSON.stringify(row));
   const stageMs: number[] = [];
 
-  await withPassThroughValidator(db, async () => {
-    let offset = 0;
+  let offset = 0;
 
-    for (let start = 0; start < lines.length; start += rowsPerChunk) {
-      const part = lines.slice(start, start + rowsPerChunk);
-      const claim = await claimFor(db, "validate", batchId);
+  for (let start = 0; start < lines.length; start += rowsPerChunk) {
+    const part = lines.slice(start, start + rowsPerChunk);
+    const claim = await claimFor(db, "validate", batchId);
 
-      const bytes = part.reduce(
-        (sum, line) => sum + Buffer.byteLength(`${line}\n`),
-        0,
-      );
+    const bytes = part.reduce(
+      (sum, line) => sum + Buffer.byteLength(`${line}\n`),
+      0,
+    );
 
-      const parsed: Parsed[] = part.map((line, j) => ({
-        row_no: start + j + 1,
-        raw_hash: sha256Hex(line),
-        row: rows[start + j]!,
-        code: null,
-      }));
+    const parsed: Parsed[] = part.map((line, j) => ({
+      row_no: start + j + 1,
+      raw_hash: sha256Hex(line),
+      row: rows[start + j]!,
+      code: null,
+    }));
 
-      const begun = performance.now();
+    const begun = performance.now();
 
-      ok(
-        await stageImportChunkRpc(db, {
-          p_batch_id: batchId,
-          p_attempt: claim.attempt,
-          p_offset: offset,
-          p_next: offset + bytes,
-          p_rows: parsed,
-          p_eof: start + rowsPerChunk >= lines.length,
-        }),
-      );
-      stageMs.push(performance.now() - begun);
-      offset += bytes;
-    }
-  });
+    ok(
+      await stageImportChunkRpc(db, {
+        p_batch_id: batchId,
+        p_attempt: claim.attempt,
+        p_offset: offset,
+        p_next: offset + bytes,
+        p_rows: parsed,
+        p_eof: start + rowsPerChunk >= lines.length,
+      }),
+    );
+    stageMs.push(performance.now() - begun);
+    offset += bytes;
+  }
 
   const status = ok(
     await readImportBatchRpc(db, actor, { p_batch_id: batchId, p_after: 0 }),
