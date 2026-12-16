@@ -319,13 +319,13 @@ function displayNameFromDonor(
 function phoneNumbersFromDonor(
   donor: NonNullable<ContributionDetailDonorInput>,
 ): string[] {
-  return Array.from(
-    new Set(
+  return [
+    ...new Set(
       [donor.phone, donor.mobile].filter((value): value is string =>
         Boolean(value?.trim()),
       ),
     ),
-  );
+  ];
 }
 
 function donorVisibleStatus(
@@ -373,8 +373,8 @@ function refundStatus(input: {
 
 function effectiveValuesRevisionPayload(
   values: ContributionAdjustmentRecord["effectiveValues"],
-): Record<string, unknown> {
-  const payload: Record<string, unknown> = {};
+) {
+  const payload: ContributionAdjustmentRecord["effectiveValues"] = {};
 
   if (values.amountCents !== undefined) {
     payload.amountCents = values.amountCents;
@@ -691,7 +691,8 @@ export function buildContributionDetail(
     designationLineCount: designations.lines.length,
   });
 
-  const hasLoadedRecurringAgreement = input.recurringAgreement != null;
+  const hasLoadedRecurringAgreement =
+    input.recurringAgreement !== null && input.recurringAgreement !== undefined;
 
   const hasInternalRecurringLink = Boolean(
     donation.pledgeId || hasLoadedRecurringAgreement,

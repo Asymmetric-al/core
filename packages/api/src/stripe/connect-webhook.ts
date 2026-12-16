@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
+import { toJson, toJsonObject } from "@asym/database/types";
 import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { z } from "zod";
 
 import { createStripeClient } from "./client";
 import {
@@ -15,8 +17,6 @@ import type { ConnectedAccountSnapshot, StripeConnectClient } from "./connect";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
 
-type QueryError = { code?: string; message: string } | null;
-
 interface ConnectEventNotification {
   id: string;
   type: string;
@@ -26,70 +26,38 @@ interface ConnectEventNotification {
 }
 
 export interface ConnectEventVerifier {
-  parseEventNotification(
+  parseEventNotification: (
     payload: string,
     header: string,
     secret: string,
-  ): ConnectEventNotification;
+  ) => ConnectEventNotification;
 }
 
-interface ConnectWebhookDatabase {
-  from(table: "payment_provider_accounts"): {
-    select(columns: string): {
-      eq(
-        column: string,
-        value: string | boolean,
-      ): {
-        eq(
-          column: string,
-          value: string | boolean,
-        ): {
-          maybeSingle(): Promise<{
-            data: { tenant_id: string } | null;
-            error: QueryError;
-          }>;
-        };
-      };
-    };
-  };
-  from(table: "stripe_connect_events"): {
-    insert(row: Record<string, unknown>): {
-      select(columns: string): {
-        single(): Promise<{
-          data: {
-            id: string;
-            tenant_id: string | null;
-            processing_status?: string | null;
-          } | null;
-          error: QueryError;
-        }>;
-      };
-    };
-    select(columns: string): {
-      eq(
-        column: string,
-        value: string,
-      ): {
-        maybeSingle(): Promise<{
-          data: {
-            id: string;
-            tenant_id: string | null;
-            processing_status?: string | null;
-          } | null;
-          error: QueryError;
-        }>;
-      };
-    };
-  };
-  rpc(
-    fn:
-      | "confirm_payment_account_onboarding"
-      | "claim_provider_event"
-      | "apply_account_event"
-      | "record_provider_event_failure",
-    args: Record<string, unknown>,
-  ): Promise<{ data: Record<string, unknown> | null; error: QueryError }>;
-}
+const connectEventNotificationSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  created: z.string(),
+  livemode: z.boolean(),
+  related_object: z
+    .object({
+      id: z.string().optional(),
+      type: z.string().optional(),
+    })
+    .nullish(),
+});
+
+const rpcOutcomeSchema = z.object({
+  outcome: z.string().optional(),
+});
+
+const claimEventOutcomeSchema = z.object({
+  claimed: z.boolean().optional(),
+  terminal: z.boolean().optional(),
+  outcome: z.string().optional(),
+  attempt: z.union([z.number(), z.string().transform(Number)]).optional(),
+});
+
+type TenantLookupResult = { ok: true; tenantId: string | null } | { ok: false };
 
 export const CONNECT_ACCOUNT_EVENT_PREFIX = "v2.core.account";
 export const CONNECT_ACCOUNT_CLOSED_EVENT = "v2.core.account.closed";
@@ -112,7 +80,7 @@ function accountOf(notification: ConnectEventNotification): string | null {
     !notification.type.startsWith(CONNECT_ACCOUNT_EVENT_PREFIX) ||
     notification.type.startsWith("v2.core.account_") ||
     related?.type !== "v2.core.account" ||
-    typeof related.id !== "string" ||
+    !related.id ||
     !/^acct_[A-Za-z0-9]+$/.test(related.id)
   ) {
     return null;
@@ -146,15 +114,10 @@ export function createStripeConnectWebhookHandler(
 
   const createVerifier =
     deps.createVerifier ??
-    (() =>
-      createStripeClient(
-        "sk_test_webhook_verify_only",
-      ) as unknown as ConnectEventVerifier);
+    (() => createStripeClient("sk_test_webhook_verify_only"));
 
   const createProviderStripe =
-    deps.createProviderStripe ??
-    ((key: string) =>
-      createStripeClient(key) as unknown as StripeConnectClient);
+    deps.createProviderStripe ?? ((key: string) => createStripeClient(key));
 
   return async function POST(request: NextRequest) {
     const webhookSecret = getWebhookSecret()?.trim();
@@ -176,10 +139,10 @@ export function createStripeConnectWebhookHandler(
       );
     }
 
-    let notification: ConnectEventNotification;
+    let rawNotification: ConnectEventNotification;
 
     try {
-      notification = createVerifier().parseEventNotification(
+      rawNotification = createVerifier().parseEventNotification(
         rawBody,
         signature,
         webhookSecret,
@@ -191,28 +154,25 @@ export function createStripeConnectWebhookHandler(
       );
     }
 
-    if (
-      typeof notification?.id !== "string" ||
-      typeof notification.type !== "string" ||
-      typeof notification.livemode !== "boolean" ||
-      typeof notification.created !== "string"
-    ) {
+    const parsedNotification =
+      connectEventNotificationSchema.safeParse(rawNotification);
+
+    if (!parsedNotification.success) {
       return NextResponse.json(
         { error: "Unsupported Stripe event notification." },
         { status: 400 },
       );
     }
 
-    const { client: adminClient, error: adminError } = resolveAdminClient();
+    const notification = parsedNotification.data;
+    const { client: db, error: adminError } = resolveAdminClient();
 
-    if (!adminClient) {
+    if (!db) {
       return NextResponse.json(
         { error: adminError ?? "Database unavailable." },
         { status: 503 },
       );
     }
-
-    const db = adminClient as unknown as ConnectWebhookDatabase;
 
     let providerStripe: StripeConnectClient | null = null;
 
@@ -236,9 +196,9 @@ export function createStripeConnectWebhookHandler(
 
     const accountId = accountOf(notification);
 
-    const resolveTenant = async (): Promise<string | null | "error"> => {
+    const resolveTenant = async (): Promise<TenantLookupResult> => {
       if (!accountId) {
-        return null;
+        return { ok: true, tenantId: null };
       }
 
       const res = await db
@@ -249,17 +209,19 @@ export function createStripeConnectWebhookHandler(
         .maybeSingle();
 
       if (res.error) {
-        return "error";
+        return { ok: false };
       }
 
-      return res.data?.tenant_id ?? null;
+      return { ok: true, tenantId: res.data?.tenant_id ?? null };
     };
 
-    let tenantId = await resolveTenant();
+    let tenantLookup = await resolveTenant();
 
-    if (tenantId === "error") {
+    if (!tenantLookup.ok) {
       return retryLater(notification.id, "account_lookup_failed");
     }
+
+    let tenantId = tenantLookup.tenantId;
 
     if (!tenantId && accountId) {
       const storedRes = await db
@@ -293,19 +255,27 @@ export function createStripeConnectWebhookHandler(
         const confirmRes = await db.rpc("confirm_payment_account_onboarding", {
           p_stripe_event_id: notification.id,
           p_livemode: notification.livemode,
-          p_snapshot: snapshot,
+          p_snapshot: toJsonObject(snapshot),
         });
 
         if (confirmRes.error && confirmRes.error.code !== "22023") {
           return retryLater(notification.id, "confirmation_failed");
         }
 
-        if (CONFIRMED_OUTCOMES.has(String(confirmRes.data?.outcome ?? ""))) {
-          tenantId = await resolveTenant();
+        const parsedConfirm = rpcOutcomeSchema.safeParse(confirmRes.data);
 
-          if (tenantId === "error") {
+        const confirmOutcome = parsedConfirm.success
+          ? (parsedConfirm.data.outcome ?? "")
+          : "";
+
+        if (CONFIRMED_OUTCOMES.has(confirmOutcome)) {
+          tenantLookup = await resolveTenant();
+
+          if (!tenantLookup.ok) {
             return retryLater(notification.id, "account_lookup_failed");
           }
+
+          tenantId = tenantLookup.tenantId;
         }
       }
     }
@@ -320,7 +290,7 @@ export function createStripeConnectWebhookHandler(
         provider_account_id: accountId,
         event_created_at: notification.created,
         payload_sha256: createHash("sha256").update(rawBody).digest("hex"),
-        raw_payload: JSON.parse(rawBody) as Record<string, unknown>,
+        raw_payload: toJson(JSON.parse(rawBody)) ?? {},
         processing_status: tenantId ? "received" : "ignored",
         processing_outcome: tenantId
           ? {}
@@ -361,11 +331,11 @@ export function createStripeConnectWebhookHandler(
       });
     }
 
-    if (FINAL_STATUSES.has(String(storedStatus ?? ""))) {
+    if (storedStatus !== null && FINAL_STATUSES.has(storedStatus)) {
       return NextResponse.json({
         received: true,
         eventId: notification.id,
-        outcome: String(storedStatus),
+        outcome: storedStatus,
       });
     }
 
@@ -384,14 +354,18 @@ export function createStripeConnectWebhookHandler(
       p_lease_seconds: LEASE_SECONDS,
     });
 
-    if (claimRes.error || !claimRes.data) {
+    const parsedClaim = claimEventOutcomeSchema.safeParse(claimRes.data);
+
+    if (claimRes.error || !parsedClaim.success) {
       return retryLater(notification.id, "claim_failed");
     }
 
-    if (claimRes.data.claimed !== true) {
-      const outcome = String(claimRes.data.outcome ?? "skipped");
+    const claimData = parsedClaim.data;
 
-      if (claimRes.data.terminal === true) {
+    if (claimData.claimed !== true) {
+      const outcome = claimData.outcome ?? "skipped";
+
+      if (claimData.terminal === true) {
         return NextResponse.json({
           received: true,
           eventId: notification.id,
@@ -402,7 +376,7 @@ export function createStripeConnectWebhookHandler(
       return retryLater(notification.id, outcome);
     }
 
-    const attempt = Number(claimRes.data.attempt);
+    const attempt = claimData.attempt ?? Number.NaN;
 
     const recordFailure = async (code: string, message: string) => {
       await db.rpc("record_provider_event_failure", {
@@ -418,9 +392,10 @@ export function createStripeConnectWebhookHandler(
     let snapshot: ConnectedAccountSnapshot | null = null;
 
     try {
-      snapshot = reader
-        ? await fetchConnectedAccountSnapshot(reader, accountId!)
-        : null;
+      snapshot =
+        reader && accountId
+          ? await fetchConnectedAccountSnapshot(reader, accountId)
+          : null;
     } catch {
       if (notification.type !== CONNECT_ACCOUNT_CLOSED_EVENT) {
         await recordFailure(
@@ -435,7 +410,7 @@ export function createStripeConnectWebhookHandler(
     const applyRes = await db.rpc("apply_account_event", {
       p_event_id: rawEventId,
       p_attempt: attempt,
-      p_snapshot: snapshot,
+      p_snapshot: snapshot ? toJsonObject(snapshot) : null,
     });
 
     if (applyRes.error) {
@@ -449,10 +424,14 @@ export function createStripeConnectWebhookHandler(
       return retryLater(notification.id, "apply_failed");
     }
 
+    const parsedApply = rpcOutcomeSchema.safeParse(applyRes.data);
+
     return NextResponse.json({
       received: true,
       eventId: notification.id,
-      outcome: String(applyRes.data?.outcome ?? "applied"),
+      outcome: parsedApply.success
+        ? (parsedApply.data.outcome ?? "applied")
+        : "applied",
     });
   };
 }

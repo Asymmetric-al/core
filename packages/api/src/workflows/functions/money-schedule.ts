@@ -1,4 +1,7 @@
+import { toJsonObject } from "@asym/database/types";
 import { serverEnv } from "@asym/env";
+import type Stripe from "stripe";
+import { z } from "zod";
 
 import {
   ACCOUNT_READ_DEADLINE_MS,
@@ -17,12 +20,12 @@ import type {
   ProviderRefund,
 } from "../../donate/money-schedule";
 import { createStripePaymentAdapter } from "../../donate/provider-operations/stripe-adapter";
-import { createStripeRecurringAdapter } from "../../donate/recurring-operations/stripe-adapter";
-import { runRecurringOperation } from "../../donate/recurring-operations/run";
 import type { RecurringDispatchPort } from "../../donate/recurring-contract";
+import { runRecurringOperation } from "../../donate/recurring-operations/run";
+import { createStripeRecurringAdapter } from "../../donate/recurring-operations/stripe-adapter";
+import { isObjectValue, isText } from "../../shared/json-coerce";
 import { createStripeClient } from "../../stripe/client";
 import { fetchConnectedAccountSnapshot } from "../../stripe/connect";
-import type { StripeConnectClient } from "../../stripe/connect";
 import { assertStripeTestModeKey } from "../../stripe/test-mode-key";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";
@@ -31,143 +34,84 @@ export function accountReaderFor(secretKey: string): AccountReader {
   const stripe = createStripeClient(secretKey, {
     timeout: ACCOUNT_READ_DEADLINE_MS,
     maxNetworkRetries: 0,
-  }) as unknown as StripeConnectClient;
+  });
 
   return {
-    retrieve: (accountId: string) =>
-      fetchConnectedAccountSnapshot(stripe, accountId),
+    retrieve: async (accountId: string) =>
+      toJsonObject(await fetchConnectedAccountSnapshot(stripe, accountId)),
   };
-}
-
-type ConnectedList = {
-  list(
-    params: Record<string, unknown>,
-    options: { stripeAccount: string },
-  ): Promise<{ data: Record<string, unknown>[]; has_more?: boolean }>;
-};
-
-type ConnectedPaymentIntents = {
-  refunds: ConnectedList;
-  disputes: ConnectedList;
-  paymentIntents: {
-    retrieve(
-      id: string,
-      params: { expand: string[] },
-      options: { stripeAccount: string },
-    ): Promise<Record<string, unknown>>;
-    list(
-      params: Record<string, unknown>,
-      options: { stripeAccount: string },
-    ): Promise<{ data: Record<string, unknown>[]; has_more?: boolean }>;
-  };
-};
-
-function chargeTime(item: Record<string, unknown>): number | null {
-  const charge = item.latest_charge;
-
-  if (charge === undefined || charge === null || typeof charge === "string") {
-    return null;
-  }
-
-  if (
-    typeof charge !== "object" ||
-    Array.isArray(charge) ||
-    !("created" in charge) ||
-    typeof charge.created !== "number" ||
-    !Number.isInteger(charge.created) ||
-    charge.created < 0 ||
-    charge.created > LAST_LISTED_SECOND
-  ) {
-    throw new Error(
-      `provider_listing_malformed ${String(item.object)} ${String(item.id)} has no payment time in whole seconds`,
-    );
-  }
-
-  return charge.created;
-}
-
-function asListed(value: unknown): number | null {
-  return typeof value === "number" ? value : null;
-}
-
-function providerPayment(intent: Record<string, unknown>): ProviderPayment {
-  return {
-    id: String(intent.id),
-    object: intent.object as ProviderPayment["object"],
-    status: intent.status as ProviderPayment["status"],
-    amount: asListed(intent.amount),
-    amount_received: asListed(intent.amount_received),
-    currency: String(intent.currency),
-    livemode: intent.livemode as boolean,
-    created: asListed(intent.created),
-    paid_at: chargeTime(intent),
-  };
-}
-
-function objectId(value: unknown): string | null {
-  if (typeof value === "string") {
-    return value;
-  }
-
-  const id =
-    typeof value === "object" && value !== null
-      ? (value as { id?: unknown }).id
-      : null;
-
-  return typeof id === "string" ? id : null;
 }
 
 const LAST_LISTED_SECOND = 99_999_999_999;
 
-function malformed(item: Record<string, unknown>, problem: string) {
+const wholeSecond = z.number().int().min(0).max(LAST_LISTED_SECOND);
+
+const listedNumber = z
+  .union([
+    z.number(),
+    z.nan(),
+    z.literal([Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY]),
+  ])
+  .nullable()
+  .catch(null);
+
+const statusText = z.string().min(1);
+
+const listedText = z.coerce.string();
+
+const listedMore = z.literal(true);
+
+const unexpandedCharge = z.string().nullish();
+
+const expandedCharge = z.object({ created: wholeSecond });
+
+const providerObjectId = z
+  .union([
+    z.string(),
+    z.object({ id: z.string() }).transform((object) => object.id),
+  ])
+  .nullable()
+  .catch(null);
+
+type ListedItem = { id: string; object: string };
+
+function malformed(item: ListedItem, problem: string) {
   return new Error(
-    `provider_listing_malformed ${String(item.object)} ${String(item.id)} ${problem}`,
+    `provider_listing_malformed ${item.object} ${item.id} ${problem}`,
   );
 }
 
-function wholeSecond(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value <= LAST_LISTED_SECOND
-  );
-}
+function listedCreated(item: ListedItem & { created: number }): number {
+  const created = wholeSecond.safeParse(item.created);
 
-function listedCreated(item: Record<string, unknown>): number {
-  const { created } = item;
-
-  if (!wholeSecond(created)) {
+  if (!created.success) {
     throw malformed(item, "has no creation time in whole seconds");
   }
 
-  return created;
+  return created.data;
 }
 
-function listedStatus(item: Record<string, unknown>): string {
-  const { status } = item;
+function listedStatus(item: ListedItem & { status: string | null }): string {
+  const status = statusText.safeParse(item.status);
 
-  if (typeof status !== "string" || status === "") {
+  if (!status.success) {
     throw malformed(item, "has no status");
   }
 
-  return status;
+  return status.data;
 }
 
-function listedMode(item: Record<string, unknown>): boolean {
-  const { livemode } = item;
+function listedMode(item: ListedItem & { livemode: boolean }): boolean {
+  const livemode = z.boolean().safeParse(item.livemode);
 
-  if (typeof livemode !== "boolean") {
+  if (!livemode.success) {
     throw malformed(item, "states no mode");
   }
 
-  return livemode;
+  return livemode.data;
 }
 
-function listedObject<T extends string>(
-  item: Record<string, unknown>,
-  object: T,
-): T {
+function listedObject<T extends string>(item: ListedItem, object: T): T {
   if (item.object !== object) {
     throw malformed(item, `is not a ${object}`);
   }
@@ -175,87 +119,90 @@ function listedObject<T extends string>(
   return object;
 }
 
-function listedPaidAt(item: Record<string, unknown>): number | null {
-  const charge = item.latest_charge;
-
-  if (charge === undefined || charge === null || typeof charge === "string") {
+function listedPaidAt(intent: Stripe.PaymentIntent): number | null {
+  if (unexpandedCharge.safeParse(intent.latest_charge).success) {
     return null;
   }
 
-  if (
-    typeof charge !== "object" ||
-    Array.isArray(charge) ||
-    !("created" in charge) ||
-    !wholeSecond(charge.created)
-  ) {
-    throw malformed(item, "has no payment time in whole seconds");
+  const charge = expandedCharge.safeParse(intent.latest_charge);
+
+  if (!charge.success) {
+    throw malformed(intent, "has no payment time in whole seconds");
   }
 
-  return charge.created;
+  return charge.data.created;
 }
 
-function listedPayment(intent: Record<string, unknown>): ProviderPayment {
+function providerPayment(intent: Stripe.PaymentIntent): ProviderPayment {
   return {
-    id: String(intent.id),
+    id: listedText.parse(intent.id),
+    object: intent.object,
+    status: intent.status,
+    amount: listedNumber.parse(intent.amount),
+    amount_received: listedNumber.parse(intent.amount_received),
+    currency: listedText.parse(intent.currency),
+    livemode: intent.livemode,
+    created: listedNumber.parse(intent.created),
+    paid_at: listedPaidAt(intent),
+  };
+}
+
+function listedPayment(intent: Stripe.PaymentIntent): ProviderPayment {
+  return {
+    id: listedText.parse(intent.id),
     object: listedObject(intent, "payment_intent"),
     status: listedStatus(intent),
-    amount: asListed(intent.amount),
-    amount_received: asListed(intent.amount_received),
-    currency: String(intent.currency),
+    amount: listedNumber.parse(intent.amount),
+    amount_received: listedNumber.parse(intent.amount_received),
+    currency: listedText.parse(intent.currency),
     livemode: listedMode(intent),
     created: listedCreated(intent),
     paid_at: listedPaidAt(intent),
   };
 }
 
-function providerRefund(refund: Record<string, unknown>): ProviderRefund {
+function providerRefund(refund: Stripe.Refund): ProviderRefund {
   return {
-    id: String(refund.id),
+    id: listedText.parse(refund.id),
     object: listedObject(refund, "refund"),
     status: listedStatus(refund),
-    amount: asListed(refund.amount),
-    currency: String(refund.currency),
-    payment_intent: objectId(refund.payment_intent),
+    amount: listedNumber.parse(refund.amount),
+    currency: listedText.parse(refund.currency),
+    payment_intent: providerObjectId.parse(refund.payment_intent),
     created: listedCreated(refund),
   };
 }
 
-function providerDispute(dispute: Record<string, unknown>): ProviderDispute {
+function providerDispute(dispute: Stripe.Dispute): ProviderDispute {
   return {
-    id: String(dispute.id),
+    id: listedText.parse(dispute.id),
     object: listedObject(dispute, "dispute"),
     status: listedStatus(dispute),
-    amount: asListed(dispute.amount),
-    currency: String(dispute.currency),
-    payment_intent: objectId(dispute.payment_intent),
+    amount: listedNumber.parse(dispute.amount),
+    currency: listedText.parse(dispute.currency),
+    payment_intent: providerObjectId.parse(dispute.payment_intent),
     livemode: listedMode(dispute),
     created: listedCreated(dispute),
   };
 }
 
-async function listConnected<T>(
-  source: ConnectedList,
-  accountId: string,
-  page: { startingAfter?: string; createdGte: number },
-  map: (item: Record<string, unknown>) => T,
-) {
-  const listed = await source.list(
-    {
+function listParams(page: { startingAfter?: string; createdGte: number }) {
+  if (page.startingAfter) {
+    return {
       limit: 100,
-      ...(page.startingAfter ? { starting_after: page.startingAfter } : {}),
+      starting_after: page.startingAfter,
       created: { gte: page.createdGte },
-    },
-    { stripeAccount: accountId },
-  );
+    };
+  }
 
-  return { items: listed.data.map(map), hasMore: listed.has_more === true };
+  return { limit: 100, created: { gte: page.createdGte } };
 }
 
 export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
   const stripe = createStripeClient(assertStripeTestModeKey(secretKey), {
     timeout: ACCOUNT_READ_DEADLINE_MS,
     maxNetworkRetries: 0,
-  }) as unknown as ConnectedPaymentIntents;
+  });
 
   return {
     retrieve: async (accountId, intentId) =>
@@ -268,45 +215,43 @@ export function paymentReaderFor(secretKey: string): Required<PaymentReader> {
       ),
     list: async (accountId, page) => {
       const listed = await stripe.paymentIntents.list(
-        {
-          limit: 100,
-          ...(page.startingAfter ? { starting_after: page.startingAfter } : {}),
-          created: { gte: page.createdGte },
-          expand: ["data.latest_charge"],
-        },
+        { ...listParams(page), expand: ["data.latest_charge"] },
         { stripeAccount: accountId },
       );
 
       return {
         payments: listed.data.map(listedPayment),
-        hasMore: listed.has_more === true,
+        hasMore: listedMore.safeParse(listed.has_more).success,
       };
     },
-    listRefunds: (accountId, page) =>
-      listConnected(stripe.refunds, accountId, page, providerRefund),
-    listDisputes: (accountId, page) =>
-      listConnected(stripe.disputes, accountId, page, providerDispute),
+    listRefunds: async (accountId, page) => {
+      const listed = await stripe.refunds.list(listParams(page), {
+        stripeAccount: accountId,
+      });
+
+      return {
+        items: listed.data.map(providerRefund),
+        hasMore: listedMore.safeParse(listed.has_more).success,
+      };
+    },
+    listDisputes: async (accountId, page) => {
+      const listed = await stripe.disputes.list(listParams(page), {
+        stripeAccount: accountId,
+      });
+
+      return {
+        items: listed.data.map(providerDispute),
+        hasMore: listedMore.safeParse(listed.has_more).success,
+      };
+    },
   };
 }
 
 const testKey = () =>
   assertStripeTestModeKey(serverEnv.STRIPE_SECRET_KEY ?? "");
 
-type ScheduleAnswer = Awaited<ReturnType<MoneyScheduleRpc>>;
-
-type ScheduleClient = {
-  rpc(
-    fn: string,
-    args: Record<string, unknown>,
-  ): PromiseLike<ScheduleAnswer> & {
-    abortSignal(signal: AbortSignal): PromiseLike<ScheduleAnswer>;
-  };
-};
-
 export function scheduleRpc(): MoneyScheduleRpc {
-  const client = requireWorkflowAdminClient(
-    "money_schedule",
-  ) as unknown as ScheduleClient;
+  const client = requireWorkflowAdminClient("money_schedule");
 
   return async (fn, args, options) => {
     const call = client.rpc(fn, args);
@@ -407,21 +352,26 @@ export async function paymentClientSecret(input: {
     { stripeAccount: input.account },
   );
 
-  return typeof intent.client_secret === "string" ? intent.client_secret : null;
+  return isText(intent.client_secret) ? intent.client_secret : null;
 }
 
 export async function moneyScheduleHandler(
   _context: { step: unknown },
-  run: () => Promise<unknown> = runWithAdminClient,
+  run: () => Promise<
+    { parts?: { error?: string }[] } | null | undefined
+  > = runWithAdminClient,
 ) {
   const result = await run();
 
-  const parts =
-    typeof result === "object" && result !== null && "parts" in result
-      ? (result as { parts: { error?: string }[] }).parts
-      : [];
+  if (!isObjectValue(result) || !("parts" in result)) {
+    return result;
+  }
 
-  const refused = parts.find((p) =>
+  if (!Array.isArray(result.parts)) {
+    throw new TypeError("The money schedule did not return a list of parts.");
+  }
+
+  const refused = result.parts.find((p) =>
     /^comparison_(refused|unrecorded)/.test(p.error ?? ""),
   );
 

@@ -2,6 +2,17 @@ import { readFileSync } from "node:fs";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { EMAIL_CONSENT_RULE_VERSION } from "../../../../../packages/api/src/email/consent";
+import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../../packages/api/src/workflows/events";
+import {
+  processReceiptResend,
+  receiptResendDispatch,
+} from "../../../../../packages/api/src/workflows/functions/mail-schedule";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+
+import type { JsonObject } from "@asym/database/types";
+import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
+
 const sendEmailMock = vi.hoisted(() => vi.fn<MailDependencies["sendEmail"]>());
 
 vi.mock("@asym/email", async (importOriginal) => ({
@@ -14,16 +25,6 @@ vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
     throw new Error("each test passes its own client");
   },
 }));
-
-import { EMAIL_CONSENT_RULE_VERSION } from "../../../../../packages/api/src/email/consent";
-import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../../packages/api/src/workflows/events";
-import {
-  processReceiptResend,
-  receiptResendDispatch,
-} from "../../../../../packages/api/src/workflows/functions/mail-schedule";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-
-import type { MailDependencies } from "../../../../../packages/api/src/email/gateway";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "12121212-1212-4212-8212-121212121212";
@@ -287,7 +288,7 @@ const SENDER = {
   replyToEmail: null,
 };
 
-function envelope(overrides: Row = {}): Row {
+function envelope(overrides: JsonObject = {}): JsonObject {
   return {
     tenantId: TENANT,
     workflowName: CONTRIBUTION_RECEIPT_RESEND_EVENT,
@@ -305,7 +306,7 @@ function envelope(overrides: Row = {}): Row {
 
 async function run(
   client: Fake,
-  data: unknown = envelope(),
+  data: JsonObject = envelope(),
   id = EVENT_ID,
   deps: MailDependencies = mail(),
 ) {

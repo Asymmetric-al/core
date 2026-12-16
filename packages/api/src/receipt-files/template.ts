@@ -3,6 +3,8 @@ import { z } from "zod";
 import { HIDDEN_WORKER_FUND_NAME } from "../admin/contribution-operations/worker-public-names";
 import { formatMoney } from "../money";
 
+import type { Json } from "@asym/database/types";
+
 export const receiptFileLineSchema = z.object({
   line_number: z.number().int(),
   amount_cents: z.number().int(),
@@ -16,7 +18,7 @@ export const receiptFileFactsSchema = z.object({
   facts_version: z.number().int().positive(),
   fact_reason: z.string().min(1),
   donor_legal_name: z.string().min(1),
-  donor_address: z.record(z.string(), z.unknown()).nullable(),
+  donor_address: z.record(z.string(), z.json()).nullable(),
   issuer_legal_name: z.string().min(1),
   issuer_country_code: z.string().min(1),
   issuer_tax_id: z.string().min(1),
@@ -48,23 +50,54 @@ export interface ReceiptFileHtml {
 
 export type ReceiptFileTemplate = (input: ReceiptFileInput) => ReceiptFileHtml;
 
-export const RESTRICTION_PHRASES: Readonly<Record<string, string>> = {
+export const RESTRICTION_PHRASES = {
   unrestricted: "For the organization's general work",
   purpose_restricted: "Restricted to this purpose",
-};
+} as const;
 
-const REASON_HEADINGS: Readonly<Record<string, string>> = {
-  correction: "Corrected receipt",
-  refund: "Receipt after a refund",
-  dispute: "Receipt after a dispute",
-  void: "Voided receipt",
-};
+function restrictionPhrase(value: string | null): string | undefined {
+  if (value === null) {
+    return undefined;
+  }
 
-const REASON_HEADINGS_AFTER_REVERSAL: Readonly<Record<string, string>> = {
-  correction: "Corrected receipt",
-  refund: "Receipt after a refund",
-  dispute: "Receipt after a dispute",
-};
+  switch (value) {
+    case "unrestricted": {
+      return RESTRICTION_PHRASES.unrestricted;
+    }
+
+    case "purpose_restricted": {
+      return RESTRICTION_PHRASES.purpose_restricted;
+    }
+
+    default: {
+      return undefined;
+    }
+  }
+}
+
+function reasonHeading(reason: string): string {
+  switch (reason) {
+    case "correction": {
+      return "Corrected receipt";
+    }
+
+    case "refund": {
+      return "Receipt after a refund";
+    }
+
+    case "dispute": {
+      return "Receipt after a dispute";
+    }
+
+    case "void": {
+      return "Voided receipt";
+    }
+
+    default: {
+      return "Gift receipt";
+    }
+  }
+}
 
 const REPLACES_PRIOR_SENTENCE =
   "This receipt replaces any earlier receipt for this gift.";
@@ -77,6 +110,10 @@ const ADDRESS_KEYS = [
   ["postal_code", "postalCode", "zip"],
   ["country", "country_code"],
 ] as const;
+
+function isString(value: Json | undefined): value is string {
+  return typeof value === "string";
+}
 
 function escapeHtml(value: string) {
   return value
@@ -100,7 +137,7 @@ function formatDate(value: string) {
   }).format(parsed);
 }
 
-function addressText(address: Record<string, unknown> | null): string[] {
+function addressText(address: Record<string, Json> | null): string[] {
   if (!address) {
     return [];
   }
@@ -109,7 +146,7 @@ function addressText(address: Record<string, unknown> | null): string[] {
     for (const key of keys) {
       const value = address[key];
 
-      if (typeof value === "string" && value.trim()) {
+      if (isString(value) && value.trim()) {
         return value.trim();
       }
     }
@@ -159,8 +196,8 @@ function receiptHtml(
     .sort((a, b) => a.line_number - b.line_number)
     .map((line) => {
       const phrase =
-        line.kind === "organization" && line.restriction_class
-          ? RESTRICTION_PHRASES[line.restriction_class]
+        line.kind === "organization"
+          ? restrictionPhrase(line.restriction_class)
           : undefined;
 
       const note = phrase
@@ -231,7 +268,7 @@ function buildReceiptFileV1(input: ReceiptFileInput): ReceiptFileHtml {
 
   return receiptHtml(
     input,
-    REASON_HEADINGS[facts.fact_reason] ?? "Gift receipt",
+    reasonHeading(facts.fact_reason),
     facts.facts_version > 1
       ? `<p class="subtitle">Version ${facts.facts_version}. ${REPLACES_PRIOR_SENTENCE}</p>`
       : "",
@@ -253,7 +290,7 @@ function buildReceiptFileV2(input: ReceiptFileInput): ReceiptFileHtml {
 
   return receiptHtml(
     input,
-    REASON_HEADINGS_AFTER_REVERSAL[facts.fact_reason] ?? "Gift receipt",
+    reasonHeading(facts.fact_reason),
     `${number}${replaces}`,
   );
 }

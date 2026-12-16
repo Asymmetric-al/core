@@ -28,13 +28,10 @@ export async function resolveWorkspaceWorker(
   sessionClient: MissionaryRpcClient,
   _scope?: Pick<MissionaryScope, "tenantId" | "assignmentId">,
 ): Promise<string> {
-  const { data, error } = (await sessionClient
+  const { data, error } = await sessionClient
     .rpc("missionary_own_workspace_record")
     .select("id")
-    .maybeSingle()) as unknown as {
-    data: { id: string } | null;
-    error: { code?: string; message: string; hint?: string } | null;
-  };
+    .maybeSingle();
 
   if (error) {
     throw toApiHttpError(error, "Failed to verify missionary workspace.");

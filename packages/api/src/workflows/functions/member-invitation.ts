@@ -1,4 +1,6 @@
+import type { Json } from "@asym/database/types";
 import { NonRetriableError } from "inngest";
+import { z } from "zod";
 
 import {
   mailInvitationLink,
@@ -14,7 +16,16 @@ import {
 import { MEMBER_INVITATION_EVENT, memberInvitationEvent } from "../events";
 import { inngest } from "../inngest/client";
 
-function dispatchRef(data: unknown, eventId: string | undefined) {
+interface InvitationDispatchRef {
+  id: string;
+  tenantId: string;
+  invitationId: string;
+}
+
+function dispatchRef(
+  data: Json | undefined,
+  eventId: string | undefined,
+): InvitationDispatchRef {
   const envelope = memberInvitationEvent.safeParse(data);
 
   if (
@@ -31,8 +42,20 @@ function dispatchRef(data: unknown, eventId: string | undefined) {
   };
 }
 
+async function reconcileInvitation(ref: InvitationDispatchRef) {
+  const status = await invitationSubmissionStatus(ref);
+
+  if (status && status !== "reissue_required") {
+    return status;
+  }
+
+  await recordInvitationFailure(ref, "invitation_reissue_required");
+
+  return "reissue_required";
+}
+
 export async function processMemberInvitation(
-  data: unknown,
+  data: Json | undefined,
   eventId: string | undefined,
 ) {
   const ref = dispatchRef(data, eventId);
@@ -113,18 +136,6 @@ export async function processMemberInvitation(
   return outcome === "sent" ? "sent" : await reconcileInvitation(ref);
 }
 
-async function reconcileInvitation(ref: ReturnType<typeof dispatchRef>) {
-  const status = await invitationSubmissionStatus(ref);
-
-  if (status && status !== "reissue_required") {
-    return status;
-  }
-
-  await recordInvitationFailure(ref, "invitation_reissue_required");
-
-  return "reissue_required";
-}
-
 export const memberInvitationDispatch = inngest.createFunction(
   {
     id: "member-invitation-dispatch",
@@ -134,8 +145,13 @@ export const memberInvitationDispatch = inngest.createFunction(
       const original = event.data.event;
 
       if (original.name === MEMBER_INVITATION_EVENT) {
+        const parsedData = z.json().safeParse(original.data);
+
         await recordInvitationFailure(
-          dispatchRef(original.data, original.id),
+          dispatchRef(
+            parsedData.success ? parsedData.data : undefined,
+            original.id,
+          ),
           "invitation_reissue_required",
         );
       }

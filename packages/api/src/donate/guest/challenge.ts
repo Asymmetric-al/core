@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 export const CHALLENGE_VERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
@@ -11,26 +13,40 @@ const ASCII_EDGES = /^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g;
 
 const HOST_AND_PORT = /^(\[[^\]]*\]|[^:[\]]*)(?::\d{1,5})?$/;
 
+const turnstileVerdictSchema = z.object({
+  success: z.boolean().optional(),
+  hostname: z.string().optional(),
+  metadata: z
+    .object({ result_with_testing_key: z.boolean().optional() })
+    .optional(),
+  "error-codes": z.array(z.json()).optional(),
+});
+
+type TurnstileVerdict = z.infer<typeof turnstileVerdictSchema>;
+
 export function normalizeRequestHost(
   raw: string | null | undefined,
 ): string | null {
-  if (typeof raw !== "string") {
+  const parsedRaw = z.string().safeParse(raw);
+
+  if (!parsedRaw.success) {
     return null;
   }
 
-  const trimmed = raw.replaceAll(ASCII_EDGES, "");
+  const trimmed = parsedRaw.data.replaceAll(ASCII_EDGES, "");
 
   if (!trimmed || /\s/.test(trimmed)) {
     return null;
   }
 
   const match = HOST_AND_PORT.exec(trimmed);
+  const hostPart = match?.[1];
 
-  if (!match) {
+  if (!hostPart) {
     return null;
   }
 
-  const name = match[1]!.endsWith(".") ? match[1]!.slice(0, -1) : match[1]!;
+  const name = hostPart.endsWith(".") ? hostPart.slice(0, -1) : hostPart;
 
   return name ? name.toLowerCase() : null;
 }
@@ -51,9 +67,6 @@ export type VerifyChallengeInput = {
 
 const UNAVAILABLE: ChallengeVerdict = { ok: false, reason: "unavailable" };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
 const SERVER_SIDE_CODES: ReadonlySet<unknown> = new Set([
   "internal-error",
   "invalid-input-secret",
@@ -61,7 +74,7 @@ const SERVER_SIDE_CODES: ReadonlySet<unknown> = new Set([
 ]);
 
 function hostAccepted(
-  verdict: Record<string, unknown>,
+  verdict: TurnstileVerdict,
   expectedHost: string,
   secret: string,
   allowTestingSecret: boolean,
@@ -69,16 +82,15 @@ function hostAccepted(
   if (
     allowTestingSecret &&
     secret === CHALLENGE_TESTING_SECRET &&
-    isRecord(verdict.metadata) &&
-    verdict.metadata.result_with_testing_key === true
+    verdict.metadata?.result_with_testing_key === true
   ) {
     return true;
   }
 
   const named =
-    typeof verdict.hostname === "string"
-      ? normalizeRequestHost(verdict.hostname)
-      : null;
+    verdict.hostname === undefined
+      ? null
+      : normalizeRequestHost(verdict.hostname);
 
   return named !== null && named === expectedHost;
 }
@@ -92,7 +104,8 @@ export async function verifyGuestChallenge(
     return UNAVAILABLE;
   }
 
-  const token = typeof input.token === "string" ? input.token.trim() : "";
+  const parsedToken = z.string().safeParse(input.token);
+  const token = parsedToken.success ? parsedToken.data.trim() : "";
 
   if (!token) {
     return { ok: false, reason: "missing" };
@@ -130,17 +143,19 @@ export async function verifyGuestChallenge(
       return UNAVAILABLE;
     }
 
-    let verdict: unknown;
+    let rawVerdict: unknown;
 
     try {
-      verdict = await response.json();
+      rawVerdict = await response.json();
     } catch {
       return UNAVAILABLE;
     }
 
-    if (isRecord(verdict) && verdict.success === true) {
+    const parsedVerdict = turnstileVerdictSchema.safeParse(rawVerdict);
+
+    if (parsedVerdict.success && parsedVerdict.data.success === true) {
       return hostAccepted(
-        verdict,
+        parsedVerdict.data,
         expectedHost,
         secret,
         input.allowTestingSecret === true,
@@ -149,10 +164,9 @@ export async function verifyGuestChallenge(
         : { ok: false, reason: "invalid" };
     }
 
-    const codes =
-      isRecord(verdict) && Array.isArray(verdict["error-codes"])
-        ? verdict["error-codes"]
-        : [];
+    const codes = parsedVerdict.success
+      ? (parsedVerdict.data["error-codes"] ?? [])
+      : [];
 
     return codes.some((code) => SERVER_SIDE_CODES.has(code))
       ? UNAVAILABLE

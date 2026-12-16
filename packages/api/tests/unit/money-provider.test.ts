@@ -9,6 +9,33 @@ import {
 } from "@asym/api/money";
 
 describe("lossless canonical/provider money boundary", () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    "identifies nonfinite numeric input %s before checking the decimal text",
+    (value) => {
+      expect(() => parseMoneyToMinorUnits(value, "USD")).toThrow(
+        "Money must be finite.",
+      );
+    },
+  );
+
+  it.each(["", " ", ".", ".5", "0.", "--1.2", "1e3", "abc", "NaN", "Infinity"])(
+    "rejects input without a complete plain decimal (%j)",
+    (value) => {
+      expect(() => parseMoneyToMinorUnits(value, "USD")).toThrow(
+        "Money must be a plain decimal amount.",
+      );
+    },
+  );
+
+  it.each([
+    ["+000.00", 0],
+    [" -002.1200 ", -212],
+    ["-0.01", -1],
+    ["005", 500],
+  ] as const)("keeps every digit of %s", (text, units) => {
+    expect(parseMoneyToMinorUnits(text, "USD")).toBe(units);
+  });
+
   it.each(["ISK", "UGX"])(
     "adapts %s whole canonical units to provider hundredths",
     (code) => {

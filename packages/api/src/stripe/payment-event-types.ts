@@ -1,3 +1,5 @@
+import { toJson } from "@asym/database/types";
+
 export const DEFERRED_EVENT_TYPES: ReadonlySet<string> = new Set([
   "charge.refunded",
   "charge.refund.updated",
@@ -59,7 +61,7 @@ export function invoiceApplyArgs(
   attempt: number,
   payments: unknown,
 ) {
-  return { p_event: eventId, p_attempt: attempt, p_payments: payments ?? null };
+  return { p_event: eventId, p_attempt: attempt, p_payments: toJson(payments) };
 }
 
 export function subscriptionApplyArgs(eventId: string, attempt: number) {

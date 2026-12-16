@@ -25,6 +25,10 @@ export interface ProjectPortalRowInput<
   identityFields?: readonly string[];
 }
 
+function isNonEmptyReference(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
   input: ProjectPortalRowInput<Row>,
 ): Partial<Row> {
@@ -42,29 +46,37 @@ export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
 
   const rawId =
     input.recordId ??
-    (typeof row.id === "string" && row.id.trim().length > 0
-      ? row.id
-      : assignment.assignmentId);
+    (isNonEmptyReference(row.id) ? row.id : assignment.assignmentId);
 
-  const sourceRevision =
-    typeof row.updated_at === "string" && row.updated_at.trim().length > 0
-      ? row.updated_at
-      : assignment.revision;
+  const sourceRevision = isNonEmptyReference(row.updated_at)
+    ? row.updated_at
+    : assignment.revision;
 
-  const sanitizedRow: Record<string, unknown> = {};
+  const sanitizedRow: Partial<Row> = {};
 
-  for (const [key, value] of Object.entries(row)) {
-    if (key === "legal_entity_id") {
+  for (const key in row) {
+    if (!Object.hasOwn(row, key) || key === "legal_entity_id") {
       continue;
     }
 
-    if (value !== undefined) {
-      sanitizedRow[key] = value;
+    if (row[key] !== undefined) {
+      sanitizedRow[key] = row[key];
     }
   }
 
-  sanitizedRow.id = rawId;
-  sanitizedRow.tenant_id = assignment.tenantId;
+  Object.defineProperty(sanitizedRow, "id", {
+    value: rawId,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+
+  Object.defineProperty(sanitizedRow, "tenant_id", {
+    value: assignment.tenantId,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
 
   const current = {
     contextRevision: assignment.revision,
@@ -142,7 +154,7 @@ export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
     return {};
   }
 
-  return resolved.projection as Partial<Row>;
+  return resolved.projection;
 }
 
 export async function loadPortalFieldPolicy(

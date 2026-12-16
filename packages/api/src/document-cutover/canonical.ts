@@ -24,12 +24,37 @@ export function compareOrdinal(left: string, right: string): number {
   return 0;
 }
 
-function canonicalize(value: unknown): unknown {
+type CutoverValueLeaf =
+  | bigint
+  | boolean
+  | number
+  | string
+  | symbol
+  | null
+  | undefined
+  | CallableFunction;
+
+type CutoverValue =
+  | CutoverValueLeaf
+  | readonly CutoverValue[]
+  | { readonly [key: string]: CutoverValue };
+
+function isRecord(
+  value: unknown,
+): value is Readonly<Record<string, CutoverValue>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isLeaf(value: CutoverValue): value is CutoverValueLeaf {
+  return value === null || typeof value !== "object";
+}
+
+function canonicalize(value: CutoverValue): CutoverValue {
   if (Array.isArray(value)) {
     return value.map(canonicalize);
   }
 
-  if (typeof value !== "object" || value === null) {
+  if (isLeaf(value)) {
     return value;
   }
 
@@ -44,7 +69,7 @@ function canonicalize(value: unknown): unknown {
   }
 
   return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
+    Object.entries(value)
       .filter(([, child]) => child !== undefined)
       .sort(([left], [right]) => compareOrdinal(left, right))
       .map(([key, child]) => [key, canonicalize(child)]),
@@ -52,7 +77,9 @@ function canonicalize(value: unknown): unknown {
 }
 
 export function canonicalStringify(value: unknown): string {
-  return JSON.stringify(canonicalize(value));
+  return JSON.stringify(
+    Array.isArray(value) || isRecord(value) ? canonicalize(value) : value,
+  );
 }
 
 /**

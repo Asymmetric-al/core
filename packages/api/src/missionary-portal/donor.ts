@@ -1,4 +1,5 @@
 import { toJsonObject } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -101,8 +102,8 @@ const OPTIONAL_TEXT_FIELDS = [
   "anniversary",
 ] as const;
 
-function toDonorUpdatePayload(input: DonorUpdateInput) {
-  const payload: Record<string, unknown> = {};
+function toDonorUpdatePayload(input: DonorUpdateInput): JsonObject {
+  const payload: JsonObject = {};
 
   if (input.name !== undefined) {
     payload.name = input.name.trim();
@@ -116,7 +117,10 @@ function toDonorUpdatePayload(input: DonorUpdateInput) {
     }
   }
 
-  if (input.preferred_contact != null) {
+  if (
+    input.preferred_contact !== null &&
+    input.preferred_contact !== undefined
+  ) {
     payload.preferred_contact = input.preferred_contact;
   }
 
@@ -130,7 +134,9 @@ function assertMutationSucceeded(
   },
   fallbackMessage: string,
 ) {
-  if (result.error?.code === "PGRST116" || (!result.error && !result.data)) {
+  const hasData = Boolean(result.data);
+
+  if (result.error?.code === "PGRST116" || (!result.error && !hasData)) {
     throw new ApiHttpError(404, "Donor relationship not found");
   }
 
@@ -162,7 +168,7 @@ export async function recordMissionaryDonorActivity(
 }
 
 async function writeMissionaryDonor(
-  input: WorkspaceDonorInput & { patch: Record<string, unknown> },
+  input: WorkspaceDonorInput & { patch: JsonObject },
   fallbackMessage: string,
 ) {
   const result = await input.sessionClient.rpc("update_missionary_partner", {
@@ -185,7 +191,8 @@ export function updateMissionaryDonor(
 
 const patchDonorHandler = withOperation<DonorParams>(
   async ({ sessionClient, auth, request }, routeContext) => {
-    const { donorId } = await routeContext!.params;
+    const params = await routeContext?.params;
+    const donorId = params?.donorId ?? "";
     const scope = missionaryScope(auth);
     requireRouteUuid(donorId);
     const input = donorUpdateSchema.parse(await ensureJsonBody(request));
@@ -206,7 +213,8 @@ const patchDonorHandler = withOperation<DonorParams>(
 
 const postActivityHandler = withOperation<DonorParams>(
   async ({ sessionClient, auth, request }, routeContext) => {
-    const { donorId } = await routeContext!.params;
+    const params = await routeContext?.params;
+    const donorId = params?.donorId ?? "";
     const scope = missionaryScope(auth);
     requireRouteUuid(donorId);
     const input = donorActivitySchema.parse(await ensureJsonBody(request));

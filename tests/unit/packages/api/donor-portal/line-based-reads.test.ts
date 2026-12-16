@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
@@ -9,6 +10,7 @@ import {
 import { donationStatusSchema } from "../../../../../packages/database/collections/schemas/giving";
 
 import type { DonorPortalDonationRow } from "../../../../../packages/api/src/donor-portal/model";
+import type { Database } from "@asym/database/types";
 
 const profile = {
   id: "p1",
@@ -169,8 +171,8 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       missionary: { id: "m1", name: "Field Partner" },
       fund: null,
     });
-    expect(byId.g2!.status).toBe("Paid");
-    expect(byId.g3!.status).toBe("Failed");
+    expect(byId.g2).toMatchObject({ status: "Paid" });
+    expect(byId.g3).toMatchObject({ status: "Failed" });
     expect(byId.g4).toMatchObject({
       status: "Paid",
       designation: { id: "f1", name: "Building", type: "fund" },
@@ -180,25 +182,47 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
   function pagedRpc(pages: unknown[][]) {
     const ranges: [number, number][] = [];
     const orders: string[] = [];
+    const rpc = vi.fn();
 
-    const rpc = vi.fn(() => {
-      const builder = {
-        order: (column: string) => {
-          orders.push(column);
+    const client = createClient<Database>(
+      "http://127.0.0.1:54321",
+      "test-anon-key",
+      {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: {
+          fetch: async (input, init) => {
+            const url = new URL(
+              input instanceof Request ? input.url : String(input),
+            );
 
-          return builder;
+            const fn = url.pathname.replace(/^\/rest\/v1\/rpc\//, "");
+
+            const args: unknown = await new Response(init?.body).json();
+
+            rpc(fn, args);
+
+            const orderParam = url.searchParams.get("order");
+
+            if (orderParam) {
+              for (const part of orderParam.split(",")) {
+                orders.push(part.replace(/\.(asc|desc)$/, ""));
+              }
+            }
+
+            const offset = Number(url.searchParams.get("offset") ?? 0);
+            const limit = Number(url.searchParams.get("limit") ?? 0);
+
+            if (limit > 0) {
+              ranges.push([offset, offset + limit - 1]);
+            }
+
+            return Response.json(pages.shift() ?? []);
+          },
         },
-        range: (from: number, to: number) => {
-          ranges.push([from, to]);
+      },
+    );
 
-          return Promise.resolve({ data: pages.shift() ?? [], error: null });
-        },
-      };
-
-      return builder;
-    });
-
-    return { rpc, ranges, orders };
+    return { client, rpc, ranges, orders };
   }
 
   const lineRow = (donation: string, number: number) => ({
@@ -213,18 +237,16 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
   });
 
   it("the lines read goes through public.line_based_gift_lines for the tenant and the named intakes only, in a fixed order, and nothing is read for none", async () => {
-    const { rpc, orders } = pagedRpc([[lineRow("g1", 1)]]);
-    const lines = await loadLineBasedGiftLines({ rpc }, "t1", ["g1"]);
+    const { client, rpc, orders } = pagedRpc([[lineRow("g1", 1)]]);
+    const lines = await loadLineBasedGiftLines(client, "t1", ["g1"]);
     expect(rpc).toHaveBeenCalledWith("line_based_gift_lines", {
       p_tenant_id: "t1",
       p_donation_ids: ["g1"],
     });
     expect(orders).toEqual(["donation_id", "line_number"]);
     expect(lines.get("g1")).toEqual([expect.objectContaining({ amount: 500 })]);
-    const none = vi.fn();
-    expect((await loadLineBasedGiftLines({ rpc: none }, "t1", [])).size).toBe(
-      0,
-    );
+    const { client: noneClient, rpc: none } = pagedRpc([]);
+    expect((await loadLineBasedGiftLines(noneClient, "t1", [])).size).toBe(0);
     expect(none).not.toHaveBeenCalled();
   });
 
@@ -234,9 +256,9 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     );
 
     const second = [lineRow("g100", 1), lineRow("g100", 2)];
-    const { rpc, ranges } = pagedRpc([first, second]);
+    const { client, ranges } = pagedRpc([first, second]);
     const ids = Array.from({ length: 101 }, (_, i) => `g${i}`);
-    const lines = await loadLineBasedGiftLines({ rpc }, "t1", ids);
+    const lines = await loadLineBasedGiftLines(client, "t1", ids);
     expect(ranges).toEqual([
       [0, 499],
       [500, 999],
@@ -310,13 +332,13 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
 
     for (const id of ["declined", "received", "posted"]) {
       expect(byId[id]).toMatchObject({ statementYear: null });
-      expect("receiptUrl" in byId[id]!).toBe(false);
+      expect(byId[id]).not.toHaveProperty("receiptUrl");
     }
 
     expect(byId.legacy).toMatchObject({
       statementYear: 2025,
     });
-    expect("receiptUrl" in byId.legacy!).toBe(false);
+    expect(byId.legacy).not.toHaveProperty("receiptUrl");
   });
 
   it("a paid line-based gift closed by a lost dispute before posting reads Reversed, counts in no paid figure and has no statement year; one closed by refunds alone reads Refunded", () => {
@@ -473,7 +495,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     expect(built.donations).toMatchObject([
       { id: "bank-import", statementYear: 2024 },
     ]);
-    expect("receiptUrl" in built.donations[0]!).toBe(false);
+    expect(built.donations[0]).not.toHaveProperty("receiptUrl");
     expect(built.summary.statementYears).toEqual([2024]);
   });
 

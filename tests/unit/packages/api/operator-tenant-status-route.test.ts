@@ -182,6 +182,47 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
     expect(rpc).toHaveBeenCalledExactlyOnceWith("platform_operator_session");
   });
 
+  it.each([
+    { data: null },
+    { data: {} },
+    { data: { operator_id: 42 } },
+    { data: { operator_id: "someone-else" } },
+    { data: [{ operator_id: OP_USER }] },
+  ])(
+    "refuses a malformed or mismatched operator result %j before changing a tenant",
+    async ({ data }) => {
+      const { rpc } = mockSessionClient({
+        operatorSession: { data, error: null },
+      });
+
+      const response = await POST(
+        opPost(TENANT_A, { status: "suspended", reason: "Billing hold" }),
+        routeCtx(TENANT_A),
+      );
+
+      expect(response.status).toBe(403);
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("platform_operator_session");
+    },
+  );
+
+  it.each([
+    { digest: "NEXT_PRERENDER_INTERRUPTED" },
+    { digest: "HANGING_PROMISE_REJECTION" },
+    new Error("bail out of prerendering"),
+  ])(
+    "propagates Next control flow without converting it to JSON",
+    async (failure) => {
+      h.sessionClient.mockRejectedValueOnce(failure);
+
+      await expect(
+        POST(
+          opPost(TENANT_A, { status: "suspended", reason: "Billing hold" }),
+          routeCtx(TENANT_A),
+        ),
+      ).rejects.toBe(failure);
+    },
+  );
+
   it("returns 400 on invalid tenantId path parameter before calling set_tenant_status", async () => {
     const { rpc } = mockSessionClient({});
 

@@ -35,20 +35,22 @@ import type {
  */
 export const DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS = 30_000;
 
-const RELIANCE_REASON_BY_KEY: Record<
-  DocumentCutoverRelianceCountKey,
-  DocumentCutoverBlockingCode
-> = {
-  tenants: "tenant_data_present",
-  users: "user_data_present",
-  rows: "rows_present",
-  objects: "storage_objects_present",
-  externalReferences: "external_reference_present",
-  retainedHistory: "retained_history_present",
-  activeJobs: "active_job_present",
-  reports: "report_present",
-  integrations: "integration_present",
-};
+const RELIANCE_REASON_BY_KEY = new Map<string, DocumentCutoverBlockingCode>(
+  Object.entries({
+    tenants: "tenant_data_present",
+    users: "user_data_present",
+    rows: "rows_present",
+    objects: "storage_objects_present",
+    externalReferences: "external_reference_present",
+    retainedHistory: "retained_history_present",
+    activeJobs: "active_job_present",
+    reports: "report_present",
+    integrations: "integration_present",
+  } satisfies Record<
+    DocumentCutoverRelianceCountKey,
+    DocumentCutoverBlockingCode
+  >),
+);
 
 export interface DocumentCutoverProcedureInput {
   reference: string;
@@ -100,7 +102,7 @@ async function resolveWithTimeout(
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   try {
-    const timeout = new Promise<never>((_, reject) => {
+    const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         reject(
           new Error(
@@ -321,6 +323,10 @@ function environmentReasons(
   return reasons;
 }
 
+function isNumber(value: number | undefined): value is number {
+  return typeof value === "number";
+}
+
 function evidenceReasons(
   evidence: DocumentCutoverSurfaceEvidence,
 ): DocumentCutoverBlockingReason[] {
@@ -346,9 +352,9 @@ function evidenceReasons(
   }
 
   for (const [key, count] of Object.entries(evidence.relianceCounts)) {
-    if (typeof count === "number" && count !== 0) {
+    if (isNumber(count) && count !== 0) {
       reasons.push({
-        code: RELIANCE_REASON_BY_KEY[key as DocumentCutoverRelianceCountKey],
+        code: RELIANCE_REASON_BY_KEY.get(key),
         ...location,
         explanation:
           count < 0

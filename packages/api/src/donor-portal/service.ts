@@ -5,7 +5,6 @@ import type {
   DonorPortalDonationRow,
   DonorPostedGiftLine,
   DonorPortalDonorRow,
-  DonorPortalFeedPreferencesRow,
   DonorPortalPledgeRow,
   DonorPortalProfileRow,
   DonorPortalSnapshot,
@@ -15,9 +14,9 @@ import type { PortalAssignment } from "../projection/portal";
 import { loadDonorReceiptFiles } from "../receipt-files/donor-file-states";
 import { ApiHttpError, toApiHttpError } from "../shared/http-errors";
 import { findOwnDonor } from "../shared/queries";
-import type { OwnDonorLookup } from "../shared/queries";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
+import type { Json, JsonObject } from "@asym/database/types";
 
 type SupabaseError = {
   code?: string;
@@ -100,25 +99,26 @@ const DONOR_PROJECTED_SELF_FIELDS = [
   "has_active_pledge",
 ] as const;
 
-const APPROVED_GIVING_PREFERENCE_KEYS = [
-  "defaultAnonymousToRecipient",
-  "defaultAnonymousToPublic",
-] as const;
+const givingPreferencesSchema = z.object({
+  defaultAnonymousToRecipient: z.boolean().optional().catch(undefined),
+  defaultAnonymousToPublic: z.boolean().optional().catch(undefined),
+});
 
-function approvedGivingPreferences(
-  raw: unknown,
-): Record<string, unknown> | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+function approvedGivingPreferences(raw: Json | undefined): JsonObject | null {
+  const parsed = givingPreferencesSchema.safeParse(raw);
+
+  if (!parsed.success) {
     return null;
   }
 
-  const source = raw as Record<string, unknown>;
-  const safe: Record<string, unknown> = {};
+  const safe: JsonObject = {};
 
-  for (const key of APPROVED_GIVING_PREFERENCE_KEYS) {
-    if (typeof source[key] === "boolean") {
-      safe[key] = source[key];
-    }
+  if (parsed.data.defaultAnonymousToRecipient !== undefined) {
+    safe.defaultAnonymousToRecipient = parsed.data.defaultAnonymousToRecipient;
+  }
+
+  if (parsed.data.defaultAnonymousToPublic !== undefined) {
+    safe.defaultAnonymousToPublic = parsed.data.defaultAnonymousToPublic;
   }
 
   return safe;
@@ -164,7 +164,7 @@ function assertResult<T>(
     throw toApiHttpError(result.error, fallbackMessage);
   }
 
-  if (!result.data) {
+  if (result.data === null) {
     throw new ApiHttpError(404, fallbackMessage);
   }
 
@@ -200,7 +200,9 @@ function normalizeGiftTargets<
 
 export type DonorPortalContext = {
   profile: DonorPortalProfileRow;
-  donor: DonorPortalDonorRow;
+  donor: Omit<DonorPortalDonorRow, "giving_preferences"> & {
+    giving_preferences: Json;
+  };
   loginId: string;
 };
 
@@ -208,6 +210,11 @@ export type DonorAvatarState =
   | { state: "custody"; url: string }
   | { state: "cleared"; url: null }
   | { state: "none"; url: null };
+
+const avatarStateRowSchema = z.object({
+  state: z.string().nullish(),
+  asset_id: z.string().nullish(),
+});
 
 export async function readCurrentDonorAvatarState(
   sessionClient: Pick<RequestSessionClient, "rpc">,
@@ -219,11 +226,18 @@ export async function readCurrentDonorAvatarState(
     throw toApiHttpError(result.error, "Unable to load donor avatar");
   }
 
-  const row = Array.isArray(result.data)
+  const rawRow = Array.isArray(result.data)
     ? (result.data[0] ?? null)
     : result.data;
 
-  if (row?.state === "current" && typeof row.asset_id === "string") {
+  const parsedRow = avatarStateRowSchema.safeParse(rawRow);
+  const row = parsedRow.success ? parsedRow.data : null;
+
+  if (
+    row?.state === "current" &&
+    row.asset_id !== null &&
+    row.asset_id !== undefined
+  ) {
     return { state: "custody", url: `/api/media/${row.asset_id}` };
   }
 
@@ -234,33 +248,26 @@ export async function readCurrentDonorAvatarState(
   return { state: "none", url: null };
 }
 
-export async function readCurrentDonorAvatarUrl(
-  sessionClient: Pick<RequestSessionClient, "rpc">,
-  input?: { tenantId?: string; donorId?: string; loginId?: string },
-): Promise<string | null> {
-  const state = await readCurrentDonorAvatarState(sessionClient, input);
-
-  return state.url;
-}
-
 export async function resolveDonorPortalContext(
   client: Pick<RequestSessionClient, "from">,
   profileId: string,
   tenantId: string,
 ): Promise<DonorPortalContext> {
-  const { user_id: loginId, ...profile } = assertResult(
-    (await client
+  const { user_id: loginId, ...profile } = assertResult<
+    DonorPortalProfileRow & { user_id: string }
+  >(
+    await client
       .from("profiles")
       .select(`${PROFILE_SELECT}, user_id`)
       .eq("id", profileId)
-      .single()) as SupabaseResult<DonorPortalProfileRow & { user_id: string }>,
+      .single(),
     "Donor profile not found",
   );
 
-  let lookup: OwnDonorLookup<DonorPortalDonorRow>;
+  let lookup: Awaited<ReturnType<typeof findOwnDonor<typeof DONOR_SELECT>>>;
 
   try {
-    lookup = await findOwnDonor<DonorPortalDonorRow>(
+    lookup = await findOwnDonor(
       client,
       { userId: loginId, tenantId },
       DONOR_SELECT,
@@ -282,11 +289,15 @@ export async function resolveDonorPortalContext(
     throw new ApiHttpError(409, "Multiple donor records for this account");
   }
 
-  if (lookup.status === "none") {
+  if (lookup.status === "none" || lookup.donor.tenant_id !== tenantId) {
     throw new ApiHttpError(404, "Donor record not found");
   }
 
-  return { profile, donor: lookup.donor, loginId };
+  return {
+    profile,
+    donor: { ...lookup.donor, tenant_id: lookup.donor.tenant_id },
+    loginId,
+  };
 }
 
 const nullableString = z
@@ -433,7 +444,7 @@ async function readGiftHistory(client: RequestSessionClient) {
       throw toApiHttpError(result.error, "Unable to load donor giving history");
     }
 
-    if (!result.data) {
+    if (!Array.isArray(result.data)) {
       throw new ApiHttpError(500, "Unable to load donor giving history");
     }
 
@@ -444,7 +455,7 @@ async function readGiftHistory(client: RequestSessionClient) {
 
       after = gift.gift_key;
 
-      if (gift.donation) {
+      if (gift.donation !== null && gift.donation !== undefined) {
         const parsedDonation = donorPortalDonationRowSchema.safeParse(
           gift.donation,
         );
@@ -485,18 +496,6 @@ async function readGiftHistory(client: RequestSessionClient) {
   return { donations, postedGiftLines, donationsComplete };
 }
 
-async function settledLifetime(
-  client: RequestSessionClient,
-): Promise<SettledLifetime> {
-  const { data, error } = await client.rpc("donor_own_lifetime");
-
-  if (error) {
-    throw toApiHttpError(error, "Unable to load donor giving totals");
-  }
-
-  return parseSettledLifetime(data);
-}
-
 const wholeCents = z
   .union([z.number(), z.string().regex(/^\d+$/)])
   .transform(Number)
@@ -508,7 +507,7 @@ const settledLifetimeRows = z
 
 export type SettledLifetime = { givenCents: number; giftCount: number };
 
-export function parseSettledLifetime(data: unknown): SettledLifetime {
+export function parseSettledLifetime(data: Json | undefined): SettledLifetime {
   const parsed = settledLifetimeRows.safeParse(data);
 
   if (!parsed.success) {
@@ -517,7 +516,23 @@ export function parseSettledLifetime(data: unknown): SettledLifetime {
 
   const [row] = parsed.data;
 
-  return { givenCents: row!.given_cents, giftCount: row!.gift_count };
+  if (!row) {
+    throw new ApiHttpError(500, "Unable to read donor giving totals");
+  }
+
+  return { givenCents: row.given_cents, giftCount: row.gift_count };
+}
+
+async function settledLifetime(
+  client: RequestSessionClient,
+): Promise<SettledLifetime> {
+  const { data, error } = await client.rpc("donor_own_lifetime");
+
+  if (error) {
+    throw toApiHttpError(error, "Unable to load donor giving totals");
+  }
+
+  return parseSettledLifetime(data);
 }
 
 const RECENT_PLEDGE_LIMIT = 100;
@@ -679,9 +694,7 @@ export async function getDonorPortalSnapshot(input: {
       .select(FEED_PREFERENCES_SELECT)
       .eq("tenant_id", input.tenantId)
       .eq("donor_id", rawDonor.id)
-      .maybeSingle() as unknown as Promise<
-      SupabaseResult<DonorPortalFeedPreferencesRow>
-    >,
+      .maybeSingle(),
     readCurrentDonorAvatarState(input.sessionClient),
     input.assignment
       ? loadPortalFieldPolicy(input.sessionClient, "donor", "profiles")
@@ -728,49 +741,51 @@ export async function getDonorPortalSnapshot(input: {
   }
 
   let profile: DonorPortalProfileRow = rawProfile;
+  const assignment = input.assignment ?? null;
 
-  if (input.assignment && profilePolicies) {
+  if (assignment && profilePolicies) {
     const projected = projectPortalRow({
       surface: "donor",
       recordType: "profiles",
       purpose: "donor.portal.snapshot",
       policies: profilePolicies,
-      assignment: input.assignment,
+      assignment,
       readableFields: DONOR_PROJECTED_PROFILE_FIELDS,
-      row: rawProfile as unknown as Record<string, unknown>,
+      row: rawProfile,
     });
 
     profile = {
       id: rawProfile.id,
-      email: (projected.email as string | null | undefined) ?? null,
-      first_name: (projected.first_name as string | null | undefined) ?? null,
-      last_name: (projected.last_name as string | null | undefined) ?? null,
-      full_name: (projected.full_name as string | null | undefined) ?? null,
-      display_name:
-        (projected.display_name as string | null | undefined) ?? null,
-      phone: (projected.phone as string | null | undefined) ?? null,
-      avatar_url: (projected.avatar_url as string | null | undefined) ?? null,
+      email: projected.email ?? null,
+      first_name: projected.first_name ?? null,
+      last_name: projected.last_name ?? null,
+      full_name: projected.full_name ?? null,
+      display_name: projected.display_name ?? null,
+      phone: projected.phone ?? null,
+      avatar_url: projected.avatar_url ?? null,
     };
   }
 
   let donor: DonorPortalDonorRow = {
     ...rawDonor,
-    giving_preferences: approvedGivingPreferences(rawDonor.giving_preferences),
+    giving_preferences: approvedGivingPreferences(
+      rawDonor.giving_preferences ?? undefined,
+    ),
     stripe_customer_configured: Boolean(
       rawDonor.stripe_customer_configured ?? rawDonor.stripe_customer_id,
     ),
     stripe_customer_id: null,
   };
 
-  if (input.assignment && donorPolicies) {
+  if (assignment && donorPolicies) {
     const projected = projectPortalRow({
       surface: "donor",
       recordType: "donors",
       purpose: "donor.portal.snapshot",
       policies: donorPolicies,
-      assignment: input.assignment,
+      assignment,
       readableFields: DONOR_PROJECTED_SELF_FIELDS,
-      row: rawDonor as unknown as Record<string, unknown>,
+      row: rawDonor,
     });
 
     donor = {
@@ -783,33 +798,27 @@ export async function getDonorPortalSnapshot(input: {
       do_not_contact: rawDonor.do_not_contact,
       do_not_email: rawDonor.do_not_email,
       giving_preferences: approvedGivingPreferences(
-        rawDonor.giving_preferences,
+        rawDonor.giving_preferences ?? undefined,
       ),
       address: projected.address ?? null,
       stripe_customer_configured: Boolean(
         rawDonor.stripe_customer_configured ?? rawDonor.stripe_customer_id,
       ),
-      name: (projected.name as string | null | undefined) ?? null,
-      email: (projected.email as string | null | undefined) ?? null,
-      phone: (projected.phone as string | null | undefined) ?? null,
-      mobile: (projected.mobile as string | null | undefined) ?? null,
-      preferred_contact:
-        (projected.preferred_contact as string | null | undefined) ?? null,
-      avatar_url: (projected.avatar_url as string | null | undefined) ?? null,
-      location: (projected.location as string | null | undefined) ?? null,
-      total_given: (projected.total_given as number | null | undefined) ?? null,
-      first_gift_date:
-        (projected.first_gift_date as string | null | undefined) ?? null,
-      last_gift_date:
-        (projected.last_gift_date as string | null | undefined) ?? null,
-      last_gift_amount:
-        (projected.last_gift_amount as number | null | undefined) ?? null,
-      gift_count: (projected.gift_count as number | null | undefined) ?? null,
-      frequency: (projected.frequency as string | null | undefined) ?? null,
-      preferred_language:
-        (projected.preferred_language as string | null | undefined) ?? null,
-      has_active_pledge:
-        (projected.has_active_pledge as boolean | null | undefined) ?? null,
+      name: projected.name ?? null,
+      email: projected.email ?? null,
+      phone: projected.phone ?? null,
+      mobile: projected.mobile ?? null,
+      preferred_contact: projected.preferred_contact ?? null,
+      avatar_url: projected.avatar_url ?? null,
+      location: projected.location ?? null,
+      total_given: projected.total_given ?? null,
+      first_gift_date: projected.first_gift_date ?? null,
+      last_gift_date: projected.last_gift_date ?? null,
+      last_gift_amount: projected.last_gift_amount ?? null,
+      gift_count: projected.gift_count ?? null,
+      frequency: projected.frequency ?? null,
+      preferred_language: projected.preferred_language ?? null,
+      has_active_pledge: projected.has_active_pledge ?? null,
     };
   }
 
@@ -821,16 +830,16 @@ export async function getDonorPortalSnapshot(input: {
   } = givingSnapshot;
 
   const donations: DonorPortalDonationRow[] =
-    input.assignment && donationPolicies
+    assignment && donationPolicies
       ? rawDonations.map((donation) => {
           const projected = projectPortalRow({
             surface: "donor",
             recordType: "donations",
             purpose: "donor.portal.snapshot",
             policies: donationPolicies,
-            assignment: input.assignment!,
+            assignment,
             readableFields: DONOR_PROJECTED_DONATION_FIELDS,
-            row: donation as unknown as Record<string, unknown>,
+            row: donation,
           });
 
           return {
@@ -842,40 +851,31 @@ export async function getDonorPortalSnapshot(input: {
             fund: donation.fund,
             missionary: donation.missionary,
             lines: donation.lines,
-            amount: typeof projected.amount === "number" ? projected.amount : 0,
-            refund_amount:
-              (projected.refund_amount as number | null | undefined) ?? null,
-            currency: (projected.currency as string | null | undefined) ?? null,
-            donation_type:
-              (projected.donation_type as string | null | undefined) ?? null,
-            payment_method:
-              (projected.payment_method as string | null | undefined) ?? null,
-            is_recurring:
-              (projected.is_recurring as boolean | null | undefined) ?? null,
-            recurring_interval:
-              (projected.recurring_interval as string | null | undefined) ??
-              null,
-            gift_date:
-              (projected.gift_date as string | null | undefined) ?? null,
-            completed_at:
-              (projected.completed_at as string | null | undefined) ?? null,
-            processed_at:
-              (projected.processed_at as string | null | undefined) ?? null,
+            amount: projected.amount ?? 0,
+            refund_amount: projected.refund_amount ?? null,
+            currency: projected.currency ?? null,
+            donation_type: projected.donation_type ?? null,
+            payment_method: projected.payment_method ?? null,
+            is_recurring: projected.is_recurring ?? null,
+            recurring_interval: projected.recurring_interval ?? null,
+            gift_date: projected.gift_date ?? null,
+            completed_at: projected.completed_at ?? null,
+            processed_at: projected.processed_at ?? null,
           };
         })
       : rawDonations;
 
   const pledges: DonorPortalPledgeRow[] =
-    input.assignment && pledgePolicies
+    assignment && pledgePolicies
       ? rawPledges.map((pledge) => {
           const projected = projectPortalRow({
             surface: "donor",
             recordType: "donor_pledges",
             purpose: "donor.portal.snapshot",
             policies: pledgePolicies,
-            assignment: input.assignment!,
+            assignment,
             readableFields: DONOR_PROJECTED_PLEDGE_FIELDS,
-            row: pledge as unknown as Record<string, unknown>,
+            row: pledge,
           });
 
           return {
@@ -884,38 +884,25 @@ export async function getDonorPortalSnapshot(input: {
             has_stripe_subscription: pledge.has_stripe_subscription,
             fund: pledge.fund,
             missionary: pledge.missionary,
-            amount: typeof projected.amount === "number" ? projected.amount : 0,
-            currency: (projected.currency as string | null | undefined) ?? null,
-            frequency:
-              (projected.frequency as string | null | undefined) ?? null,
-            start_date:
-              (projected.start_date as string | null | undefined) ?? null,
-            end_date: (projected.end_date as string | null | undefined) ?? null,
-            next_payment_date:
-              (projected.next_payment_date as string | null | undefined) ??
-              null,
-            next_charge_at:
-              (projected.next_charge_at as string | null | undefined) ?? null,
-            payment_method:
-              (projected.payment_method as string | null | undefined) ?? null,
-            total_paid:
-              (projected.total_paid as number | null | undefined) ?? null,
-            total_expected:
-              (projected.total_expected as number | null | undefined) ?? null,
-            payments_completed:
-              (projected.payments_completed as number | null | undefined) ??
-              null,
-            payments_remaining:
-              (projected.payments_remaining as number | null | undefined) ??
-              null,
+            amount: projected.amount ?? 0,
+            currency: projected.currency ?? null,
+            frequency: projected.frequency ?? null,
+            start_date: projected.start_date ?? null,
+            end_date: projected.end_date ?? null,
+            next_payment_date: projected.next_payment_date ?? null,
+            next_charge_at: projected.next_charge_at ?? null,
+            payment_method: projected.payment_method ?? null,
+            total_paid: projected.total_paid ?? null,
+            total_expected: projected.total_expected ?? null,
+            payments_completed: projected.payments_completed ?? null,
+            payments_remaining: projected.payments_remaining ?? null,
           };
         })
       : rawPledges;
 
-  const availableStatementYears =
-    donationsComplete === false
-      ? await loadOwnGivingYears(input.sessionClient)
-      : [];
+  const availableStatementYears = donationsComplete
+    ? []
+    : await loadOwnGivingYears(input.sessionClient);
 
   const snapshotInput = {
     profile,
