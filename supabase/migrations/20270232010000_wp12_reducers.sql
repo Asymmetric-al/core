@@ -680,7 +680,7 @@ DECLARE
   v_case uuid;
   v_pi text;
   v_giver jsonb;
-  v_donor uuid;
+  v_giver_holds jsonb;
   v_lines jsonb;
   v_lines_total bigint;
   v_terms_map jsonb;
@@ -1035,25 +1035,54 @@ BEGIN
 
     IF g.donor_id IS NULL THEN
       v_giver := private.recurring_giver(p_tenant_id, g.id, v_obj ->> 'customer');
-    ELSIF g.needs_proof THEN
-      SELECT pg_catalog.jsonb_build_object('holds', CASE
-               WHEN private.money_entered_name(k.first_name, k.last_name) IS DISTINCT FROM private.money_norm(d.name)
-               THEN pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-                 'reason', 'name_mismatch',
-                 'details', pg_catalog.jsonb_build_object('donor_id', d.id)))
-               ELSE '[]'::jsonb END)
-        INTO v_giver
-        FROM public.recurring_intake_contacts AS k
-        JOIN public.donors AS d ON d.tenant_id = k.tenant_id AND d.id = g.donor_id
-       WHERE k.tenant_id = p_tenant_id
-         AND k.group_id = g.id;
+      g.donor_id := (v_giver ->> 'donor_id')::uuid;
+      g.needs_proof := (v_giver ->> 'needs_proof')::boolean;
+      v_giver_holds := v_giver -> 'holds';
+    ELSE
+      -- Before adoption the case's event holds the evidence. After adoption
+      -- only an unresolved gift hold carries forward, once per reason.
+      WITH pending(reason, details) AS (
+        SELECT h.reason, h.details
+          FROM public.staged_gift_holds AS h
+          JOIN public.recurring_invoices AS i
+            ON i.tenant_id = h.tenant_id AND i.donation_id = h.donation_id
+         WHERE h.tenant_id = p_tenant_id AND i.group_id = g.id
+           AND h.resolved_at IS NULL
+        UNION ALL
+        SELECT h.value ->> 'reason', h.value -> 'details'
+          FROM public.recurring_invoice_cases AS k
+          JOIN public.recurring_invoices AS i
+            ON i.tenant_id = k.tenant_id AND i.id = k.inv_row_id
+          JOIN public.stripe_connect_events AS e
+            ON e.tenant_id = k.tenant_id AND e.id = k.event_id
+         CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(e.processing_outcome -> 'giver_holds') AS h
+         WHERE k.tenant_id = p_tenant_id AND i.group_id = g.id
+           AND k.resolved_at IS NULL
+      ), giver_holds AS (
+        SELECT DISTINCT ON (p.reason) p.reason, p.details
+          FROM pending AS p
+         WHERE p.reason IN ('name_mismatch', 'possible_duplicate')
+           AND p.details ->> 'donor_id' = g.donor_id::text
+           AND (g.needs_proof OR p.details ->> 'needs_proof' IS DISTINCT FROM 'true')
+         ORDER BY p.reason, p.details
+      )
+      SELECT pg_catalog.jsonb_agg(pg_catalog.to_jsonb(h) ORDER BY h.reason)
+        INTO v_giver_holds
+        FROM giver_holds AS h;
     END IF;
 
-    SELECT x.donor_id
-      INTO v_donor
-      FROM public.recurring_groups AS x
-     WHERE x.tenant_id = p_tenant_id
-       AND x.id = g.id;
+    -- Resolving one gift does not prove the identity behind the commitment.
+    IF g.needs_proof AND COALESCE(v_giver_holds, '[]'::jsonb) = '[]'::jsonb THEN
+      v_giver_holds := pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+        'reason', CASE WHEN EXISTS (
+          SELECT 1
+            FROM public.recurring_intake_contacts AS k
+            JOIN public.donors AS d ON d.tenant_id = k.tenant_id AND d.id = g.donor_id
+           WHERE k.tenant_id = p_tenant_id AND k.group_id = g.id
+             AND private.money_entered_name(k.first_name, k.last_name) IS DISTINCT FROM private.money_norm(d.name)
+        ) THEN 'name_mismatch' ELSE 'possible_duplicate' END,
+        'details', pg_catalog.jsonb_build_object('donor_id', g.donor_id, 'needs_proof', true)));
+    END IF;
 
     SELECT o.term_rev, o.expected_cents
       INTO occ
@@ -1080,20 +1109,16 @@ BEGIN
     END IF;
 
     IF pg_catalog.jsonb_typeof(v_obj #> '{lines,data}') = 'array'
-       AND (v_obj #> '{lines,has_more}') IS DISTINCT FROM 'true'::jsonb THEN
-      SELECT pg_catalog.jsonb_object_agg(s.k, s.cents)
+       AND (v_obj #> '{lines,has_more}') = 'false'::jsonb THEN
+      SELECT pg_catalog.jsonb_object_agg(b.line_id::text, x.value -> 'amount')
         INTO v_item_map
-        FROM (
-          SELECT COALESCE(b.line_id::text, '?') AS k,
-                 pg_catalog.sum(CASE WHEN (x.value ->> 'amount') ~ '^-?[0-9]{1,18}$'
-                                     THEN (x.value ->> 'amount')::bigint END) AS cents
-            FROM pg_catalog.jsonb_array_elements(v_obj #> '{lines,data}') AS x
-            LEFT JOIN public.recurring_item_bindings AS b
-              ON b.tenant_id = p_tenant_id
-             AND b.leg_id = v_leg
-             AND b.item_id = x.value #>> '{parent,subscription_item_details,subscription_item}'
-           GROUP BY 1
-        ) AS s;
+        FROM pg_catalog.jsonb_array_elements(v_obj #> '{lines,data}') AS x
+        JOIN public.recurring_item_bindings AS b
+          ON b.tenant_id = p_tenant_id
+         AND b.leg_id = v_leg
+         AND b.item_id = x.value #>> '{parent,subscription_item_details,subscription_item}'
+       WHERE x.value ->> 'currency' = v_currency
+      HAVING pg_catalog.count(DISTINCT b.line_id) = pg_catalog.jsonb_array_length(v_obj #> '{lines,data}');
     END IF;
 
     IF v_reason NOT IN ('subscription_create', 'subscription_cycle') OR v_reason IS NULL
@@ -1102,7 +1127,7 @@ BEGIN
     ELSIF v_paid <> occ.expected_cents
        OR v_lines_total IS DISTINCT FROM v_paid
        OR v_currency <> pg_catalog.lower(g.currency)
-       OR (v_item_map IS NOT NULL AND v_item_map IS DISTINCT FROM v_terms_map) THEN
+       OR v_item_map IS DISTINCT FROM v_terms_map THEN
       v_mismatch := 'amount_mismatch';
     END IF;
 
@@ -1115,8 +1140,8 @@ BEGIN
          AND x.id = inv.id;
       v_outcome := 'reconciliation';
     ELSE
-      v_gift := private.recurring_gift(p_tenant_id, g.id, v_lines, v_paid, v_currency, v_pi, v_donor,
-        v_ev ->> 'stripe_event_id', COALESCE(v_giver -> 'holds', '[]'::jsonb));
+      v_gift := private.recurring_gift(p_tenant_id, g.id, v_lines, v_paid, v_currency, v_pi, g.donor_id,
+        v_ev ->> 'stripe_event_id', v_giver_holds);
 
       UPDATE public.recurring_invoices AS x
          SET donation_id = (v_gift ->> 'donation_id')::uuid,
@@ -1162,7 +1187,7 @@ BEGIN
     'staged_gift_id', v_gift -> 'staged_gift_id',
     'case_id', v_case,
     'disable_op_id', v_op,
-    'giver_holds', v_giver -> 'holds'
+    'giver_holds', v_giver_holds
   ));
 END;
 $$;
