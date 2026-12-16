@@ -77,22 +77,20 @@ function SummaryTable({
         <TableHeader>
           <TableRow>
             <TableHead>Records</TableHead>
-            <TableHead className="text-right">In the file</TableHead>
-            {actual ? (
-              <TableHead className="text-right">Written to Core</TableHead>
-            ) : null}
+            <TableHead>In the file</TableHead>
+            {actual ? <TableHead>Written to Core</TableHead> : null}
           </TableRow>
         </TableHeader>
         <TableBody>
           {IMPORT_KIND_ROWS.map(({ kind, label }) => (
             <TableRow key={kind}>
               <TableCell>{label}</TableCell>
-              <TableCell className="text-right tabular-nums">
-                {expected.counts[kind]}
+              <TableCell>
+                <span className="tabular-nums">{expected.counts[kind]}</span>
               </TableCell>
               {actual ? (
-                <TableCell className="text-right tabular-nums">
-                  {actual.counts[kind]}
+                <TableCell>
+                  <span className="tabular-nums">{actual.counts[kind]}</span>
                 </TableCell>
               ) : null}
             </TableRow>
@@ -191,7 +189,9 @@ function RejectedRows({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.row_no}>
-              <TableCell className="tabular-nums">{row.row_no}</TableCell>
+              <TableCell>
+                <span className="tabular-nums">{row.row_no}</span>
+              </TableCell>
               <TableCell>
                 <code className="font-mono text-xs">{row.code}</code>
                 <span className="sr-only">: {problemText(row.code)}</span>
