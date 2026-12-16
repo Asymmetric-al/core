@@ -399,12 +399,30 @@ test.describe("Admin table pages smoke", () => {
 
       await expect(page.getByText(`Created ticket ${ticket.id}`)).toBeVisible();
 
+      await page.setViewportSize({ width: 1280, height: 720 });
       await page.goto(adminPath("/support/tickets"));
-      const ticketLink = page.getByRole("link", { name: subject, exact: true });
+
+      const tickets = page.getByRole("list", {
+        name: "Support tickets",
+        exact: true,
+      });
+
+      await expect(tickets).toBeVisible();
+
+      const ticketLink = tickets.getByRole("link", {
+        name: subject,
+        exact: true,
+      });
+
       await expect(ticketLink).toBeVisible();
 
-      await ticketLink.click();
-      await expect(page).toHaveURL(new RegExp(`/support/tickets/${ticket.id}`));
+      const ticketURL = new RegExp(`/support/tickets/${ticket.id}`);
+
+      await Promise.all([
+        page.waitForURL(ticketURL, { waitUntil: "commit" }),
+        ticketLink.click(),
+      ]);
+      await expect(page).toHaveURL(ticketURL);
       await expect(
         page.getByRole("heading", { name: subject }).first(),
       ).toBeVisible();
