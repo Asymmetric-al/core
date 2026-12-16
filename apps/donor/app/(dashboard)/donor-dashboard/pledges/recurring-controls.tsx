@@ -11,7 +11,6 @@ import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import {
   CardElement,
   Elements,
@@ -492,26 +491,25 @@ export function MonthlyGifts({
     DonorCommitment.array().parse(rows),
   );
 
-  if (query.isPending) {
-    return <Skeleton className="h-32" aria-label="Loading monthly gifts" />;
-  }
-
   if (query.isError) {
     return (
       <>
-        <p role="alert">We couldn’t load monthly gifts.</p>
+        {children}
+        <p role="alert" className="text-sm text-destructive">
+          We couldn’t load monthly gifts.
+        </p>
         <Button
           variant="outline"
+          className="self-start"
           onClick={() => query.refetch().catch(() => undefined)}
         >
           Try again
         </Button>
-        {hasLegacy ? children : null}
       </>
     );
   }
 
-  if (!query.data.length) {
+  if (query.isPending || !query.data.length) {
     return children;
   }
 
