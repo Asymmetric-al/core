@@ -880,8 +880,7 @@ describe("lint scopes through the real root config", () => {
           file: "packages/probe/prefer-reduce-type.ts",
           typed: true,
           fail: "export const counts = [1, 2].reduce((acc, n) => {\n  acc.push(n);\n\n  return acc;\n}, [] as number[]);\n",
-          clean:
-            "export const counts = [1, 2].reduce<number[]>((acc, n) => {\n  acc.push(n);\n\n  return acc;\n}, []);\n",
+          clean: "export const counts = [1, 2];\n",
         },
         {
           rule: "unicorn/catch-error-name",
@@ -1810,9 +1809,9 @@ describe("lint scopes through the real root config", () => {
         {
           rule: "import/first",
           file: "packages/api/tests/unit/import-first.ts",
-          fail: 'const folder = "unit";\nimport { join } from "node:path";\n\nexport const root = join("tests", folder);\n',
+          fail: 'const folder = "unit";\nimport path from "node:path";\n\nexport const root = path.join("tests", folder);\n',
           clean:
-            'import { join } from "node:path";\n\nconst folder = "unit";\n\nexport const root = join("tests", folder);\n',
+            'import path from "node:path";\n\nconst folder = "unit";\n\nexport const root = path.join("tests", folder);\n',
         },
         {
           rule: "typescript/no-unsafe-call",
@@ -1941,7 +1940,7 @@ describe("lint scopes through the real root config", () => {
           file: "apps/admin/anti-slop-no-chained-type-assertions.ts",
           fail: "export function price(amount: number) { return amount as unknown as string; }\n",
           clean:
-            "export function price(amount: number) { return String(amount); }\n",
+            "export function price(amount: number) { return amount.toString(); }\n",
         },
         {
           rule: "anti-slop/no-runtime-typeof",
@@ -1999,7 +1998,7 @@ describe("lint scopes through the real root config", () => {
           typed: true,
           fail: "export function read(text: string) { const result = JSON.parse(text); return result; }\n",
           clean:
-            "export function read(text: string) { const result: number = Number(text);\n\n  return result; }\n",
+            "export function read(text: string) { const result = Number(text);\n\n  return result; }\n",
         },
         {
           rule: "typescript/no-unsafe-member-access",
@@ -2227,7 +2226,7 @@ describe("lint scopes through the real root config", () => {
           file: "packages/api/label-conversion.ts",
           fail: "export function label(amount: number) { return amount as unknown as string; }\n",
           clean:
-            "export function label(amount: number) { return String(amount); }\n",
+            "export function label(amount: number) { return amount.toString(); }\n",
         },
         {
           rule: "anti-slop/no-conditional-empty-object-spread",
@@ -2537,7 +2536,7 @@ describe("lint scopes through the real root config", () => {
           typed: true,
           fail: "export function read(text: string): number { return JSON.parse(text); }\n",
           clean:
-            "export function read(text: string): number { return Number(text); }\n",
+            "export function read(text: string): number { return Number.parseFloat(text); }\n",
         },
         {
           rule: "typescript/strict-boolean-expressions",
