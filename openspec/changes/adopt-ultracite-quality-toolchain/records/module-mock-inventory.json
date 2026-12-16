@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total": 2588,
-    "moduleMocks": 2588,
+    "total": 2600,
+    "moduleMocks": 2600,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 1970,
+      "core-internal": 1982,
       "external-boundary": 617,
       "dynamic": 1
     },
-    "byWorkspace": { "tests": 2562, "packages/api": 26 },
+    "byWorkspace": { "tests": 2574, "packages/api": 26 },
     "byExternalSpecifier": {
       "@supabase/ssr": 86,
       "next/navigation": 85,
@@ -10144,6 +10144,16 @@
       "category": "core-internal"
     },
     {
+      "file": "tests/unit/apps/donor/monthly-gifts-fallback.test.tsx",
+      "line": 10,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/hooks",
+      "category": "core-internal"
+    },
+    {
       "file": "tests/unit/apps/donor/overview-give-links.test.tsx",
       "line": 30,
       "column": 1,
@@ -18984,6 +18994,46 @@
       "category": "core-internal"
     },
     {
+      "file": "tests/unit/packages/api/admin/recurring.test.ts",
+      "line": 26,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/recurring.test.ts",
+      "line": 31,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/admin",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/recurring.test.ts",
+      "line": 37,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/audit/logger",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/admin/recurring.test.ts",
+      "line": 39,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
       "file": "tests/unit/packages/api/admin/reserved-fund-readers.test.ts",
       "line": 20,
       "column": 1,
@@ -20014,6 +20064,26 @@
       "category": "core-internal"
     },
     {
+      "file": "tests/unit/packages/api/donate/recurring-operations/stripe-adapter.test.ts",
+      "line": 18,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../../packages/api/src/stripe/client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/donate/recurring-operations/stripe-adapter.test.ts",
+      "line": 22,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../../packages/api/src/stripe/test-mode-key",
+      "category": "core-internal"
+    },
+    {
       "file": "tests/unit/packages/api/donor-portal/annual-activity.test.ts",
       "line": 13,
       "column": 1,
@@ -20381,6 +20451,16 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../../packages/api/src/donor-portal/service",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/donor-portal/recurring.test.ts",
+      "line": 168,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/with-operation",
       "category": "core-internal"
     },
     {
@@ -21996,6 +22076,46 @@
     {
       "file": "tests/unit/packages/api/missionary-portal/add-partner.test.ts",
       "line": 33,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/missionary-portal/recurring-support.test.ts",
+      "line": 17,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/missionary-portal/recurring-support.test.ts",
+      "line": 22,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/supabase/admin",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/missionary-portal/recurring-support.test.ts",
+      "line": 28,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/audit/logger",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/packages/api/missionary-portal/recurring-support.test.ts",
+      "line": 30,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",

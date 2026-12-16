@@ -1424,7 +1424,7 @@
   {
     "file": "packages/api/src/donate/guest/intake-route.ts",
     "scope": "production",
-    "line": 21,
+    "line": 26,
     "column": 29,
     "kind": "call",
     "name": "getAdminClient",
@@ -1433,7 +1433,7 @@
   {
     "file": "packages/api/src/donate/guest/intake-route.ts",
     "scope": "production",
-    "line": 45,
+    "line": 50,
     "column": 26,
     "kind": "call",
     "name": "createClient",
@@ -1463,6 +1463,15 @@
     "scope": "production",
     "line": 142,
     "column": 23,
+    "kind": "call",
+    "name": "commandClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/donor-portal/recurring-routes.ts",
+    "scope": "production",
+    "line": 25,
+    "column": 22,
     "kind": "call",
     "name": "commandClient",
     "database": "generated"
@@ -3193,7 +3202,7 @@
   {
     "file": "packages/api/src/stripe/payment-events-webhook.ts",
     "scope": "production",
-    "line": 206,
+    "line": 287,
     "column": 56,
     "kind": "call",
     "name": "getAdminClient",
@@ -3364,7 +3373,7 @@
   {
     "file": "packages/api/src/workflows/functions/money-schedule.ts",
     "scope": "production",
-    "line": 301,
+    "line": 304,
     "column": 18,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
