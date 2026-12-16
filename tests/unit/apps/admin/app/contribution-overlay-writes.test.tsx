@@ -3,6 +3,7 @@
 import { SHARED_PAYMENT_STATUS_LABELS } from "@asym/api/admin/contribution-shared";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -15,6 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
+import { LinkedReceiptResendForm } from "../../../../../apps/admin/app/(app)/contributions/receipt-file-field";
+import { RECEIPT_QUEUED_MESSAGE } from "../../../../../apps/admin/app/(app)/contributions/queued-receipt";
 import {
   ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY,
   contributionDetailQueryKey,
@@ -136,6 +139,7 @@ function renderOverlay() {
 }
 
 beforeEach(() => {
+  vi.mocked(toast.info).mockClear();
   vi.mocked(toast.error).mockClear();
   vi.mocked(toast.success).mockClear();
   getQueryClient().setQueryDefaults(ADMIN_CONTRIBUTION_DETAIL_QUERY_KEY, {
@@ -145,6 +149,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   forgetUnconfirmedWrites();
   getQueryClient().clear();
   vi.unstubAllGlobals();
@@ -500,7 +505,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     );
   });
 
-  it("records a receipt send whose answer is its receipt", async () => {
+  it("records a receipt send whose answer is its receipt (D-18, AL-2681: the send is now queued, so the success says queued, never sent)", async () => {
     const routes = stubRoutes(async () => Response.json(actionAnswer()));
     routes.reread.open();
     const view = renderOverlay();
@@ -508,7 +513,7 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
     fireEvent.click(await view.findByRole("button", { name: /send receipt/i }));
 
     await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Receipt send recorded."),
+      expect(toast.success).toHaveBeenCalledWith(RECEIPT_QUEUED_MESSAGE),
     );
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -562,4 +567,320 @@ describe("Posted changes in the contribution detail", () => {
       }
     },
   );
+});
+
+const PARENT_ID = "00000000-0000-4000-8000-0000000000c2";
+const NEW_DELIVERY_ID = "00000000-0000-4000-8000-0000000000c3";
+const DISPATCH_ID = "00000000-0000-4000-8000-0000000000c4";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const REFETCH_INTERVAL_MS = 3000;
+const REFETCH_TRIES = 10;
+
+type Attempt = { id: string; status: string } | null;
+
+function receiptDetailAnswer(attempt: Attempt) {
+  const base = fullContributionDetail(DONATION_ID);
+
+  return {
+    requestId: "req-queued",
+    contribution: {
+      ...base,
+      shared: {
+        ...base.shared,
+        receiptStatus: attempt ? ("sent" as const) : ("pending" as const),
+      },
+      stagedGift: {
+        id: "staged-1",
+        status: "posted",
+        receiptStatus: attempt ? "sent" : "pending",
+        crmPostStatus: null,
+        reviewReason: null,
+        twentyRecordId: null,
+      },
+      receiptAttempt: attempt,
+      actionAvailability: [
+        {
+          actionType: "resend_receipt" as const,
+          available: true,
+          blockedReason: null,
+          nextStep: null,
+          riskLevel: "low" as const,
+        },
+      ],
+    },
+  };
+}
+
+function queuedAnswer() {
+  return actionAnswer({
+    auditEventId: DISPATCH_ID,
+    providerOutcome: {
+      provider: "resend",
+      status: "queued",
+      referenceId: DISPATCH_ID,
+    },
+  });
+}
+
+function stubReceiptRoutes(input: {
+  attemptForRead: (read: number) => Attempt;
+  answer?: () => Response;
+}) {
+  const bodies: Record<string, unknown>[] = [];
+  let reads = 0;
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).includes("/actions")) {
+        bodies.push(JSON.parse(String(init?.body)));
+
+        return input.answer ? input.answer() : Response.json(queuedAnswer());
+      }
+
+      reads += 1;
+
+      return Response.json(receiptDetailAnswer(input.attemptForRead(reads)));
+    }),
+  );
+
+  return { bodies, reads: () => reads };
+}
+
+async function confirmResend(view: ReturnType<typeof renderOverlay>) {
+  fireEvent.click(await view.findByRole("button", { name: "Resend receipt" }));
+  fireEvent.click(
+    within(await view.findByRole("alertdialog")).getByRole("button", {
+      name: "Resend receipt",
+    }),
+  );
+  await waitFor(() => expect(view.queryByRole("alertdialog")).toBeNull());
+}
+
+function useStepTimers() {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ["setTimeout", "clearTimeout"],
+  });
+}
+
+async function settle(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+}
+
+async function stepTo(routes: { reads: () => number }, reads: number) {
+  await settle(REFETCH_INTERVAL_MS);
+  await waitFor(() => expect(routes.reads()).toBe(reads));
+}
+
+describe("a receipt send from the gift detail is queued", () => {
+  it("names the screen it came from and a request key made for the click, and says queued, never sent", async () => {
+    const routes = stubReceiptRoutes({ attemptForRead: () => null });
+    const view = renderOverlay();
+
+    fireEvent.click(await view.findByRole("button", { name: "Send receipt" }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledOnce());
+    const [message] = vi.mocked(toast.success).mock.calls[0]!;
+    expect(String(message)).toMatch(/queued/i);
+    expect(String(message)).not.toMatch(/\bsent\b/i);
+    expect(routes.bodies).toHaveLength(1);
+    expect(routes.bodies[0]).toMatchObject({
+      actionType: "resend_receipt",
+      sourceSurface: "contribution_hub",
+      idempotencyKey: expect.stringMatching(UUID),
+    });
+  });
+
+  it("makes a resend's request key when its confirmation opens, so each new confirmation sends a new key", async () => {
+    const routes = stubReceiptRoutes({
+      attemptForRead: () => ({ id: PARENT_ID, status: "sent" }),
+    });
+
+    const view = renderOverlay();
+
+    await confirmResend(view);
+    await waitFor(() => expect(routes.bodies).toHaveLength(1));
+    await waitFor(() =>
+      expect(
+        view.getByRole("button", { name: "Resend receipt" }),
+      ).toHaveProperty("disabled", false),
+    );
+    await confirmResend(view);
+    await waitFor(() => expect(routes.bodies).toHaveLength(2));
+
+    const [first, second] = routes.bodies;
+    expect(first).toMatchObject({
+      payload: { resendOf: PARENT_ID },
+      sourceSurface: "contribution_hub",
+      idempotencyKey: expect.stringMatching(UUID),
+    });
+    expect(second?.idempotencyKey).toEqual(expect.stringMatching(UUID));
+    expect(second?.idempotencyKey).not.toBe(first?.idempotencyKey);
+  });
+
+  it("re-reads the gift on a timer after a queued send and stops once the new delivery has left pending", async () => {
+    useStepTimers();
+    let deliveredFrom = Number.POSITIVE_INFINITY;
+
+    const routes = stubReceiptRoutes({
+      attemptForRead: (read) =>
+        read >= deliveredFrom ? { id: NEW_DELIVERY_ID, status: "sent" } : null,
+    });
+
+    const view = renderOverlay();
+
+    fireEvent.click(await view.findByRole("button", { name: "Send receipt" }));
+    await waitFor(() => expect(routes.reads()).toBe(2));
+
+    await stepTo(routes, 3);
+    deliveredFrom = 4;
+    await stepTo(routes, 4);
+    await view.findByRole("button", { name: "Resend receipt" });
+
+    await settle(REFETCH_INTERVAL_MS * 5);
+    expect(routes.reads()).toBe(4);
+  });
+
+  it("keeps re-reading the gift while the new delivery is submitting and stops once it is sent", async () => {
+    useStepTimers();
+
+    const routes = stubReceiptRoutes({
+      attemptForRead: (read) =>
+        read < 3
+          ? null
+          : {
+              id: NEW_DELIVERY_ID,
+              status: read >= 5 ? "sent" : "submitting",
+            },
+    });
+
+    const view = renderOverlay();
+
+    fireEvent.click(await view.findByRole("button", { name: "Send receipt" }));
+    await waitFor(() => expect(routes.reads()).toBe(2));
+
+    await stepTo(routes, 3);
+    await stepTo(routes, 4);
+    await stepTo(routes, 5);
+    await view.findByRole("button", { name: "Resend receipt" });
+
+    await settle(REFETCH_INTERVAL_MS * 5);
+    expect(routes.reads()).toBe(5);
+  });
+
+  it("re-reads the gift a fixed number of times when the delivery never leaves pending, then stops", async () => {
+    useStepTimers();
+    const routes = stubReceiptRoutes({ attemptForRead: () => null });
+    const view = renderOverlay();
+
+    fireEvent.click(await view.findByRole("button", { name: "Send receipt" }));
+    await waitFor(() => expect(routes.reads()).toBe(2));
+
+    for (let poll = 1; poll <= REFETCH_TRIES; poll += 1) {
+      await stepTo(routes, 2 + poll);
+    }
+
+    await settle(REFETCH_INTERVAL_MS * 10);
+    expect(routes.reads()).toBe(2 + REFETCH_TRIES);
+  });
+});
+
+describe("a linked resend is queued", () => {
+  function linkedForm(onQueued = vi.fn()) {
+    return render(
+      <QueryProvider>
+        <LinkedReceiptResendForm
+          contributionId={DONATION_ID}
+          stagedGiftId="00000000-0000-4000-8000-0000000000c5"
+          parentId={PARENT_ID}
+          revision="rev-1"
+          sourceSurface="donor_crm_record"
+          onQueued={onQueued}
+          disabled={false}
+        />
+      </QueryProvider>,
+    );
+  }
+
+  function fillEvidence(view: ReturnType<typeof linkedForm>) {
+    fireEvent.change(
+      view.getByLabelText("Provider message ID or submission key"),
+      { target: { value: "msg-1" } },
+    );
+    fireEvent.change(view.getByLabelText("Evidence reference"), {
+      target: { value: "case-1" },
+    });
+  }
+
+  it("names its screen, makes its key when the confirmation opens, and says queued", async () => {
+    const routes = stubReceiptRoutes({ attemptForRead: () => null });
+    const onQueued = vi.fn();
+    const view = linkedForm(onQueued);
+
+    fireEvent.click(view.getByRole("button", { name: "Review linked resend" }));
+    fillEvidence(view);
+    fireEvent.click(view.getByRole("button", { name: "Authorize one resend" }));
+
+    await waitFor(() => expect(onQueued).toHaveBeenCalledOnce());
+    expect(routes.bodies[0]).toMatchObject({
+      sourceSurface: "donor_crm_record",
+      idempotencyKey: expect.stringMatching(UUID),
+      payload: { resendOf: PARENT_ID },
+    });
+    expect(view.getByText(/queued/i)).toBeTruthy();
+    expect(view.queryByText(/accepted for delivery/i)).toBeNull();
+  });
+
+  it("keeps the key for a retry in the same confirmation and makes a new one when the confirmation opens again", async () => {
+    let answers = 0;
+
+    const routes = stubReceiptRoutes({
+      attemptForRead: () => null,
+      answer: () => {
+        answers += 1;
+
+        return Response.json(
+          { error: "Retry with the same request." },
+          { status: 503 },
+        );
+      },
+    });
+
+    const view = linkedForm();
+
+    fireEvent.click(view.getByRole("button", { name: "Review linked resend" }));
+    fillEvidence(view);
+    fireEvent.click(view.getByRole("button", { name: "Authorize one resend" }));
+    await waitFor(() => expect(answers).toBe(1));
+    fireEvent.click(view.getByRole("button", { name: "Authorize one resend" }));
+    await waitFor(() => expect(answers).toBe(2));
+
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(
+        view.queryByRole("button", { name: "Authorize one resend" }),
+      ).toBeNull(),
+    );
+    fireEvent.click(view.getByRole("button", { name: "Review linked resend" }));
+    fillEvidence(view);
+    fireEvent.click(view.getByRole("button", { name: "Authorize one resend" }));
+    await waitFor(() => expect(answers).toBe(3));
+
+    const [first, retry, reopened] = routes.bodies.map(
+      (body) => body.idempotencyKey,
+    );
+
+    expect(first).toEqual(expect.stringMatching(UUID));
+    expect(retry).toBe(first);
+    expect(reopened).toEqual(expect.stringMatching(UUID));
+    expect(reopened).not.toBe(first);
+  });
 });

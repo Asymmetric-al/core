@@ -24,6 +24,10 @@ import {
 import { ContributionDetailSheet } from "./contribution-detail-sheet";
 import type { ContributionDetailPendingAction } from "./contribution-detail-sheet";
 import { ContributionOperationShell } from "./operation-shell";
+import {
+  RECEIPT_QUEUED_MESSAGE,
+  useQueuedReceiptRefetch,
+} from "./queued-receipt";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 import type { Contribution } from "./types";
@@ -54,6 +58,7 @@ async function postContributionOperation(input: {
    */
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
+  idempotencyKey?: string;
 }) {
   return await writeRouteWithRefusal(
     () =>
@@ -64,6 +69,9 @@ async function postContributionOperation(input: {
           expectedRevision: input.expectedRevision ?? null,
           expectedStagedGiftUpdatedAt:
             input.expectedStagedGiftUpdatedAt ?? null,
+          ...(input.idempotencyKey
+            ? { idempotencyKey: input.idempotencyKey }
+            : {}),
           payload: input.payload ?? {},
           sourceSurface: input.sourceSurface,
           stagedGiftId: input.stagedGiftId,
@@ -242,6 +250,7 @@ function useContributionDetailOverlayActions({
   afterWriteError: (error: Error, thing: string, giftId: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const watchQueuedReceipt = useQueuedReceiptRefetch();
 
   /**
    * Stale-save recovery (ADR-CD-022): when the server rejects a save
@@ -309,12 +318,15 @@ function useContributionDetailOverlayActions({
       contributionId: string;
       stagedGiftId: string;
       resendOf?: string;
+      requestKey: string;
     }) =>
       postContributionOperation({
-        ...input,
+        contributionId: input.contributionId,
+        stagedGiftId: input.stagedGiftId,
         payload: input.resendOf ? { resendOf: input.resendOf } : {},
         actionType: "resend_receipt",
         expectedRevision: detailRevision ?? null,
+        idempotencyKey: input.requestKey,
         sourceSurface,
       }),
     onError(error, sent) {
@@ -325,21 +337,22 @@ function useContributionDetailOverlayActions({
         "Could not send receipt.",
       );
     },
-    async onSuccess(answer) {
+    async onSuccess(answer, sent) {
       const result = answer.result.receiptOutcome;
 
       if (result?.reason) {
         toast.info(result.reason);
       } else {
-        toast.success("Receipt send recorded.");
+        toast.success(RECEIPT_QUEUED_MESSAGE);
       }
 
       await invalidateContributionOperationQueries(queryClient);
+      watchQueuedReceipt(sent.contributionId, sent.resendOf ?? null);
       onActionSuccess?.();
     },
   });
 
-  return { approveMutation, receiptMutation };
+  return { approveMutation, receiptMutation, watchQueuedReceipt };
 }
 
 /**
@@ -373,7 +386,7 @@ export function ContributionDetailOverlay({
     detailQuery,
   );
 
-  const { approveMutation, receiptMutation } =
+  const { approveMutation, receiptMutation, watchQueuedReceipt } =
     useContributionDetailOverlayActions({
       sourceSurface,
       detailRevision: detailQuery.data?.revision,
@@ -459,13 +472,15 @@ export function ContributionDetailOverlay({
         onApproveStagedGift={(stagedGiftId, contributionId) =>
           approveMutation.mutate({ contributionId, stagedGiftId })
         }
-        onSendReceipt={(stagedGiftId, contributionId, resendOf) =>
+        onSendReceipt={(stagedGiftId, contributionId, resendOf, requestKey) =>
           receiptMutation.mutate({
             contributionId,
             stagedGiftId,
             resendOf,
+            requestKey,
           })
         }
+        linkedResend={{ sourceSurface, onQueued: watchQueuedReceipt }}
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
         isActionPending={approveMutation.isPending || receiptMutation.isPending}
         pendingAction={pendingAction}
@@ -486,8 +501,9 @@ export function ContributionDetailOverlay({
 function resolveOverlayPendingAction({
   approveMutation,
   receiptMutation,
-}: ReturnType<
-  typeof useContributionDetailOverlayActions
+}: Pick<
+  ReturnType<typeof useContributionDetailOverlayActions>,
+  "approveMutation" | "receiptMutation"
 >): ContributionDetailPendingAction | null {
   return approveMutation.isPending && approveMutation.variables
     ? {

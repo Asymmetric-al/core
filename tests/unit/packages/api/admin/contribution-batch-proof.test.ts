@@ -138,9 +138,8 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
     }
   }
 
-  expect(checked).toContain(resendOnly);
   expect(
-    checked.length,
-    "the single-action entry is gated; the two batch handlers are one resend-only file",
-  ).toBeGreaterThanOrEqual(2);
+    checked,
+    "the batch route is the one HTTP entry left: the single actions run session commands and reach neither engine",
+  ).toEqual([resendOnly]);
 });

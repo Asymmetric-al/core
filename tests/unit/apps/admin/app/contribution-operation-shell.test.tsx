@@ -882,6 +882,48 @@ describe("ContributionOperationShell", () => {
     expect(body.payload).toEqual({});
   });
 
+  it("says a resend from the shell is queued, never sent, and never calls the queued answer one it cannot read", async () => {
+    const fetchMock = fetchMockForShell({
+      auditEventId: "00000000-0000-4000-8000-0000000000d1",
+      providerOutcome: {
+        provider: "resend",
+        status: "queued",
+        referenceId: "00000000-0000-4000-8000-0000000000d1",
+      },
+      taskIds: [],
+      canonicalContribution: {},
+    });
+
+    Object.defineProperty(globalThis, "fetch", {
+      configurable: true,
+      value: fetchMock,
+    });
+
+    const view = render(
+      <QueryProvider>
+        <ContributionOperationShell
+          open
+          onClose={vi.fn()}
+          operation={OPERATION_DEFINITIONS.resend_receipt!}
+          donationId={DONATION_ID}
+          sourceSurface="donor_crm_record"
+        />
+      </QueryProvider>,
+    );
+
+    await view.findByText("$250.00", {}, { timeout: 10_000 });
+    const sendReceipt = view.getByRole("button", { name: "Resend receipt" });
+    await waitFor(() =>
+      expect((sendReceipt as HTMLButtonElement).disabled).toBe(false),
+    );
+    fireEvent.click(sendReceipt);
+
+    const panel = await view.findByTestId("operation-result-panel");
+    expect(panel.textContent).toMatch(/queued/i);
+    expect(panel.textContent).not.toMatch(/can.t interpret/i);
+    expect(panel.textContent).not.toMatch(/\bsent\b/i);
+  });
+
   it("AL-2681 #2857 item 23: shows the superseded receipt message when a newer correction replaced this one", async () => {
     const fetchMock = fetchMockForShell({
       auditEventId: "audit-superseded-1",

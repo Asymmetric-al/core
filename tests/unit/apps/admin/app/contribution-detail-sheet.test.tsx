@@ -88,6 +88,9 @@ function detailFieldValue(
   return term.nextElementSibling?.textContent ?? "";
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 describe("ContributionDetailSheet a11y", () => {
   it("exposes an accessible name on the close button and calls onClose", () => {
     const onClose = vi.fn();
@@ -742,7 +745,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     riskLevel: "high" as const,
   };
 
-  it("keeps only the receipt initiator focusable and blocks repeat or peer activation", () => {
+  it("keeps only the receipt initiator focusable and blocks repeat or peer activation (D-18, AL-2681: a send now also carries no parent and the request key made for the click)", () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "staged-receipt",
@@ -768,6 +771,8 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(onSendReceipt).toHaveBeenCalledExactlyOnceWith(
       "staged-receipt",
       contribution.id,
+      undefined,
+      expect.stringMatching(UUID_PATTERN),
     );
 
     view.rerender(
@@ -870,7 +875,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("disables resend for a completed legacy gift with an applied correction and ordinary sent receipt while keeping resend enabled for uncorrected gifts", async () => {
+  it("disables resend for a completed legacy gift with an applied correction and ordinary sent receipt while keeping resend enabled for uncorrected gifts (D-18, AL-2681: the confirmed resend also carries the request key made when its confirmation opened)", async () => {
     const correctedSend = vi.fn();
 
     const contribution = {
@@ -933,6 +938,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       "staged-sent-legacy",
       contribution.id,
       "sent-1",
+      expect.stringMatching(UUID_PATTERN),
     );
   });
 
@@ -1025,7 +1031,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     }
   });
 
-  it("requires non-delivery evidence and explicit confirmation for one linked send, and retains its key after a lost response", async () => {
+  it("requires non-delivery evidence and explicit confirmation for one linked send, and retains its key after a lost response (D-18, AL-2681: the host now hands the sheet its source surface, which the linked send names)", async () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "80000000-0000-4000-8000-000000000003",
@@ -1067,6 +1073,10 @@ describe("ContributionDetailSheet pending action focus", () => {
             status: "unknown",
             reconciliation: { kind: "ordinary" },
           }}
+          linkedResend={{
+            sourceSurface: "contribution_hub",
+            onQueued: vi.fn(),
+          }}
         />,
       );
 
@@ -1100,6 +1110,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       expect(calls).toHaveLength(2);
       expect(calls[0]).toMatchObject({
         actionType: "resend_receipt",
+        sourceSurface: "contribution_hub",
         stagedGiftId: contribution.stagedGiftId,
         payload: {
           resendOf: parent,
@@ -1146,7 +1157,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     ).toBeTruthy();
   });
 
-  it("names a repeat send Resend receipt and confirms before resending", async () => {
+  it("names a repeat send Resend receipt and confirms before resending (D-18, AL-2681: each opened confirmation makes its own request key, which the resend carries)", async () => {
     const contribution = {
       ...boneyardContributionsFixture[0]!,
       stagedGiftId: "staged-sent",
@@ -1184,6 +1195,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       "staged-sent",
       contribution.id,
       "reviewed",
+      expect.stringMatching(UUID_PATTERN),
     );
   });
 

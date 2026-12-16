@@ -40,6 +40,9 @@ import {
   contributionDetailQueryKey,
   invalidateContributionOperationQueries,
 } from "./contribution-detail-query";
+import { RECEIPT_QUEUED_MESSAGE } from "./queued-receipt";
+
+import type { ContributionSourceSurface } from "@asym/api/admin/contribution-operations";
 
 import {
   RefusedWrite,
@@ -210,12 +213,16 @@ export function LinkedReceiptResendForm({
   stagedGiftId,
   parentId,
   revision,
+  sourceSurface,
+  onQueued,
   disabled,
 }: {
   contributionId: string;
   stagedGiftId: string;
   parentId: string;
   revision?: string | null;
+  sourceSurface: ContributionSourceSurface;
+  onQueued?: () => void;
   disabled: boolean;
 }) {
   const prefix = useId();
@@ -227,7 +234,7 @@ export function LinkedReceiptResendForm({
 
   const [reference, setReference] = useState("");
   const [identifier, setIdentifier] = useState("");
-  const [key] = useState(() => crypto.randomUUID());
+  const [key, setKey] = useState("");
   const [result, setResult] = useState("");
   const queryClient = useQueryClient();
 
@@ -243,6 +250,7 @@ export function LinkedReceiptResendForm({
               actionType: "resend_receipt",
               contributionId,
               stagedGiftId,
+              sourceSurface,
               expectedRevision: revision,
               idempotencyKey: key,
               payload: {
@@ -274,20 +282,12 @@ export function LinkedReceiptResendForm({
       }
     },
     onSuccess: async (answer) => {
-      const status =
-        answer.result.receiptOutcome?.status ??
-        answer.result.providerOutcome?.status;
-
-      setResult(
-        answer.result.receiptOutcome?.reason ??
-          (status === "sent" || status === "emailed"
-            ? "Receipt email accepted for delivery."
-            : "Review the recorded email delivery status."),
-      );
+      setResult(answer.result.receiptOutcome?.reason ?? RECEIPT_QUEUED_MESSAGE);
       setOpen(false);
       setReference("");
       setIdentifier("");
       await invalidateContributionOperationQueries(queryClient);
+      onQueued?.();
     },
   });
 
@@ -297,7 +297,11 @@ export function LinkedReceiptResendForm({
         variant="outline"
         size="sm"
         disabled={disabled || mutation.isPending || mutation.isSuccess}
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setKey(crypto.randomUUID());
+          mutation.reset();
+          setOpen(true);
+        }}
       >
         Review linked resend
       </Button>
