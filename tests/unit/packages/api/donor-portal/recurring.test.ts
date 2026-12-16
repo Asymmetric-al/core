@@ -205,7 +205,7 @@ function signIn(role: "staff" | "donor") {
     assignment: { assignmentId: randomUUID(), tenantId, membershipRole: role },
   });
   endpoint.session.mockResolvedValue({ rpc: endpoint.rpc });
-  endpoint.rpc.mockResolvedValue({ data: [], error: null });
+  endpoint.rpc.mockReset().mockResolvedValue({ data: [], error: null });
 }
 
 function request(path: string, body?: object) {
@@ -300,6 +300,7 @@ it("returns a bounded first page with a cursor only when another monthly gift ex
   const rows = Array.from({ length: 51 }, () => ({
     group_id: randomUUID(),
     status: "active",
+    can_edit: false,
     revision: 1,
     ctrl_state: "managed",
     amount_cents: 2500,
@@ -321,21 +322,23 @@ it("returns a bounded first page with a cursor only when another monthly gift ex
   expect(page.status).toBe(200);
   expect(await page.json()).toEqual({
     commitments: rows.slice(0, 50),
-    nextCursor: rows[49]!.group_id,
+    nextCursor: `current:${rows[49]!.group_id}`,
   });
   expect(endpoint.rpc).toHaveBeenCalledWith("donor_recurring_commitments", {
     p_tenant: tenantId,
     p_limit: 51,
   });
 
-  const setHeader = vi
-    .fn()
-    .mockResolvedValue({ data: rows.slice(50), error: null });
+  const setHeader = vi.fn().mockReturnThis();
 
-  endpoint.rpc.mockReturnValueOnce({ setHeader });
+  endpoint.rpc.mockReturnValueOnce({
+    setHeader,
+    data: rows.slice(50),
+    error: null,
+  });
 
   const later = await routes.getDonorRecurring(
-    request(`?after=${rows[49]!.group_id}`),
+    request(`?after=current:${rows[49]!.group_id}`),
   );
 
   expect(later.status).toBe(200);
@@ -343,10 +346,33 @@ it("returns a bounded first page with a cursor only when another monthly gift ex
     "x-asym-recurring-after",
     rows[49]!.group_id,
   );
+  expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-current", "true");
   expect(await later.json()).toEqual({
     commitments: rows.slice(50),
     nextCursor: null,
   });
+});
+
+it.each([
+  ["history:", "false"],
+  ["", null],
+])("reads an older monthly page with a %s cursor", async (prefix, current) => {
+  signIn("donor");
+  const setHeader = vi.fn().mockReturnThis();
+  endpoint.rpc.mockReturnValueOnce({ setHeader, data: [], error: null });
+
+  const result = await routes.getDonorRecurring(
+    request(`?after=${prefix}${groupId}`),
+  );
+
+  expect(result.status).toBe(200);
+  expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-after", groupId);
+
+  if (current === null) {
+    expect(setHeader).toHaveBeenCalledOnce();
+  } else {
+    expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-current", current);
+  }
 });
 
 it("rejects a malformed monthly gift cursor before calling the database", async () => {
