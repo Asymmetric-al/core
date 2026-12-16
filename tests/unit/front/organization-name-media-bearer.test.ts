@@ -1,3 +1,8 @@
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,8 +38,58 @@ const state = vi.hoisted(() => ({
   mediaAdmissions: [] as string[],
 }));
 
-beforeEach(() => stubSupabasePublicEnv());
+const mediaRpc = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = postgrestRequestUrl(input);
 
+  if (
+    url.origin !== "https://example.supabase.co" ||
+    init?.method !== "POST" ||
+    url.search
+  ) {
+    throw new Error(`Unexpected media request: ${url.pathname}`);
+  }
+
+  if (url.pathname === "/rest/v1/rpc/admit_public_media") {
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string(), p_asset_id: z.literal(ASSET) }),
+    );
+
+    state.mediaAdmissions.push(args.p_host);
+
+    return Response.json([]);
+  }
+
+  if (
+    url.pathname !== "/rest/v1/rpc/resolve_verified_host" &&
+    url.pathname !== "/rest/v1/rpc/admit_public_request_v2"
+  ) {
+    throw new Error(`Unexpected media RPC: ${url.pathname}`);
+  }
+
+  const args = await parsePostgrestJsonBody(
+    init,
+    z.strictObject({
+      p_host: z.string(),
+      p_path: z.string().nullable().optional(),
+    }),
+  );
+
+  state.lookups.push(args.p_host);
+  const answer = state.answer(args.p_host, state.lookups.length);
+
+  return answer.error === null
+    ? Response.json(answer.data)
+    : Response.json(answer.error, { status: 400 });
+});
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", mediaRpc);
+
+  return stubSupabasePublicEnv();
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record the media handler's authorization at SSR construction and tokens passed to getUser. A credential removed before transport would otherwise hide an attempted session read.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -79,35 +134,6 @@ vi.mock("@supabase/ssr", () => ({
   },
   parseCookieHeader: () => [],
 }));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: { p_host: string }) => {
-      if (fn === "admit_public_media") {
-        state.mediaAdmissions.push(args.p_host);
-
-        return {
-          abortSignal: () => Promise.resolve({ data: [], error: null }),
-        };
-      }
-
-      if (fn !== "resolve_verified_host" && fn !== "admit_public_request_v2") {
-        throw new Error(fn);
-      }
-
-      state.lookups.push(args.p_host);
-      const answer = state.answer(args.p_host, state.lookups.length);
-
-      return { abortSignal: () => Promise.resolve(answer) };
-    },
-  }),
-}));
-
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ getAll: () => [] }),
-}));
-
-vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 const donor = await import("../../../apps/donor/proxy");
 const { GET: mediaGet } = await import("@asym/api/media/route");
@@ -181,6 +207,15 @@ const ROUTE_REFUSAL = {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = mediaRpc.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Unhandled media admission read", { cause: failure });
+  }
 });
 
 describe.each(["off", "on"] as const)(

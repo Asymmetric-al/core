@@ -1,3 +1,8 @@
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
@@ -19,40 +24,6 @@ import {
   verifyFrontStamp,
 } from "../../../packages/auth/front";
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-    rpc: async () => ({ data: [], error: null }),
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") {
-        throw new Error(fn);
-      }
-
-      const data = ["one.asymmetric.al", "two.asymmetric.al"].includes(
-        args.p_host,
-      )
-        ? [
-            {
-              tenant_id: "00000000-0000-0000-0000-000000000001",
-              site_id: "00000000-0000-4000-8000-000000000011",
-              generation: 1,
-              surfaces: ["website", "donor_account", "staff", "missionary"],
-              state: "active",
-              is_home: true,
-            },
-          ]
-        : [];
-
-      return { abortSignal: async () => ({ data, error: null }) };
-    },
-  }),
-}));
-
 const donorModule = await import("../../../apps/donor/proxy");
 
 const adminTunnel =
@@ -73,8 +44,43 @@ const FRONT_TWO = "https://two.asymmetric.al";
 let adminKey: string;
 let missionaryKey: string;
 
+const readFrontName = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
+
+    if (
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host" ||
+      init?.method !== "POST"
+    ) {
+      throw new Error(`Unexpected front routing request: ${url.pathname}`);
+    }
+
+    const { p_host: host } = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string() }),
+    );
+
+    const data = ["one.asymmetric.al", "two.asymmetric.al"].includes(host)
+      ? [
+          {
+            tenant_id: "00000000-0000-0000-0000-000000000001",
+            site_id: "00000000-0000-4000-8000-000000000011",
+            generation: 1,
+            surfaces: ["website", "donor_account", "staff", "missionary"],
+            state: "active",
+            is_home: true,
+          },
+        ]
+      : [];
+
+    return Response.json(data);
+  },
+);
+
 beforeEach(() => {
   stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", readFrontName);
   resetFrontConfigLogForTests();
   adminKey = freshKey();
   missionaryKey = freshKey();
@@ -88,7 +94,18 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
+
+  const failure = readFrontName.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Front routing did not complete its lookup", {
+      cause: failure,
+    });
+  }
 });
 
 describe("front routing in apps/donor/proxy.ts when switch is ON", () => {
@@ -430,25 +447,12 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
 {"type":"event"}
 {"message":"routed proof"}`;
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
   it.each([
     ["admin", ADMIN_ORIGIN, () => adminKey, adminTunnel],
     ["missionary", MISSIONARY_ORIGIN, () => missionaryKey, missionaryTunnel],
   ] as const)(
     "a report from the front's own page to /%s/api/monitoring reaches the error address once",
     async (app, origin, key, route) => {
-      const forwarded: string[] = [];
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: unknown) => {
-          forwarded.push(String(input));
-
-          return new Response("{}", { status: 200 });
-        }),
-      );
       vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);
 
       const routed = await donorModule.proxy(
@@ -481,6 +485,23 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
       headers.set("host", new URL(target).host);
       vi.stubEnv("CORE_APP_BASE_PATH", `/${app}`);
       vi.stubEnv("FRONT_STAMP_KEY", key());
+
+      const forwarded: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: unknown) => {
+          forwarded.push(String(input));
+
+          if (
+            String(input) !==
+            `https://o1.ingest.example.test/api/2/envelope/?sentry_version=7&sentry_key=${KEY}`
+          ) {
+            throw new Error("Unexpected tunnel destination");
+          }
+
+          return new Response("{}", { status: 200 });
+        }),
+      );
 
       const response = await route.POST(
         new NextRequest(target, {

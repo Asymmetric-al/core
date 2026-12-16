@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -15,14 +19,7 @@ import {
 } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { DonorPortalHeader } from "../../../../apps/donor/features/donor/components/donor-portal-header";
 
-const navigation = vi.hoisted(() => ({
-  pathname: "/donor-dashboard/settings",
-}));
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-  useRouter: () => ({ push: vi.fn() }),
-}));
+const navigation = { pathname: "/donor-dashboard/settings" };
 
 function renderHeader() {
   const client = new QueryClient({
@@ -53,9 +50,13 @@ function renderHeader() {
   });
 
   return render(
-    <QueryClientProvider client={client}>
-      <DonorPortalHeader />
-    </QueryClientProvider>,
+    <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+      <PathnameContext value={navigation.pathname}>
+        <QueryClientProvider client={client}>
+          <DonorPortalHeader />
+        </QueryClientProvider>
+      </PathnameContext>
+    </AppRouterContext>,
   );
 }
 

@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { initialProfile } from "../../../../apps/missionary/app/profile/profile-model";
 import { ProfileHeaderActions } from "../../../../apps/missionary/app/profile/profile-primitives";
 import { ProfilePreviewColumn } from "../../../../apps/missionary/app/profile/profile-preview";
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
 
 afterEach(cleanup);
 
@@ -44,12 +43,14 @@ test("offers no copy-link or public-page action while no public page exists", ()
 
 test("tells the missionary their public giving page isn't published yet", () => {
   render(
-    <ProfilePreviewColumn
-      profile={profile}
-      previewMode="mobile"
-      initials="JD"
-      setPreviewMode={vi.fn<() => void>()}
-    />,
+    <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+      <ProfilePreviewColumn
+        profile={profile}
+        previewMode="mobile"
+        initials="JD"
+        setPreviewMode={vi.fn<() => void>()}
+      />
+    </AppRouterContext>,
   );
   expect(
     screen.getByText(/Your giving page isn’t live for supporters yet\./),
@@ -63,12 +64,14 @@ test.each(["mobile", "desktop"] as const)(
   "keeps the %s preview look-only",
   (previewMode) => {
     render(
-      <ProfilePreviewColumn
-        profile={profile}
-        previewMode={previewMode}
-        initials="JD"
-        setPreviewMode={vi.fn<() => void>()}
-      />,
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        <ProfilePreviewColumn
+          profile={profile}
+          previewMode={previewMode}
+          initials="JD"
+          setPreviewMode={vi.fn<() => void>()}
+        />
+      </AppRouterContext>,
     );
     const preview = document.querySelector("[data-giving-page-preview]");
     expect(preview?.hasAttribute("inert")).toBe(true);

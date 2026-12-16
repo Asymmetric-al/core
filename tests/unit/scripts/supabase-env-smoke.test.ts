@@ -21,8 +21,10 @@ const supabase = vi.hoisted(() => ({
   clients: [] as { key: string; selects: unknown[][] }[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The smoke script loads the developer's .env.local on import. Keep the anonymous and privileged probe branches confined to their fixture environment.
 vi.mock("dotenv", () => ({ config: vi.fn() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe which key constructs each client and whether campaigns receives a limited ID probe or an exact head count, including the unused anonymous client in service mode.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (_url: string, key: string) => {
     const client = { key, selects: [] as unknown[][] };

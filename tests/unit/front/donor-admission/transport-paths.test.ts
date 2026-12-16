@@ -37,6 +37,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record even local session reads and control refresh writes while Next transport suffixes are normalized, so a rejected segment cannot silently touch Auth.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -73,6 +74,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Malformed transport spellings must fail before a name client exists. Count construction separately from the exact host sequence on admitted paths.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {

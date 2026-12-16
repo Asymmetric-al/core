@@ -15,13 +15,6 @@ import type { PostComposerActions as PostComposerActionsComponent } from "../../
 
 let PostComposerActions: typeof PostComposerActionsComponent;
 
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function DynamicPlaceholder() {
-      return null;
-    },
-}));
-
 beforeAll(async () => {
   const module =
     await import("../../../../apps/missionary/app/feed/worker-feed-page-client");

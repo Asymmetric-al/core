@@ -45,11 +45,13 @@ const state = vi.hoisted((): ProxyState => ({
   refreshHeaders: null,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The callback cases need the same unprefixed request host and empty cookie store on both sides of the app base-path switch.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({ getAll: () => [] }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Base-path redirects are checked alongside code-exchange failures and refresh cookie options supplied by the SSR adapter, without issuing real sessions.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,

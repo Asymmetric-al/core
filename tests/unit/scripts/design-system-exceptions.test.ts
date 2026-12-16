@@ -4,10 +4,9 @@ import path from "node:path";
 import parser from "@typescript-eslint/parser";
 import { ESLint } from "eslint";
 import { createElement } from "react";
-import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { compile } from "tailwindcss";
-import { describe, expect, it, test, vi } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   ChartLegend,
@@ -19,15 +18,7 @@ import {
 } from "../../../packages/ui/components/shadcn/chart";
 import { designSystemConfig } from "../../../tooling/eslint-config/design-system.mjs";
 
-import type * as Recharts from "../../../packages/ui/node_modules/recharts";
-
-vi.mock(
-  "../../../packages/ui/node_modules/recharts",
-  async (importOriginal) => ({
-    ...(await importOriginal<typeof Recharts>()),
-    ResponsiveContainer: ({ children }: { children: ReactNode }) => children,
-  }),
-);
+import { ResponsiveContainer } from "../../../packages/ui/node_modules/recharts";
 
 const root = process.cwd();
 
@@ -333,7 +324,14 @@ describe("scoped design-system runtime boundaries", () => {
       ];
 
       for (const surface of surfaces) {
-        const rendered = renderToStaticMarkup(surface);
+        const rendered = renderToStaticMarkup(
+          createElement(ResponsiveContainer, {
+            width: 640,
+            height: 320,
+            children: surface,
+          }),
+        );
+
         expect(rendered).toContain("bg-(--legend-color)");
         expect(rendered).toContain(`--legend-color:${value}`);
         expect(rendered).not.toContain("background-color:");

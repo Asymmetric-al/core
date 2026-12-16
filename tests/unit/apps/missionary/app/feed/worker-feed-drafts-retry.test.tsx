@@ -11,18 +11,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-
-// The editor loads lazily and is not what these tests are about.
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function DynamicPlaceholder() {
-      return null;
-    },
-}));
-
 const { default: WorkerFeed } =
   await import("../../../../../../apps/missionary/app/feed/worker-feed-page-client");
 

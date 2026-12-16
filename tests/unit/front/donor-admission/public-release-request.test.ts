@@ -1,3 +1,7 @@
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { z } from "zod";
 import { BaseNextRequest } from "next/dist/server/base-http";
 import * as pageStaticInfo from "next/dist/build/analysis/get-page-static-info";
@@ -23,7 +27,7 @@ const R1 = "00000000-0000-4000-8000-0000000000a1";
 
 type Call = { fn: string; args: { p_host: string; p_path: string | null } };
 
-const state = vi.hoisted(() => ({
+const state = {
   userId: null as string | null,
   rows: [] as unknown[],
   refreshCookie: true,
@@ -36,43 +40,7 @@ const state = vi.hoisted(() => ({
     callIndex: number,
   ) => Answer,
   calls: [] as Call[],
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => {
-        state.sessionReads += 1;
-
-        return { data: { user: null } };
-      },
-    },
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: Call["args"]) => {
-      state.calls.push({ fn, args });
-
-      return {
-        abortSignal: () =>
-          Promise.resolve({
-            data: [
-              {
-                tenant_id: TA,
-                release_id: R1,
-                listed: true,
-                site_id: "00000000-0000-4000-8000-0000000000b1",
-                generation: 1,
-              },
-            ],
-            error: null,
-          }),
-      };
-    },
-  }),
-}));
+};
 
 const donorModule = await import("../../../../apps/donor/proxy");
 
@@ -146,8 +114,43 @@ function rendererHeaders(request: Request, response: Response): Headers {
   return headers;
 }
 
+const admitPage = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
+
+    if (
+      init?.method !== "POST" ||
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/admit_public_request_v2"
+    ) {
+      throw new Error(`Unexpected public page read: ${url.pathname}`);
+    }
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({
+        p_host: z.string(),
+        p_path: z.string().nullable(),
+      }),
+    );
+
+    state.calls.push({ fn: "admit_public_request_v2", args });
+
+    return Response.json([
+      {
+        tenant_id: TA,
+        release_id: R1,
+        listed: true,
+        site_id: "00000000-0000-4000-8000-0000000000b1",
+        generation: 1,
+      },
+    ]);
+  },
+);
+
 beforeEach(() => {
   stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", admitPage);
   resetOnMode(state);
   state.calls = [];
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
@@ -155,6 +158,15 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = admitPage.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Invalid public release admission", { cause: failure });
+  }
 });
 
 describe("the one predicate for a path the proxy never sees", () => {

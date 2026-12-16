@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -13,20 +16,9 @@ import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
 
-import type * as NextNavigation from "next/navigation";
-
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-
 // The real uploader renders its trigger; only its storage client is stubbed.
 
 // The live preview's give button reads the router.
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof NextNavigation>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-}));
-
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
 
@@ -100,9 +92,11 @@ function describedBy(element: HTMLElement) {
 async function loseWriteAccess() {
   render(
     <DraftTestProvider>
-      <QueryProvider>
-        <ProfilePageClient />
-      </QueryProvider>
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        <QueryProvider>
+          <ProfilePageClient />
+        </QueryProvider>
+      </AppRouterContext>
     </DraftTestProvider>,
   );
 

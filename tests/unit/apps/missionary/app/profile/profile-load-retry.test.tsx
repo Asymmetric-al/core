@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { RetainedDraftProvider } from "@asym/ui/hooks";
 import {
   act,
@@ -19,20 +22,9 @@ import {
   draftTestOwner,
 } from "../../../../fixtures/retained-drafts";
 
-import type * as NextNavigation from "next/navigation";
-
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-
 // The real uploader renders its trigger; only its storage client is stubbed.
 
 // The live preview's give button reads the router.
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof NextNavigation>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-}));
-
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
 
@@ -80,7 +72,10 @@ const nextFrame = () =>
     });
   });
 
+let toastStart = 0;
+
 beforeEach(() => {
+  toastStart = toast.getHistory().length;
   getQueryClient().clear();
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal(
@@ -104,9 +99,11 @@ afterEach(() => {
 function renderPage() {
   return render(
     <DraftTestProvider>
-      <QueryProvider>
-        <ProfilePageClient />
-      </QueryProvider>
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        <QueryProvider>
+          <ProfilePageClient />
+        </QueryProvider>
+      </AppRouterContext>
     </DraftTestProvider>,
   );
 }
@@ -193,14 +190,18 @@ test("announces a load failure once, in the page, on the first failure and on a 
   const { answer } = await failThenHoldRetry();
   // The inline alert speaks for the failure; no toast repeats it.
   expect(screen.getAllByRole("alert")).toHaveLength(1);
-  expect(toast.error).not.toHaveBeenCalled();
+  expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+    expect.objectContaining({ type: "error" }),
+  );
 
   await answer(failure());
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy(),
   );
   expect(screen.getAllByRole("alert")).toHaveLength(1);
-  expect(toast.error).not.toHaveBeenCalled();
+  expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+    expect.objectContaining({ type: "error" }),
+  );
 });
 
 test("leaves focus on the button and announces again when the retry fails again", async () => {
@@ -258,7 +259,9 @@ test("shows the unavailable notice, not a skeleton, when read access ended befor
 
   const tree = (open: boolean) => (
     <DraftTestProvider>
-      <QueryProvider>{open ? <ProfilePageClient /> : null}</QueryProvider>
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        <QueryProvider>{open ? <ProfilePageClient /> : null}</QueryProvider>
+      </AppRouterContext>
     </DraftTestProvider>
   );
 
@@ -307,9 +310,11 @@ test("shows the skeleton, not the unavailable notice, while the session is still
 
   const tree = (owner: typeof draftTestOwner | null) => (
     <RetainedDraftProvider owner={owner}>
-      <QueryProvider>
-        <ProfilePageClient />
-      </QueryProvider>
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        <QueryProvider>
+          <ProfilePageClient />
+        </QueryProvider>
+      </AppRouterContext>
     </RetainedDraftProvider>
   );
 
@@ -384,7 +389,9 @@ test("keeps the editor, its actions and the unsaved-changes bar when a backgroun
   expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(2);
   expect(screen.getByText("You have unsaved changes.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-  expect(toast.error).not.toHaveBeenCalled();
+  expect(toast.getHistory().slice(toastStart)).not.toContainEqual(
+    expect.objectContaining({ type: "error" }),
+  );
 });
 
 test("retries a failed background refetch in place and keeps the draft", async () => {
@@ -465,7 +472,9 @@ test("does not show an old refresh failure while a new refresh runs", async () =
 
   const tree = (open: boolean) => (
     <DraftTestProvider>
-      <QueryProvider>{open ? <ProfilePageClient /> : null}</QueryProvider>
+      <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+        <QueryProvider>{open ? <ProfilePageClient /> : null}</QueryProvider>
+      </AppRouterContext>
     </DraftTestProvider>
   );
 

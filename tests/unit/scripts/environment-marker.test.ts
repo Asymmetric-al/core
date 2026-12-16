@@ -25,6 +25,7 @@ import {
 
 const fakePsqlScripts = vi.hoisted(() => new Set<string>());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The marker fixture is a CommonJS file, which Windows cannot spawn as psql directly. Only registered fixture paths are run with Node so the missing-binary refusal stays real.
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
 

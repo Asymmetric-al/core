@@ -70,6 +70,7 @@ const state = vi.hoisted((): ReleaseState => ({
   admit: () => ({ data: [], error: null }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A missing published page must rewrite without consulting the visitor's session. Count getUser and refuse any unexpected session RPC.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -85,6 +86,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Release admission verifies the exact RPC and path, including a single read for missing pages and no read for media, against a fixed release inventory.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { cleanup, render } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import AnalyticsLoading from "../../../../apps/missionary/app/analytics/loading";
 import TasksLoading from "../../../../apps/missionary/app/tasks/loading";
@@ -19,14 +20,17 @@ import TasksLoading from "../../../../apps/missionary/app/tasks/loading";
  */
 
 const TA = "00000000-0000-0000-0000-000000000001";
-const navigation = vi.hoisted(() => ({ pathname: "/" }));
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => navigation.pathname,
-}));
 
 const { RouteSkeleton } =
   await import("../../../../apps/missionary/app/_providers/route-skeleton");
+
+function skeletonAt(pathname: string) {
+  return (
+    <PathnameContext value={pathname}>
+      <RouteSkeleton />
+    </PathnameContext>
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -43,8 +47,7 @@ test.each([
   ["/analytics", AnalyticsLoading],
   [`/${TA}/analytics`, AnalyticsLoading],
 ])("shows the route's own skeleton at %s", (pathname, Own) => {
-  navigation.pathname = pathname;
-  const html = renderToString(<RouteSkeleton />);
+  const html = renderToString(skeletonAt(pathname));
   expect(html).toContain(markupOf(Own));
   expect(html).toContain(
     `data-route-skeleton="${pathname.replace(`/${TA}`, "")}"`,
@@ -54,8 +57,7 @@ test.each([
 test.each(["/", "/donors", "/feed", "/settings", "/tasks/archive"])(
   "shows the generic skeleton at %s, which has none of its own",
   (pathname) => {
-    navigation.pathname = pathname;
-    const html = renderToString(<RouteSkeleton />);
+    const html = renderToString(skeletonAt(pathname));
     expect(html).not.toContain(markupOf(TasksLoading));
     expect(html).not.toContain(markupOf(AnalyticsLoading));
     expect(html).not.toContain("data-route-skeleton");
@@ -64,8 +66,7 @@ test.each(["/", "/donors", "/feed", "/settings", "/tasks/archive"])(
 
 test("keeps the workspace chrome and one loading status around any route's skeleton", () => {
   for (const pathname of ["/tasks", "/donors"]) {
-    navigation.pathname = pathname;
-    const view = render(<RouteSkeleton />);
+    const view = render(skeletonAt(pathname));
     expect(view.getAllByRole("status")).toHaveLength(1);
     expect(view.getByRole("status").textContent).toBe("Loading…");
     cleanup();
@@ -73,6 +74,6 @@ test("keeps the workspace chrome and one loading status around any route's skele
 });
 
 test("holds no tenant", () => {
-  navigation.pathname = `/${TA}/tasks`;
-  expect(renderToString(<RouteSkeleton />)).not.toContain(TA);
+  const pathname = `/${TA}/tasks`;
+  expect(renderToString(skeletonAt(pathname))).not.toContain(TA);
 });

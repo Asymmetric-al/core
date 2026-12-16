@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { toast } from "sonner";
 import {
   act,
   cleanup,
@@ -12,19 +13,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
 
-const mocks = vi.hoisted(() => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-
-vi.mock("sonner", () => ({ toast: mocks.toast }));
-
-// The editor loads lazily and is not what these tests are about.
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function DynamicPlaceholder() {
-      return null;
-    },
-}));
+const toastId: unknown = expect.any(Number);
+let beforeDelete: ReadonlySet<ReturnType<typeof toast.getHistory>[number]>;
 
 const { default: WorkerFeed } =
   await import("../../../../../../apps/missionary/app/feed/worker-feed-page-client");
@@ -65,6 +55,7 @@ let deleteResponse: () => Promise<Response> = async () => json(200, {});
 
 beforeEach(() => {
   vi.clearAllMocks();
+  beforeDelete = new Set(toast.getHistory());
   deleteResponse = async () => json(200, {});
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("scrollTo", vi.fn());
@@ -179,12 +170,21 @@ test("reports a failed delete inside the dialog and deletes on retry", async () 
   );
   expect(screen.getByRole("alertdialog")).toBe(dialog);
   expect(within(dialog).queryByRole("status")?.textContent ?? "").toBe("");
-  expect(mocks.toast.error).not.toHaveBeenCalled();
+  expect(
+    toast.getHistory().filter((item) => !beforeDelete.has(item)),
+  ).not.toContainEqual(expect.objectContaining({ type: "error" }));
 
   deleteResponse = async () => json(200, {});
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  expect(mocks.toast.success).toHaveBeenCalledWith("Update deleted");
+  expect(
+    toast.getHistory().filter((item) => !beforeDelete.has(item)),
+  ).toContainEqual({
+    type: "success",
+    title: "Update deleted",
+    id: toastId,
+    dismissible: true,
+  });
 });
 
 test("returns focus to the update’s own actions when the delete is kept", async () => {

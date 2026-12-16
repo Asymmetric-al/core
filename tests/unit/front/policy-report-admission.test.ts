@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
 
 beforeEach(() => stubSupabasePublicEnv());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Policy reports must avoid session reads while adjacent staff requests can check assignments and expiry. Those calls must be observable without an Auth service.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -54,6 +55,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Report admission counts lookup clients as well as host RPCs to distinguish early origin and media refusals from a name-service decision.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;

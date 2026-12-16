@@ -16,14 +16,6 @@ import { getQueryClient } from "../../../../../../packages/database/providers/qu
 import { QueryProvider } from "../../../../../../packages/database/providers/query-provider";
 import { renderDraftHook as renderHook } from "../../../../fixtures/retained-drafts";
 
-vi.mock("sonner", () => ({
-  toast: {
-    error: vi.fn(),
-    success: vi.fn(),
-    info: vi.fn(),
-  },
-}));
-
 // Loaded by path: tests may not import app modules statically.
 const { useProfilePageView } =
   await import("../../../../../../apps/missionary/app/profile/use-profile-page-view");
@@ -81,7 +73,18 @@ function createWrapper() {
   };
 }
 
+const toastId: unknown = expect.any(Number);
+let beforeProfile: number;
+
+function profileToasts(type: "error" | "info" | "success") {
+  return toast
+    .getHistory()
+    .slice(beforeProfile)
+    .filter((item) => "type" in item && item.type === type);
+}
+
 beforeEach(() => {
+  beforeProfile = toast.getHistory().length;
   getQueryClient().clear();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -123,7 +126,12 @@ describe("useProfilePageView", () => {
     });
     expect(result.current.profile.location).toBe("London");
     expect(result.current.hasChanges).toBe(false);
-    expect(toast.info).toHaveBeenCalledWith("Changes discarded");
+    expect(profileToasts("info")).toContainEqual({
+      type: "info",
+      title: "Changes discarded",
+      id: toastId,
+      dismissible: true,
+    });
   });
 
   it("stops unload protection when edits return to the saved profile", async () => {
@@ -172,7 +180,12 @@ describe("useProfilePageView", () => {
     expect(result.current.isSaving).toBe(false);
     expect(result.current.profile.location).toBe("Paris");
     expect(result.current.hasChanges).toBe(false);
-    expect(toast.success).toHaveBeenCalledWith("Profile saved");
+    expect(profileToasts("success")).toContainEqual({
+      type: "success",
+      title: "Profile saved",
+      id: toastId,
+      dismissible: true,
+    });
     expect(result.current.saveSuccess).toBe(true);
 
     act(() => {
@@ -300,7 +313,12 @@ describe("useProfilePageView", () => {
       await result.current.handleSave();
     });
 
-    expect(toast.error).toHaveBeenCalledWith("Bio is too short");
+    expect(profileToasts("error")).toContainEqual({
+      type: "error",
+      title: "Bio is too short",
+      id: toastId,
+      dismissible: true,
+    });
     expect(result.current.isSaving).toBe(false);
     expect(result.current.hasChanges).toBe(true);
     consoleError.mockRestore();
@@ -333,7 +351,7 @@ describe("useProfilePageView", () => {
     });
 
     expect(result.current.notSetUp).toBe(true);
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(profileToasts("error")).toHaveLength(0);
     expect(result.current.profile.location).toBe("Paris");
   });
 
@@ -364,7 +382,12 @@ describe("useProfilePageView", () => {
     expect(body).not.toHaveProperty("coverUrl");
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
     expect(result.current.hasChanges).toBe(false);
-    expect(toast.success).toHaveBeenCalledWith("Profile saved");
+    expect(profileToasts("success")).toContainEqual({
+      type: "success",
+      title: "Profile saved",
+      id: toastId,
+      dismissible: true,
+    });
   });
 
   it("sends a schema-valid avatar-only PATCH when cover is empty", async () => {
@@ -445,7 +468,7 @@ describe("useProfilePageView", () => {
       await waitFor(() => expect(patchResolvers).toHaveLength(2));
     });
 
-    expect(toast.success).not.toHaveBeenCalled();
+    expect(profileToasts("success")).toHaveLength(0);
     expect(patchBodies()[1]).toMatchObject({
       avatarUrl,
       displayName,
@@ -464,7 +487,14 @@ describe("useProfilePageView", () => {
     expect(result.current.hasChanges).toBe(false);
     expect(patchInits()[0]?.signal?.aborted).toBe(false);
     expect(patchInits()[1]?.signal?.aborted).toBe(false);
-    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Profile saved");
+    expect(profileToasts("success")).toEqual([
+      {
+        type: "success",
+        title: "Profile saved",
+        id: toastId,
+        dismissible: true,
+      },
+    ]);
   });
 
   it("aborts an in-flight save and restores the original profile on discard", async () => {
@@ -514,7 +544,9 @@ describe("useProfilePageView", () => {
     );
     expect(result.current.profile.location).toBe("London");
     expect(result.current.hasChanges).toBe(false);
-    expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
+    expect(profileToasts("success")).not.toContainEqual(
+      expect.objectContaining({ title: "Profile saved" }),
+    );
   });
 
   it("does not toast Profile saved when discard aborts a queued follow-up PATCH", async () => {
@@ -578,7 +610,9 @@ describe("useProfilePageView", () => {
     });
 
     expect(patchResolvers).toHaveLength(2);
-    expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
+    expect(profileToasts("success")).not.toContainEqual(
+      expect.objectContaining({ title: "Profile saved" }),
+    );
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
     expect(result.current.profile.displayName).toBe("Former name");
     expect(result.current.isSaving).toBe(false);
@@ -645,7 +679,12 @@ describe("useProfilePageView", () => {
     });
 
     expect(result.current.profile.avatarUrl).toBe(secondAvatar);
-    expect(toast.success).toHaveBeenCalledWith("Profile saved");
+    expect(profileToasts("success")).toContainEqual({
+      type: "success",
+      title: "Profile saved",
+      id: toastId,
+      dismissible: true,
+    });
   });
 
   it("retries a queued photo save after the in-flight PATCH fails", async () => {
@@ -701,7 +740,7 @@ describe("useProfilePageView", () => {
       await waitFor(() => expect(patchResolvers).toHaveLength(2));
     });
 
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(profileToasts("error")).toHaveLength(0);
     expect(patchBodies()[1]).toMatchObject({
       avatarUrl,
       displayName,
@@ -717,8 +756,13 @@ describe("useProfilePageView", () => {
     expect(cached?.displayName).toBe(displayName);
     expect(result.current.profile.displayName).toBe(displayName);
     expect(result.current.hasChanges).toBe(false);
-    expect(toast.success).toHaveBeenCalledWith("Profile saved");
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(profileToasts("success")).toContainEqual({
+      type: "success",
+      title: "Profile saved",
+      id: toastId,
+      dismissible: true,
+    });
+    expect(profileToasts("error")).toHaveLength(0);
     consoleError.mockRestore();
   });
 
@@ -761,7 +805,9 @@ describe("useProfilePageView", () => {
     expect(result.current.profile.bio).toBe("typed during save");
     expect(result.current.hasChanges).toBe(true);
     expect(result.current.saveSuccess).toBe(false);
-    expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
+    expect(profileToasts("success")).not.toContainEqual(
+      expect.objectContaining({ title: "Profile saved" }),
+    );
   });
 
   it("rejects a queued save whose latest snapshot is invalid", async () => {
@@ -802,9 +848,12 @@ describe("useProfilePageView", () => {
     expect(patchBodies()).toHaveLength(1);
     expect(result.current.rejectedSaveCount).toBe(1);
     expect(result.current.validationErrors.phone).toBeTruthy();
-    expect(toast.error).toHaveBeenCalledWith(
-      "Please fix the errors before saving",
-    );
+    expect(profileToasts("error")).toContainEqual({
+      type: "error",
+      title: "Please fix the errors before saving",
+      id: toastId,
+      dismissible: true,
+    });
     expect(result.current.isSaving).toBe(false);
   });
 
@@ -823,7 +872,7 @@ describe("useProfilePageView", () => {
     expect(result.current.isLoading).toBe(false);
     // The page's inline alert is the one announcement; a toast would read the
     // same message out a second time.
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(profileToasts("error")).toHaveLength(0);
     expect(result.current.refreshError).toBeNull();
   });
 
@@ -851,7 +900,7 @@ describe("useProfilePageView", () => {
     // The loaded profile stays, so this is not a failed load.
     expect(result.current.fetchError).toBeNull();
     expect(result.current.profile).toEqual(loaded);
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(profileToasts("error")).toHaveLength(0);
   });
 
   it("tells read access revoked by a 401 apart from a session not yet loaded", async () => {
@@ -993,7 +1042,12 @@ describe("useProfilePageView", () => {
         body: JSON.stringify({ revisionId }),
       }),
     );
-    expect(toast.success).toHaveBeenCalledWith("Profile revision withdrawn");
+    expect(profileToasts("success")).toContainEqual({
+      type: "success",
+      title: "Profile revision withdrawn",
+      id: toastId,
+      dismissible: true,
+    });
     await waitFor(() =>
       expect(result.current.profile.reviewState).toBe("withdrawn"),
     );
@@ -1029,7 +1083,7 @@ describe("useProfilePageView", () => {
       await result.current.handleWithdraw();
     });
     expect(result.current.notSetUp).toBe(true);
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(profileToasts("error")).toHaveLength(0);
   });
 
   it("R8: saves personal fields and announces a restriction notice without making the page read-only", async () => {
@@ -1070,8 +1124,15 @@ describe("useProfilePageView", () => {
     expect(result.current.canWrite).toBe(true);
     expect(result.current.profile.phone).toBe("+1 555 0199");
     expect(result.current.publicProfileNotice).toBe(notice);
-    expect(toast.success).not.toHaveBeenCalledWith("Profile saved");
-    expect(toast.error).toHaveBeenCalledWith(notice);
+    expect(profileToasts("success")).not.toContainEqual(
+      expect.objectContaining({ title: "Profile saved" }),
+    );
+    expect(profileToasts("error")).toContainEqual({
+      type: "error",
+      title: notice,
+      id: toastId,
+      dismissible: true,
+    });
   });
 
   it("A4: keeps write access and announces why the public profile was not changed when another sign-in has a waiting revision", async () => {
@@ -1131,7 +1192,12 @@ describe("useProfilePageView", () => {
 
     expect(result.current.canWrite).toBe(true);
     expect(result.current.publicProfileNotice).toBe(publicOnlyMessage);
-    expect(toast.error).toHaveBeenCalledWith(publicOnlyMessage);
+    expect(profileToasts("error")).toContainEqual({
+      type: "error",
+      title: publicOnlyMessage,
+      id: toastId,
+      dismissible: true,
+    });
   });
 
   it("R10: reports a lost withdrawal answer as unconfirmed with a check-again action, never as a failure toast", async () => {
@@ -1166,7 +1232,7 @@ describe("useProfilePageView", () => {
       await result.current.handleWithdraw();
     });
 
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(profileToasts("error")).toHaveLength(0);
     expect(result.current.withdrawNotice).toMatch(/confirm/i);
 
     await act(async () => {
@@ -1228,9 +1294,12 @@ describe("useProfilePageView", () => {
       },
     ]);
     expect(result.current.profile.reviewState).toBe("submitted");
-    expect(toast.success).toHaveBeenCalledWith(
-      "Public profile submitted for review",
-    );
+    expect(profileToasts("success")).toContainEqual({
+      type: "success",
+      title: "Public profile submitted for review",
+      id: toastId,
+      dismissible: true,
+    });
   });
 
   it("A2: Submit for review submits pre-release stored text with no edits and submits unsaved edits together when present", async () => {
@@ -1276,7 +1345,12 @@ describe("useProfilePageView", () => {
       tagline: "Existing tagline",
       submitPublicProfile: true,
     });
-    expect(toast.success).toHaveBeenCalledWith("Public profile published");
+    expect(profileToasts("success")).toContainEqual({
+      type: "success",
+      title: "Public profile published",
+      id: toastId,
+      dismissible: true,
+    });
 
     const rejectedProfile = {
       profile: {

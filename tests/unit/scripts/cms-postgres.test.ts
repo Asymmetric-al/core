@@ -25,6 +25,7 @@ function lastCall() {
   return call;
 }
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Inspect psql arguments, launch directory and environment for version probes and SQL execution without launching a database process.
 vi.mock("node:child_process", () => ({ spawnSync }));
 
 /**

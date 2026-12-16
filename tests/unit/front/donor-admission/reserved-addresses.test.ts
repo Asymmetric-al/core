@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A reserved path must never reach session refresh. The synthetic getUser write makes a late refusal visible even for a signed-out visitor.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -65,6 +66,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: These reserved routes distinguish constructing a lookup client from actually querying it, which a transport log alone cannot show.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;

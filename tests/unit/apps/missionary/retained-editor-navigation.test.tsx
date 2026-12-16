@@ -21,10 +21,6 @@ import {
   renderWithDrafts,
 } from "../../fixtures/retained-drafts";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
-
 const fetchMock =
   vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 

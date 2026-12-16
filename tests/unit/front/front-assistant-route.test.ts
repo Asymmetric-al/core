@@ -34,39 +34,6 @@ const network = vi.hoisted(() => {
   return { reached, fetchSpy };
 });
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-    rpc: async () => ({ data: [], error: null }),
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") {
-        throw new Error(fn);
-      }
-
-      const data =
-        args.p_host === "one.asymmetric.al"
-          ? [
-              {
-                tenant_id: "00000000-0000-0000-0000-000000000001",
-                site_id: "00000000-0000-4000-8000-000000000011",
-                generation: 1,
-                surfaces: ["website", "donor_account", "staff", "missionary"],
-                state: "active",
-                is_home: true,
-              },
-            ]
-          : [];
-
-      return { abortSignal: async () => ({ data, error: null }) };
-    },
-  }),
-}));
-
 const donorModule = await import("../../../apps/donor/proxy");
 
 const ADMIN_ORIGIN = "https://staff.example.test";

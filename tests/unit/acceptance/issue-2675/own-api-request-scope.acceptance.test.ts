@@ -23,24 +23,9 @@ import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
  * the admin proxy sets on every request.
  */
 
-vi.mock("next/headers", () => ({
-  cookies: vi.fn(async () => {
-    throw new Error("an API request carries its own cookies");
-  }),
-  headers: vi.fn(async () => {
-    throw new Error("an API request carries its own headers");
-  }),
-}));
-
-vi.mock("@supabase/ssr", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("../../../../packages/auth/node_modules/@supabase/ssr")
-  >()),
-  // No Supabase session: the signed fixture identity is the caller.
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null }, error: null }) },
-  }),
-}));
+const unexpectedRequest = vi.fn(async () => {
+  throw new Error("The signed fixture needs only the app's funds endpoint");
+});
 
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";
@@ -64,6 +49,7 @@ const IN_SECOND: E2EAuthMembership = {
 let cookie = "";
 
 beforeEach(async () => {
+  vi.stubGlobal("fetch", unexpectedRequest);
   vi.stubEnv("E2E_AUTH_BYPASS", "true");
   vi.stubEnv("NODE_ENV", "development");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
@@ -85,6 +71,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 
   vi.unstubAllEnvs();
+
+  if (unexpectedRequest.mock.calls.length > 0) {
+    throw new Error("Non-fixture request while resolving the funds scope");
+  }
 });
 
 /** The admin app's API, as the proxy hands it a request: role class set. */
@@ -115,9 +105,13 @@ async function loadDocument(
 ) {
   cleanup();
   vi.resetModules();
-  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) =>
-    Response.json(await serve(path, init.headers)),
-  );
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    if (path !== "/api/admin/funds" || (init.method ?? "GET") !== "GET") {
+      return await unexpectedRequest();
+    }
+
+    return Response.json(await serve(path, init.headers));
+  });
 
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");

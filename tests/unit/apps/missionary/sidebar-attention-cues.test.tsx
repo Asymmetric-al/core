@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -21,10 +22,6 @@ import { SidebarProvider } from "../../../../packages/ui/components/shadcn/sideb
 const counts = { followRequests: 4, overdue: 0 };
 const screenSize = vi.hoisted(() => ({ phone: false }));
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/",
-}));
-
 function Workspace({ children }: { children: React.ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
@@ -41,7 +38,11 @@ function Workspace({ children }: { children: React.ReactNode }) {
   client.setQueryData(["missionary", "portal"], { tasks });
   client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, counts.followRequests);
 
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <PathnameContext value="/">
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </PathnameContext>
+  );
 }
 
 beforeEach(() => {

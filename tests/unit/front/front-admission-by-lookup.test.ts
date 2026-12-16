@@ -24,13 +24,7 @@ const state = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-    rpc: async () => ({ data: [], error: null }),
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The dashboard handoff must bypass the host RPC even with an injected lookup failure. Record the host before answering so swallowed failures still count.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
@@ -92,7 +86,12 @@ function lookupAnswer(host: string): Answer {
 let adminKey: string;
 let missionaryKey: string;
 
+const unexpectedRequest = vi.fn<typeof fetch>(async () => {
+  throw new Error("Dashboard admission must not contact the session provider");
+});
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", unexpectedRequest);
   stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   adminKey = randomBytes(32).toString("hex").slice(0, 32);
@@ -110,6 +109,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpectedRequest.mock.calls.length > 0) {
+    throw new Error("Dashboard routing attempted to use the network");
+  }
 });
 
 function atFront(

@@ -69,6 +69,7 @@ const state = vi.hoisted(() => ({
   lookups: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: With path routing off, the staff and Studio redirects depend on the fixture's assignment rows and signed-in identity, unavailable from a local cookie.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -96,6 +97,7 @@ vi.mock("@supabase/ssr", () => ({
   parseCookieHeader: () => [],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The ID-addressed route must skip resolve_verified_host even when the supplied host would resolve. Record those calls independently of session reads.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {

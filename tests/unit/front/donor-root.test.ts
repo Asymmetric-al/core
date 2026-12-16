@@ -1,4 +1,9 @@
 import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
+import {
   assert,
   afterEach,
   beforeEach,
@@ -34,8 +39,41 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-beforeEach(() => stubSupabasePublicEnv());
+const rootNameRequest = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
 
+    if (
+      init?.method !== "POST" ||
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host"
+    ) {
+      throw new Error(
+        `Unexpected request from the donor root: ${url.pathname}`,
+      );
+    }
+
+    const { p_host: host } = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string() }),
+    );
+
+    state.lookups.push(host);
+    const answer = state.answer(host, 1);
+
+    return answer.error === null
+      ? Response.json(answer.data)
+      : Response.json(answer.error, { status: 400 });
+  },
+);
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", rootNameRequest);
+
+  return stubSupabasePublicEnv();
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Switch donor, staff and guest identities on the same root requests while counting session reads, including the public name and missing-provider branches that must make none.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -56,22 +94,6 @@ vi.mock("@supabase/ssr", () => ({
       }
 
       throw new Error(fn);
-    },
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") {
-        throw new Error(fn);
-      }
-
-      state.lookups.push(args.p_host);
-
-      return {
-        abortSignal: () => Promise.resolve(state.answer(args.p_host, 1)),
-      };
     },
   }),
 }));
@@ -122,6 +144,15 @@ function expectRootRedirect(
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = rootNameRequest.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Unexpected donor root lookup", { cause: failure });
+  }
 });
 
 describe.each(["off", "on"] as const)("routing mode %s", (mode) => {

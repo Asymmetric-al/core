@@ -63,6 +63,7 @@ const state = vi.hoisted(() => ({
   ) => { data: unknown; error: unknown },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The switch-off control compares refreshed cookies with and without a supplied name header for both staff and missionary requests.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -99,6 +100,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Switch-off behavior forbids constructing the name lookup client at all, including a client that never sends an RPC.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {

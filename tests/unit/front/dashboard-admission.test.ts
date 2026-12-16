@@ -1,3 +1,8 @@
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
@@ -34,6 +39,7 @@ const state = vi.hoisted(() => ({
   rows: [] as unknown[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Vary the signed-in member and assignment rows independently of the signed front stamp so dashboard admission tests can distinguish a bad stamp from an ineligible role.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -42,32 +48,6 @@ vi.mock("@supabase/ssr", () => ({
       }),
     },
     rpc: async () => ({ data: state.rows, error: null }),
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string) => {
-      if (fn !== "resolve_verified_host") {
-        throw new Error(fn);
-      }
-
-      return {
-        abortSignal: async () => ({
-          data: [
-            {
-              tenant_id: "00000000-0000-0000-0000-000000000001",
-              site_id: null,
-              generation: 1,
-              surfaces: ["website", "donor_account", "staff", "missionary"],
-              state: "active",
-              is_home: true,
-            },
-          ],
-          error: null,
-        }),
-      };
-    },
   }),
 }));
 
@@ -86,8 +66,39 @@ const MISSIONARY_HOST = "https://missionary-internal.asymmetric.al";
 let adminKey: string;
 let missionaryKey: string;
 
+const dashboardLookup = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
+
+    if (
+      init?.method !== "POST" ||
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host"
+    ) {
+      throw new Error(`Unexpected dashboard read: ${url.pathname}`);
+    }
+
+    await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string().min(1) }),
+    );
+
+    return Response.json([
+      {
+        tenant_id: TA,
+        site_id: null,
+        generation: 1,
+        surfaces: ["website", "donor_account", "staff", "missionary"],
+        state: "active",
+        is_home: true,
+      },
+    ]);
+  },
+);
+
 beforeEach(() => {
   stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", dashboardLookup);
   resetFrontConfigLogForTests();
   adminKey = freshKey();
   missionaryKey = freshKey();
@@ -101,6 +112,15 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = dashboardLookup.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Dashboard lookup failed", { cause: failure });
+  }
 });
 
 function adminRequest(

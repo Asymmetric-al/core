@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count session reads on exact exemptions and their near misses, including calls an SDK could answer from an empty cookie jar without contacting Auth.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -67,6 +68,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Check the exempt route before any verified-host client is constructed. A fetch observer cannot detect allocation followed by an early return.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {

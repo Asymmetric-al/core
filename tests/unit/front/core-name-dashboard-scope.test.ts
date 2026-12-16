@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   forwarded: new Map<string, string>(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keep the proxy and subsequent layout on the same selected identity, membership rows and profile while following redirects between Core's workspace addresses without an Auth service.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -52,19 +53,13 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string) => {
-      throw new Error(`no lookup on Core's name: ${fn}`);
-    },
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next connection() throws outside a render request. The layout must read the forwarded headers and establish the selected workspace after this call.
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   connection: async () => undefined,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed the proxy's actual forwarded headers into the next layout read, including header presence and an empty cookie store, without a running Next request.
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => state.forwarded.get(name) ?? null,
@@ -90,6 +85,10 @@ const HOSTS = {
   admin: "https://admin-internal.asymmetric.al",
   missionary: "https://missionary-internal.asymmetric.al",
 } as const;
+
+const unexpectedLookup = vi.fn(async () => {
+  throw new Error("No lookup on Core's name");
+});
 
 let key: string;
 
@@ -161,6 +160,7 @@ async function visit(app: "admin" | "missionary", path: string) {
 
 beforeEach(() => {
   stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", unexpectedLookup);
   resetFrontConfigLogForTests();
   key = randomBytes(32).toString("hex").slice(0, 32);
   state.userId = USER;
@@ -172,6 +172,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpectedLookup.mock.calls.length > 0) {
+    throw new Error("Core dashboard requested an organization lookup");
+  }
 });
 
 describe("with the switch on, Mission Control and the missionary workspace render on Core's name (AL-2671)", () => {

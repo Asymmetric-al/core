@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The host refusal cases count getUser calls because an empty real session could conceal an unnecessary read before dashboard handoff.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -67,6 +68,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The same host must be looked up afresh on each request, including when the first answer is unavailable. Control the RPC sequence without a name database.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {

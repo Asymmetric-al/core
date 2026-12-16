@@ -1,3 +1,8 @@
+import { z } from "zod";
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
@@ -34,8 +39,39 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-beforeEach(() => stubSupabasePublicEnv());
+const verifiedHost = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
 
+    if (
+      init?.method !== "POST" ||
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host"
+    ) {
+      throw new Error(`Unexpected organization admission RPC: ${url.pathname}`);
+    }
+
+    const { p_host: host } = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string() }),
+    );
+
+    state.lookups.push(host);
+    const result = state.answer(host, state.lookups.length);
+
+    return result.error === null
+      ? Response.json(result.data)
+      : Response.json(result.error, { status: 400 });
+  },
+);
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", verifiedHost);
+
+  return stubSupabasePublicEnv();
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The refusal matrix must catch even a local session read on an inactive organization and a refresh cookie on a public path before any Auth network request is possible.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -75,25 +111,6 @@ vi.mock("@supabase/ssr", () => ({
       throw new Error(fn);
     },
   }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => {
-    state.lookupClients += 1;
-
-    return {
-      rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") {
-          throw new Error(fn);
-        }
-
-        state.lookups.push(args.p_host);
-        const answer = state.answer(args.p_host, state.lookups.length);
-
-        return { abortSignal: () => Promise.resolve(answer) };
-      },
-    };
-  },
 }));
 
 const donor = await import("../../../apps/donor/proxy");
@@ -239,6 +256,15 @@ async function expectRefusedFirst(
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = verifiedHost.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Unexpected organization read", { cause: failure });
+  }
 });
 
 describe.each(["off", "on"] as const)(

@@ -49,6 +49,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Malformed paths must be rejected before getUser even when a session read would write a refresh cookie. Count the attempted reads independently of the response.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -85,6 +86,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Encoded slashes must fail before even constructing a lookup client. The controls also distinguish refusal after looking up a valid public path.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {

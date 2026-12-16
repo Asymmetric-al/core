@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: An accidental session read on a refused name must be observable both in the counter and in the refresh cookie it would emit.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -65,6 +66,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The refusal matrix needs distinct verified-name answers for the supplied hosts, independent of any deployed domain records.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {

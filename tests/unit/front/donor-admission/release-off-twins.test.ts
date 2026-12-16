@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   admissionReads: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Compare the two release-off paths without permitting even a local getUser call. The signed-out SDK could return without making a transport request.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -51,6 +52,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The off-mode assertions distinguish constructing a lookup client from reading a host or admitting a release. All three must remain independently countable.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;

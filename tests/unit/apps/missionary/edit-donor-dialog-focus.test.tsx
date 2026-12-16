@@ -31,8 +31,6 @@ async function patch([path, init]: [string, RequestInit]) {
     .parse(await new Response(init.body).json());
 }
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -115,7 +113,7 @@ function Page() {
 
 test("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed; only Cancel resets it (red: the dialog closed itself and reset on opening)", async () => {
   const { toast } = await import("sonner");
-  vi.mocked(toast.error).mockClear();
+  const beforeSave = toast.getHistory().length;
   transport.mockResolvedValueOnce(
     Response.json(
       {
@@ -138,7 +136,9 @@ test("2884 F5: a save refused as not set up hands the answer to the page with no
     expect(screen.getByTestId("page-notice").textContent).toBe("not set up"),
   );
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(toast.error).not.toHaveBeenCalled();
+  expect(toast.getHistory().slice(beforeSave)).not.toContainEqual(
+    expect.objectContaining({ type: "error" }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Repair" }));
   await screen.findByRole("dialog");
   expect(screen.getByLabelText("Full name")).toHaveProperty(

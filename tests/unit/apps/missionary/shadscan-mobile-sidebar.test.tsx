@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import path from "node:path";
 import {
   cleanup,
@@ -25,17 +26,15 @@ function MobileWorkspace() {
 
   return (
     <QueryClientProvider client={client}>
-      <SidebarProvider>
-        <AppSidebar role="missionary" />
-        <AppHeader title="Tasks" />
-      </SidebarProvider>
+      <PathnameContext value="/tasks">
+        <SidebarProvider>
+          <AppSidebar role="missionary" />
+          <AppHeader title="Tasks" />
+        </SidebarProvider>
+      </PathnameContext>
     </QueryClientProvider>
   );
 }
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/tasks",
-}));
 
 beforeEach(() => {
   vi.stubGlobal("fetch", async (route: string) => {

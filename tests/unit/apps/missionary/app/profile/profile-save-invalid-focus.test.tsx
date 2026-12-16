@@ -15,17 +15,18 @@ import { z } from "zod";
 
 import { DraftTestProvider } from "../../../../fixtures/retained-drafts";
 
-import type * as NextNavigation from "next/navigation";
-
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-}));
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
 // The live preview's give button reads the router.
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof NextNavigation>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }),
-}));
+const router = {
+  push: vi.fn(),
+  replace: vi.fn(),
+  prefetch: vi.fn(),
+  refresh: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  bfcacheId: "profile",
+};
 
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
@@ -55,7 +56,11 @@ const apiProfile = {
   },
 };
 
+const toastId: unknown = expect.any(Number);
+let beforeEdit: number;
+
 beforeEach(() => {
+  beforeEdit = toast.getHistory().length;
   getQueryClient().clear();
   fetchMock.mockImplementation(async () =>
     Response.json(apiProfile, { status: 200 }),
@@ -82,7 +87,9 @@ async function renderPage() {
   render(
     <DraftTestProvider>
       <QueryProvider>
-        <ProfilePageClient />
+        <AppRouterContext value={router}>
+          <ProfilePageClient />
+        </AppRouterContext>
       </QueryProvider>
     </DraftTestProvider>,
   );
@@ -138,7 +145,12 @@ test("saves once when Enter is pressed in a field", async () => {
 
   pressEnterIn(phone);
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Profile saved"),
+    expect(toast.getHistory().slice(beforeEdit)).toContainEqual({
+      type: "success",
+      title: "Profile saved",
+      id: toastId,
+      dismissible: true,
+    }),
   );
   expect(patchCount()).toBe(1);
 
@@ -161,9 +173,12 @@ test("moves focus to the invalid field when Enter is pressed elsewhere", async (
 
   pressEnterIn(phone);
   await waitFor(() => expect(document.activeElement).toBe(website));
-  expect(toast.error).toHaveBeenCalledWith(
-    "Please fix the errors before saving",
-  );
+  expect(toast.getHistory().slice(beforeEdit)).toContainEqual({
+    type: "error",
+    title: "Please fix the errors before saving",
+    id: toastId,
+    dismissible: true,
+  });
   expect(patchCount()).toBe(0);
 });
 
@@ -176,7 +191,12 @@ test("saves once from a Save click", async () => {
   save.focus();
   fireEvent.click(save);
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Profile saved"),
+    expect(toast.getHistory().slice(beforeEdit)).toContainEqual({
+      type: "success",
+      title: "Profile saved",
+      id: toastId,
+      dismissible: true,
+    }),
   );
   expect(patchCount()).toBe(1);
 });
@@ -209,7 +229,12 @@ test("does not start a second save while one is in flight", async () => {
     finishPatch();
   });
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Profile saved"),
+    expect(toast.getHistory().slice(beforeEdit)).toContainEqual({
+      type: "success",
+      title: "Profile saved",
+      id: toastId,
+      dismissible: true,
+    }),
   );
   expect(patchCount()).toBe(1);
 });
@@ -255,7 +280,12 @@ test("keeps focus while a save runs and returns it to that Save after a failure"
     );
   });
   await waitFor(() =>
-    expect(toast.error).toHaveBeenCalledWith("Server unavailable"),
+    expect(toast.getHistory().slice(beforeEdit)).toContainEqual({
+      type: "error",
+      title: "Server unavailable",
+      id: toastId,
+      dismissible: true,
+    }),
   );
   expect(document.activeElement).toBe(headerSave);
   expect(headerSave.matches(":disabled")).toBe(false);
@@ -281,7 +311,12 @@ test("leaves focus on the page when a save from the bar succeeds", async () => {
     finishPatch(Response.json(apiProfile, { status: 200 }));
   });
   await waitFor(() =>
-    expect(toast.success).toHaveBeenCalledWith("Profile saved"),
+    expect(toast.getHistory().slice(beforeEdit)).toContainEqual({
+      type: "success",
+      title: "Profile saved",
+      id: toastId,
+      dismissible: true,
+    }),
   );
   expect(barSave.isConnected).toBe(false);
 
@@ -309,9 +344,12 @@ test("moves focus to the first invalid field when a save fails validation", asyn
   await waitFor(() => expect(document.activeElement).toBe(phone));
   expect(phone.getAttribute("aria-invalid")).toBe("true");
   expect(website.getAttribute("aria-invalid")).toBe("true");
-  expect(toast.error).toHaveBeenCalledWith(
-    "Please fix the errors before saving",
-  );
+  expect(toast.getHistory().slice(beforeEdit)).toContainEqual({
+    type: "error",
+    title: "Please fix the errors before saving",
+    id: toastId,
+    dismissible: true,
+  });
   expect(patchCount()).toBe(0);
 });
 
