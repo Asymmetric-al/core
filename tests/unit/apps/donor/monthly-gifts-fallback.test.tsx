@@ -11,13 +11,14 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   query: {} as Record<string, unknown>,
+  recurring: vi.fn(),
   change: vi.fn(),
   fetch: vi.fn(),
   toast: vi.fn(),
 }));
 
 vi.mock("@asym/database/hooks", () => ({
-  useDonorRecurring: () => state.query,
+  useDonorRecurring: state.recurring,
   useMonthlyChange: () => ({ isPending: false, mutateAsync: state.change }),
 }));
 
@@ -26,6 +27,7 @@ vi.mock("@asym/database/own-api", () => ({ ownApiFetch: state.fetch }));
 vi.mock("sonner", () => ({ toast: { success: state.toast } }));
 
 import { MonthlyGifts } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/recurring-controls";
+import { useDonorRecurring } from "../../../../packages/database/hooks/donor-recurring";
 import { RecurringCommitmentsPanel } from "../../../../apps/admin/app/(app)/contributions/recurring-commitments-panel";
 import {
   QueryClient,
@@ -58,9 +60,10 @@ const gift = {
   pm_exp_year: 2031,
 };
 
-function show(hasLegacy: boolean) {
+function show(hasLegacy: boolean, wallet = false) {
+  state.recurring.mockReturnValue(state.query);
   render(
-    <MonthlyGifts donorId="donor" hasLegacy={hasLegacy}>
+    <MonthlyGifts donorId="donor" hasLegacy={hasLegacy} wallet={wallet}>
       <p>Earlier page</p>
     </MonthlyGifts>,
   );
@@ -68,6 +71,7 @@ function show(hasLegacy: boolean) {
 
 afterEach(() => {
   cleanup();
+  state.fetch.mockReset();
   state.query = {};
 });
 
@@ -93,6 +97,59 @@ it("shows monthly gifts in place of an empty earlier list", () => {
   show(false);
   expect(screen.getByText("$25.00 a month")).toBeTruthy();
   expect(screen.queryByText("Earlier page")).toBeNull();
+});
+
+it("loads an older gift through the donor API and keeps existing controls available when that page needs a retry", async () => {
+  state.recurring.mockImplementation(useDonorRecurring);
+
+  const earlier = {
+    ...gift,
+    group_id: "61a05867-82ae-4cc4-87bb-df2395dce553",
+    amount_cents: 3500,
+    lines: [{ ...gift.lines[0]!, label: "Teachers", amount_cents: 3500 }],
+  };
+
+  state.fetch
+    .mockResolvedValueOnce(
+      Response.json({ commitments: [gift], nextCursor: gift.group_id }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ error: "Unavailable" }, { status: 503 }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ commitments: [earlier], nextCursor: null }),
+    );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MonthlyGifts donorId="donor" hasLegacy={false}>
+        <p>Earlier page</p>
+      </MonthlyGifts>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("$25.00 a month")).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Show more monthly gifts" }),
+  );
+  expect((await screen.findByRole("alert")).textContent).toMatch(
+    /more monthly gifts/i,
+  );
+  expect(
+    screen.getByRole("button", { name: "Stop monthly gift" }),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("$35.00 a month")).toBeTruthy();
+  expect(
+    screen.getAllByRole("button", { name: "Stop monthly gift" }),
+  ).toHaveLength(2);
+  expect(state.fetch.mock.calls.map(([path]) => path)).toEqual([
+    "/api/donor/recurring",
+    `/api/donor/recurring?after=${gift.group_id}`,
+    `/api/donor/recurring?after=${gift.group_id}`,
+  ]);
+  expect(
+    screen.queryByRole("button", { name: "Show more monthly gifts" }),
+  ).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 const failedStop = {
@@ -160,6 +217,59 @@ it.each(["pending", "uncertain"])(
     ).toBeTruthy();
   },
 );
+
+it.each([false, true])(
+  "offers a fresh setup after a refused card change in the gift list and wallet (wallet %s)",
+  async (wallet) => {
+    state.query = {
+      data: [{ ...gift, card_change: "failed", amount_change: "failed" }],
+    };
+    show(false, wallet);
+    expect(screen.getByText(/card change failed/i)).toBeTruthy();
+    expect(screen.getByText(/amount change failed/i)).toBeTruthy();
+    expect(screen.getByText(/ending in 4242/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry card change" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter new card" }));
+    await waitFor(() =>
+      expect(state.change).toHaveBeenCalledWith({
+        action: "payment-method/setup",
+        body: { revision: 1 },
+      }),
+    );
+  },
+);
+
+it.each([
+  ["pending", /card change is pending/i],
+  ["uncertain", /couldn’t confirm the card change/i],
+] as const)(
+  "withholds another card change while %s and keeps stop available",
+  (card_change, message) => {
+    state.query = { data: [{ ...gift, card_change }] };
+    show(false);
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /card/i })).toBeNull();
+    expect(screen.queryByText(/card change failed/i)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Stop monthly gift" }),
+    ).toBeTruthy();
+  },
+);
+
+it("confirms only a successful card change without promising a missed payment", () => {
+  state.query = {
+    data: [
+      { ...gift, invoice_status: "payment_failed", card_change: "succeeded" },
+    ],
+  };
+  show(false);
+  expect(screen.getByText(/card updated for future gifts/i)).toBeTruthy();
+  expect(screen.getByText(/remains unpaid/i)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Change card" })).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Retry card change" }),
+  ).toBeNull();
+});
 
 async function openStaff(canCancel: boolean, ctrl_state = "managed") {
   const row = {
