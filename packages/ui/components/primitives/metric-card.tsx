@@ -105,14 +105,19 @@ export function MetricCard({
       }
       className={cn(
         "min-w-0",
-        alignRows && "h-full",
+        alignRows && "row-span-3 grid h-full grid-rows-subgrid",
         !compact && "gap-1 py-3 sm:gap-2 sm:py-4",
         compact === "sm" && "gap-0.5 py-2 sm:gap-2 sm:py-4",
         compact === "xl" && "gap-0.5 py-2 xl:gap-2 xl:py-4",
         className,
       )}
     >
-      <CardHeader className="min-w-0 grid-cols-1 gap-1">
+      <CardHeader
+        className={cn(
+          "min-w-0 grid-cols-1 gap-1",
+          alignRows && "row-span-2 grid-rows-subgrid",
+        )}
+      >
         {/* The icon shares the label's row. A CardAction would switch the
             header to two columns even while hidden on phones, squeezing the
             value beside the label. */}
@@ -157,7 +162,7 @@ export function MetricCard({
         </CardTitle>
       </CardHeader>
       {isEmptyNode(shownDetail) ? null : (
-        <CardContent className={cn(alignRows && "flex-1")}>
+        <CardContent className={cn(alignRows && "h-full")}>
           <p
             className={cn(
               "text-xs text-muted-foreground",

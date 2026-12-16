@@ -69,8 +69,13 @@ describe("MetricGrid", () => {
     expect(inner.className).toContain("@2xl/metric-grid:grid-cols-3");
     const card = screen.getByText("Row A").closest("[data-slot=metric-card]")!;
     expect(card.className).toContain("h-full");
+    expect(card.className).toContain("grid-rows-subgrid");
+    expect(card.className).toContain("row-span-3");
+    const header = card.querySelector("[data-slot=card-header]");
+    expect(header?.className).toContain("row-span-2");
+    expect(header?.className).toContain("grid-rows-subgrid");
     expect(card.querySelector("[data-slot=card-content]")?.className).toContain(
-      "flex-1",
+      "h-full",
     );
   });
 });
