@@ -1,50 +1,16 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { eveRpcClient } from "./eve-rpc-client";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { hashEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/evaluator";
 
 import { createDefaultEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/schema";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
-const dependencyMocks = vi.hoisted(() => ({
-  assertPermission: vi.fn(),
-  createIdentity: vi.fn(),
-  evaluatePolicy: vi.fn(),
-  hashPolicy: vi.fn(),
-  loadPolicy: vi.fn(),
-  summarizeAuditValue: vi.fn((value: string) => value),
-}));
-
-vi.mock("../../../../packages/api/src/eve/model-policy/permissions", () => ({
-  assertEveModelPolicyPermission: dependencyMocks.assertPermission,
-}));
-
-vi.mock("../../../../packages/api/src/eve/model-policy/evaluator", () => ({
-  evaluateEveModelPolicy: dependencyMocks.evaluatePolicy,
-  hashEveModelPolicy: dependencyMocks.hashPolicy,
-}));
-
-vi.mock("../../../../packages/api/src/eve/model-policy/store", () => ({
-  loadEveModelPolicyById: dependencyMocks.loadPolicy,
-}));
-
-vi.mock("../../../../packages/api/src/eve/audit/identity", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../../../packages/api/src/eve/audit/identity")
-  >("../../../../packages/api/src/eve/audit/identity");
-
-  return {
-    ...actual,
-    createAdminEveAuditIdentity: dependencyMocks.createIdentity,
-  };
-});
-
-vi.mock("../../../../packages/api/src/eve/audit/redaction", () => ({
-  summarizeEveAuditValue: dependencyMocks.summarizeAuditValue,
-}));
-
 const POLICY_ID = "00000000-0000-4000-8000-000000000004";
-const POLICY_HASH = "a".repeat(64);
 const OVERRIDE_ID = "00000000-0000-4000-8000-000000000005";
 const policy = createDefaultEveModelPolicy();
 
@@ -150,11 +116,67 @@ function mutationCases(): MutationCase[] {
   ];
 }
 
+const requests = vi.fn<typeof fetch>();
+
 function adminClientWithResult(
   data: unknown,
   error: { message: string } | null,
+  rpcName: string,
 ) {
-  const { client: supabaseAdmin, rpc } = eveRpcClient({ data, error });
+  requests.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+
+    if (new URL(request.url).origin !== FAKE_SUPABASE_URL) {
+      throw new Error("Unexpected database destination");
+    }
+
+    const { pathname, searchParams } = new URL(request.url);
+
+    if (
+      request.method === "GET" &&
+      pathname === "/rest/v1/eve_ai_settings_grants" &&
+      searchParams.get("tenant_id") === `eq.${auth.tenantId}` &&
+      searchParams.get("profile_id") === `eq.${auth.profileId}` &&
+      searchParams.get("permission") === "eq.ai.settings.manage" &&
+      searchParams.get("is_active") === "eq.true"
+    ) {
+      return Response.json([{ id: "grant" }]);
+    }
+
+    if (
+      request.method === "GET" &&
+      rpcName === "evaluate_eve_model_policy_draft" &&
+      pathname === "/rest/v1/eve_model_policies" &&
+      searchParams.get("id") === `eq.${POLICY_ID}`
+    ) {
+      return Response.json([
+        {
+          id: POLICY_ID,
+          status: "draft",
+          version: 1,
+          previous_policy_id: null,
+          eval_status: "not_evaluated",
+          eval_summary: null,
+          evaluated_at: null,
+          activated_at: null,
+          created_at: "2026-07-19T00:00:00.000Z",
+          created_by_profile_id: auth.profileId,
+          policy,
+          policy_hash: await hashEveModelPolicy(policy),
+        },
+      ]);
+    }
+
+    if (request.method === "POST" && pathname === `/rest/v1/rpc/${rpcName}`) {
+      return error === null
+        ? Response.json(data)
+        : Response.json(error, { status: 400 });
+    }
+
+    throw new Error(`Unexpected policy request ${request.method} ${pathname}`);
+  });
+  const supabaseAdmin = createFakeSupabaseClient(requests);
+  const rpc = vi.spyOn(supabaseAdmin, "rpc");
 
   return { rpc, supabaseAdmin };
 }
@@ -165,35 +187,22 @@ describe("Eve model-policy blocked mutation sentinels", () => {
       await import("../../../../packages/api/src/eve/model-policy/control");
   });
 
-  beforeEach(() => {
-    dependencyMocks.assertPermission.mockResolvedValue(undefined);
-    dependencyMocks.createIdentity.mockReturnValue({
-      actorId: auth.userId,
-      actorProfileId: auth.profileId,
-      actorRole: auth.role,
-      tenantId: auth.tenantId,
-      initiatorType: "user",
-      initiatorId: auth.userId,
-    });
-    dependencyMocks.hashPolicy.mockResolvedValue(POLICY_HASH);
-    dependencyMocks.evaluatePolicy.mockReturnValue({
-      status: "passed",
-      evaluatedAt: "2026-07-19T00:00:00.000Z",
-      checks: [],
-    });
-    dependencyMocks.loadPolicy.mockResolvedValue({
-      id: POLICY_ID,
-      status: "draft",
-      evalStatus: "not_evaluated",
-      policy,
-      policyHash: POLICY_HASH,
-    });
+  afterEach(() => {
+    for (const result of requests.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
   });
 
   it.each(mutationCases())(
     "maps the committed $name blocked sentinel to the governance conflict",
     async ({ blockedResult, invoke, rpcName }) => {
-      const { rpc, supabaseAdmin } = adminClientWithResult(blockedResult, null);
+      const { rpc, supabaseAdmin } = adminClientWithResult(
+        blockedResult,
+        null,
+        rpcName,
+      );
 
       await expect(invoke(supabaseAdmin)).rejects.toMatchObject({
         status: 409,
@@ -206,7 +215,11 @@ describe("Eve model-policy blocked mutation sentinels", () => {
   it.each(mutationCases())(
     "accepts only the declared $name success result",
     async ({ invoke, successResult, rpcName }) => {
-      const { supabaseAdmin, rpc } = adminClientWithResult(successResult, null);
+      const { supabaseAdmin, rpc } = adminClientWithResult(
+        successResult,
+        null,
+        rpcName,
+      );
 
       await invoke(supabaseAdmin);
       expect(rpc).toHaveBeenCalledWith(rpcName, expect.any(Object));
@@ -215,8 +228,12 @@ describe("Eve model-policy blocked mutation sentinels", () => {
 
   it.each(mutationCases())(
     "fails closed for an unexpected successful $name result shape",
-    async ({ invoke, unexpectedResult }) => {
-      const { supabaseAdmin } = adminClientWithResult(unexpectedResult, null);
+    async ({ invoke, unexpectedResult, rpcName }) => {
+      const { supabaseAdmin } = adminClientWithResult(
+        unexpectedResult,
+        null,
+        rpcName,
+      );
 
       await expect(invoke(supabaseAdmin)).rejects.toThrow(
         "eve_model_policy_mutation_failed",
@@ -225,9 +242,13 @@ describe("Eve model-policy blocked mutation sentinels", () => {
   );
 
   it("does not treat exception text as a committed governance rejection", async () => {
-    const { supabaseAdmin } = adminClientWithResult(null, {
-      message: "eve_model_policy_changes_blocked",
-    });
+    const { supabaseAdmin } = adminClientWithResult(
+      null,
+      {
+        message: "eve_model_policy_changes_blocked",
+      },
+      "activate_eve_model_policy",
+    );
 
     const activation = mutationCases().find(
       ({ rpcName }) => rpcName === "activate_eve_model_policy",

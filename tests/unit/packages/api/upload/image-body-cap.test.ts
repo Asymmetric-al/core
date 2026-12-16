@@ -11,9 +11,7 @@ import {
   vi,
 } from "vitest";
 
-import type * as AuthModule from "@asym/auth/context";
-
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { z } from "zod";
 import {
   MAX_PROFILE_IMAGE_BYTES,
   MAX_UPLOAD_BODY_BYTES,
@@ -23,35 +21,18 @@ import {
 const ASSET_ID = "88888888-8888-4888-8888-888888888888";
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  client: vi.fn(),
   upload: vi.fn(),
-  rpc: vi.fn(),
+
   issueSignedUpload: vi.fn(),
   finalizeMediaUpload: vi.fn(),
 }));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: h.client,
-  }),
-);
 
 vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: h.issueSignedUpload,
   finalizeMediaUpload: h.finalizeMediaUpload,
 }));
 
-const URL = "http://localhost/api/upload/image";
+const UPLOAD_URL = "http://localhost/api/upload/image";
 const MULTIPART = "multipart/form-data; boundary=cap-test-boundary";
 const MiB = 1024 * 1024;
 
@@ -68,7 +49,7 @@ async function encodedForm(file: File) {
   form.set("file", file);
   form.set("path", "avatars");
   form.set("bucket", "profiles");
-  const encoded = new Request(URL, { method: "POST", body: form });
+  const encoded = new Request(UPLOAD_URL, { method: "POST", body: form });
 
   const bytes = new Uint8Array(await encoded.arrayBuffer());
   const contentType = encoded.headers.get("content-type");
@@ -110,9 +91,13 @@ function trackedStream(totalBytes: number, chunkBytes = MiB) {
 }
 
 function upload(body: BodyInit, headers: Record<string, string> = {}) {
-  return new Request(URL, {
+  return new Request(UPLOAD_URL, {
     method: "POST",
-    headers: { authorization: "Bearer cap-test", ...headers },
+    headers: {
+      authorization: "Bearer cap-test",
+      "x-asym-role-class": "donor",
+      ...headers,
+    },
     body,
     duplex: "half",
   } as RequestInit);
@@ -126,26 +111,14 @@ async function expect413(response: Response) {
   expect(h.upload).not.toHaveBeenCalled();
 }
 
-beforeEach(() => {
-  vi.resetAllMocks();
-  const tenantId = "11111111-1111-4111-8111-111111111111";
-  h.auth.mockResolvedValue({
-    userId: "22222222-2222-4222-8222-222222222222",
-    tenantId,
-    profileId: "33333333-3333-4333-8333-333333333333",
-    email: "caller@example.test",
-    role: "donor",
-    memberships: membershipsForRole("donor", tenantId),
-    isAuthenticated: true,
-  });
-  h.upload.mockResolvedValue({ data: {}, error: null });
-  h.rpc.mockImplementation(async (name: string) => {
-    if (name === "start_donor_avatar_upload") {
-      return { data: { asset_id: ASSET_ID }, error: null };
-    }
+const tenantId = "11111111-1111-4111-8111-111111111111";
+const userId = "22222222-2222-4222-8222-222222222222";
 
-    return { data: null, error: null };
-  });
+const transportErrors: unknown[] = [];
+
+function prepareUpload() {
+  vi.resetAllMocks();
+
   h.issueSignedUpload.mockResolvedValue({
     assetId: ASSET_ID,
     stagingPath: `tmp/${tenantId}/${ASSET_ID}`,
@@ -157,21 +130,127 @@ beforeEach(() => {
     tenantId,
     status: "ready",
   });
-  h.client.mockResolvedValue({
-    rpc: h.rpc,
-    storage: {
-      from: () => ({
-        upload: h.upload,
-        uploadToSignedUrl: h.upload,
-        getPublicUrl: (path: string) => ({
-          data: { publicUrl: `https://storage.example/${path}` },
-        }),
-      }),
+}
+
+beforeEach(() => {
+  prepareUpload();
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
+
+        if (
+          url.origin !== "http://127.0.0.1:54321" ||
+          token !== "Bearer cap-test"
+        ) {
+          throw new Error("Unexpected upload caller");
+        }
+
+        if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+          return Response.json({ id: userId, email: "caller@example.test" });
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("user_id") === `eq.${userId}` &&
+          url.searchParams.get("select") === "id"
+        ) {
+          return Response.json({ id: "33333333-3333-4333-8333-333333333333" });
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/current_user_assignments"
+        ) {
+          return Response.json([
+            {
+              id: "44444444-4444-4444-8444-444444444444",
+              user_id: userId,
+              tenant_id: tenantId,
+              role: "donor",
+              staff_role: null,
+              is_tenant_admin: false,
+              updated_at: "1",
+            },
+          ]);
+        }
+
+        if (
+          request.headers.get("x-asym-tenant") !== tenantId ||
+          request.headers.get("x-asym-assignment") !==
+            "44444444-4444-4444-8444-444444444444"
+        ) {
+          throw new Error("Unexpected avatar assignment");
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/start_donor_avatar_upload"
+        ) {
+          z.object({
+            p_tenant_id: z.literal(tenantId),
+            p_byte_size: z.number(),
+            p_mime_type: z.literal("image/webp"),
+          }).parse(await request.json());
+
+          return Response.json({ asset_id: ASSET_ID });
+        }
+
+        if (
+          request.method === "PUT" &&
+          url.pathname ===
+            `/storage/v1/object/upload/sign/cms-media/tmp/${tenantId}/${ASSET_ID}` &&
+          url.searchParams.get("token") === "tok" &&
+          init?.body instanceof FormData
+        ) {
+          const objectKey = url.pathname.slice(
+            "/storage/v1/object/upload/sign/cms-media/".length,
+          );
+
+          h.upload(objectKey, url.searchParams.get("token"), init.body.get(""));
+
+          return Response.json({ Key: objectKey });
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/admit_donor_avatar_finalize"
+        ) {
+          z.object({
+            p_tenant_id: z.literal(tenantId),
+            p_asset_id: z.literal(ASSET_ID),
+          }).parse(await request.json());
+
+          return Response.json(null);
+        }
+
+        throw new Error(
+          `Unexpected avatar upload request: ${request.method} ${url.pathname}`,
+        );
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
     },
-  });
+  );
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected avatar upload transport",
+    );
+  }
+});
 
 describe("#2308 upload body cap", () => {
   it("allows the file cap plus a bounded multipart allowance", () => {

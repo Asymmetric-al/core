@@ -1,6 +1,11 @@
+import { serverEnv } from "@asym/env";
 import { InngestTestEngine } from "@inngest/test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "trim-fixture");
+});
 
 const state = vi.hoisted(() => ({
   trim: vi.fn(),
@@ -16,9 +21,32 @@ vi.mock("../../../../../packages/api/src/workflows/recovery", () => ({
   runDispatchRecoveryScan: state.scan,
 }));
 
-vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
-  trimSignInWindows: state.trim,
-}));
+const trimRequest = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+
+  if (new URL(request.url).origin !== serverEnv.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
+
+  if (
+    request.method !== "POST" ||
+    new URL(request.url).pathname !== "/rest/v1/rpc/trim_sign_in_windows" ||
+    request.headers.get("authorization") !== "Bearer trim-fixture" ||
+    (await request.text()) !== "{}"
+  ) {
+    throw new Error("Unexpected sign-in maintenance request");
+  }
+
+  try {
+    return Response.json(await state.trim());
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "unavailable") {
+      throw error;
+    }
+
+    return Response.json({ message: error.message }, { status: 400 });
+  }
+});
 
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep",
@@ -31,9 +59,23 @@ vi.mock(
 );
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", trimRequest);
   state.trim.mockReset().mockResolvedValue(4);
   state.scan.mockReset().mockResolvedValue({ retried: 0 });
   state.client.mockReset().mockReturnValue({});
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  for (const result of trimRequest.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected maintenance request", {
+        cause: result.value,
+      });
+    }
+  }
 });
 
 async function oneTick() {

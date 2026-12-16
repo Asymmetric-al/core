@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PATCH } from "../../../../../packages/api/src/posts/post";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
@@ -14,7 +14,9 @@ interface PatchPayload {
 let actor: Omit<AuthModule.AuthContext, "email"> | null = null;
 
 const s = vi.hoisted(() => ({
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>
+  >(),
   reads: [] as [string, ...unknown[]][],
   row: null as Record<string, Json> | null,
   serviceKeyUsed: vi.fn(),
@@ -32,32 +34,65 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    rpc: s.rpc,
-    from: (table: string) => {
-      s.reads.push(["from", table]);
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
 
-      const query = {
-        select: (columns: string) => {
-          s.reads.push(["select", columns]);
+  if (new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
 
-          return query;
-        },
-        eq: (column: string, value: unknown) => {
-          s.reads.push(["eq", column, value]);
+  const { pathname, searchParams } = new URL(request.url);
 
-          return query;
-        },
-        maybeSingle: async () => ({ data: s.row, error: null }),
-        single: async () => ({ data: s.row, error: null }),
-      };
+  if (
+    request.headers.get("authorization") !== "Bearer patch-fixture" ||
+    request.headers.get("x-asym-tenant") !== TENANT ||
+    request.headers.get("x-asym-assignment") !== "assignment-1"
+  ) {
+    throw new Error("The post edit lost the missionary's scope");
+  }
 
-      return query;
-    },
-  }),
-}));
+  if (
+    request.method === "POST" &&
+    pathname === "/rest/v1/rpc/save_ministry_update"
+  ) {
+    const { data, error } = await s.rpc(
+      "save_ministry_update",
+      await request.json(),
+    );
 
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  }
+
+  if (request.method === "GET" && pathname === "/rest/v1/posts") {
+    s.reads.push(["from", "posts"]);
+
+    for (const [column, value] of searchParams) {
+      if (value.startsWith("eq.")) {
+        s.reads.push(["eq", column, value.slice(3)]);
+      } else if (column === "select") {
+        s.reads.push(["select", value]);
+      } else {
+        throw new Error(`Unexpected post filter ${column}`);
+      }
+    }
+
+    return Response.json(s.row);
+  }
+
+  throw new Error(`Unexpected post request ${pathname}`);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A saved ministry update invalidates its post tag before the revision readback and there is no Next cache store in Vitest.
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
 
 const TENANT = "tenant-1";
@@ -86,6 +121,7 @@ const request = (payload: PatchPayload) =>
 const params = { params: Promise.resolve({ postId }) };
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", transport);
   s.rpc.mockReset();
   s.reads.length = 0;
   s.serviceKeyUsed.mockReset();

@@ -1,4 +1,3 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { callerHeaders, callerFetch } from "./organization-funds-fixture";
 import type { Caller } from "./organization-funds-fixture";
 /**
@@ -9,7 +8,7 @@ import type { Caller } from "./organization-funds-fixture";
  * `profiles.*` and nothing the directory does not.
  */
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../../../packages/api/src/admin/users";
 
@@ -17,7 +16,6 @@ const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-00000000a0a1";
 
 const h = vi.hoisted(() => ({
-  session: vi.fn(),
   serviceKeyUsed: vi.fn(),
 }));
 
@@ -36,61 +34,44 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: h.session,
-  }),
-);
-
-type Call = [string, ...unknown[]];
-
-/** The caller-token client: records the query and answers with `result`. */
 function sessionClient(result: { data: unknown; error: unknown }) {
-  const calls: Call[] = [];
+  const calls: {
+    body: unknown;
+    query: [string, string][];
+    headers: Headers;
+  }[] = [];
 
-  class DirectoryQuery extends SupabaseQuery<typeof result> {
-    eq(...args: unknown[]) {
-      calls.push(["eq", ...args]);
+  transport.mockImplementation(
+    callerFetch(
+      caller,
+      async (url, request) => {
+        if (
+          url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+          url.pathname !== "/rest/v1/rpc/tenant_member_directory" ||
+          request.method !== "POST"
+        ) {
+          throw new Error(`Unexpected directory request ${url.pathname}`);
+        }
 
-      return this;
-    }
-    order(...args: unknown[]) {
-      calls.push(["order", ...args]);
+        calls.push({
+          body: await request.json(),
+          query: [...url.searchParams],
+          headers: request.headers,
+        });
 
-      return this;
-    }
-    range(...args: unknown[]) {
-      calls.push(["range", ...args]);
-
-      return this;
-    }
-    setHeader(...args: unknown[]) {
-      calls.push(["setHeader", ...args]);
-
-      return this;
-    }
-    protected result() {
-      return Promise.resolve(result);
-    }
-  }
-
-  const query = new DirectoryQuery();
-
-  return {
-    calls,
-    client: {
-      rpc: (...args: unknown[]) => {
-        calls.push(["rpc", ...args]);
-
-        return query;
+        return Response.json(result.error ?? result.data, {
+          status: result.error === null ? 200 : 400,
+        });
       },
-    },
-  };
+      "directory-fixture",
+    ),
+  );
+  vi.stubGlobal("fetch", transport);
+
+  return { calls };
 }
+
+const transport = vi.fn<typeof fetch>();
 
 const directoryRow = {
   membership_id: ROW,
@@ -123,53 +104,44 @@ const list = (query: string) =>
     }),
   );
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    callerFetch(
-      caller,
-      async () => {
-        throw new Error("Unexpected data request");
-      },
-      "directory-fixture",
-    ),
-  );
-  h.session.mockReset();
-  h.serviceKeyUsed.mockReset();
-});
-
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
 describe("the Mission Control users list (council round 1 on WP2a, F8)", () => {
   it("reads the member directory on the caller's token, under the resolved row, filtered and paged in SQL", async () => {
     const session = sessionClient({ data: [directoryRow], error: null });
-    h.session.mockResolvedValue(session.client);
 
+    const setHeader = vi.spyOn(Headers.prototype, "set");
     const response = await list("role=admin&limit=10&offset=20");
 
     expect(response.status).toBe(200);
-    // WP2b, AL-2675 (council round 1 on slice B, SB15): the resolved row's
-    // `x-asym-assignment` header goes out on every request of the session
-    // client, which is built with the resolved scope (asserted below; the
-    // session client's own suite proves the scope becomes the two headers).
-    // The handler no longer sets the same header a second time by hand, so
-    // the query carries no `setHeader` call.
-    expect(session.calls).toEqual([
-      ["rpc", "tenant_member_directory", { p_tenant_id: TENANT }],
-      ["eq", "role", "staff"],
-      ["eq", "is_tenant_admin", true],
-      ["order", "display_name", { ascending: true, nullsFirst: false }],
-      ["order", "membership_id", { ascending: true }],
-      ["range", 20, 29],
-    ]);
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
-    // The header goes out: the session client sends the resolved tenant and row.
-    expect(h.session).toHaveBeenCalledWith(expect.any(Request), {
-      tenantId: TENANT,
-      assignmentId: ROW,
-    });
+    expect(
+      setHeader.mock.calls.filter(
+        ([name]) => name.toLowerCase() === "x-asym-assignment",
+      ),
+    ).toEqual([]);
+    expect(session.calls).toHaveLength(1);
+    const [call] = session.calls;
+    expect(call?.body).toEqual({ p_tenant_id: TENANT });
+    expect(call?.query).toEqual([
+      ["role", "eq.staff"],
+      ["is_tenant_admin", "eq.true"],
+      ["order", "display_name.asc.nullslast,membership_id.asc"],
+      ["offset", "20"],
+      ["limit", "10"],
+    ]);
+    expect(call?.headers.get("authorization")).toBe("Bearer directory-fixture");
+    expect(call?.headers.get("x-asym-tenant")).toBe(TENANT);
+    expect(call?.headers.get("x-asym-assignment")).toBe(ROW);
     await expect(response.json()).resolves.toHaveProperty("users", [
       {
         id: directoryRow.profile_id,
@@ -212,14 +184,15 @@ describe("the Mission Control users list (council round 1 on WP2a, F8)", () => {
     ["", []],
   ] as const)("asks the database for the label %j", async (label, filters) => {
     const session = sessionClient({ data: [], error: null });
-    h.session.mockResolvedValue(session.client);
     await list(`limit=5${label ? `&role=${label}` : ""}`);
-    expect(session.calls.filter(([op]) => op === "eq")).toEqual(filters);
+    expect(session.calls).toHaveLength(1);
+    expect(
+      session.calls[0]?.query.filter(([, value]) => value.startsWith("eq.")),
+    ).toEqual(filters.map(([, column, value]) => [column, `eq.${value}`]));
   });
 
   it("lists nobody for super_admin or an unknown label, without a query", async () => {
     const session = sessionClient({ data: [], error: null });
-    h.session.mockResolvedValue(session.client);
 
     for (const label of ["super_admin", "events"]) {
       const response = await list(`role=${label}`);
@@ -230,16 +203,14 @@ describe("the Mission Control users list (council round 1 on WP2a, F8)", () => {
   });
 
   it("answers 403 when the directory refuses the caller", async () => {
-    h.session.mockResolvedValue(
-      sessionClient({
-        data: null,
-        error: {
-          code: "42501",
-          message:
-            "Forbidden: the member directory requires a live staff membership in this tenant.",
-        },
-      }).client,
-    );
+    sessionClient({
+      data: null,
+      error: {
+        code: "42501",
+        message:
+          "Forbidden: the member directory requires a live staff membership in this tenant.",
+      },
+    });
     expect((await list("limit=5")).status).toBe(403);
   });
 });

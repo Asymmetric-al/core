@@ -26,11 +26,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
-vi.mock("next/cache", () => ({
-  cacheTag: vi.fn(),
-  cacheLife: vi.fn(),
-}));
-
 const MANIFEST_FIELD_POLICIES = expectedFieldPolicyRows(
   loadManifest(),
 ) as Row[];

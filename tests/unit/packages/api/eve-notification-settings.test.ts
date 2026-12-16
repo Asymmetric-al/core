@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
 import { eveRpcClient } from "./eve-rpc-client";
@@ -85,9 +85,13 @@ const state = vi.hoisted((): SessionState => ({
   replies: {},
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: state.service, error: null }),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "notification-fixture");
+});
+
+const unexpected = vi.fn<typeof fetch>(async () => {
+  throw new Error("Notification commands must use the caller's session");
+});
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
@@ -276,6 +280,7 @@ const commandCalls = () =>
 let service: ReturnType<typeof serviceKey>;
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", unexpected);
   service = serviceKey();
   state.service = service;
   state.auth = scopedOperator;
@@ -320,6 +325,15 @@ beforeEach(() => {
       error: null,
     },
   };
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  if (unexpected.mock.calls.length > 0) {
+    throw new Error("Unexpected request outside the notification session");
+  }
 });
 
 describe("Eve notification settings run as the caller's own command (AL-2681, B)", () => {

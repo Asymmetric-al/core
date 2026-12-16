@@ -1,5 +1,14 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { mergeHistoryYearOptions } from "../../../../../apps/donor/app/(dashboard)/donor-dashboard/history/history-year-options";
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
@@ -61,16 +70,13 @@ vi.mock("@asym/auth/context", () => ({
   requestScopeOf: (ctx: DonorContext) => ({
     tenantId: ctx.tenantId,
     userId: ctx.userId,
+    assignmentId: "donor-assignment",
   }),
   requireAuth: () => undefined,
   requireCapability: () => undefined,
   requireTenantAdministrator: () => undefined,
   requireRoleClass: () => undefined,
   hasContextRoleClass: () => true,
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({ rpc: seams.sessionRpc }),
 }));
 
 vi.mock(
@@ -94,9 +100,55 @@ vi.mock(
   },
 );
 
-vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
-  readOrganizationGivingHost: async () => null,
-}));
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+
+  if (new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
+
+  const { pathname } = new URL(request.url);
+  const name = pathname.slice("/rest/v1/rpc/".length);
+
+  if (
+    request.method !== "POST" ||
+    !pathname.startsWith("/rest/v1/rpc/") ||
+    ![
+      "resolve_signed_in_media_access",
+      "admit_donor_avatar_finalize",
+      "update_donor_portal_profile",
+    ].includes(name) ||
+    request.headers.get("authorization") !== "Bearer test-token" ||
+    request.headers.get("x-asym-tenant") !== TENANT ||
+    request.headers.get("x-asym-assignment") !== "donor-assignment"
+  ) {
+    throw new Error(`Unexpected profile request ${pathname}`);
+  }
+
+  const args = z
+    .looseObject({ p_profile_patch: z.looseObject({}).optional() })
+    .parse(await request.json());
+
+  const { data, error } = await seams.sessionRpc(name, args);
+
+  return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+});
+
+beforeEach(() => {
+  vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
+  vi.stubGlobal("fetch", transport);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected profile request", { cause: result.value });
+    }
+  }
+});
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const ASSET = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

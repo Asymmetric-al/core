@@ -1,6 +1,14 @@
 import { isText } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { POST } from "../../../../../packages/api/src/invitations/accept";
 
 const h = vi.hoisted(() => ({
@@ -9,9 +17,16 @@ const h = vi.hoisted(() => ({
   serviceKeyUsed: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "acceptance-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Invitation acceptance must use the invitee session. Record any service-client method lookup before it can issue a query.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () =>
+    new Proxy(
       {},
       {
         get: (_target, key) => {
@@ -20,9 +35,13 @@ vi.mock("@asym/database/supabase/admin", () => ({
         },
       },
     ),
-    error: null,
-  }),
 }));
+
+afterEach(() => {
+  if (h.serviceKeyUsed.mock.calls.length > 0) {
+    throw new Error("Invitation acceptance used the service-key client");
+  }
+});
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",

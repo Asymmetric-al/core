@@ -1,11 +1,20 @@
 import { isObjectValue } from "../../../../../packages/auth/guards";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthContext from "@asym/auth/context";
+import type { ProfileRevision } from "../../../../../packages/api/src/profile/revisions";
 import type { Json } from "@asym/database/types";
 
 type MissionaryPatch = {
@@ -23,12 +32,11 @@ type ProfileCommand = {
   p_missionary_patch?: MissionaryPatch;
 };
 
+let revision: ProfileRevision | null = null;
 let missionaryPatches: MissionaryPatch[] = [];
 
 const state = vi.hoisted(() => ({
   auth: null as AuthContext.AuthContext | null,
-  submit: vi.fn(),
-  readRevision: vi.fn(),
   sessionRpc: vi.fn<
     (
       name: string,
@@ -42,11 +50,6 @@ const state = vi.hoisted(() => ({
   missionarySelects: [] as string[],
   profileRow: {} as Record<string, Json>,
   missionaryRow: null as Record<string, Json> | null,
-}));
-
-vi.mock("../../../../../packages/api/src/profile/revisions", () => ({
-  readOwnProfileRevision: state.readRevision,
-  submitProfileChanges: state.submit,
 }));
 
 function profileFieldPoliciesQuery() {
@@ -87,11 +90,106 @@ function profileFieldPoliciesQuery() {
   return chain;
 }
 
+function actorRole() {
+  if (!state.auth?.role) {
+    throw new Error("Missing profile actor");
+  }
+
+  return state.auth.role;
+}
+
+const transportErrors: unknown[] = [];
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
+
+        const auth = state.auth;
+        const assignment = auth?.assignment;
+
+        if (
+          !assignment ||
+          url.origin !== "http://127.0.0.1:54321" ||
+          token !== "Bearer test-token"
+        ) {
+          throw new Error("Unexpected caller or missing assignment");
+        }
+
+        if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+          return Response.json({ id: auth.userId, email: auth.email });
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("user_id") === `eq.${auth.userId}` &&
+          url.searchParams.get("select") === "id"
+        ) {
+          return Response.json({ id: auth.profileId });
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/current_user_assignments"
+        ) {
+          return Response.json([
+            {
+              id: assignment.assignmentId,
+              user_id: assignment.userId,
+              tenant_id: assignment.tenantId,
+              role: assignment.membershipRole,
+              staff_role: assignment.staffRole,
+              is_tenant_admin: assignment.isTenantAdmin,
+              updated_at: assignment.revision,
+            },
+          ]);
+        }
+
+        throw new Error(
+          `Unexpected profile request: ${request.method} ${url.pathname}`,
+        );
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected profile transport",
+    );
+  }
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The care exclusion contract checks the exact profile and missionary select strings before PostgREST removes whitespace.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     from: (table: string) => {
       if (table === "field_policies") {
         return profileFieldPoliciesQuery();
+      }
+
+      if (table === "ministry_profile_revisions") {
+        const query = {
+          select: () => query,
+          eq: () => query,
+          order: () => query,
+          limit: () => query,
+          maybeSingle: async () => ({ data: revision, error: null }),
+        };
+
+        return query;
       }
 
       if (table !== "profiles") {
@@ -140,6 +238,19 @@ vi.mock("@supabase/ssr", () => ({
         });
       }
 
+      if (name === "submit_profile_revision") {
+        revision = {
+          id: "revision",
+          review_state: "submitted",
+          display_name: "Field worker",
+          story: "Updated bio",
+          tagline: null,
+          photo_asset_id: null,
+        };
+
+        return Promise.resolve({ data: revision.id, error: null });
+      }
+
       if (name === "update_own_profile") {
         const profilePatch = args?.p_profile_patch ?? {};
 
@@ -169,11 +280,6 @@ vi.mock("@supabase/ssr", () => ({
       return state.sessionRpc(name, args);
     },
   }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => state.auth,
 }));
 
 const TENANT_ID = "aaaaaaaa-0000-4000-8000-00000000000a";
@@ -208,15 +314,7 @@ function setActor(role: "missionary" | "donor") {
 
 describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () => {
   beforeEach(() => {
-    state.readRevision.mockResolvedValue(null);
-    state.submit.mockResolvedValue({
-      id: "revision",
-      review_state: "submitted",
-      display_name: "Field worker",
-      story: "Updated bio",
-      tagline: null,
-      photo_asset_id: null,
-    });
+    revision = null;
     state.profileSelects = [];
     state.missionarySelects = [];
     missionaryPatches = [];
@@ -272,7 +370,10 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
 
     const response = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": actorRole(),
+        },
       }),
     );
 
@@ -350,7 +451,10 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
 
     const response = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": actorRole(),
+        },
       }),
     );
 
@@ -380,6 +484,7 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
         headers: {
           "content-type": "application/json",
           authorization: "Bearer test-token",
+          "x-asym-role-class": actorRole(),
         },
         body: JSON.stringify({
           bio: "Updated bio",
@@ -449,21 +554,24 @@ describe("GET and PATCH /api/profile care-excluding projection (W4b-R11)", () =>
   });
 
   it("GET withholds a withdrawn revision photo address so the profile editor does not request an unreadable asset", async () => {
-    state.readRevision.mockResolvedValue({
+    revision = {
       id: "50000000-0000-4000-8000-000000000001",
       review_state: "withdrawn",
       display_name: "Field worker",
       story: "Withdrawn bio",
       tagline: "Serving locally",
       photo_asset_id: "60000000-0000-4000-8000-000000000001",
-    });
+    };
 
     const { GET } =
       await import("../../../../../packages/api/src/profile/index");
 
     const response = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": actorRole(),
+        },
       }),
     );
 
@@ -494,6 +602,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
       headers: {
         "content-type": "application/json",
         authorization: "Bearer test-token",
+        "x-asym-role-class": actorRole(),
         "sec-fetch-site": "same-origin",
       },
       body: JSON.stringify(body),

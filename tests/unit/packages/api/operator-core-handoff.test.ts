@@ -4,30 +4,24 @@ import { z } from "zod";
 import { openWithVerifier } from "../../../../packages/api/src/auth/link-seal";
 import { POST } from "../../../../packages/api/src/operator/core-handoff";
 
-const h = vi.hoisted(() => ({
-  session: vi.fn(),
-  generate: vi.fn(),
-  lease: vi.fn(),
-  rpc: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "handoff-lease-fixture");
+});
 
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: h.session,
-  }),
-);
+const transportErrors: unknown[] = [];
+
+const h = vi.hoisted(() => ({
+  generate: vi.fn(),
+  rpc: vi.fn<
+    (
+      name: string,
+      args: unknown,
+    ) => Promise<{ data: unknown; error: { code: string } | null }>
+  >(),
+}));
 
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.generate,
-}));
-
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: h.lease,
-  releaseLinkIssuanceLease: vi.fn(),
 }));
 
 const tenantId = crypto.randomUUID();
@@ -69,16 +63,83 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
     };
   });
 
-  h.session.mockResolvedValue({
-    auth: { getUser: async () => ({ data: { user: { id: operatorId } } }) },
-    rpc,
-  });
+  const lease = crypto.randomUUID();
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
+
+        if (url.origin !== "http://127.0.0.1:54321") {
+          throw new Error("Unexpected handoff origin");
+        }
+
+        if (
+          token === "Bearer fixture" &&
+          request.method === "GET" &&
+          url.pathname === "/auth/v1/user"
+        ) {
+          return Response.json({ id: operatorId });
+        }
+
+        if (
+          request.method !== "POST" ||
+          !url.pathname.startsWith("/rest/v1/rpc/")
+        ) {
+          throw new Error("Unexpected handoff operation");
+        }
+
+        const name = url.pathname.slice("/rest/v1/rpc/".length);
+        const args = z.record(z.string(), z.json()).parse(await request.json());
+
+        if (
+          token === "Bearer handoff-lease-fixture" &&
+          args.p_account === email
+        ) {
+          if (name === "take_link_issuance_lease") {
+            return Response.json(lease);
+          }
+
+          if (
+            name === "release_link_issuance_lease" &&
+            args.p_token === lease
+          ) {
+            return Response.json(null);
+          }
+        }
+
+        if (
+          token !== "Bearer fixture" ||
+          ![
+            "platform_operator_session",
+            "operator_handoff_target",
+            "issue_operator_handoff",
+          ].includes(name) ||
+          request.headers.has("x-asym-tenant") ||
+          request.headers.has("x-asym-assignment")
+        ) {
+          throw new Error(`Unexpected handoff RPC: ${name}`);
+        }
+
+        const result = await rpc(name, args);
+
+        return result.error
+          ? Response.json(result.error, { status: 403 })
+          : Response.json(result.data);
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
+    },
+  );
+
   h.generate.mockResolvedValue({
     userId: targetId,
     email,
     tokenHash: "provider-only",
   });
-  h.lease.mockResolvedValue("leased");
 
   return POST(
     new NextRequest("https://internal-proxy.local/api/operator/core-handoff", {
@@ -102,6 +163,14 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected handoff transport",
+    );
+  }
 });
 
 test.each(["invitation", "recovery"])(

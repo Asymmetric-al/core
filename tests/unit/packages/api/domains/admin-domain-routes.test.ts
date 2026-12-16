@@ -19,7 +19,6 @@ import {
   verifyDomainProbe,
 } from "../../../../../packages/auth/domain-probe";
 import type { recordDomainCheck } from "../../../../../packages/api/src/identity/domains";
-import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
 import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
 
@@ -36,7 +35,6 @@ function futureIso(daysFromNow: number): string {
 }
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
   session: vi.fn(),
   workerClaim: vi.fn(),
   workerRecordCheck: vi.fn<typeof recordDomainCheck>(),
@@ -44,24 +42,6 @@ const h = vi.hoisted(() => ({
 }));
 
 const ISSUED_START = "2026-12-02T00:00:00.654321+00:00";
-
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: USER_A,
-    sessionId: "session",
-    proof: "password",
-  }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: h.session,
-}));
 
 vi.mock("../../../../../packages/api/src/identity/domains", () => ({
   claimVerifiedDomain: h.workerClaim,
@@ -99,12 +79,129 @@ function makeAuth(isTenantAdmin = true): AuthContext {
   };
 }
 
+let actor: AuthContext;
+
+const transportErrors: unknown[] = [];
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
+
+        const auth = actor;
+        const assignment = auth?.assignment;
+
+        if (
+          !assignment ||
+          url.origin !== "http://127.0.0.1:54321" ||
+          token !== "Bearer fixture-token"
+        ) {
+          throw new Error("Unexpected caller or missing assignment");
+        }
+
+        if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+          return Response.json({ id: auth.userId, email: auth.email });
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("user_id") === `eq.${auth.userId}` &&
+          url.searchParams.get("select") === "id"
+        ) {
+          return Response.json({ id: auth.profileId });
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/current_user_assignments"
+        ) {
+          return Response.json([
+            {
+              id: assignment.assignmentId,
+              user_id: assignment.userId,
+              tenant_id: assignment.tenantId,
+              role: assignment.membershipRole,
+              staff_role: assignment.staffRole,
+              is_tenant_admin: assignment.isTenantAdmin,
+              updated_at: assignment.revision,
+            },
+          ]);
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname.startsWith("/rest/v1/rpc/") &&
+          request.headers.get("x-asym-tenant") === TENANT_A &&
+          request.headers.get("x-asym-assignment") === assignment.assignmentId
+        ) {
+          const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+          const args = z
+            .record(z.string(), z.json())
+            .parse(await request.json());
+
+          if (name === "check_staff_session" && args.p_tenant_id === TENANT_A) {
+            return Response.json({
+              state: "active",
+              user_id: USER_A,
+              session_id: "session",
+              proof: "password",
+            });
+          }
+
+          if (
+            [
+              "read_tenant_domain_onboarding",
+              "start_domain_verification",
+              "touch_domain_verification_check",
+              "activate_domain",
+              "cancel_domain_verification",
+            ].includes(name)
+          ) {
+            const result = z
+              .object({ data: z.json(), error: z.json() })
+              .parse(await h.session(name, args));
+
+            return result.error === null
+              ? Response.json(result.data)
+              : Response.json(result.error, { status: 400 });
+          }
+        }
+
+        throw new Error(
+          `Unexpected domain identity request: ${request.method} ${url.pathname}`,
+        );
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected domain identity transport",
+    );
+  }
+});
+
 function post(path: string, body: unknown) {
   return new NextRequest(`https://hope-missions.org/admin${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       authorization: "Bearer fixture-token",
+      "x-asym-role-class": "staff",
     },
     body: JSON.stringify(body),
   });
@@ -115,6 +212,7 @@ function get(path: string) {
     method: "GET",
     headers: {
       authorization: "Bearer fixture-token",
+      "x-asym-role-class": "staff",
     },
   });
 }
@@ -156,7 +254,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
     vi.stubEnv("FRONT_STAMP_KEY", probeKey);
     vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
-    h.auth.mockResolvedValue(makeAuth(true));
+    actor = makeAuth(true);
     h.workerClaim.mockReset();
     h.workerRecordCheck.mockReset();
     h.workerIssueStart.mockReset();
@@ -290,7 +388,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const handlers = createAdminDomainRouteHandlers({ ports });
     const response = await handlers.listGET(get("/api/admin/domains"));
@@ -343,7 +441,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const handlers = createAdminDomainRouteHandlers({ ports });
 
@@ -367,7 +465,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
 
   it("refuses reserved hosts before any RPC on Add, and rejects non-sites.manage callers with 403", async () => {
     const rpc = vi.fn();
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     const handlers = createAdminDomainRouteHandlers({ ports });
 
     const reservedRes = await handlers.addPOST(
@@ -381,7 +479,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     expect(reservedRes.status).toBe(400);
     expect(rpc).not.toHaveBeenCalled();
 
-    h.auth.mockResolvedValue(makeAuth(false));
+    actor = makeAuth(false);
 
     const forbiddenRes = await handlers.addPOST(
       post("/api/admin/domains", {
@@ -423,7 +521,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
       aaaa: [],
@@ -537,7 +635,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     dnsResolveAddress.mockImplementation(async (host: string) =>
       host === "hope-missions.org"
         ? { a: ["76.76.21.21"], aaaa: [], cname: [] }
@@ -647,7 +745,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: { code: "P0001" } };
     });
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     dnsResolveTxt.mockResolvedValue([controlToken]);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
@@ -750,7 +848,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: { code: "42501" } };
     });
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const handlers = createAdminDomainRouteHandlers({ ports });
     const listRes = await handlers.listGET(get("/api/admin/domains"));
@@ -846,7 +944,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       },
     );
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     dnsResolveTxt.mockResolvedValue([controlToken]);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
@@ -916,7 +1014,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const handlers = createAdminDomainRouteHandlers({ ports });
 
@@ -987,7 +1085,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     dnsResolveTxt.mockResolvedValue([token]);
     dnsResolveAddress.mockResolvedValue({
       a: ["76.76.21.21"],
@@ -1069,7 +1167,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const handlers = createAdminDomainRouteHandlers({ ports });
 
@@ -1129,7 +1227,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     dnsResolveTxt.mockResolvedValue([]);
     h.workerRecordCheck.mockResolvedValue({
       recorded: true,
@@ -1227,7 +1325,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const handlers = createAdminDomainRouteHandlers({ ports });
     const res = await handlers.listGET(get("/api/admin/domains"));
@@ -1278,7 +1376,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     readAttachment.mockResolvedValue({
       kind: "manual_operator_record",
     });
@@ -1436,7 +1534,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     readAttachment.mockResolvedValue({
       kind: "manual_operator_record",
     });
@@ -1512,7 +1610,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       error: null,
     }));
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
     readAttachment.mockResolvedValue({
       kind: "manual_operator_record",
     });
@@ -1667,7 +1765,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.session.mockReturnValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const handlers = createAdminDomainRouteHandlers({ ports });
     const res = await handlers.listGET(get("/api/admin/domains"));

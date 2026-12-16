@@ -1,17 +1,32 @@
+import { NextRequest } from "next/server";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "../admin/organization-funds-fixture";
+import type { Caller } from "../admin/organization-funds-fixture";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { Json } from "@asym/database/types";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { receiptFileStateSchema } from "../../../../../packages/api/src/receipt-files/staff-state";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
-}));
+beforeEach(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "receipt-file-fixture");
+});
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -41,66 +56,84 @@ function fakeClient(input: {
 
   const downloads: string[] = [];
 
-  return {
-    reads,
-    downloads,
-    from(table: string) {
-      const filters: Record<string, Json | undefined> = {};
-      reads.push({ table, filters });
-      const query = strict.from(table);
-      const eq = query.eq.bind(query);
-      query.eq = (column: string, value: Json | undefined) => {
-        filters[column] = value;
+  async function readTable(url: URL) {
+    const table = url.pathname.slice("/rest/v1/".length);
+    const filters: Record<string, Json | undefined> = {};
+    reads.push({ table, filters });
+    const query = strict.from(table);
 
-        return eq(column, value);
-      };
+    for (const [column, value] of url.searchParams) {
+      if (column === "select") {
+        query.select(value);
+      } else if (
+        column === "order" &&
+        (value === "facts_version.desc" || value === "template_version.desc")
+      ) {
+        query.order(value.slice(0, -5), { ascending: false });
+      } else if (column === "limit" && value === "1") {
+        query.limit(1);
+      } else if (value.startsWith("eq.")) {
+        filters[column] = value.slice(3);
+        query.eq(column, value.slice(3));
+      } else if (
+        column === "id" &&
+        value.startsWith("in.(") &&
+        value.endsWith(")")
+      ) {
+        query.in(column, value.slice(4, -1).split(","));
+      } else {
+        throw new Error(`Unexpected receipt filter ${column}`);
+      }
+    }
 
-      return query;
-    },
-    storage: {
-      from(bucket: string) {
-        return {
-          info: async () => ({
-            data: {
-              metadata:
-                input.printedWorker === undefined
-                  ? {}
-                  : {
-                      receiptProjection: createHash("sha256")
-                        .update(
-                          JSON.stringify(
-                            input.printedWorker === null
-                              ? []
-                              : [[1, input.printedWorker]],
-                          ),
-                        )
-                        .digest("hex"),
-                    },
-            },
-            error: null,
-          }),
-          download(key: string) {
-            return {
-              asStream: async () => {
-                downloads.push(`${bucket}/${key}`);
-                const bytes = input.objects?.[`${bucket}/${key}`];
+    const { data, error } = await query;
 
-                return bytes
-                  ? {
-                      data: new Blob([new Uint8Array(bytes)]).stream(),
-                      error: null,
-                    }
-                  : {
-                      data: null,
-                      error: { statusCode: "404", message: "Object not found" },
-                    };
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  }
+
+  async function read(url: URL) {
+    if (url.pathname.startsWith("/rest/v1/")) {
+      return await readTable(url);
+    }
+
+    const infoPath = "/storage/v1/object/info/gift-files/";
+
+    if (url.pathname.startsWith(infoPath)) {
+      return Response.json({
+        metadata:
+          input.printedWorker === undefined
+            ? {}
+            : {
+                receiptProjection: createHash("sha256")
+                  .update(
+                    JSON.stringify(
+                      input.printedWorker === null
+                        ? []
+                        : [[1, input.printedWorker]],
+                    ),
+                  )
+                  .digest("hex"),
               },
-            };
-          },
-        };
-      },
-    },
-  };
+      });
+    }
+
+    if (url.pathname.startsWith("/storage/v1/object/gift-files/")) {
+      const key = url.pathname.slice("/storage/v1/object/".length);
+      downloads.push(key);
+      const bytes = input.objects?.[key];
+
+      return bytes
+        ? new Response(new Uint8Array(bytes))
+        : Response.json(
+            { statusCode: "404", message: "Object not found" },
+            { status: 404 },
+          );
+    }
+
+    throw new Error(`Unexpected receipt read ${url.pathname}`);
+  }
+
+  return { reads, downloads, read };
 }
 
 function policy(tenantId: string, pdfCapability: string | null = null) {
@@ -210,32 +243,67 @@ async function routes() {
 }
 
 async function call(
-  handler: unknown,
-  input: {
-    client: ReturnType<typeof fakeClient>;
-    contributionId: string;
-    auth?: ReturnType<typeof staffAuth>;
-  },
+  handler: Awaited<ReturnType<typeof routes>>["GET_RECEIPT_FILE_STATE"],
+  input: { client: ReturnType<typeof fakeClient>; contributionId: string },
 ) {
-  const run = handler as (context: {
-    supabaseAdmin: unknown;
-    auth: unknown;
-    requestId: string;
-    routeContext: { params: Promise<Record<string, string>> };
-  }) => Promise<Response>;
+  const caller: Caller = {
+    ...administrator,
+    tenantId: TENANT_A,
+    profileId: "profile_1",
+    email: null,
+    staffRole: "development",
+  };
 
-  return await run({
-    supabaseAdmin: input.client,
-    auth: input.auth ?? staffAuth(),
-    requestId: "req_1",
-    routeContext: {
-      params: Promise.resolve({ contributionId: input.contributionId }),
-    },
+  const authenticate = callerFetch(caller, async (url) => {
+    throw new Error(`Unexpected session read ${url.pathname}`);
   });
+
+  const transport = vi.fn<typeof fetch>(async (source, init) => {
+    const request = new Request(source, init);
+
+    if (new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      throw new Error("Unexpected database destination");
+    }
+
+    if (
+      request.headers.get("authorization") !== "Bearer receipt-file-fixture"
+    ) {
+      return await authenticate(request);
+    }
+
+    if (request.method !== "GET") {
+      throw new Error("Receipts allow only reads");
+    }
+
+    return await input.client.read(new URL(request.url));
+  });
+
+  vi.stubGlobal("fetch", transport);
+
+  const request = new NextRequest(
+    `https://admin.test/api/admin/contributions/${input.contributionId}/receipt`,
+    { headers: callerHeaders(caller) },
+  );
+
+  const response = await handler(request, {
+    params: Promise.resolve({ contributionId: input.contributionId }),
+  });
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error(`Unexpected receipt request: ${String(result.value)}`, {
+        cause: result.value,
+      });
+    }
+  }
+
+  return response;
 }
 
 describe("AL-2681 P4a staff receipt-file route", () => {
   afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
 
@@ -616,6 +684,9 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
     ]);
 
+    vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(
+      "00000000-0000-4000-8000-000000000001",
+    );
     const factless = baseTables([]);
     factless.gift_receipt_facts = factless.gift_receipt_facts.filter(
       (row) => row.tenant_id !== TENANT_A,

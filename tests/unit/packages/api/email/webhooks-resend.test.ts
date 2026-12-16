@@ -10,7 +10,7 @@ import {
   vi,
 } from "vitest";
 import { z } from "zod";
-import { POST } from "../../../../../packages/api/src/email/webhooks/resend";
+
 import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
 import type * as LedgerModule from "../../../../../packages/api/src/workflows/ledger";
 
@@ -21,11 +21,6 @@ type RpcArgs = Record<string, Json>;
 type RpcAnswer = {
   data: Record<string, Json> | null;
   error: { code?: string; message?: string; details?: string } | null;
-};
-
-type ServerEnvState = {
-  RESEND_API_KEY: string | undefined;
-  RESEND_WEBHOOK_SECRET: string | undefined;
 };
 
 const appliedEvent = z.object({ p_event: z.looseObject({}) });
@@ -49,7 +44,6 @@ const {
   emailSendLogsSelectLimitMock,
   routeInboundToSupportHubMock,
   requestWorkflowDispatchMock,
-  serverEnvMock,
 } = vi.hoisted(() => {
   const upsertEmailEvents = vi
     .fn()
@@ -98,11 +92,6 @@ const {
 
   const updateSendLogsEqFirst = vi.fn(() => ({ eq: updateSendLogsEqSecond }));
   const updateSendLogs = vi.fn(() => ({ eq: updateSendLogsEqFirst }));
-
-  const serverEnv: ServerEnvState = {
-    RESEND_API_KEY: "re_test",
-    RESEND_WEBHOOK_SECRET: "whsec_test",
-  };
 
   const tenantLifecycle = { status: "active" };
 
@@ -181,7 +170,6 @@ const {
     emailSendLogsSelectLimitMock: emailSendLogsSelectLimit,
     routeInboundToSupportHubMock: vi.fn(),
     requestWorkflowDispatchMock: vi.fn(),
-    serverEnvMock: serverEnv,
   };
 });
 
@@ -193,14 +181,6 @@ vi.mock("@asym/email", () => ({
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: serverEnvMock,
-}));
-
-vi.mock("@asym/api/admin/support-hub/inbound-router", () => ({
-  routeInboundToSupportHub: routeInboundToSupportHubMock,
 }));
 
 vi.mock(
@@ -220,6 +200,15 @@ vi.mock("../../../../../packages/api/src/workflows/ledger", async () => {
     requestWorkflowDispatch: requestWorkflowDispatchMock,
   };
 });
+
+async function POST(request: NextRequest) {
+  vi.resetModules();
+
+  const route =
+    await import("../../../../../packages/api/src/email/webhooks/resend");
+
+  return await route.POST(request);
+}
 
 function createWebhookRequest(payload: unknown): NextRequest {
   return new NextRequest("https://example.com/api/email/webhooks/resend", {
@@ -245,8 +234,8 @@ describe("api/email/webhooks/resend", () => {
       data: { attached: false },
       error: null,
     });
-    serverEnvMock.RESEND_WEBHOOK_SECRET = "whsec_test";
-    serverEnvMock.RESEND_API_KEY = "re_test";
+    vi.stubEnv("RESEND_WEBHOOK_SECRET", "whsec_test");
+    vi.stubEnv("RESEND_API_KEY", "re_test");
     getReceivedEmailMock.mockResolvedValue({
       success: true,
       data: { text: "body", html: "<p>body</p>" },
@@ -281,12 +270,11 @@ describe("api/email/webhooks/resend", () => {
   });
 
   afterEach(() => {
-    serverEnvMock.RESEND_WEBHOOK_SECRET = "whsec_test";
-    serverEnvMock.RESEND_API_KEY = "re_test";
+    vi.unstubAllEnvs();
   });
 
   it("returns 503 when webhook verification secret is not configured", async () => {
-    serverEnvMock.RESEND_WEBHOOK_SECRET = undefined;
+    vi.stubEnv("RESEND_WEBHOOK_SECRET", undefined);
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
     expect(response.status).toBe(503);
@@ -297,7 +285,7 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("returns 503 when Resend API access is not configured", async () => {
-    serverEnvMock.RESEND_API_KEY = undefined;
+    vi.stubEnv("RESEND_API_KEY", undefined);
 
     const response = await POST(createWebhookRequest({ hello: "world" }));
     expect(response.status).toBe(503);

@@ -1,6 +1,18 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   DELETE_TEMPLATE,
   GET,
@@ -25,9 +37,7 @@ const {
   duplicateEmailTemplateMock,
   listEmailTemplateVersionsMock,
   restoreEmailTemplateVersionMock,
-  sessionClient,
 } = vi.hoisted(() => ({
-  sessionClient: { kind: "session" },
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
   createEmailTemplateMock: vi.fn(),
@@ -41,9 +51,42 @@ const {
   restoreEmailTemplateVersionMock: vi.fn(),
 }));
 
-vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
-  requireFreshProof: async () => null,
-}));
+const proof = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+
+  if (new URL(request.url).origin !== FAKE_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
+
+  const body: unknown = await request.json();
+
+  if (
+    request.method !== "POST" ||
+    new URL(request.url).pathname !== "/rest/v1/rpc/check_staff_session" ||
+    !isRecord(body) ||
+    body.p_tenant_id !== "tenant_1" ||
+    body.p_touch !== false
+  ) {
+    throw new Error("Unexpected proof request");
+  }
+
+  return Response.json({
+    state: "active",
+    user_id: "user_1",
+    session_id: "session_1",
+    proof: "password",
+  });
+});
+
+const sessionClient = createFakeSupabaseClient(proof);
+
+afterEach(() => {
+  for (const result of proof.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected template request", { cause: result.value });
+    }
+  }
+});
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: getAuthContextMock,
@@ -118,6 +161,7 @@ describe("api/email/templates", () => {
     getAuthContextMock.mockResolvedValue({
       tenantId: "tenant_1",
       profileId: "profile_1",
+      userId: "user_1",
       role: "admin",
     });
     requireRoleMock.mockReturnValue(undefined);

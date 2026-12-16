@@ -43,23 +43,12 @@ vi.mock("@asym/auth/context", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => sessionClient,
-  }),
-);
-
-vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
-  archivePdfTemplate: archivePdfTemplateMock,
-  createPdfTemplate: createPdfTemplateMock,
-  listPdfTemplates: listPdfTemplatesMock,
-  readPdfTemplate: readPdfTemplateMock,
-  updatePdfTemplate: updatePdfTemplateMock,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The PDF store assertions require the same sentinel session object for each template operation, before any database request.
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => sessionClient,
 }));
 
-vi.mock("../../../../packages/api/src/pdf-templates/store.ts", () => ({
+vi.mock("../../../../packages/api/src/pdf-templates/store", () => ({
   archivePdfTemplate: archivePdfTemplateMock,
   createPdfTemplate: createPdfTemplateMock,
   listPdfTemplates: listPdfTemplatesMock,

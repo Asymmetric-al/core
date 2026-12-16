@@ -1,3 +1,5 @@
+import { serverEnv } from "@asym/env";
+import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   enrolPOST,
@@ -18,6 +20,10 @@ function factor(id: string, status: "verified" | "unverified") {
     created_at: `2026-11-26T10:00:0${id.length % 10}Z`,
   };
 }
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-operator");
+});
 
 const h = vi.hoisted(() => ({
   level: "aal1",
@@ -60,10 +66,43 @@ vi.mock("@asym/database/supabase/server", () => ({
   }),
 }));
 
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: h.take,
-  releaseLinkIssuanceLease: h.release,
-}));
+const database = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+
+  if (new URL(request.url).origin !== serverEnv.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
+
+  const { pathname, searchParams } = new URL(request.url);
+
+  if (request.headers.get("authorization") !== "Bearer offline-operator") {
+    throw new Error("Missing the operator ledger client");
+  }
+
+  if (request.method !== "POST" || searchParams.size !== 0) {
+    throw new Error("Expected a lease command");
+  }
+
+  if (pathname === "/rest/v1/rpc/take_link_issuance_lease") {
+    const { p_account } = z
+      .strictObject({ p_account: z.string() })
+      .parse(await request.json());
+
+    return Response.json(await h.take(p_account));
+  }
+
+  if (pathname === "/rest/v1/rpc/release_link_issuance_lease") {
+    const { p_account, p_token } = z
+      .strictObject({ p_account: z.string(), p_token: z.string() })
+      .parse(await request.json());
+
+    await h.release(p_account, p_token);
+
+    return new Response(null, { status: 204 });
+  }
+
+  throw new Error(`Unexpected lease request ${pathname}`);
+});
 
 function post(path: string, body: unknown) {
   return new Request(`https://ops.example.test${path}`, {
@@ -86,6 +125,7 @@ const verifiedLeft = () =>
   h.factors.filter((one) => one.status === "verified").map((one) => one.id);
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", database);
   vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
   vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.level = "aal1";
@@ -125,6 +165,13 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  for (const result of database.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R1: Core decides enrolment and removal of the operator's second factor", () => {

@@ -2,9 +2,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   GET as paymentMethodsGET,
   POST as billingPortalPOST,
@@ -13,7 +12,6 @@ import {
 const state = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
-  session: vi.fn(),
 }));
 
 vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
@@ -23,10 +21,6 @@ vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
 
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: state.getAdminClient,
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: state.session,
 }));
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
@@ -70,6 +64,10 @@ beforeEach(() => {
     client: null,
     error: "Unexpected privileged read",
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error regardless of ownership lookup error text", () => {
@@ -153,13 +151,34 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
         .mockImplementation(() => {});
 
       try {
-        state.session.mockReturnValue(
-          strictTableClient(
-            {},
-            { failures: { account_links: { message: lookupMessage } } },
-          ),
-        );
+        const ownership = vi.fn<typeof fetch>(async (input, init) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+
+          if (
+            request.method !== "GET" ||
+            url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+            url.pathname !== "/rest/v1/account_links" ||
+            url.searchParams.get("select") !== "party_id" ||
+            url.searchParams.get("tenant_id") !== `eq.${TENANT}` ||
+            url.searchParams.get("user_id") !== "eq.user-donor" ||
+            request.headers.get("authorization") !== "Bearer fixture" ||
+            request.headers.get("x-asym-tenant") !== TENANT ||
+            request.headers.get("x-asym-assignment") !==
+              donorAuthContext().assignment.assignmentId
+          ) {
+            throw new Error(`Unexpected billing request ${url.pathname}`);
+          }
+
+          return Response.json({ message: lookupMessage }, { status: 400 });
+        });
+
+        vi.stubGlobal("fetch", ownership);
         const response = await call();
+        expect(
+          ownership.mock.settledResults.map((result) => result.type),
+        ).toEqual(["fulfilled"]);
+        expect(ownership).toHaveBeenCalledOnce();
         const body: unknown = await response.json();
 
         expect(response.status).toBe(500);

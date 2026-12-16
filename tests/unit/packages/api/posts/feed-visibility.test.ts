@@ -1,6 +1,6 @@
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, test, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { GET, POST } from "../../../../../packages/api/src/posts/index";
 import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
@@ -63,8 +63,14 @@ function recorder(
   const query = new FeedQuery();
 
   return {
-    rpc: (fn: string, args: unknown) => {
+    rpc(fn: string, args: unknown) {
       calls.push(["rpc", fn, args]);
+
+      if (fn === "get_user_post_interactions") {
+        s.interactionClients.push(this);
+
+        return Promise.resolve({ data: [], error: null });
+      }
 
       if (fn === "feed_post_authors") {
         const result = s.authorError
@@ -98,33 +104,26 @@ const adminClient = recorder(
   () => s.authorError,
 );
 
-vi.mock("next/cache", () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: s.getAuthContext,
   requireAuth: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: adminClient, error: null }),
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "feed-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed reads must start no service-client queries. Record from() and rpc() even for unexecuted builders.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => adminClient,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed tests compare the exact caller client used for interactions and verify query-builder calls, including the absence of or().
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => sessionClient,
-}));
-
-vi.mock("@asym/database/supabase/post-interactions", () => ({
-  fetchUserPostInteractions: vi.fn(async (client: unknown) => {
-    s.interactionClients.push(client);
-
-    return [];
-  }),
-  toUserPostInteractionSets: () => ({
-    likedPostIds: new Set(),
-    prayedPostIds: new Set(),
-    firedPostIds: new Set(),
-  }),
 }));
 
 function request(search: string) {

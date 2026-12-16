@@ -4,7 +4,15 @@ import {
   parsePostgrestJsonBody,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   approvePOST,
   autoPostingPATCH,
@@ -35,9 +43,16 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "posting-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Posting commands must use the caller token. The SDK trap records service-client property access even if a handler catches the refusal.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () =>
+    new Proxy(
       {},
       {
         get: (_target, key) => {
@@ -46,8 +61,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
         },
       },
     ),
-    error: null,
-  }),
 }));
 
 function makeAuth(
@@ -104,45 +117,67 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       ) => Promise<{ data: unknown; error: unknown }>
     >();
 
+  const transportErrors: unknown[] = [];
+
   beforeEach(() => {
     vi.stubGlobal(
       "fetch",
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = postgrestRequestUrl(input);
-        const token = new Headers(init?.headers).get("authorization");
+        try {
+          const url = postgrestRequestUrl(input);
+          const token = new Headers(init?.headers).get("authorization");
 
-        if (
-          !url.pathname.startsWith("/rest/v1/rpc/") ||
-          token !== "Bearer caller-token"
-        ) {
-          throw new Error("Unexpected external fetch in route unit test");
-        }
-
-        const name = url.pathname.slice("/rest/v1/rpc/".length);
-
-        const args = await parsePostgrestJsonBody(
-          init,
-          z.record(z.string(), z.json()),
-        );
-
-        if (name === "check_staff_session") {
-          if (args.p_tenant_id !== TENANT) {
-            throw new Error("Unexpected session tenant");
+          if (
+            url.origin !== "http://127.0.0.1:54321" ||
+            init?.method !== "POST" ||
+            !url.pathname.startsWith("/rest/v1/rpc/") ||
+            token !== "Bearer caller-token"
+          ) {
+            throw new Error("Unexpected external fetch in route unit test");
           }
 
-          return Response.json({
-            state: "active",
-            user_id: "00000000-0000-4000-9000-000000000001",
-            session_id: "session",
-            proof: "password",
-          });
+          const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+          const args = await parsePostgrestJsonBody(
+            init,
+            z.record(z.string(), z.json()),
+          );
+
+          if (name === "check_staff_session") {
+            if (args.p_tenant_id !== TENANT) {
+              throw new Error("Unexpected session tenant");
+            }
+
+            return Response.json({
+              state: "active",
+              user_id: "00000000-0000-4000-9000-000000000001",
+              session_id: "session",
+              proof: "password",
+            });
+          }
+
+          if (
+            ![
+              "review_staged_gift_allocations",
+              "relink_staged_gift_donor",
+              "approve_and_post_staged_gift",
+              "set_auto_posting_enabled",
+              "set_legal_entity_tax_id",
+            ].includes(name) ||
+            args.p_tenant_id !== TENANT
+          ) {
+            throw new Error(`Unexpected posting RPC or tenant: ${name}`);
+          }
+
+          const result = await rpc(name, args);
+
+          return result.error === null
+            ? Response.json(result.data)
+            : Response.json(result.error, { status: 400 });
+        } catch (error) {
+          transportErrors.push(error);
+          throw error;
         }
-
-        const result = await rpc(name, args);
-
-        return result.error === null
-          ? Response.json(result.data)
-          : Response.json(result.error, { status: 400 });
       },
     );
     rpc.mockReset();
@@ -153,6 +188,17 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+
+    if (h.serviceKeyUsed.mock.calls.length > 0) {
+      throw new Error("Posting touched the service-key client");
+    }
+
+    if (transportErrors.length > 0) {
+      throw new AggregateError(
+        transportErrors.splice(0),
+        "Unexpected posting transport",
+      );
+    }
   });
 
   it("PATCH /api/admin/payment-accounts/tax-id enforces payments.manage_account, uses auth.tenantId, and calls set_legal_entity_tax_id on caller token", async () => {

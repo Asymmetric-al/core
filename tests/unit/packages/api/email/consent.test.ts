@@ -1,5 +1,10 @@
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import { evaluateEmailConsent } from "../../../../../packages/api/src/email/consent";
 
@@ -8,56 +13,85 @@ type TableResult = {
   error?: { message: string } | null;
 };
 
-/**
- * Minimal chainable Supabase mock. Filter methods return the chain; `limit`
- * returns a thenable that also exposes `maybeSingle`, so both the donor lookup
- * (`.limit(1).maybeSingle()`) and the suppression lookup (`.limit(10)` awaited
- * directly) resolve their per-table result. Records eq/ilike args for scoping
- * assertions.
- */
+const unexpected: unknown[] = [];
+
+afterEach(() => {
+  if (unexpected.length > 0) {
+    throw new AggregateError(
+      unexpected.splice(0),
+      "Unexpected consent requests",
+    );
+  }
+});
+
 function buildClient(handlers: Record<string, () => TableResult>) {
   const calls: Record<string, { eq: unknown[][]; ilike: unknown[][] }> = {};
 
-  const client = {
-    rpc: vi.fn(async (name: string, args: { raw?: unknown }) =>
-      name === "normalize_email" || name === "mail_suppression_key"
-        ? { data: String(args.raw).trim().toLowerCase(), error: null }
-        : { data: null, error: { message: `unexpected ${name}` } },
-    ),
-    from: vi.fn((table: string) => {
+  const client = createFakeSupabaseClient(async (input, init) => {
+    try {
+      const request = new Request(input, init);
+
+      if (new URL(request.url).origin !== FAKE_SUPABASE_URL) {
+        throw new Error("Unexpected database destination");
+      }
+
+      const { pathname, searchParams } = new URL(request.url);
+
+      if (
+        request.method === "POST" &&
+        (pathname === "/rest/v1/rpc/mail_suppression_key" ||
+          pathname === "/rest/v1/rpc/normalize_email")
+      ) {
+        const { raw } = z
+          .strictObject({ raw: z.string() })
+          .parse(await request.json());
+
+        return Response.json(raw.trim().toLowerCase());
+      }
+
+      const table = pathname.slice("/rest/v1/".length);
       const handler = handlers[table];
 
-      if (!handler) {
-        throw new Error(`Unexpected table in mock: ${table}`);
+      if (
+        request.method !== "GET" ||
+        !pathname.startsWith("/rest/v1/") ||
+        !handler ||
+        (table !== "donors" && table !== "email_suppressions")
+      ) {
+        throw new Error(`Unexpected consent request ${pathname}`);
       }
 
       const record = calls[table] ?? { eq: [], ilike: [] };
       calls[table] = record;
 
-      const chain = {
-        select: vi.fn(() => chain),
-        eq: vi.fn((...args: unknown[]) => {
-          record.eq.push(args);
+      for (const [column, value] of searchParams) {
+        if (value.startsWith("eq.")) {
+          record.eq.push([column, value.slice(3)]);
+        } else if (value.startsWith("ilike.")) {
+          record.ilike.push([column, value.slice(6)]);
+        } else if (column !== "select" && column !== "limit") {
+          throw new Error(`Unexpected consent filter ${column}`);
+        }
+      }
 
-          return chain;
-        }),
-        ilike: vi.fn((...args: unknown[]) => {
-          record.ilike.push(args);
+      const { data, error } = handler();
 
-          return chain;
-        }),
-        limit: vi.fn(() => {
-          const settled = Promise.resolve(handler());
+      if (error) {
+        return Response.json(error, { status: 400 });
+      }
 
-          return Object.assign(settled, { maybeSingle: vi.fn(() => settled) });
-        }),
-      };
+      if (table === "donors") {
+        return Response.json(data === null ? [] : [data]);
+      }
 
-      return chain;
-    }),
-  };
+      return Response.json(data);
+    } catch (error) {
+      unexpected.push(error);
+      throw error;
+    }
+  });
 
-  return { client: client as never, calls };
+  return { client, calls };
 }
 
 const cleanDonor = () => ({

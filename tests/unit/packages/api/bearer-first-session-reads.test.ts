@@ -40,6 +40,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The cookie-only and mixed requests need the other person's cookie in the Next request jar, which Vitest does not provide.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -48,8 +49,7 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The bearer precedence check inspects the headers and cookie callback at client construction, before a handler can skip I/O.
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseSsr>()),
   createServerClient: (

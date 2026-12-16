@@ -1,5 +1,14 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
@@ -44,7 +53,7 @@ type ProfileFixture = {
   profileUpdates: Record<string, Json>[];
 };
 
-const state = vi.hoisted((): ProfileFixture => ({
+const state: ProfileFixture = {
   auth: null,
   revisions: [],
   policyMode: "review",
@@ -54,16 +63,9 @@ const state = vi.hoisted((): ProfileFixture => ({
   missionaryRow: {},
   missionaryPatches: [],
   profileUpdates: [],
-}));
+};
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => state.auth,
-}));
-
-function fieldPoliciesQuery() {
-  const filters: Record<string, string> = {};
-
+function fieldPolicies(url: URL) {
   const byRecord = new Map<string, readonly string[]>([
     ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
     [
@@ -72,138 +74,225 @@ function fieldPoliciesQuery() {
     ],
   ]);
 
-  const chain = {
-    select: () => chain,
-    eq: (col: string, val: string) => {
-      filters[col] = val;
+  const record = url.searchParams.get("record_type");
+  const surface = url.searchParams.get("surface");
 
-      return chain;
-    },
-    is: async () => ({
-      data: (byRecord.get(filters.record_type ?? "") ?? []).map(
-        (field_key) => ({
-          record_type: filters.record_type ?? "",
-          field_key,
-          surface: filters.surface ?? "",
-          tenant_id: null,
-          visible: true,
-          editable: true,
-          exportable: false,
-          sensitivity_category: "contact",
-        }),
-      ),
-      error: null,
-    }),
-  };
+  if (
+    !record?.startsWith("eq.") ||
+    !surface?.startsWith("eq.") ||
+    url.searchParams.get("tenant_id") !== "is.null"
+  ) {
+    throw new Error("Unexpected field policy query");
+  }
 
-  return chain;
+  const fields = byRecord.get(record.slice(3));
+
+  if (!fields) {
+    throw new Error("Unexpected profile record type");
+  }
+
+  return Response.json(
+    fields.map((field_key) => ({
+      record_type: record.slice(3),
+      field_key,
+      surface: surface.slice(3),
+      tenant_id: null,
+      visible: true,
+      editable: true,
+      exportable: false,
+      sensitivity_category: "contact",
+    })),
+  );
 }
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    from: (table: string) => {
-      if (table === "field_policies") {
-        return fieldPoliciesQuery();
-      }
+const transportErrors: unknown[] = [];
 
-      if (table === "profiles") {
-        return {
-          select: () => ({
-            eq: () => ({
-              single: async () => ({
-                data: { ...state.profileRow },
-                error: null,
-              }),
-              maybeSingle: async () => ({
-                data: { ...state.profileRow },
-                error: null,
-              }),
-            }),
-          }),
-        };
-      }
+function installTransport() {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
 
-      if (table !== "ministry_profile_revisions") {
-        throw new Error(`Unexpected session table: ${table}`);
-      }
+        const auth = state.auth;
+        const assignment = auth?.assignment;
 
-      const query = {
-        select: () => query,
-        eq: () => query,
-        order: () => query,
-        limit: () => query,
-        maybeSingle: async () => ({
-          data: state.revisions.at(-1) ?? null,
-          error: null,
-        }),
-      };
-
-      return query;
-    },
-    rpc: (fn: string, args: ProfileCommand = {}) => {
-      if (fn === "missionary_own_workspace_record") {
-        return {
-          select: () => ({
-            maybeSingle: async () => ({
-              data: { ...state.missionaryRow },
-              error: null,
-            }),
-          }),
-        };
-      }
-
-      if (fn === "update_own_profile") {
-        const profilePatch = args.p_profile_patch ?? {};
-
-        const missionaryPatch = args.p_missionary_patch ?? {};
-
-        if (Object.keys(profilePatch).length > 0) {
-          state.profileUpdates.push(profilePatch);
-          Object.assign(state.profileRow, profilePatch);
+        if (
+          !assignment ||
+          url.origin !== "http://127.0.0.1:54321" ||
+          token !== "Bearer test-token"
+        ) {
+          throw new Error("Unexpected caller or missing assignment");
         }
 
-        if (Object.keys(missionaryPatch).length > 0) {
-          state.missionaryPatches.push(missionaryPatch);
-          Object.assign(state.missionaryRow, missionaryPatch);
+        if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+          return Response.json({ id: auth.userId, email: auth.email });
         }
 
-        return Promise.resolve({
-          data: {
-            profile: { ...state.profileRow },
-            missionary: { ...state.missionaryRow },
-          },
-          error: null,
-        });
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("user_id") === `eq.${auth.userId}` &&
+          url.searchParams.get("select") === "id"
+        ) {
+          return Response.json({ id: auth.profileId });
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/current_user_assignments"
+        ) {
+          return Response.json([
+            {
+              id: assignment.assignmentId,
+              user_id: assignment.userId,
+              tenant_id: assignment.tenantId,
+              role: assignment.membershipRole,
+              staff_role: assignment.staffRole,
+              is_tenant_admin: assignment.isTenantAdmin,
+              updated_at: assignment.revision,
+            },
+          ]);
+        }
+
+        if (
+          request.headers.get("x-asym-tenant") !== TENANT_ID ||
+          request.headers.get("x-asym-assignment") !== ASSIGNMENT_ID
+        ) {
+          throw new Error("Unexpected revision assignment");
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/field_policies"
+        ) {
+          return fieldPolicies(url);
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("id") === `eq.${PROFILE_ID}`
+        ) {
+          return Response.json(
+            request.headers.get("accept") ===
+              "application/vnd.pgrst.object+json"
+              ? state.profileRow
+              : [state.profileRow],
+          );
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/ministry_profile_revisions" &&
+          url.searchParams.get("tenant_id") === `eq.${TENANT_ID}` &&
+          url.searchParams.get("ministry_assignment_id") ===
+            `eq.${MISSIONARY_ID}`
+        ) {
+          return Response.json(state.revisions.slice(-1));
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/missionary_own_workspace_record"
+        ) {
+          return Response.json([state.missionaryRow]);
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/update_own_profile"
+        ) {
+          const {
+            p_profile_patch: profilePatch,
+            p_missionary_patch: missionaryPatch,
+          } = z
+            .object({
+              p_tenant_id: z.literal(TENANT_ID),
+              p_profile_patch: z.record(z.string(), z.json()),
+              p_missionary_patch: z.looseObject({
+                phone: z.string().nullish(),
+                location: z.string().nullish(),
+                mission_field: z.string().nullish(),
+                social_links: z.record(z.string(), z.json()).optional(),
+              }),
+            })
+            .parse(await request.json());
+
+          if (Object.keys(profilePatch).length > 0) {
+            state.profileUpdates.push(profilePatch);
+            Object.assign(state.profileRow, profilePatch);
+          }
+
+          if (Object.keys(missionaryPatch).length > 0) {
+            state.missionaryPatches.push(missionaryPatch);
+            Object.assign(state.missionaryRow, missionaryPatch);
+          }
+
+          return Response.json({
+            profile: state.profileRow,
+            missionary: state.missionaryRow,
+          });
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/submit_profile_revision"
+        ) {
+          const args = z
+            .looseObject({
+              p_tenant_id: z.literal(TENANT_ID),
+              p_story: z.string().nullable(),
+              p_tagline: z.string().nullable(),
+              p_display_name: z.string().nullable(),
+              p_photo_asset_id: z.string().nullable(),
+            })
+            .parse(await request.json());
+
+          state.rpcCalls.push({ fn: "submit_profile_revision", args });
+
+          if (state.rpcError) {
+            return Response.json(state.rpcError, { status: 400 });
+          }
+
+          const next: ProfileRevision = {
+            id: `70000000-0000-4000-8000-00000000000${state.revisions.length + 1}`,
+            story: args.p_story,
+            tagline: args.p_tagline,
+            display_name: args.p_display_name,
+            photo_asset_id: args.p_photo_asset_id,
+            review_state:
+              state.policyMode === "automatic" ? "approved" : "submitted",
+          };
+
+          state.revisions.push(next);
+
+          return Response.json(next.id);
+        }
+
+        throw new Error(
+          `Unexpected profile request: ${request.method} ${url.pathname}`,
+        );
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
       }
-
-      state.rpcCalls.push({ fn, args });
-
-      if (state.rpcError) {
-        return Promise.resolve({ data: null, error: state.rpcError });
-      }
-
-      if (fn === "submit_profile_revision") {
-        const nextId = `70000000-0000-4000-8000-00000000000${state.revisions.length + 1}`;
-
-        const next: ProfileRevision = {
-          id: nextId,
-          story: args.p_story ?? null,
-          tagline: args.p_tagline ?? null,
-          display_name: args.p_display_name ?? null,
-          photo_asset_id: args.p_photo_asset_id ?? null,
-          review_state:
-            state.policyMode === "automatic" ? "approved" : "submitted",
-        };
-
-        state.revisions.push(next);
-
-        return Promise.resolve({ data: nextId, error: null });
-      }
-
-      throw new Error(`Unexpected session RPC: ${fn}`);
     },
-  }),
-}));
+  );
+}
+
+function checkTransport() {
+  vi.unstubAllGlobals();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected profile transport",
+    );
+  }
+}
 
 function missionaryAuth() {
   const memberships = membershipsForRole("missionary", TENANT_ID);
@@ -241,12 +330,14 @@ function patchRequest(body: RequestBody) {
     headers: {
       "content-type": "application/json",
       authorization: "Bearer test-token",
+      "x-asym-role-class": "missionary",
     },
     body: JSON.stringify(body),
   });
 }
 
 beforeEach(() => {
+  installTransport();
   state.auth = missionaryAuth();
   state.revisions = [];
   state.policyMode = "review";
@@ -271,6 +362,8 @@ beforeEach(() => {
     social_links: {},
   };
 });
+
+afterEach(checkTransport);
 
 describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
   const withdrawnRevision: ProfileRevision = {
@@ -396,7 +489,10 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
 
     const loaded = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "missionary",
+        },
       }),
     );
 
@@ -474,7 +570,10 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
 
     const loaded = await GET(
       new NextRequest("http://localhost/api/profile", {
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          authorization: "Bearer test-token",
+          "x-asym-role-class": "missionary",
+        },
       }),
     );
 

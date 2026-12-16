@@ -6,7 +6,15 @@ import {
   postgrestRequestUrl,
 } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { GET } from "../../../../../../packages/api/src/admin/support-hub/report-export";
 import {
@@ -67,9 +75,24 @@ interface ReportTables {
 
 type ReportRow = Partial<Conversation & Message & LabelLink>;
 
-const { auditInsert } = vi.hoisted(() => ({
-  auditInsert: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "report-audit-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+const transportErrors: unknown[] = [];
+
+function checkedTransport(transport: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await transport(input, init);
+    } catch (error) {
+      transportErrors.push(error);
+      throw error;
+    }
+  };
+}
 
 const tables: ReportTables = {
   support_conversations: [],
@@ -80,10 +103,6 @@ const tables: ReportTables = {
   support_teams: [],
   support_business_hours: [],
 };
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc: auditInsert }),
-}));
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -103,7 +122,14 @@ function createPagedSessionClient(source: ReportTables) {
 
   const reportTables = new Map<string, ReportRow[]>(Object.entries(source));
 
-  const transport: typeof fetch = async (input) => {
+  const transport: typeof fetch = async (input, init) => {
+    if (
+      init?.method !== "GET" ||
+      !postgrestRequestUrl(input).pathname.startsWith("/rest/v1/")
+    ) {
+      throw new Error("Unexpected report read");
+    }
+
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const table = pathname.slice("/rest/v1/".length);
     const rows = reportTables.get(table);
@@ -189,7 +215,11 @@ function createPagedSessionClient(source: ReportTables) {
     return Response.json(out);
   };
 
-  return { client: createFakeSupabaseClient(transport), rangeCalls, transport };
+  return {
+    client: createFakeSupabaseClient(checkedTransport(transport)),
+    rangeCalls,
+    transport,
+  };
 }
 
 function makeConv(overrides: Partial<Conversation> & { id: string }) {
@@ -214,8 +244,28 @@ function callExportRoute(queryString: string) {
   const { transport } = createPagedSessionClient(tables);
   vi.stubGlobal(
     "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { pathname, searchParams } = postgrestRequestUrl(input);
+    checkedTransport(async (input, init) => {
+      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (origin !== "http://127.0.0.1:54321") {
+        throw new Error("Unexpected report origin");
+      }
+
+      if (
+        init?.method === "POST" &&
+        pathname === "/rest/v1/rpc/record_export_audit" &&
+        new Headers(init.headers).get("authorization") ===
+          "Bearer report-audit-fixture"
+      ) {
+        z.object({
+          p_membership_id: z.literal(ASSIGNMENT.assignmentId),
+          p_actor_user_id: z.literal(USER_ID),
+          p_action: z.literal("support_report_exported"),
+          p_resource_type: z.literal("support_report"),
+        }).parse(await new Request(input, init).json());
+
+        return Response.json(null);
+      }
 
       if (
         new Headers(init?.headers).get("authorization") !==
@@ -224,18 +274,22 @@ function callExportRoute(queryString: string) {
         throw new Error("Missing report session");
       }
 
-      if (pathname === "/auth/v1/user") {
+      if (init?.method === "GET" && pathname === "/auth/v1/user") {
         return Response.json({ id: USER_ID });
       }
 
       if (
+        init?.method === "GET" &&
         pathname === "/rest/v1/profiles" &&
         searchParams.get("user_id") === `eq.${USER_ID}`
       ) {
         return Response.json({ id: USER_ID });
       }
 
-      if (pathname === "/rest/v1/rpc/current_user_assignments") {
+      if (
+        init?.method === "POST" &&
+        pathname === "/rest/v1/rpc/current_user_assignments"
+      ) {
         return Response.json([
           {
             id: ASSIGNMENT.assignmentId,
@@ -249,7 +303,10 @@ function callExportRoute(queryString: string) {
         ]);
       }
 
-      if (pathname === "/rest/v1/rpc/check_staff_session") {
+      if (
+        init?.method === "POST" &&
+        pathname === "/rest/v1/rpc/check_staff_session"
+      ) {
         return Response.json({
           state: "active",
           user_id: USER_ID,
@@ -258,7 +315,7 @@ function callExportRoute(queryString: string) {
         });
       }
 
-      if (pathname === "/rest/v1/field_policies") {
+      if (init?.method === "GET" && pathname === "/rest/v1/field_policies") {
         if (
           searchParams.get("record_type") !== `eq.${supportReportRecordType}` ||
           searchParams.get("surface") !== "eq.mission_control" ||
@@ -282,7 +339,7 @@ function callExportRoute(queryString: string) {
       }
 
       return await transport(input, init);
-    },
+    }),
   );
 
   const request = new NextRequest(
@@ -309,11 +366,17 @@ describe("Support Hub server report export series parity", () => {
     tables.support_agents = [];
     tables.support_teams = [];
     tables.support_business_hours = [];
-    auditInsert.mockResolvedValue({ error: null });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+
+    if (transportErrors.length > 0) {
+      throw new AggregateError(
+        transportErrors.splice(0),
+        "Unexpected report transport",
+      );
+    }
   });
 
   it("paginates beyond 1,000 rows without truncation", async () => {

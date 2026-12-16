@@ -1,5 +1,6 @@
 import {
   createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import type { JsonObject } from "@asym/database/types";
@@ -241,12 +242,42 @@ function expectInertDownloadHeaders(response: Response) {
   expect(response.headers.get("content-disposition")).toMatch(/^attachment;/);
 }
 
+const transportErrors: unknown[] = [];
+
+function checkedClient(handler: typeof fetch) {
+  return createFakeSupabaseClient(async (input, init) => {
+    try {
+      const url = postgrestRequestUrl(input);
+
+      if (
+        url.origin !== FAKE_SUPABASE_URL ||
+        init?.method !==
+          (url.pathname.startsWith("/rest/v1/rpc/") ? "POST" : "GET")
+      ) {
+        throw new Error("Unexpected Supabase origin or method");
+      }
+
+      return await handler(input, init);
+    } catch (error) {
+      transportErrors.push(error);
+      throw error;
+    }
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected contribution transport",
+    );
+  }
 });
 
 describe("inert download headers across download routes (AL-2671 N6 part 3d)", () => {
@@ -284,7 +315,7 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
 
     mocks.getAuthContext.mockResolvedValueOnce(auth);
     mocks.createRequestSessionClient.mockResolvedValueOnce(
-      createFakeSupabaseClient(async (input) => {
+      checkedClient(async (input) => {
         const { pathname, searchParams } = postgrestRequestUrl(input);
 
         if (pathname === "/rest/v1/rpc/check_staff_session") {
@@ -401,7 +432,7 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
 
     const { donation } = detailInputWithCorrectionRequests([]);
 
-    const supabaseAdmin = createFakeSupabaseClient(async (input) => {
+    const supabaseAdmin = checkedClient(async (input) => {
       const { pathname, searchParams } = postgrestRequestUrl(input);
       const table = pathname.slice("/rest/v1/".length);
 

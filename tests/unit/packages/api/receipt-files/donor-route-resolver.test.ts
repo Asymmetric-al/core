@@ -1,3 +1,5 @@
+import { serverEnv } from "@asym/env";
+import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextRequest } from "next/server";
 import {
   afterEach,
@@ -10,6 +12,7 @@ import {
   vi,
 } from "vitest";
 
+import type { JsonObject } from "@asym/database/types";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { ROLE_CLASS_HEADER } from "../../../../../packages/auth/request-headers";
 
@@ -40,31 +43,15 @@ const WORKER_ONLY = [
 
 const DONOR_ONLY = [row("66666666-6666-4666-8666-666666666666", "donor", null)];
 
-const h = vi.hoisted(() => ({
-  createServerClient: vi.fn(),
-  createClient: vi.fn(),
-  adminFrom: vi.fn(),
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "donor-receipt-fixture");
+});
+
+const h = {
+  adminFrom: vi.fn<ReturnType<typeof strictTableClient<JsonObject>>["from"]>(),
   adminRpc: vi.fn(),
   adminStorage: vi.fn(),
-}));
-
-vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
-
-vi.mock("@supabase/supabase-js", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  createClient: h.createClient,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      from: h.adminFrom,
-      rpc: h.adminRpc,
-      storage: { from: h.adminStorage },
-    },
-    error: null,
-  }),
-}));
+};
 
 function callerClient(input: {
   rows: ReturnType<typeof row>[];
@@ -77,32 +64,96 @@ function callerClient(input: {
     ],
   }).from("profiles");
 
-  return {
-    auth: {
-      getUser: async (token?: string) =>
-        token === TOKEN
-          ? {
-              data: { user: { id: USER, email: "pat@example.test" } },
-              error: null,
-            }
-          : { data: { user: null }, error: { message: "no session" } },
-    },
-    from: (table: string) => {
-      if (table !== "profiles") {
-        throw new Error(`unexpected table ${table}`);
+  return vi.fn<typeof fetch>(async (source, init) => {
+    const request = new Request(source, init);
+    const { pathname, searchParams } = new URL(request.url);
+    const token = request.headers.get("authorization");
+
+    if (
+      new URL(request.url).origin !==
+      (token === "Bearer donor-receipt-fixture"
+        ? serverEnv.NEXT_PUBLIC_SUPABASE_URL
+        : process.env.NEXT_PUBLIC_SUPABASE_URL)
+    ) {
+      throw new Error("Unexpected database destination");
+    }
+
+    if (token === `Bearer ${TOKEN}`) {
+      if (request.method === "GET" && pathname === "/auth/v1/user") {
+        return Response.json({ id: USER, email: "pat@example.test" });
       }
 
-      return profiles;
-    },
-    rpc: async (fn: string) =>
-      fn === "current_user_assignments"
-        ? { data: input.rows, error: null }
-        : { data: null, error: { message: `unexpected rpc ${fn}` } },
-  };
+      if (
+        request.method === "GET" &&
+        pathname === "/rest/v1/profiles" &&
+        searchParams.get("user_id") === `eq.${USER}` &&
+        searchParams.get("select") === "id"
+      ) {
+        const { data, error } = await profiles
+          .select("id")
+          .eq("user_id", USER)
+          .single();
+
+        return Response.json(error ?? data, {
+          status: error === null ? 200 : 406,
+        });
+      }
+
+      if (
+        request.method === "POST" &&
+        pathname === "/rest/v1/rpc/current_user_assignments"
+      ) {
+        return Response.json(input.rows);
+      }
+
+      throw new Error(`Unexpected donor request ${pathname}`);
+    }
+
+    if (token !== "Bearer donor-receipt-fixture") {
+      throw new Error(`Unexpected credential on ${pathname}`);
+    }
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      h.adminRpc(pathname);
+    }
+
+    if (pathname.startsWith("/storage/v1/")) {
+      h.adminStorage(pathname);
+    }
+
+    if (request.method !== "GET" || !pathname.startsWith("/rest/v1/")) {
+      throw new Error(`Unexpected receipt request ${pathname}`);
+    }
+
+    const table = pathname.slice("/rest/v1/".length);
+    const query = h.adminFrom(table);
+
+    for (const [column, value] of searchParams) {
+      if (column === "select") {
+        query.select(value);
+      } else if (column === "limit" && (value === "1" || value === "2")) {
+        query.limit(Number(value));
+      } else if (
+        column === "order" &&
+        (value === "facts_version.desc" || value === "template_version.desc")
+      ) {
+        query.order(value.slice(0, -5), { ascending: false });
+      } else if (value.startsWith("eq.")) {
+        query.eq(column, value.slice(3));
+      } else {
+        throw new Error(`Unexpected donor filter ${column}`);
+      }
+    }
+
+    const { data, error } =
+      table === "profiles" ? await query.single() : await query;
+
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  });
 }
 
 function adminReads() {
-  return h.adminFrom.mock.calls.map(([table]) => String(table));
+  return h.adminFrom.mock.calls.map(([table]) => table);
 }
 
 async function throughDonorProxy() {
@@ -131,16 +182,36 @@ async function throughDonorProxy() {
 }
 
 async function download(caller: ReturnType<typeof callerClient>) {
-  h.createClient.mockReturnValue(caller);
+  vi.stubGlobal("fetch", caller);
   const headers = await throughDonorProxy();
   expect(headers.get(ROLE_CLASS_HEADER)).toBe("donor");
 
   const { GET } =
     await import("../../../../../apps/donor/app/api/donor/receipt-files/[postedGiftId]/route");
 
-  return await GET(new NextRequest(URL_OF_GIFT, { headers }), {
+  const { client } = getAdminClient();
+  assert.isNotNull(client);
+  const tables = vi.spyOn(client, "from");
+  const storage = vi.spyOn(client.storage, "from");
+  const rpc = vi.spyOn(client, "rpc");
+
+  const response = await GET(new NextRequest(URL_OF_GIFT, { headers }), {
     params: Promise.resolve({ postedGiftId: GIFT }),
   });
+
+  expect(tables.mock.calls.map(([table]) => table)).toEqual(adminReads());
+  expect(storage).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+
+  for (const result of caller.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error(`Unexpected receipt request: ${String(result.value)}`, {
+        cause: result.value,
+      });
+    }
+  }
+
+  return response;
 }
 
 beforeEach(() => {
@@ -148,11 +219,8 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
-  h.createServerClient.mockReturnValue({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-  });
 
-  const tables = strictTableClient({
+  const tables = strictTableClient<JsonObject>({
     profiles: [
       { id: PROFILE, user_id: USER },
       { id: "other-profile", user_id: "another-user" },
@@ -170,7 +238,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -210,7 +280,7 @@ describe("AL-2681 P4b the donor receipt-file route through the real resolver (no
 test("refuses a bookmarked PDF of the donor's own gift while its successor is pending, before any Storage access", async () => {
   const own = "00000000-0000-4000-8000-000000000009";
 
-  const tables = strictTableClient({
+  const tables = strictTableClient<JsonObject>({
     profiles: [{ id: PROFILE, user_id: USER }],
     account_links: [{ tenant_id: TENANT, user_id: USER, party_id: "my-party" }],
     donors: [{ tenant_id: TENANT, party_id: "my-party", id: own }],

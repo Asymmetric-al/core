@@ -1,6 +1,5 @@
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -20,7 +19,6 @@ import {
 } from "../../../../../packages/api/src/admin/workers/read";
 
 import type { JsonObject } from "@asym/database/types";
-import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
 
@@ -42,7 +40,6 @@ const OUTCOME_UNKNOWN =
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  session: vi.fn(),
   serviceKeyUsed: vi.fn(),
   captureError: vi.fn(),
   auditLog: vi.fn(),
@@ -101,13 +98,8 @@ vi.mock("@asym/lib/monitoring/sentry", () => ({
   captureError: h.captureError,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof SessionModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
+const requests = vi.fn<typeof fetch>();
+let sessionRead: (url: URL, request: Request) => Promise<Response>;
 
 type Who = "admin" | "staff" | "missionary" | "donor";
 
@@ -201,69 +193,99 @@ function stubSession(
   const rpc = vi.fn(
     (
       fn: string,
-      _args?: JsonObject,
-      _options?: { count?: string; head?: boolean },
+      _args: JsonObject,
+      _options?: { count: string; head: boolean },
     ) => {
-      const order: string[] = [];
-      orders.push(order);
-      let range: [number, number] | null = null;
+      const answer = answers[fn];
 
-      return new (class extends SupabaseQuery<Answer> {
-        order(column: string) {
-          order.push(column);
+      if (!answer) {
+        throw new Error(`unexpected rpc ${fn}`);
+      }
 
-          return this;
-        }
-        range(from: number, to: number) {
-          range = [from, to];
-          ranges.push(range);
-
-          return this;
-        }
-        protected async result() {
-          const answer = answers[fn];
-
-          if (!answer) {
-            throw new Error(`unexpected rpc ${fn}`);
-          }
-
-          const value =
-            "readPage" in answer ? answer.readPage(pages++) : answer;
-
-          let data = value.data ?? null;
-
-          if (range && Array.isArray(data)) {
-            data = data.slice(range[0], range[1] + 1);
-          }
-
-          if (Array.isArray(data)) {
-            data = data.slice(0, cap);
-          }
-
-          return {
-            data,
-            error: value.error ?? null,
-            count: value.count,
-          };
-        }
-      })();
+      return "readPage" in answer ? answer.readPage(pages++) : answer;
     },
   );
 
-  h.session.mockResolvedValue({
-    rpc: (...args: Parameters<typeof rpc>) =>
-      args[0] === "check_staff_session"
-        ? Promise.resolve({
-            data: {
-              state: "active",
-              user_id: "00000000-0000-4000-9000-000000000001",
-              session_id: "session",
-              proof: "password",
-            },
-            error: null,
-          })
-        : rpc(...args),
-  });
+  sessionRead = async ({ pathname, searchParams }, request) => {
+    if (!pathname.startsWith("/rest/v1/rpc/")) {
+      throw new Error(`Unexpected worker path ${pathname}`);
+    }
+
+    const name = pathname.slice("/rest/v1/rpc/".length);
+
+    if (
+      name === "unreviewed_worker_security_levels" &&
+      request.method === "HEAD" &&
+      request.headers.get("prefer") === "count=exact" &&
+      searchParams.size === 0
+    ) {
+      const result = rpc(name, {}, { count: "exact", head: true });
+      const headers = new Headers();
+
+      if (result.count !== undefined && result.count !== null) {
+        headers.set("content-range", `*/${result.count}`);
+      }
+
+      return new Response(null, {
+        status: result.error === undefined || result.error === null ? 200 : 400,
+        headers,
+      });
+    }
+
+    if (request.method !== "POST") {
+      throw new Error(`Unexpected worker method ${request.method}`);
+    }
+
+    const args = z.record(z.string(), z.json()).parse(await request.json());
+
+    if (name === "check_staff_session") {
+      return Response.json({
+        state: "active",
+        user_id: "00000000-0000-4000-9000-000000000001",
+        session_id: "session",
+        proof: "password",
+      });
+    }
+
+    const value = rpc(name, args);
+    const order = searchParams.get("order");
+    orders.push(
+      order ? order.split(",").map((term) => term.replace(/\.asc$/, "")) : [],
+    );
+    let data = value.data ?? null;
+
+    if (searchParams.size > 0) {
+      if (
+        name !== "worker_records" ||
+        order !== "display_name.asc,assignment_id.asc" ||
+        searchParams.size !== 3
+      ) {
+        throw new Error(`Unexpected worker query ${searchParams.toString()}`);
+      }
+
+      const offset = Number(
+        z.string().regex(/^\d+$/).parse(searchParams.get("offset")),
+      );
+
+      const limit = Number(
+        z.string().regex(/^\d+$/).parse(searchParams.get("limit")),
+      );
+
+      ranges.push([offset, offset + limit - 1]);
+
+      if (Array.isArray(data)) {
+        data = data.slice(offset, offset + limit);
+      }
+    }
+
+    if (Array.isArray(data)) {
+      data = data.slice(0, cap);
+    }
+
+    return Response.json(value.error ?? data, {
+      status: value.error === undefined || value.error === null ? 200 : 400,
+    });
+  };
 
   return Object.assign(rpc, { orders, ranges });
 }
@@ -308,7 +330,32 @@ const COMMANDS = [
 describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, alias rule, confirm's pre-check)", () => {
   beforeEach(() => {
     h.auth.mockReset();
-    h.session.mockReset();
+    sessionRead = async (url) => {
+      throw new Error(`Unexpected worker query ${url.pathname}`);
+    };
+
+    requests.mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+
+      if (
+        new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL
+      ) {
+        throw new Error("Unexpected database destination");
+      }
+
+      const assignment = request.headers.get("x-asym-assignment");
+
+      if (
+        request.headers.get("authorization") !== "Bearer worker-fixture" ||
+        request.headers.get("x-asym-tenant") !== TENANT ||
+        (assignment !== ADMIN_ROW && assignment !== STAFF_ROW)
+      ) {
+        throw new Error("Missing worker session scope");
+      }
+
+      return await sessionRead(new URL(request.url), request);
+    });
+    vi.stubGlobal("fetch", requests);
     h.serviceKeyUsed.mockReset();
     h.captureError.mockReset();
     h.auditLog.mockReset();
@@ -322,6 +369,18 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       },
     });
     h.inviteMail.mockReset().mockResolvedValue("sent");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+
+    for (const result of requests.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error(`Unexpected worker request: ${String(result.value)}`, {
+          cause: result.value,
+        });
+      }
+    }
   });
 
   it("the directory answers every staff member the ten fields in camelCase with no-store, has_legal_identity passed as it came (null without the capability)", async () => {
@@ -1668,43 +1727,25 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   );
 
   it("W1 (fix round of 2869): the legal-entities read answers this organization's entities, id and name only, ordered by name, with no-store, to staff holding Restrict publication; a missionary is refused 403 and nothing is read (red: no read)", async () => {
-    const calls: unknown[][] = [];
+    const from = vi.fn((table: string, query: [string, string][]) => {
+      if (table !== "legal_entities" || query.length !== 3) {
+        throw new Error("Unexpected legal entities query");
+      }
 
-    const query = Object.assign(
-      Promise.resolve({
-        data: [
-          {
-            id: "00000000-0000-4000-8000-0000000000e1",
-            name: "Give Hope UK",
-          },
-          {
-            id: "00000000-0000-4000-8000-0000000000e2",
-            name: "Give Hope US",
-          },
-        ],
-        error: null,
-      }),
-      {
-        select: (...args: unknown[]) => {
-          calls.push(["select", ...args]);
+      return Response.json([
+        { id: "00000000-0000-4000-8000-0000000000e1", name: "Give Hope UK" },
+        { id: "00000000-0000-4000-8000-0000000000e2", name: "Give Hope US" },
+      ]);
+    });
 
-          return query;
-        },
-        eq: (...args: unknown[]) => {
-          calls.push(["eq", ...args]);
+    sessionRead = async ({ pathname, searchParams }, request) => {
+      if (request.method !== "GET" || !pathname.startsWith("/rest/v1/")) {
+        throw new Error("Expected the legal entities read");
+      }
 
-          return query;
-        },
-        order: (...args: unknown[]) => {
-          calls.push(["order", ...args]);
+      return from(pathname.slice("/rest/v1/".length), [...searchParams]);
+    };
 
-          return query;
-        },
-      },
-    );
-
-    const from = vi.fn(() => query);
-    h.session.mockResolvedValue({ rpc: vi.fn(), from });
     h.auth.mockResolvedValue(makeAuth("admin"));
 
     const response = await GET_LEGAL_ENTITIES(
@@ -1718,12 +1759,10 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         { id: "00000000-0000-4000-8000-0000000000e2", name: "Give Hope US" },
       ],
     });
-    expect(from).toHaveBeenCalledWith("legal_entities");
-    expect(calls).toEqual([
-      ["select", "id, name"],
-      ["eq", "tenant_id", TENANT],
-      ["order", "name", { ascending: true }],
-      ["order", "id", { ascending: true }],
+    expect(from).toHaveBeenCalledExactlyOnceWith("legal_entities", [
+      ["select", "id,name"],
+      ["tenant_id", `eq.${TENANT}`],
+      ["order", "name.asc,id.asc"],
     ]);
     from.mockClear();
     h.auth.mockResolvedValue(makeAuth("missionary"));

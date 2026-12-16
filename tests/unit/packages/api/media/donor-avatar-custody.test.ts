@@ -1,11 +1,13 @@
 import {
   createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import {
+  afterAll,
   afterEach,
   assert,
   beforeEach,
@@ -81,14 +83,18 @@ vi.mock(
   },
 );
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      from: mocks.adminFrom,
-      rpc: mocks.adminRpc,
-      storage: { from: mocks.adminStorageFrom },
-    },
-    error: null,
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "avatar-custody-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The avatar backfill must record legacy bucket reads, custody writes and RPCs without downloading or publishing donor images.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    from: mocks.adminFrom,
+    rpc: mocks.adminRpc,
+    storage: { from: mocks.adminStorageFrom },
   }),
 }));
 
@@ -154,6 +160,29 @@ function makeUploadRequest(overrides?: {
   });
 }
 
+const transportErrors: unknown[] = [];
+
+function checkedClient(handler: typeof fetch) {
+  return createFakeSupabaseClient(async (input, init) => {
+    try {
+      const url = postgrestRequestUrl(input);
+
+      if (
+        url.origin !== FAKE_SUPABASE_URL ||
+        init?.method !==
+          (url.pathname.startsWith("/rest/v1/rpc/") ? "POST" : "GET")
+      ) {
+        throw new Error("Unexpected Supabase origin or method");
+      }
+
+      return await handler(input, init);
+    } catch (error) {
+      transportErrors.push(error);
+      throw error;
+    }
+  });
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
@@ -212,6 +241,13 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected avatar transport",
+    );
+  }
 });
 
 describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
@@ -409,7 +445,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     const requests: URL[] = [];
 
-    const client = createFakeSupabaseClient(async (request) => {
+    const client = checkedClient(async (request) => {
       requests.push(postgrestRequestUrl(request));
 
       return Response.json([]);
@@ -1149,7 +1185,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const avatarClient = (tenantId: string) => {
       const session = makeSessionClientForTenant(tenantId);
 
-      return createFakeSupabaseClient(async (input) => {
+      return checkedClient(async (input) => {
         const { pathname } = postgrestRequestUrl(input);
 
         if (pathname !== "/rest/v1/rpc/donor_own_avatar_state") {
@@ -1278,8 +1314,6 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
   });
 
   it("validates uploadDonorAvatar error bodies and canonical custody URLs (T4)", async () => {
-    const origFetch = globalThis.fetch;
-
     const mod =
       await import("../../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
 
@@ -1287,10 +1321,39 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     expect(uploadFn).toBeTypeOf("function");
 
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const replies = vi
+      .fn<() => Promise<Response>>()
+      .mockImplementation(async () => {
+        throw new Error("Unexpected additional avatar upload");
+      });
+
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        try {
+          const url = new URL(
+            input instanceof Request ? input.url : input,
+            "http://localhost",
+          );
+
+          if (
+            url.origin !== "http://localhost" ||
+            url.pathname !== "/api/upload/image" ||
+            init?.method !== "POST"
+          ) {
+            throw new Error("Unexpected avatar upload target");
+          }
+
+          return await replies();
+        } catch (error) {
+          transportErrors.push(error);
+          throw error;
+        }
+      },
+    );
 
     try {
-      fetchSpy.mockResolvedValueOnce(
+      replies.mockResolvedValueOnce(
         new Response("null", {
           status: 500,
           headers: { "content-type": "application/json" },
@@ -1298,7 +1361,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       );
       await expect(uploadFn(makeWebpFile())).rejects.toThrow("Upload failed.");
 
-      fetchSpy.mockResolvedValueOnce(
+      replies.mockResolvedValueOnce(
         Response.json(
           { url: "https://evil.example/avatar.webp" },
           { status: 201 },
@@ -1306,15 +1369,14 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       );
       await expect(uploadFn(makeWebpFile())).rejects.toThrow("Upload failed.");
 
-      fetchSpy.mockResolvedValueOnce(
+      replies.mockResolvedValueOnce(
         Response.json({ url: `/api/media/${ASSET_A}` }, { status: 201 }),
       );
       await expect(uploadFn(makeWebpFile())).resolves.toBe(
         `/api/media/${ASSET_A}`,
       );
     } finally {
-      fetchSpy.mockRestore();
-      globalThis.fetch = origFetch;
+      vi.unstubAllGlobals();
     }
   });
 });

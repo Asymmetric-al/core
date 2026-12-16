@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import {
@@ -20,7 +28,7 @@ import type * as AuthContextModule from "@asym/auth/context";
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   createRequestSessionClient: vi.fn(),
-  getAdminClient: vi.fn(() => {
+  createAdmin: vi.fn(() => {
     throw new Error("a fund reader used the service key");
   }),
 }));
@@ -30,9 +38,22 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: mocks.getAuthContext,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fund-reader-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Fund lists must stay on the caller session. Refuse service-client construction before a privileged fund query can start.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: mocks.createAdmin,
 }));
+
+afterEach(() => {
+  if (mocks.createAdmin.mock.calls.length > 0) {
+    throw new Error("A fund reader requested the service client");
+  }
+});
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",

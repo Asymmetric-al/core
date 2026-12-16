@@ -48,6 +48,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: getAdminClientMock,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The receipt and relink tests record the exact tenant tags and invalidation order without a Next cache store.
 vi.mock("next/cache", () => ({ revalidateTag: revalidateTagMock }));
 
 vi.mock(

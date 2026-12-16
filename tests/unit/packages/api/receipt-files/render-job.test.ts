@@ -1,12 +1,13 @@
 import { createDocRaptorClient } from "@asym/docraptor-client";
 import {
   createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import { assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   RECEIPT_FILE_JOB_BUDGET_MS,
   receiptFileRenderingOn,
@@ -14,6 +15,23 @@ import {
   runReceiptFileJob,
 } from "../../../../../packages/api/src/receipt-files/render-job";
 import type { ReceiptRenderer } from "../../../../../packages/api/src/receipt-files/render-job";
+
+const transportErrors: unknown[] = [];
+
+afterEach(() => {
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected receipt file transport",
+    );
+  }
+});
+
+function unexpectedRequest(path: string): never {
+  const error = new Error(`Unexpected receipt file request: ${path}`);
+  transportErrors.push(error);
+  throw error;
+}
 
 const sendEmailMock = vi.hoisted(() =>
   vi.fn(() => {
@@ -146,7 +164,17 @@ function fakeClient(options: {
   const tables: string[] = [];
 
   const { storage } = createFakeSupabaseClient(async (input, init) => {
-    const { pathname } = postgrestRequestUrl(input);
+    const { origin, pathname } = postgrestRequestUrl(input);
+
+    if (
+      origin !== FAKE_SUPABASE_URL ||
+      (init?.method !== "GET" && init?.method !== "POST") ||
+      !/^\/storage\/v1\/object\/(?:authenticated\/)?gift-files\//u.test(
+        pathname,
+      )
+    ) {
+      unexpectedRequest(pathname);
+    }
 
     const key = pathname.replace(
       /^\/storage\/v1\/object\/(?:authenticated\/)?[^/]+\//u,
@@ -807,10 +835,18 @@ function pdfClient(test: boolean) {
   const client = createDocRaptorClient({
     apiKey: "offline-pdf",
     mode: test ? "test" : "production",
-    fetch: async () =>
-      new Response(new Uint8Array(RENDERED), {
+    fetch: async (input, init) => {
+      if (
+        String(input) !== "https://api.docraptor.com/docs" ||
+        init?.method !== "POST"
+      ) {
+        unexpectedRequest("PDF render");
+      }
+
+      return new Response(new Uint8Array(RENDERED), {
         headers: { "content-type": "application/pdf" },
-      }),
+      });
+    },
   });
 
   return client;

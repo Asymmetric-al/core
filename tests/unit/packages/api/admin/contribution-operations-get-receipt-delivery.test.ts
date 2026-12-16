@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
@@ -267,8 +267,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireRoleClass: requireRoleMock,
 }));
 
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
@@ -287,16 +285,20 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      from: (table: string) => {
-        replayFixture.adminFroms.push(table);
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "receipt-history-fixture");
+});
 
-        return fixtureTable(table);
-      },
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Receipt detail must never start a service-key table read. The SDK recorder observes from() even if its query is never awaited.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    from: (table: string) => {
+      replayFixture.adminFroms.push(table);
+
+      return fixtureTable(table);
     },
-    error: null,
   }),
 }));
 
