@@ -78,7 +78,7 @@ function onDatabase(db: Client, who: { actor: GuestActor | null }) {
       return { data: null, error: { code: "XX000", message: `unwired ${fn}` } };
     }
 
-    const name = String(args.p_step);
+    const name = readText(args.p_step);
     wire.calls.push(name);
     await role(db, null);
     await db.query(
