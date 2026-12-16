@@ -71,18 +71,18 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
         throw new Error("invalid_claim");
       }
 
-      idle = 0;
-
       try {
         if (!(await runClaim(db, store, claim, latestReadStart))) {
-          break;
+          idle++;
+          continue;
         }
+
+        chunks++;
       } catch {
         failed++;
-        continue;
       }
 
-      chunks++;
+      idle = 0;
     }
 
     return { chunks, failed };

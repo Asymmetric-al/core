@@ -80,7 +80,7 @@ function SummaryTable({
           <TableRow>
             <TableHead>Records</TableHead>
             <TableHead>In the file</TableHead>
-            {actual ? <TableHead>Written to Core</TableHead> : null}
+            {actual ? <TableHead>Processed</TableHead> : null}
           </TableRow>
         </TableHeader>
         <TableBody>

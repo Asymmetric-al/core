@@ -217,11 +217,13 @@ describe("import schedule", () => {
     "yields a validation claim returned after %i ms without reading or recording progress",
     async (elapsed) => {
       const { db, store } = ports();
-      vi.mocked(db.claim_import_chunk).mockImplementationOnce(async () => {
-        vi.advanceTimersByTime(elapsed);
+      vi.mocked(db.claim_import_chunk)
+        .mockResolvedValue(null)
+        .mockImplementationOnce(async () => {
+          vi.advanceTimersByTime(elapsed);
 
-        return claim;
-      });
+          return claim;
+        });
       await expect(runImports(db, store)).resolves.toEqual({
         chunks: 0,
         failed: 0,
@@ -235,7 +237,11 @@ describe("import schedule", () => {
         p_rows: [],
         p_eof: false,
       });
-      expect(db.claim_import_chunk).toHaveBeenCalledOnce();
+      expect(
+        vi.mocked(db.claim_import_chunk).mock.calls.map(([arg]) => arg.p_phase),
+      ).toEqual(
+        elapsed === 11_000 ? ["validate", "apply", "reverse"] : ["validate"],
+      );
     },
   );
 
