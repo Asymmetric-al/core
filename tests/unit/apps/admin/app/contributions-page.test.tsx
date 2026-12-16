@@ -627,6 +627,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     // Unfiltered and empty: nothing has arrived yet (filtered results that
     // match nothing still say "No contributions found").
     expect(view.getByText("No contributions yet")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
   });
 
   it("omits offline gift entry and the inactive Export action (AL-2681)", async () => {

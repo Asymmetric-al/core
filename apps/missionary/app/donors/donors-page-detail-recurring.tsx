@@ -104,7 +104,19 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
   if (support.isError) {
     return (
       <Alert variant="destructive">
-        <AlertDescription>{support.error.message}</AlertDescription>
+        <AlertDescription>
+          {support.error.message}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={support.isFetching}
+            onClick={() => {
+              support.refetch().catch(() => undefined);
+            }}
+          >
+            Retry
+          </Button>
+        </AlertDescription>
       </Alert>
     );
   }
@@ -209,10 +221,9 @@ export function DonorsPageDetailRecurring() {
             <EmptyMedia variant="icon">
               <Repeat />
             </EmptyMedia>
-            <EmptyTitle>No recurring donations</EmptyTitle>
+            <EmptyTitle>No other recurring pledges</EmptyTitle>
             <EmptyDescription>
-              When this partner sets up a recurring gift, it will appear here
-              with all the details.
+              Check Monthly gifts above for this partner’s monthly support.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

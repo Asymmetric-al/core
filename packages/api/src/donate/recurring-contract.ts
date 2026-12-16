@@ -129,6 +129,7 @@ export const StaffAllocation = z.object({
 });
 
 export const StaffCommitment = commitment.extend({
+  has_subscription: z.boolean().optional(),
   donor_id: z.uuid().nullable(),
   donor_label: z.string().trim().min(1).nullish(),
   has_failed_invoice: z.boolean().optional(),

@@ -7,4 +7,4 @@
 | `tenant_guard.missionary_recurring_support(uuid, uuid[], integer)`     | DEFINER  | `authenticated`, `tenant_guard` (owner) |
 | `tenant_guard.staff_recurring_commitments(uuid, uuid, text, integer)`  | DEFINER  | `authenticated`, `tenant_guard` (owner) |
 
-Migration `20270234010000_wp12_staff_msn.sql` replaces the bodies of the three staff and missionary monthly giving commands and keeps their signatures, marks, owners and grants. It adds an owner-only date helper that only `tenant_guard` may run. The missionary read keeps its capability and also asks for a live missionary assignment and one worker record.
+Migration `20270234010000_wp12_staff_msn.sql` replaces the bodies of the three staff and missionary monthly giving commands and keeps their signatures, marks, owners and grants. The date helper runs with caller privileges. Its owner `postgres` and `tenant_guard` can execute it. The missionary read keeps its capability and also asks for a live missionary assignment and one worker record.

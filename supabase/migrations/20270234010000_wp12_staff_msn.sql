@@ -207,6 +207,10 @@ BEGIN
            'status', p.commitment_status,
            'revision', p.commitment_revision,
            'ctrl_state', c.ctrl_state,
+           'has_subscription', EXISTS (
+             SELECT 1 FROM public.recurring_execution_legs AS leg
+              WHERE leg.tenant_id = v_ctx.tenant_id AND leg.cohort_id = c.id
+                AND leg.is_current AND leg.sub_id IS NOT NULL),
            'stop_failed', p.commitment_status = 'stop_pending' AND EXISTS (
              SELECT FROM public.recurring_provider_ops AS o
               WHERE o.tenant_id = v_ctx.tenant_id AND o.cohort_id = c.id AND o.request_kind = 'cancel_subscription'

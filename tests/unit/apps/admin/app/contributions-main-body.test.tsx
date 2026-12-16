@@ -457,17 +457,8 @@ describe("staff monthly gifts", () => {
   }
 
   it("keeps live monthly controls out of the sample contributions body", () => {
-    const view = renderMainBody([makeContribution()]);
+    renderMainBody([makeContribution()]);
     expect(screen.queryByRole("button", { name: "Monthly gifts" })).toBeNull();
-    view.rerender(
-      <ContributionsMainBody
-        data={[makeContribution()]}
-        isLoading={false}
-        onSelectContribution={vi.fn()}
-        showMonthlyGifts
-      />,
-    );
-    expect(screen.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
     expect(ownApiFetchSpy).not.toHaveBeenCalled();
   });
 

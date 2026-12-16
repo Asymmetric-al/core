@@ -1,5 +1,7 @@
 "use client";
 
+import { runDetached } from "../_lib/route-guards";
+
 import { minorUnitExponent, parseMoneyToMinorUnits } from "@asym/api/money";
 import {
   StaffAdoption,
@@ -187,9 +189,10 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
       state.status === "success" &&
       state.data?.commitments.some(
         (gift) =>
-          gift.status === "stop_pending" &&
-          !gift.stop_failed &&
-          gift.ctrl_state === "managed",
+          gift.ctrl_state === "managed" &&
+          ((gift.status === "stop_pending" && !gift.stop_failed) ||
+            gift.amount_change === "pending" ||
+            (gift.status === "pending" && !gift.has_subscription)),
       )
         ? 5000
         : false,
@@ -221,7 +224,7 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
               variant="outline"
               disabled={list.isFetching}
               onClick={() => {
-                void list.refetch();
+                runDetached(list.refetch());
               }}
             >
               Retry
@@ -309,6 +312,9 @@ function CommitmentCard({
   const stopFailed =
     commitment.status === "stop_pending" && commitment.stop_failed;
 
+  const awaitingSubscription =
+    commitment.status === "pending" && !commitment.has_subscription;
+
   return (
     <Card role="group" aria-labelledby={titleId}>
       <CardContent className="flex flex-col gap-4">
@@ -349,6 +355,11 @@ function CommitmentCard({
               )}
             </div>
           </div>
+          {awaitingSubscription && commitment.ctrl_state === "managed" ? (
+            <p role="status">
+              You can cancel this gift once the payment provider finishes setup.
+            </p>
+          ) : null}
           {commitment.status === "stop_pending" ? (
             <p role="status">
               Payments may continue until the payment provider confirms the
@@ -396,7 +407,7 @@ function CommitmentCard({
               ) : null}
               {canAdopt &&
               fee !== "unverified" &&
-              commitment.ctrl_state === "managed" &&
+              commitment.ctrl_state !== "quarantined" &&
               invoiceCase.kind !== "retry_fired_anyway" &&
               invoiceCase.paid_cents > 0 &&
               moneyCurrency(invoiceCase.currency) ? (
@@ -413,6 +424,7 @@ function CommitmentCard({
           );
         })}
         {canCancel &&
+        !awaitingSubscription &&
         (CANCELLABLE.has(commitment.status) || stopFailed) &&
         commitment.ctrl_state === "managed" ? (
           <CancelCommitmentForm commitment={commitment} titleId={titleId} />
@@ -540,7 +552,7 @@ function CancelCommitmentForm({
       ),
     onError(error) {
       if (shouldRefresh(error)) {
-        void queryClient.invalidateQueries({ queryKey: RECURRING_KEY });
+        runDetached(queryClient.invalidateQueries({ queryKey: RECURRING_KEY }));
       }
     },
     async onSuccess({ result }) {
@@ -773,7 +785,7 @@ function AdoptCaseForm({
       onSubmit={(event) => {
         event.preventDefault();
 
-        void form.handleSubmit();
+        runDetached(form.handleSubmit());
       }}
     >
       {single ? null : (
