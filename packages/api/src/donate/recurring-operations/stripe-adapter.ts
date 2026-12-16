@@ -29,6 +29,7 @@ type Request = {
   timeoutMs: number;
   remainingMs?: () => number;
   idempotencyKey?: string;
+  beforeSend?: () => void;
 };
 
 function requestTimeout(input: Request) {
@@ -52,6 +53,8 @@ const scheduledCreation = creation.extend({
   recovering: z.boolean().default(false),
 });
 
+type ScheduledCreation = z.infer<typeof scheduledCreation>;
+
 const staleSchedule = {
   result: "refused",
   errorCode: "schedule_changed",
@@ -64,19 +67,18 @@ const unverified = {
   errorCode: "setup_unverified",
 } as const satisfies RecurringProviderAnswer;
 
-function missingSetup(error: unknown) {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
+const invalidRequest = z.object({
+  type: z.literal("StripeInvalidRequestError"),
+  statusCode: z.int(),
+  code: z.string().optional(),
+});
 
-  const { type, statusCode } = error as {
-    type?: unknown;
-    statusCode?: unknown;
-  };
+function missingSetup(error: unknown) {
+  const parsed = invalidRequest.safeParse(error);
 
   return (
-    type === "StripeInvalidRequestError" &&
-    (statusCode === 400 || statusCode === 404)
+    parsed.success &&
+    (parsed.data.statusCode === 400 || parsed.data.statusCode === 404)
   );
 }
 
@@ -168,7 +170,11 @@ export function createStripeRecurringAdapter({
     const limits = {
       timeout,
       maxNetworkRetries: 0,
-      httpClient: createOneSend(signal),
+      httpClient: createOneSend(signal, (url, init) => {
+        input.beforeSend?.();
+
+        return fetch(url, init);
+      }),
       telemetry: false,
     };
 
@@ -270,77 +276,212 @@ export function createStripeRecurringAdapter({
     };
   }
 
+  async function createProduct(input: RecurringProviderRequest, group: string) {
+    const id = `prod_AsymMonthlyGift${input.account.slice("acct_".length)}`;
+    const name = "Monthly gift";
+
+    const product = await call(
+      input,
+      (s, o) => s.products.create({ id, name }, o),
+      `rec:${group}:create_product`,
+    ).catch(async (error: unknown) => {
+      const parsed = invalidRequest.safeParse(error);
+
+      if (
+        !parsed.success ||
+        parsed.data.statusCode !== 400 ||
+        parsed.data.code !== "resource_already_exists"
+      ) {
+        throw error;
+      }
+
+      return await call(input, (s, o) => s.products.retrieve(id, {}, o), "");
+    });
+
+    check(
+      product.id === id && product.active === true && product.name === name,
+    );
+
+    return productId.parse(product.id);
+  }
+
+  async function recoverCreation(
+    input: RecurringProviderRequest,
+    req: ScheduledCreation,
+  ) {
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    let original: Stripe.Subscription | undefined;
+
+    for (;;) {
+      const page: Stripe.ApiList<Stripe.Event> = await sendRequest(
+        input,
+        (s, o) =>
+          s.events.list(
+            {
+              type: "customer.subscription.created",
+              created: { gte: Date.parse(req.anchor_date) / 1000 },
+              limit: 100,
+              ...(cursor ? { starting_after: cursor } : {}),
+            },
+            o,
+          ),
+        "",
+      );
+
+      for (const event of page.data) {
+        if (event.request?.idempotency_key !== input.idempotencyKey) {
+          continue;
+        }
+
+        check(
+          !original &&
+            event.type === "customer.subscription.created" &&
+            event.livemode === false &&
+            (event.account === undefined || event.account === input.account),
+        );
+        original = event.data.object;
+      }
+
+      if (page.has_more === false) {
+        break;
+      }
+
+      cursor = page.data.at(-1)?.id;
+      check(page.has_more === true && cursor && !cursors.has(cursor));
+      cursors.add(cursor);
+    }
+
+    check(original && original.livemode === false);
+    const id = subscriptionId.parse(original.id);
+    const customer = customerId.parse(original.customer);
+    const product = productId.parse(original.items.data[0]?.price.product);
+
+    const invoice = invoiceId.parse(
+      typeof original.latest_invoice === "string"
+        ? original.latest_invoice
+        : original.latest_invoice?.id,
+    );
+
+    check(
+      (!req.customer_id || req.customer_id === customer) &&
+        (!req.recurring_product_id || req.recurring_product_id === product),
+    );
+
+    const sub = await call(
+      input,
+      (s, o) =>
+        s.subscriptions.retrieve(
+          id,
+          { expand: ["latest_invoice.payments"] },
+          o,
+        ),
+      "",
+    );
+
+    check(
+      sub.id === id &&
+        sub.billing_cycle_anchor === original.billing_cycle_anchor &&
+        typeof sub.latest_invoice !== "string" &&
+        sub.latest_invoice?.id === invoice,
+    );
+
+    return { sub, customer, product };
+  }
+
+  async function createOnAgreedDay(
+    input: RecurringProviderRequest,
+    req: ScheduledCreation,
+  ) {
+    const stale = () =>
+      new Date().toISOString().slice(0, 10) !== req.anchor_date;
+
+    if (stale()) {
+      return null;
+    }
+
+    const product =
+      req.recurring_product_id ?? (await createProduct(input, req.group_id));
+
+    if (stale()) {
+      return null;
+    }
+
+    const customer =
+      req.customer_id ??
+      customerId.parse(
+        (
+          await call(
+            input,
+            (s, o) => s.customers.create({}, o),
+            `rec:${req.group_id}:create_customer`,
+          )
+        ).id,
+      );
+
+    if (stale()) {
+      return null;
+    }
+
+    let expiredBeforeSend = false;
+
+    const subscriptionRequest = {
+      ...input,
+      beforeSend() {
+        expiredBeforeSend = stale();
+        check(!expiredBeforeSend);
+      },
+    };
+
+    const sub = await call(subscriptionRequest, (s, o) =>
+      s.subscriptions.create(
+        {
+          customer,
+          payment_behavior: "default_incomplete",
+          payment_settings: {
+            payment_method_types: ["card"],
+            save_default_payment_method: "on_subscription",
+          },
+          items: req.items.map((line) => ({
+            metadata: { asym_line: line.line_id },
+            price_data: price(product, req.currency, line.amount_cents),
+          })),
+          expand: [
+            "latest_invoice.confirmation_secret",
+            "latest_invoice.payments",
+          ],
+        },
+        o,
+      ),
+    ).catch((error: unknown) => {
+      if (expiredBeforeSend) {
+        return null;
+      }
+
+      throw error;
+    });
+
+    return sub ? { sub, customer, product } : null;
+  }
+
   return {
     createSubscription: operation(async (given) => {
       const input = withDeadline(given);
       const req = scheduledCreation.parse(input.params);
-
-      const stale = () =>
-        !req.recovering &&
-        new Date().toISOString().slice(0, 10) !== req.anchor_date;
 
       check(
         input.idempotencyKey === `rec:${req.group_id}:create_subscription` &&
           new Set(req.items.map((i) => i.line_id)).size === req.items.length,
       );
 
-      if (stale()) {
+      const sent = await createOnAgreedDay(input, req);
+
+      if (!sent && !req.recovering) {
         return staleSchedule;
       }
 
-      const product =
-        req.recurring_product_id ??
-        productId.parse(
-          (
-            await call(
-              input,
-              (s, o) => s.products.create({ name: "Monthly gift" }, o),
-              `acct:${input.account}:false:recurring_product`,
-            )
-          ).id,
-        );
-
-      if (stale()) {
-        return staleSchedule;
-      }
-
-      const customer =
-        req.customer_id ??
-        customerId.parse(
-          (
-            await call(
-              input,
-              (s, o) => s.customers.create({}, o),
-              `rec:${req.group_id}:create_customer`,
-            )
-          ).id,
-        );
-
-      if (stale()) {
-        return staleSchedule;
-      }
-
-      const sub = await call(input, (s, o) =>
-        s.subscriptions.create(
-          {
-            customer,
-            payment_behavior: "default_incomplete",
-            payment_settings: {
-              payment_method_types: ["card"],
-              save_default_payment_method: "on_subscription",
-            },
-            items: req.items.map((line) => ({
-              metadata: { asym_line: line.line_id },
-              price_data: price(product, req.currency, line.amount_cents),
-            })),
-            expand: [
-              "latest_invoice.confirmation_secret",
-              "latest_invoice.payments",
-            ],
-          },
-          o,
-        ),
-      );
+      const { sub, customer, product } =
+        sent ?? (await recoverCreation(input, req));
 
       const invoice = sub.latest_invoice;
 

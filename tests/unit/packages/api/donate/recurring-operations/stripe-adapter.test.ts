@@ -20,7 +20,12 @@ const stripe = vi.hoisted(() => ({
   setupIntents: { create: vi.fn(), retrieve: vi.fn() },
 }));
 
-const clients = vi.hoisted(() => vi.fn(() => stripe));
+const clients = vi.hoisted(() =>
+  vi.fn(
+    (_key: string, _limits: { httpClient: ReturnType<typeof createOneSend> }) =>
+      stripe,
+  ),
+);
 
 vi.mock("../../../../../../packages/api/src/stripe/client", () => ({
   createStripeClient: clients,
@@ -137,6 +142,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -368,6 +374,59 @@ it.each(["product", "customer"])(
     if (step === "product") {
       expect(stripe.customers.create).not.toHaveBeenCalled();
     }
+  },
+);
+
+it.each([
+  {
+    when: "2027-01-31T23:59:59Z",
+    recovering: true,
+    sends: 1,
+    result: "succeeded",
+  },
+  {
+    when: "2027-02-01T00:00:00Z",
+    recovering: true,
+    sends: 0,
+    result: "unknown",
+  },
+  {
+    when: "2027-02-01T00:00:00Z",
+    recovering: false,
+    sends: 0,
+    result: "refused",
+  },
+])(
+  "checks the date at transport time for an SDK request queued on the agreed day at $when (recovering $recovering)",
+  async ({ when, recovering, sends, result }) => {
+    const transport = vi.fn().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", transport);
+
+    stripe.subscriptions.create.mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date(when));
+      const http = clients.mock.calls.at(-1)![1].httpClient;
+
+      await http.makeRequest(
+        "example.test",
+        "443",
+        "/v1/subscriptions",
+        "POST",
+        {},
+        "",
+        "https",
+        5000,
+      );
+
+      return subscription;
+    });
+
+    const outcome = await adapter.createSubscription(
+      recovering ? retry : request,
+    );
+
+    expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
+    expect(transport).toHaveBeenCalledTimes(sends);
+    expect(outcome.result).toBe(result);
   },
 );
 
@@ -781,13 +840,7 @@ it("uses one connected call per key and binds the returned items by line, indepe
     }),
   );
   expect(
-    new Set(
-      vi
-        .mocked(clients)
-        .mock.calls.map(
-          (args: unknown[]) => (args[1] as { httpClient: unknown }).httpClient,
-        ),
-    ).size,
+    new Set(clients.mock.calls.map(([, limits]) => limits.httpClient)).size,
   ).toBe(3);
 });
 
