@@ -117,7 +117,7 @@ BEGIN
   v_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
 
   WITH "visible" AS (
-    SELECT g.id, g.commitment_status, g.commitment_revision, g.currency, g.needs_proof, g.created_at,
+    SELECT g.id, g.commitment_status, g.commitment_revision, g.currency, g.needs_proof, g.cover_fees, g.created_at,
            CASE WHEN g.donor_id IS NOT NULL AND NOT g.is_anonymous AND NOT g.needs_proof
                  AND private.donor_is_restricted_by_id(g.tenant_id, g.donor_id) IS FALSE
                  AND private.donor_is_anonymous_to_recipient_by_id(g.tenant_id, g.donor_id) IS FALSE
@@ -190,11 +190,14 @@ BEGIN
              'kind', k.kind,
              'expected_cents', k.expected_cents,
              'paid_cents', k.paid_cents,
+             'fee_cover', CASE WHEN p.cover_fees THEN
+               COALESCE((e.processing_outcome -> 'fee_cover') - 'fund_id', '"unverified"'::jsonb) END,
              'currency', k.currency
            ) ORDER BY k.created_at, k.id) AS items
       FROM public.recurring_invoice_cases AS k
       JOIN public.recurring_invoices AS i ON i.tenant_id = k.tenant_id AND i.id = k.inv_row_id
       JOIN "picked" AS p ON p.id = i.group_id
+      LEFT JOIN public.stripe_connect_events AS e ON e.tenant_id = k.tenant_id AND e.id = k.event_id
      WHERE k.tenant_id = v_ctx.tenant_id
        AND k.resolved_at IS NULL
      GROUP BY i.group_id

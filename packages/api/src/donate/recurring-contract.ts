@@ -123,6 +123,11 @@ export const DonorCommitment = commitment.extend({
 
 export type DonorCommitmentRow = z.infer<typeof DonorCommitment>;
 
+export const StaffAllocation = z.object({
+  line_id: z.uuid(),
+  amount_cents: cents,
+});
+
 export const StaffCommitment = commitment.extend({
   donor_id: z.uuid().nullable(),
   donor_label: z.string().trim().min(1).nullish(),
@@ -138,17 +143,13 @@ export const StaffCommitment = commitment.extend({
       ]),
       expected_cents: z.int().nonnegative().nullable(),
       paid_cents: z.int().nonnegative(),
+      fee_cover: z.union([StaffAllocation, z.literal("unverified")]).nullish(),
       currency,
     }),
   ),
 });
 
 export type StaffCommitmentRow = z.infer<typeof StaffCommitment>;
-
-export const StaffAllocation = z.object({
-  line_id: z.uuid(),
-  amount_cents: cents,
-});
 
 const adoptionIds = z.object({
   case_id: z.uuid(),

@@ -687,6 +687,8 @@ DECLARE
   v_lines_total bigint;
   v_terms_map jsonb;
   v_item_map jsonb;
+  v_item_total numeric;
+  v_fee_cover jsonb;
   v_raised timestamptz;
   v_mismatch text;
   v_gift jsonb;
@@ -752,7 +754,7 @@ BEGIN
       pg_catalog.jsonb_build_object('outcome', 'not_recurring', 'invoice_id', v_invoice));
   END IF;
 
-  SELECT x.id, x.commitment_status, x.donor_id, x.currency, x.needs_proof
+  SELECT x.id, x.commitment_status, x.donor_id, x.currency, x.needs_proof, x.cover_fees, x.legal_entity_id
     INTO STRICT g
     FROM public.recurring_groups AS x
    WHERE x.tenant_id = p_tenant_id
@@ -1101,7 +1103,7 @@ BEGIN
 
     IF occ.term_rev IS NOT NULL THEN
       SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-               'fund_id', x.fund_id, 'missionary_id', x.missionary_id,
+               'line_id', x.line_id, 'fund_id', x.fund_id, 'missionary_id', x.missionary_id,
                'is_fee_cover', x.is_fee_cover, 'amount', x.amount_cents) ORDER BY x.line_num),
              pg_catalog.sum(x.amount_cents),
              pg_catalog.jsonb_object_agg(x.line_id::text, x.amount_cents)
@@ -1119,21 +1121,47 @@ BEGIN
 
     IF pg_catalog.jsonb_typeof(v_obj #> '{lines,data}') = 'array'
        AND (v_obj #> '{lines,has_more}') = 'false'::jsonb THEN
-      SELECT pg_catalog.jsonb_object_agg(b.line_id::text, x.value -> 'amount')
-        INTO v_item_map
+      SELECT pg_catalog.jsonb_object_agg(b.line_id::text, x.value -> 'amount'),
+             pg_catalog.sum((x.value ->> 'amount')::numeric)
+        INTO v_item_map, v_item_total
         FROM pg_catalog.jsonb_array_elements(v_obj #> '{lines,data}') AS x
         JOIN public.recurring_item_bindings AS b
           ON b.tenant_id = p_tenant_id
          AND b.leg_id = v_leg
          AND b.item_id = x.value #>> '{parent,subscription_item_details,subscription_item}'
        WHERE x.value ->> 'currency' = v_currency
+         AND pg_catalog.jsonb_typeof(x.value -> 'amount') = 'number'
+         AND x.value ->> 'amount' ~ '^(0|[1-9][0-9]{0,17})$'
+         AND (NOT g.cover_fees OR
+              COALESCE(x.value #> '{parent,subscription_item_details,proration}', 'false'::jsonb) = 'false'::jsonb)
       HAVING pg_catalog.count(DISTINCT b.line_id) = pg_catalog.jsonb_array_length(v_obj #> '{lines,data}');
+    END IF;
+
+    -- Bind the fee to this paid event and its frozen revision. Current item
+    -- prices can already belong to a later month when staff see the case.
+    IF g.cover_fees AND v_currency = pg_catalog.lower(g.currency)
+       AND v_item_total = v_paid AND v_due = v_paid THEN
+      SELECT pg_catalog.jsonb_build_object(
+               'line_id', l.id, 'fund_id', l.fund_id, 'amount_cents', t.value -> 'amount')
+        INTO v_fee_cover
+        FROM pg_catalog.jsonb_array_elements(v_lines) AS t
+        JOIN public.recurring_lines AS l
+          ON l.tenant_id = p_tenant_id AND l.group_id = g.id AND l.legal_entity_id = g.legal_entity_id
+         AND l.id = (t.value ->> 'line_id')::uuid AND l.is_fee_cover
+         AND l.fund_id = (t.value ->> 'fund_id')::uuid
+        JOIN public.funds AS f ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
+         AND f.legal_entity_id = g.legal_entity_id AND f.is_reserved_fee_cover AND f.currency = v_currency
+       WHERE t.value -> 'is_fee_cover' = 'true'::jsonb
+         AND t.value -> 'missionary_id' = 'null'::jsonb
+         AND t.value -> 'amount' = v_item_map -> l.id::text
+         AND (t.value ->> 'amount')::bigint < v_paid;
     END IF;
 
     IF v_reason NOT IN ('subscription_create', 'subscription_cycle') OR v_reason IS NULL
        OR inv.occurrence_id IS NULL THEN
       v_mismatch := 'unexpected_period';
     ELSIF v_paid <> occ.expected_cents
+       OR (g.cover_fees AND v_fee_cover IS NULL)
        OR v_lines_total IS DISTINCT FROM v_paid
        OR v_currency <> pg_catalog.lower(g.currency)
        OR v_item_map IS DISTINCT FROM v_terms_map THEN
@@ -1222,6 +1250,7 @@ BEGIN
     'staged_gift_id', v_gift -> 'staged_gift_id',
     'case_id', v_case,
     'disable_op_id', v_op,
+    'fee_cover', v_fee_cover,
     'giver_holds', v_giver_holds
   ));
 END;
@@ -1448,6 +1477,8 @@ DECLARE
   v_fund uuid;
   v_worker uuid;
   v_fee boolean;
+  v_submitted_fee jsonb;
+  v_paid_fee jsonb;
   v_cents bigint;
   v_event_name text;
   v_giver_holds jsonb;
@@ -1468,7 +1499,7 @@ BEGIN
     RAISE EXCEPTION 'A reason of 3 to 500 characters is required' USING ERRCODE = '22023';
   END IF;
 
-  SELECT x.id, x.donor_id, x.legal_entity_id
+  SELECT x.id, x.donor_id, x.legal_entity_id, x.cover_fees
     INTO g
     FROM public.recurring_groups AS x
    WHERE x.tenant_id = p_tenant
@@ -1579,7 +1610,17 @@ BEGIN
       RAISE EXCEPTION 'Allocation target unavailable' USING ERRCODE = '22023';
     END IF;
     v_seen := pg_catalog.array_append(v_seen, v_line_id);
-    IF v_fund IS NOT NULL AND v_fund <> ALL(v_funds) THEN
+    IF v_fee THEN
+      PERFORM f.id FROM public.funds AS f
+       WHERE f.tenant_id = p_tenant AND f.legal_entity_id = g.legal_entity_id
+         AND f.id = v_fund AND f.is_reserved_fee_cover AND f.currency = k.currency
+       FOR SHARE;
+      IF NOT FOUND OR NOT g.cover_fees THEN
+        RAISE EXCEPTION 'Fee cover target unavailable' USING ERRCODE = '22023';
+      END IF;
+      v_submitted_fee := pg_catalog.jsonb_build_object(
+        'line_id', v_line_id, 'fund_id', v_fund, 'amount_cents', v_cents);
+    ELSIF v_fund IS NOT NULL AND v_fund <> ALL(v_funds) THEN
       v_funds := pg_catalog.array_append(v_funds, v_fund);
     END IF;
     v_total := v_total + v_cents;
@@ -1604,13 +1645,17 @@ BEGIN
     RAISE EXCEPTION 'Allocation target unavailable' USING ERRCODE = '22023';
   END IF;
 
-  SELECT e.stripe_event_id,
+  SELECT e.stripe_event_id, e.processing_outcome -> 'fee_cover',
          CASE WHEN pg_catalog.jsonb_typeof(e.processing_outcome -> 'giver_holds') = 'array'
               THEN e.processing_outcome -> 'giver_holds' ELSE '[]'::jsonb END
-    INTO v_event_name, v_giver_holds
+    INTO v_event_name, v_paid_fee, v_giver_holds
     FROM public.stripe_connect_events AS e
    WHERE e.tenant_id = p_tenant
      AND e.id = k.event_id;
+
+  IF g.cover_fees AND (v_submitted_fee IS NULL OR v_submitted_fee IS DISTINCT FROM v_paid_fee) THEN
+    RAISE EXCEPTION 'Fee cover must match the verified invoice line' USING ERRCODE = '22023';
+  END IF;
 
   v_gift := private.recurring_gift(p_tenant, g.id, v_lines, k.paid_cents, k.currency, inv.pi_id, g.donor_id,
     v_event_name, COALESCE(v_giver_holds, '[]'::jsonb) || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(

@@ -5,7 +5,10 @@ import {
   StaffAdoption,
   StaffCommitment,
 } from "@asym/api/donate/recurring-contract";
-import type { StaffCommitmentRow } from "@asym/api/donate/recurring-contract";
+import type {
+  StaffAllocation,
+  StaffCommitmentRow,
+} from "@asym/api/donate/recurring-contract";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   formatCents,
@@ -265,6 +268,31 @@ function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
   );
 }
 
+function invoiceFee(
+  commitment: StaffCommitmentRow,
+  invoice: StaffCommitmentRow["cases"][number],
+) {
+  const fees = commitment.lines.filter((line) => line.is_fee_cover);
+  const fee = invoice.fee_cover;
+
+  if (!fee) {
+    return fees.length ? "unverified" : null;
+  }
+
+  if (
+    fee === "unverified" ||
+    fees.length !== 1 ||
+    fees[0]?.line_id !== fee.line_id ||
+    commitment.lines.length === 1 ||
+    invoice.currency.toLowerCase() !== commitment.currency.toLowerCase() ||
+    fee.amount_cents >= invoice.paid_cents
+  ) {
+    return "unverified";
+  }
+
+  return fee;
+}
+
 function CommitmentCard({
   commitment,
   canCancel,
@@ -342,30 +370,48 @@ function CommitmentCard({
             <AlertDescription>{adoptionIssue}</AlertDescription>
           </Alert>
         ) : null}
-        {commitment.cases.map((invoiceCase) => (
-          <div key={invoiceCase.case_id} className="flex flex-col gap-3">
-            <p className="text-sm text-foreground">
-              {CASE_LABELS[invoiceCase.kind]}: paid{" "}
-              {formatCents(invoiceCase.paid_cents, invoiceCase.currency)}
-              {invoiceCase.expected_cents === null
-                ? ""
-                : `, expected ${formatCents(invoiceCase.expected_cents, invoiceCase.currency)}`}
-            </p>
-            {canAdopt &&
-            commitment.ctrl_state === "managed" &&
-            invoiceCase.kind !== "retry_fired_anyway" &&
-            invoiceCase.paid_cents > 0 &&
-            moneyCurrency(invoiceCase.currency) ? (
-              <AdoptCaseForm
-                caseId={invoiceCase.case_id}
-                commitment={commitment}
-                currency={invoiceCase.currency}
-                paidCents={invoiceCase.paid_cents}
-                onIssue={setAdoptionIssue}
-              />
-            ) : null}
-          </div>
-        ))}
+        {commitment.cases.map((invoiceCase) => {
+          const fee = invoiceFee(commitment, invoiceCase);
+
+          return (
+            <div key={invoiceCase.case_id} className="flex flex-col gap-3">
+              <p className="text-sm text-foreground">
+                {CASE_LABELS[invoiceCase.kind]}: paid{" "}
+                {formatCents(invoiceCase.paid_cents, invoiceCase.currency)}
+                {invoiceCase.expected_cents === null
+                  ? ""
+                  : `, expected ${formatCents(invoiceCase.expected_cents, invoiceCase.currency)}`}
+              </p>
+              {fee === "unverified" ? (
+                <p className="text-sm text-muted-foreground">
+                  Fee cover could not be verified. This payment remains in
+                  review.
+                </p>
+              ) : fee ? (
+                <p className="text-sm text-muted-foreground">
+                  Fee cover is fixed at{" "}
+                  {formatCents(fee.amount_cents, invoiceCase.currency)} for this
+                  payment.
+                </p>
+              ) : null}
+              {canAdopt &&
+              fee !== "unverified" &&
+              commitment.ctrl_state === "managed" &&
+              invoiceCase.kind !== "retry_fired_anyway" &&
+              invoiceCase.paid_cents > 0 &&
+              moneyCurrency(invoiceCase.currency) ? (
+                <AdoptCaseForm
+                  caseId={invoiceCase.case_id}
+                  commitment={commitment}
+                  currency={invoiceCase.currency}
+                  fee={fee}
+                  paidCents={invoiceCase.paid_cents}
+                  onIssue={setAdoptionIssue}
+                />
+              ) : null}
+            </div>
+          );
+        })}
         {canCancel &&
         (CANCELLABLE.has(commitment.status) || stopFailed) &&
         commitment.ctrl_state === "managed" ? (
@@ -566,19 +612,23 @@ function AdoptCaseForm({
   caseId,
   commitment,
   currency,
+  fee,
   paidCents,
   onIssue,
 }: {
   caseId: string;
   commitment: StaffCommitmentRow;
   currency: string;
+  fee: z.infer<typeof StaffAllocation> | null;
   paidCents: number;
   onIssue: (message: string | null) => void;
 }) {
   const queryClient = useQueryClient();
   const errorId = useId();
   const [amountError, setAmountError] = useState<string | null>(null);
-  const single = commitment.lines.length === 1;
+  const destinations = commitment.lines.filter((line) => !line.is_fee_cover);
+  const balance = paidCents - (fee?.amount_cents ?? 0);
+  const single = destinations.length === 1;
 
   const refresh = () =>
     Promise.all([
@@ -660,7 +710,7 @@ function AdoptCaseForm({
 
   const readLines = (amounts: Record<string, string>) => {
     try {
-      const lines = commitment.lines
+      const lines = destinations
         .map((line) => {
           const amount = amounts[line.line_id]?.trim();
 
@@ -677,10 +727,10 @@ function AdoptCaseForm({
 
       if (
         !lines.length ||
-        lines.reduce((sum, line) => sum + line.amount_cents, 0) !== paidCents
+        lines.reduce((sum, line) => sum + line.amount_cents, 0) !== balance
       ) {
         setAmountError(
-          `The amounts must add up to ${formatCents(paidCents, currency)}.`,
+          `The amounts must add up to ${formatCents(balance, currency)}.`,
         );
 
         return null;
@@ -688,7 +738,7 @@ function AdoptCaseForm({
 
       setAmountError(null);
 
-      return lines;
+      return fee ? [...lines, fee] : lines;
     } catch {
       setAmountError("Enter a positive amount or leave the destination blank.");
 
@@ -700,9 +750,9 @@ function AdoptCaseForm({
     defaultValues: {
       reason: "",
       amounts: Object.fromEntries(
-        commitment.lines.map((line) => [
+        destinations.map((line) => [
           line.line_id,
-          allocationInput(single ? paidCents : line.amount_cents, currency),
+          allocationInput(single ? balance : line.amount_cents, currency),
         ]),
       ),
     },
@@ -733,7 +783,7 @@ function AdoptCaseForm({
       )}
       <form.Field name="amounts">
         {(field) =>
-          commitment.lines.map((line) => (
+          destinations.map((line) => (
             <AmountField
               key={line.line_id}
               label={`Amount for ${allocationLabel(line)}`}
