@@ -179,7 +179,8 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             />
             <FieldDescription>
-              One record per line (NDJSON), prepared for Core.
+              One record per line (NDJSON). Each row can contain up to 16 KiB of
+              UTF-8 text, excluding the line ending.
             </FieldDescription>
             {fileError ? <FieldError>{fileError}</FieldError> : null}
           </Field>
@@ -203,9 +204,7 @@ export function BatchView({
   const batch = useImportBatch(batchId);
   let body;
 
-  if (batch.data) {
-    body = <ImportBatchPanel status={batch.data} />;
-  } else if (importNotFound(batch.error?.status)) {
+  if (importNotFound(batch.error?.status)) {
     body = (
       <Alert role="note">
         <AlertTitle>This import was not found</AlertTitle>
@@ -233,6 +232,8 @@ export function BatchView({
         </AlertDescription>
       </Alert>
     );
+  } else if (batch.data) {
+    body = <ImportBatchPanel status={batch.data} />;
   } else {
     body = <Skeleton className="h-64 w-full" />;
   }

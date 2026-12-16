@@ -36,7 +36,7 @@ import {
 } from "@asym/ui/components/shadcn/table";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { SubmitEvent } from "react";
 
 import {
@@ -254,7 +254,9 @@ function ReasonAction({
     try {
       const next = await run(trimmed);
 
-      queryClient.setQueryData(importBatchQueryKey(next.batch_id), next);
+      const queryKey = importBatchQueryKey(next.batch_id);
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, next);
       setReason("");
     } catch (error_) {
       setError(messageOf(error_, "The import could not be changed."));
@@ -296,7 +298,22 @@ function ReasonAction({
 function BatchActions({ status }: { status: Status }) {
   const batchId = status.batch_id;
   const phase = resumablePhase(status);
-  const [now] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!canReverse(status, now) || !status.reverse_until) {
+      return;
+    }
+
+    const remaining = Date.parse(status.reverse_until) - Date.now();
+
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.min(Math.max(remaining, 0), 2_147_483_647),
+    );
+
+    return () => window.clearTimeout(timer);
+  }, [status, now]);
 
   if (canCommit(status) && status.digest && status.expected) {
     const digest = status.digest;
@@ -406,8 +423,19 @@ export function ImportBatchPanel({ status }: { status: Status }) {
                 : "The import reported a problem"}
             </AlertTitle>
             <AlertDescription>
-              <code className="font-mono text-xs">{status.problem}</code>
-              <span className="sr-only">: {problemText(status.problem)}</span>
+              {status.problem === "row_too_large_remaining_rows_unchecked" ? (
+                <p>
+                  A row exceeded the read limit. Later rows were not checked.
+                  Shorten the row and start a new import.
+                </p>
+              ) : (
+                <>
+                  <code className="font-mono text-xs">{status.problem}</code>
+                  <span className="sr-only">
+                    : {problemText(status.problem)}
+                  </span>
+                </>
+              )}
             </AlertDescription>
           </Alert>
         ) : null}

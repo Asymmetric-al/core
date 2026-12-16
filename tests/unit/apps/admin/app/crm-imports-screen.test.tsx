@@ -302,9 +302,13 @@ describe("AL-2686 the import screen", () => {
       </QueryProvider>,
     );
     expect(screen.getByLabelText(reverse)).toBeTruthy();
-    act(() => vi.advanceTimersByTime(deadline - 1));
+    act(() => {
+      vi.advanceTimersByTime(deadline - 1);
+    });
     expect(screen.getByLabelText(reverse)).toBeTruthy();
-    act(() => vi.advanceTimersByTime(1));
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
     expect(screen.queryByLabelText(reverse)).toBeNull();
   });
 
@@ -361,7 +365,11 @@ describe("AL-2686 the import screen", () => {
       </QueryProvider>,
     );
 
-    expect(screen.getByText(/later rows were not checked/i)).toBeVisible();
+    const message = screen.getByText(/later rows were not checked/i);
+    expect(
+      message.closest('[hidden], [aria-hidden="true"], .sr-only'),
+    ).toBeNull();
+    expect(window.getComputedStyle(message).display).not.toBe("none");
   });
 
   it("shows a refused import and reads the batch again", async () => {

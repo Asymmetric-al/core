@@ -82,17 +82,17 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
   });
 
   it("reads a batch by GET with its id and reject cursor, never from the HTTP cache", async () => {
-    const fetchMock = vi.fn(async () => answer(status()));
+    const fetchMock = vi.fn(async (_input: string, _init: RequestInit) =>
+      answer(status()),
+    );
+
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(
       importApi.read_import_batch({ p_batch_id: BATCH_ID, p_after: 50 }),
     ).resolves.toEqual(status());
 
-    const [input, init] = fetchMock.mock.calls[0] as unknown as [
-      string,
-      RequestInit,
-    ];
+    const [input, init] = fetchMock.mock.calls[0]!;
 
     const url = new URL(input, "http://localhost");
 
@@ -104,7 +104,7 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
   });
 
   it("posts each command as one method and its exact arguments", async () => {
-    const fetchMock = vi.fn(async () =>
+    const fetchMock = vi.fn(async (_input: string, _init: RequestInit) =>
       answer(status({ state: "committing", phase: "apply", cursor: 0 })),
     );
 
@@ -121,10 +121,7 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       state: "committing",
     });
 
-    const [input, init] = fetchMock.mock.calls[0] as unknown as [
-      string,
-      RequestInit,
-    ];
+    const [input, init] = fetchMock.mock.calls[0]!;
 
     expect(new URL(input, "http://localhost").pathname).toBe(
       "/api/admin/crm/imports",
@@ -181,7 +178,11 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
   });
 
   it("sends the file straight to the signed storage address", async () => {
-    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    const fetchMock = vi.fn(
+      async (_input: string, _init: RequestInit) =>
+        new Response(null, { status: 200 }),
+    );
+
     vi.stubGlobal("fetch", fetchMock);
 
     const file = new Blob(['{"kind":"donor"}\n'], {
@@ -190,10 +191,7 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
 
     await putImportFile(SIGNED_URL, file);
 
-    const [input, init] = fetchMock.mock.calls[0] as unknown as [
-      string,
-      RequestInit,
-    ];
+    const [input, init] = fetchMock.mock.calls[0]!;
 
     expect(input).toBe(SIGNED_URL);
     expect(init.method).toBe("PUT");
