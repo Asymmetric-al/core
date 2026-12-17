@@ -10,7 +10,7 @@ describe("generated Supabase Database types under the compiler", () => {
     const fixture = `
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
-import type { Database, Tables } from "@asym/database/types";
+import type { Database, Json, Tables } from "@asym/database/types";
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { WorkflowLedgerClient } from "../../../../packages/api/src/workflows/ledger-client";
 import type { createDatabaseClient } from "../../../../scripts/lib/database-client.mjs";
@@ -55,6 +55,8 @@ export async function positiveControl(
   ssr: QualificationServer,
   service: Service,
   sweep: Sweep,
+  fulfilArgs: Database["public"]["Functions"]["fulfil_site_publish"]["Args"],
+  firstChallengeArgs: Database["public"]["Functions"]["start_first_domain_verification"]["Args"],
 ) {
   const serviceIds: { id: string }[] | null =
     (await service.from("donors").select("id")).data;
@@ -286,7 +288,445 @@ export async function positiveControl(
     { id: string; user_id: string }
   > = true;
 
+  const rowInputAllocations = await admin
+    .from("staged_gift_allocations")
+    .select(
+      "id, staged_gift_id, amount, fund_id, missionary_id, memo, is_fee_cover",
+    )
+    .eq("tenant_id", "t")
+    .in("staged_gift_id", ["s"])
+    .order("created_at", { ascending: true });
+  const exactRowInputAllocation: ExactRow<
+    NonNullable<typeof rowInputAllocations.data>[number],
+    {
+      id: string;
+      staged_gift_id: string;
+      amount: number;
+      fund_id: string | null;
+      missionary_id: string | null;
+      memo: string | null;
+      is_fee_cover: boolean | null;
+    }
+  > = true;
+  const rowInputFunds = await admin
+    .from("funds")
+    .select(
+      "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
+    )
+    .eq("tenant_id", "t")
+    .in("id", ["f"]);
+  const exactRowInputFund: ExactRow<
+    NonNullable<typeof rowInputFunds.data>[number],
+    {
+      id: string;
+      name: string;
+      missionary_id: string | null;
+      goal_amount: number;
+      start_date: string | null;
+      end_date: string | null;
+      system_purpose: string | null;
+      fund_kind: string;
+    }
+  > = true;
+  const linkedLoginDonors = await session
+    .from("donors")
+    .select("id")
+    .eq("tenant_id", "t")
+    .in("party_id", ["p"])
+    .limit(1);
+  const exactLinkedLoginDonor: ExactRow<
+    NonNullable<typeof linkedLoginDonors.data>[number],
+    { id: string }
+  > = true;
+  const searchDonors = await session
+    .from("donors")
+    .select("id")
+    .eq("tenant_id", "t")
+    .or("name.ilike.x")
+    .limit(200);
+  const exactSearchDonor: ExactRow<
+    NonNullable<typeof searchDonors.data>[number],
+    { id: string }
+  > = true;
+  const contributionDonors = await session
+    .from("donors")
+    .select(
+      "id, party_id, name, email, phone, type, location, organization, notes",
+    )
+    .eq("tenant_id", "t")
+    .in("id", ["d"]);
+  const exactContributionDonor: ExactRow<
+    NonNullable<typeof contributionDonors.data>[number],
+    {
+      id: string;
+      party_id: string;
+      name: string | null;
+      email: string | null;
+      phone: string | null;
+      type: string | null;
+      location: string | null;
+      organization: string | null;
+      notes: string | null;
+    }
+  > = true;
+  const contributionStagedGifts = await session
+    .from("staged_gifts")
+    .select(
+      "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status",
+    )
+    .eq("tenant_id", "t")
+    .in("donation_id", ["d"]);
+  const exactContributionStagedGift: ExactRow<
+    NonNullable<typeof contributionStagedGifts.data>[number],
+    {
+      id: string;
+      donation_id: string;
+      fund_id: string | null;
+      missionary_id: string | null;
+      status: string;
+      review_reason: string | null;
+      receipt_status: string;
+      crm_post_status: string;
+    }
+  > = true;
+  const crmDetailDonations = await session
+    .from("donations")
+    .select(
+      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at",
+    )
+    .eq("tenant_id", "t")
+    .eq("donor_id", "d")
+    .order("created_at", { ascending: false })
+    .limit(101);
+  const exactCrmDetailDonation: ExactRow<
+    NonNullable<typeof crmDetailDonations.data>[number],
+    {
+      id: string;
+      donor_id: string | null;
+      missionary_id: string | null;
+      fund_id: string | null;
+      amount: number;
+      currency: string;
+      status: string | null;
+      intake_format: string;
+      is_recurring: boolean | null;
+      recurring_interval: string | null;
+      pledge_id: string | null;
+      donation_type: string | null;
+      gift_date: string;
+      refund_amount: number;
+      refunded_at: string | null;
+      stripe_payment_intent_id: string | null;
+      stripe_charge_id: string | null;
+      created_at: string | null;
+      updated_at: string | null;
+    }
+  > = true;
+  const crmDetailStagedGifts = await session
+    .from("staged_gifts")
+    .select(
+      "id, donation_id, fund_id, missionary_id, receipt_status, crm_post_status, status, twenty_record_id, posted_at, created_at",
+    )
+    .eq("tenant_id", "t")
+    .in("donation_id", ["d"]);
+  const exactCrmDetailStagedGift: ExactRow<
+    NonNullable<typeof crmDetailStagedGifts.data>[number],
+    {
+      id: string;
+      donation_id: string;
+      fund_id: string | null;
+      missionary_id: string | null;
+      receipt_status: string;
+      crm_post_status: string;
+      status: string;
+      twenty_record_id: string | null;
+      posted_at: string | null;
+      created_at: string;
+    }
+  > = true;
+  const crmDetailActivities = await session
+    .from("donor_activities")
+    .select("id, type, title, description, amount, date, created_at")
+    .eq("donor_id", "d")
+    .order("date", { ascending: false })
+    .limit(50);
+  const exactCrmDetailActivity: ExactRow<
+    NonNullable<typeof crmDetailActivities.data>[number],
+    {
+      id: string;
+      type: string;
+      title: string;
+      description: string | null;
+      amount: number | null;
+      date: string | null;
+      created_at: string | null;
+    }
+  > = true;
+  const crmDetailPledges = await session
+    .from("donor_pledges")
+    .select(
+      "id, amount, frequency, status, missionary_id, fund_id, next_payment_date, updated_at",
+    )
+    .eq("tenant_id", "t")
+    .eq("donor_id", "d")
+    .order("updated_at", { ascending: false })
+    .limit(50);
+  const exactCrmDetailPledge: ExactRow<
+    NonNullable<typeof crmDetailPledges.data>[number],
+    {
+      id: string;
+      amount: number;
+      frequency: string | null;
+      status: string | null;
+      missionary_id: string | null;
+      fund_id: string | null;
+      next_payment_date: string | null;
+      updated_at: string | null;
+    }
+  > = true;
+  const crmDetailLinks = await session
+    .from("donation_crm_links")
+    .select("id, donation_id, staged_gift_id, link_status, twenty_record_id")
+    .eq("tenant_id", "t")
+    .eq("scope", "parent")
+    .in("staged_gift_id", ["s"]);
+  const exactCrmDetailLink: ExactRow<
+    NonNullable<typeof crmDetailLinks.data>[number],
+    {
+      id: string;
+      donation_id: string | null;
+      staged_gift_id: string | null;
+      link_status: string;
+      twenty_record_id: string | null;
+    }
+  > = true;
+  const crmReportDonations = await session
+    .from("donations")
+    .select(
+      "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, currency, is_anonymous, gift_date, created_at",
+    )
+    .eq("tenant_id", "t")
+    .neq("intake_format", "line_based")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(0, 0);
+  const exactCrmReportDonation: ExactRow<
+    NonNullable<typeof crmReportDonations.data>[number],
+    {
+      id: string;
+      donor_id: string | null;
+      missionary_id: string | null;
+      fund_id: string | null;
+      amount: number;
+      refund_amount: number;
+      status: string | null;
+      currency: string;
+      is_anonymous: boolean | null;
+      gift_date: string;
+      created_at: string | null;
+    }
+  > = true;
+  const crmReportFunds = await session
+    .from("funds")
+    .select("id, name, fund_kind, restriction_class, system_purpose")
+    .eq("tenant_id", "t")
+    .in("id", ["f"]);
+  const exactCrmReportFund: ExactRow<
+    NonNullable<typeof crmReportFunds.data>[number],
+    {
+      id: string;
+      name: string;
+      fund_kind: string;
+      restriction_class: string;
+      system_purpose: string | null;
+    }
+  > = true;
+  const crmReportDonors = await session
+    .from("donors")
+    .select("id, name, organization, status")
+    .eq("tenant_id", "t")
+    .in("id", ["d"]);
+  const exactCrmReportDonor: ExactRow<
+    NonNullable<typeof crmReportDonors.data>[number],
+    {
+      id: string;
+      name: string | null;
+      organization: string | null;
+      status: string | null;
+    }
+  > = true;
+  const crmReportExportDonors = await session
+    .from("donors")
+    .select("id, name, organization, status, giving_preferences")
+    .eq("tenant_id", "t")
+    .in("id", ["d"]);
+  const exactCrmReportExportDonor: ExactRow<
+    NonNullable<typeof crmReportExportDonors.data>[number],
+    {
+      id: string;
+      name: string | null;
+      organization: string | null;
+      status: string | null;
+      giving_preferences: Json | null;
+    }
+  > = true;
+  const crmReportLinks = await session
+    .from("donation_crm_links")
+    .select("id, link_status, updated_at")
+    .eq("tenant_id", "t")
+    .eq("scope", "parent")
+    .in("link_status", ["queued", "failed"])
+    .limit(250);
+  const exactCrmReportLink: ExactRow<
+    NonNullable<typeof crmReportLinks.data>[number],
+    { id: string; link_status: string; updated_at: string }
+  > = true;
+  const fundGiftPosted = await session
+    .from("posted_gifts")
+    .select("id, donation_id")
+    .eq("tenant_id", "t")
+    .in("id", ["p"]);
+  const exactFundGiftPosted: ExactRow<
+    NonNullable<typeof fundGiftPosted.data>[number],
+    { id: string; donation_id: string | null }
+  > = true;
+  const fundSummaryStagedGifts = await session
+    .from("staged_gifts")
+    .select("id, currency")
+    .eq("tenant_id", "t")
+    .eq("intake_format", "line_based")
+    .in("status", ["received"])
+    .order("id", { ascending: true })
+    .range(0, 999);
+  const exactFundSummaryStagedGift: ExactRow<
+    NonNullable<typeof fundSummaryStagedGifts.data>[number],
+    { id: string; currency: string }
+  > = true;
+  const fundSummaryAllocations = await session
+    .from("staged_gift_allocations")
+    .select("id, staged_gift_id, fund_id, amount")
+    .eq("tenant_id", "t")
+    .in("staged_gift_id", ["s"])
+    .order("id", { ascending: true })
+    .range(0, 999);
+  const exactFundSummaryAllocation: ExactRow<
+    NonNullable<typeof fundSummaryAllocations.data>[number],
+    {
+      id: string;
+      staged_gift_id: string;
+      fund_id: string | null;
+      amount: number;
+    }
+  > = true;
+  const portalProfile = await session
+    .from("profiles")
+    .select("id, email, first_name, last_name, full_name, display_name, phone")
+    .eq("id", "p")
+    .single();
+  const exactPortalProfile: ExactRow<
+    NonNullable<typeof portalProfile.data>,
+    {
+      id: string;
+      email: string | null;
+      first_name: string | null;
+      last_name: string | null;
+      full_name: string | null;
+      display_name: string | null;
+      phone: string | null;
+    }
+  > = true;
+  const portalMissionary = await session
+    .rpc("missionary_own_workspace_record")
+    .select(\`
+  id,
+  tenant_id,
+  worker_public_profile,
+  mission_field,
+  funding_goal,
+  current_funding,
+  location,
+  phone,
+  timezone,
+  region,
+  social_links
+\`)
+    .single();
+  const exactPortalMissionary: ExactRow<
+    NonNullable<typeof portalMissionary.data>,
+    {
+      id: string;
+      tenant_id: string;
+      worker_public_profile: Json;
+      mission_field: string;
+      funding_goal: number;
+      current_funding: number;
+      location: string;
+      phone: string;
+      timezone: string;
+      region: string;
+      social_links: Json;
+    }
+  > = true;
+
+  const feedContext = await session.rpc("donor_own_feed_context");
+  const exactFeedContext: ExactRow<
+    NonNullable<typeof feedContext.data>[number],
+    { donor_id: string }
+  > = true;
+  const metricsWorker = await session
+    .rpc("staff_resolve_metrics_worker", { p_identifier: "w" })
+    .maybeSingle();
+  const exactMetricsWorker: ExactRow<
+    NonNullable<typeof metricsWorker.data>,
+    { id: string; tenant_id: string }
+  > = true;
+  const recipientAnonymity = await session.rpc(
+    "staff_donor_recipient_anonymity",
+    { p_donor_ids: ["d"] },
+  );
+  const exactRecipientAnonymity: ExactRow<
+    NonNullable<typeof recipientAnonymity.data>[number],
+    { id: string; is_anonymous_to_recipient: boolean }
+  > = true;
+  const mediaAccess = await client.rpc("resolve_staff_media_access", {
+    p_asset_id: "a",
+  });
+  const exactMediaAccess: ExactRow<
+    NonNullable<typeof mediaAccess.data>[number],
+    { assignment_id: string; tenant_id: string }
+  > = true;
+  const contained = await session.rpc("contain_media_asset", {
+    p_tenant_id: "t",
+    p_asset_id: "a",
+    p_reason: "r",
+  });
+  const exactContainReply: Exact<typeof contained.data, Json> = true;
+  const fulfilled = await admin.rpc("fulfil_site_publish", fulfilArgs);
+  const exactFulfilReply: Exact<typeof fulfilled.data, Json> = true;
+  const firstChallenge = await session.rpc(
+    "start_first_domain_verification",
+    firstChallengeArgs,
+  );
+  const exactFirstChallengeReply: Exact<typeof firstChallenge.data, Json> =
+    true;
+  const attachment = await session.rpc("record_domain_attachment", {
+    p_tenant_id: "t",
+    p_host: "h",
+    p_reason: "r",
+  });
+  const exactAttachmentReply: Exact<typeof attachment.data, Json> = true;
+
   return {
+    exactFeedContext, exactMetricsWorker, exactRecipientAnonymity,
+    exactMediaAccess, exactContainReply, exactFulfilReply,
+    exactFirstChallengeReply, exactAttachmentReply,
+    exactRowInputAllocation, exactRowInputFund, exactLinkedLoginDonor,
+    exactSearchDonor, exactContributionDonor, exactContributionStagedGift,
+    exactCrmDetailDonation, exactCrmDetailStagedGift, exactCrmDetailActivity,
+    exactCrmDetailPledge, exactCrmDetailLink, exactCrmReportDonation,
+    exactCrmReportFund, exactCrmReportDonor, exactCrmReportExportDonor,
+    exactCrmReportLink, exactFundGiftPosted, exactFundSummaryStagedGift,
+    exactFundSummaryAllocation, exactPortalProfile, exactPortalMissionary,
     exactDonation, exactProfile, exactOrganization, exactAssignment,
     exactInteraction, exactHost, exactPage,
     exactDonationAmount, exactProfileEmail, exactTenantSlug,
@@ -606,6 +1046,351 @@ export function negExactRowWiderField() {
   const bad: ExactRow<{ status: string | null }, { status: string }> = true;
   return bad;
 }
+
+export async function negRowInputsAllocationAmount(admin: AdminSupabaseClient) {
+  const { data } = await admin
+    .from("staged_gift_allocations")
+    .select(
+      "id, staged_gift_id, amount, fund_id, missionary_id, memo, is_fee_cover",
+    )
+    .eq("tenant_id", "t")
+    .in("staged_gift_id", ["s"])
+    .order("created_at", { ascending: true });
+  const bad: { amount: string }[] | null = data;
+  return bad;
+}
+
+export async function negRowInputsFundGoalAmount(admin: AdminSupabaseClient) {
+  const { data } = await admin
+    .from("funds")
+    .select(
+      "id, name, missionary_id, goal_amount, start_date, end_date, system_purpose, fund_kind",
+    )
+    .eq("tenant_id", "t")
+    .in("id", ["f"]);
+  const bad: { goal_amount: string }[] | null = data;
+  return bad;
+}
+
+export async function negLinkedLoginDonorId(session: RequestSessionClient) {
+  const { data } = await session
+    .from("donors")
+    .select("id")
+    .eq("tenant_id", "t")
+    .in("party_id", ["p"])
+    .limit(1);
+  const bad: { id: number }[] | null = data;
+  return bad;
+}
+
+export async function negSearchDonorId(session: RequestSessionClient) {
+  const { data } = await session
+    .from("donors")
+    .select("id")
+    .eq("tenant_id", "t")
+    .or("name.ilike.x")
+    .limit(200);
+  const bad: { id: number }[] | null = data;
+  return bad;
+}
+
+export async function negContributionDonorPartyId(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("donors")
+    .select(
+      "id, party_id, name, email, phone, type, location, organization, notes",
+    )
+    .eq("tenant_id", "t")
+    .in("id", ["d"]);
+  const bad: { party_id: number }[] | null = data;
+  return bad;
+}
+
+export async function negContributionStagedGiftDonationId(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("staged_gifts")
+    .select(
+      "id, donation_id, fund_id, missionary_id, status, review_reason, receipt_status, crm_post_status",
+    )
+    .eq("tenant_id", "t")
+    .in("donation_id", ["d"]);
+  const bad: { donation_id: number }[] | null = data;
+  return bad;
+}
+
+export async function negCrmDetailDonationAmount(session: RequestSessionClient) {
+  const { data } = await session
+    .from("donations")
+    .select(
+      "id, donor_id, missionary_id, fund_id, amount, currency, status, intake_format, is_recurring, recurring_interval, pledge_id, donation_type, gift_date, refund_amount, refunded_at, stripe_payment_intent_id, stripe_charge_id, created_at, updated_at",
+    )
+    .eq("tenant_id", "t")
+    .eq("donor_id", "d")
+    .order("created_at", { ascending: false })
+    .limit(101);
+  const bad: { amount: string }[] | null = data;
+  return bad;
+}
+
+export async function negCrmDetailStagedGiftRecordId(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("staged_gifts")
+    .select(
+      "id, donation_id, fund_id, missionary_id, receipt_status, crm_post_status, status, twenty_record_id, posted_at, created_at",
+    )
+    .eq("tenant_id", "t")
+    .in("donation_id", ["d"]);
+  const bad: { twenty_record_id: number }[] | null = data;
+  return bad;
+}
+
+export async function negCrmDetailActivityAmount(session: RequestSessionClient) {
+  const { data } = await session
+    .from("donor_activities")
+    .select("id, type, title, description, amount, date, created_at")
+    .eq("donor_id", "d")
+    .order("date", { ascending: false })
+    .limit(50);
+  const bad: { amount: string }[] | null = data;
+  return bad;
+}
+
+export async function negCrmDetailPledgeFundId(session: RequestSessionClient) {
+  const { data } = await session
+    .from("donor_pledges")
+    .select(
+      "id, amount, frequency, status, missionary_id, fund_id, next_payment_date, updated_at",
+    )
+    .eq("tenant_id", "t")
+    .eq("donor_id", "d")
+    .order("updated_at", { ascending: false })
+    .limit(50);
+  const bad: { fund_id: number }[] | null = data;
+  return bad;
+}
+
+export async function negCrmDetailLinkStagedGiftId(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("donation_crm_links")
+    .select("id, donation_id, staged_gift_id, link_status, twenty_record_id")
+    .eq("tenant_id", "t")
+    .eq("scope", "parent")
+    .in("staged_gift_id", ["s"]);
+  const bad: { staged_gift_id: number }[] | null = data;
+  return bad;
+}
+
+export async function negCrmReportDonationRefund(session: RequestSessionClient) {
+  const { data } = await session
+    .from("donations")
+    .select(
+      "id, donor_id, missionary_id, fund_id, amount, refund_amount, status, currency, is_anonymous, gift_date, created_at",
+    )
+    .eq("tenant_id", "t")
+    .neq("intake_format", "line_based")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(0, 0);
+  const bad: { refund_amount: string }[] | null = data;
+  return bad;
+}
+
+export async function negCrmReportFundKind(session: RequestSessionClient) {
+  const { data } = await session
+    .from("funds")
+    .select("id, name, fund_kind, restriction_class, system_purpose")
+    .eq("tenant_id", "t")
+    .in("id", ["f"]);
+  const bad: { fund_kind: number }[] | null = data;
+  return bad;
+}
+
+export async function negCrmReportDonorStatus(session: RequestSessionClient) {
+  const { data } = await session
+    .from("donors")
+    .select("id, name, organization, status")
+    .eq("tenant_id", "t")
+    .in("id", ["d"]);
+  const bad: { status: number }[] | null = data;
+  return bad;
+}
+
+export async function negCrmReportExportDonorPreferences(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("donors")
+    .select("id, name, organization, status, giving_preferences")
+    .eq("tenant_id", "t")
+    .in("id", ["d"]);
+  const bad: { giving_preferences: string }[] | null = data;
+  return bad;
+}
+
+export async function negCrmReportLinkStatus(session: RequestSessionClient) {
+  const { data } = await session
+    .from("donation_crm_links")
+    .select("id, link_status, updated_at")
+    .eq("tenant_id", "t")
+    .eq("scope", "parent")
+    .in("link_status", ["queued", "failed"])
+    .limit(250);
+  const bad: { link_status: number }[] | null = data;
+  return bad;
+}
+
+export async function negFundGiftPostedDonationId(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("posted_gifts")
+    .select("id, donation_id")
+    .eq("tenant_id", "t")
+    .in("id", ["p"]);
+  const bad: { donation_id: number }[] | null = data;
+  return bad;
+}
+
+export async function negFundSummaryStagedGiftCurrency(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("staged_gifts")
+    .select("id, currency")
+    .eq("tenant_id", "t")
+    .eq("intake_format", "line_based")
+    .in("status", ["received"])
+    .order("id", { ascending: true })
+    .range(0, 999);
+  const bad: { currency: number }[] | null = data;
+  return bad;
+}
+
+export async function negFundSummaryAllocationAmount(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("staged_gift_allocations")
+    .select("id, staged_gift_id, fund_id, amount")
+    .eq("tenant_id", "t")
+    .in("staged_gift_id", ["s"])
+    .order("id", { ascending: true })
+    .range(0, 999);
+  const bad: { amount: string }[] | null = data;
+  return bad;
+}
+
+export async function negPortalProfileEmail(session: RequestSessionClient) {
+  const { data } = await session
+    .from("profiles")
+    .select("id, email, first_name, last_name, full_name, display_name, phone")
+    .eq("id", "p")
+    .single();
+  const bad: { email: number } | null = data;
+  return bad;
+}
+
+export async function negPortalMissionaryFundingGoal(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .rpc("missionary_own_workspace_record")
+    .select(\`
+  id,
+  tenant_id,
+  worker_public_profile,
+  mission_field,
+  funding_goal,
+  current_funding,
+  location,
+  phone,
+  timezone,
+  region,
+  social_links
+\`)
+    .single();
+  const bad: { funding_goal: string } | null = data;
+  return bad;
+}
+
+export async function negFeedContextDonorId(session: RequestSessionClient) {
+  const { data } = await session.rpc("donor_own_feed_context");
+  const bad: { donor_id: number }[] | null = data;
+  return bad;
+}
+
+export async function negMetricsWorkerId(session: RequestSessionClient) {
+  const { data } = await session
+    .rpc("staff_resolve_metrics_worker", { p_identifier: "w" })
+    .maybeSingle();
+  const bad: { id: number } | null = data;
+  return bad;
+}
+
+export async function negRecipientAnonymityFlag(session: RequestSessionClient) {
+  const { data } = await session.rpc("staff_donor_recipient_anonymity", {
+    p_donor_ids: ["d"],
+  });
+  const bad: { is_anonymous_to_recipient: string }[] | null = data;
+  return bad;
+}
+
+export async function negMediaAccessTenantId(client: SupabaseClient<Database>) {
+  const { data } = await client.rpc("resolve_staff_media_access", {
+    p_asset_id: "a",
+  });
+  const bad: { tenant_id: number }[] | null = data;
+  return bad;
+}
+
+export async function negContainReplyUnparsed(session: RequestSessionClient) {
+  const { data } = await session.rpc("contain_media_asset", {
+    p_tenant_id: "t",
+    p_asset_id: "a",
+    p_reason: "r",
+  });
+  const bad: { asset_id: string; contained_at: string } | null = data;
+  return bad;
+}
+
+export async function negFulfilReplyUnparsed(
+  admin: AdminSupabaseClient,
+  args: Database["public"]["Functions"]["fulfil_site_publish"]["Args"],
+) {
+  const { data } = await admin.rpc("fulfil_site_publish", args);
+  const bad: { tenant_id: string; intent_id: string; site_id: string } | null =
+    data;
+  return bad;
+}
+
+export async function negFirstChallengeReplyUnparsed(
+  session: RequestSessionClient,
+  args: Database["public"]["Functions"]["start_first_domain_verification"]["Args"],
+) {
+  const { data } = await session.rpc("start_first_domain_verification", args);
+  const bad: { resumed: boolean } | null = data;
+  return bad;
+}
+
+export async function negAttachmentReplyUnparsed(
+  session: RequestSessionClient,
+) {
+  const { data } = await session.rpc("record_domain_attachment", {
+    p_tenant_id: "t",
+    p_host: "h",
+    p_reason: "r",
+  });
+  const bad: { attached_at: string } | null = data;
+  return bad;
+}
 `;
 
     const { diagnostics, sourceFile } = compileVirtualFixture(
@@ -666,6 +1451,35 @@ export function negExactRowWiderField() {
       "negExactRowAnyField",
       "negExactRowAnyRow",
       "negExactRowWiderField",
+      "negRowInputsAllocationAmount",
+      "negRowInputsFundGoalAmount",
+      "negLinkedLoginDonorId",
+      "negSearchDonorId",
+      "negContributionDonorPartyId",
+      "negContributionStagedGiftDonationId",
+      "negCrmDetailDonationAmount",
+      "negCrmDetailStagedGiftRecordId",
+      "negCrmDetailActivityAmount",
+      "negCrmDetailPledgeFundId",
+      "negCrmDetailLinkStagedGiftId",
+      "negCrmReportDonationRefund",
+      "negCrmReportFundKind",
+      "negCrmReportDonorStatus",
+      "negCrmReportExportDonorPreferences",
+      "negCrmReportLinkStatus",
+      "negFundGiftPostedDonationId",
+      "negFundSummaryStagedGiftCurrency",
+      "negFundSummaryAllocationAmount",
+      "negPortalProfileEmail",
+      "negPortalMissionaryFundingGoal",
+      "negFeedContextDonorId",
+      "negMetricsWorkerId",
+      "negRecipientAnonymityFlag",
+      "negMediaAccessTenantId",
+      "negContainReplyUnparsed",
+      "negFulfilReplyUnparsed",
+      "negFirstChallengeReplyUnparsed",
+      "negAttachmentReplyUnparsed",
     ];
 
     for (const fnName of negativeCases) {
