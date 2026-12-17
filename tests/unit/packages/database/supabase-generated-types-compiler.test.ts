@@ -10,7 +10,7 @@ describe("generated Supabase Database types under the compiler", () => {
     const fixture = `
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
-import type { Database } from "@asym/database/types";
+import type { Database, Tables } from "@asym/database/types";
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { WorkflowLedgerClient } from "../../../../packages/api/src/workflows/ledger-client";
 import type { createDatabaseClient } from "../../../../scripts/lib/database-client.mjs";
@@ -24,6 +24,25 @@ type ScriptClient = ReturnType<typeof createDatabaseClient>;
 type VerificationSdk = ReturnType<typeof databaseFactories>;
 type QualificationClient = ReturnType<VerificationSdk["createClient"]>;
 type QualificationServer = ReturnType<VerificationSdk["createServerClient"]>;
+
+type IsTyped<T> = 0 extends 1 & T ? false : true;
+type Exact<A, B> =
+  IsTyped<A> extends true
+    ? (<G>() => G extends A ? 1 : 2) extends <G>() => G extends B ? 1 : 2
+      ? true
+      : false
+    : false;
+type WrongFields<Row, Expected> =
+  | Exclude<keyof Row, keyof Expected>
+  | {
+      [K in keyof Expected]: K extends keyof Row
+        ? Exact<Row[K], Expected[K]> extends true
+          ? never
+          : K
+        : K;
+    }[keyof Expected];
+type ExactRow<Row, Expected> =
+  [WrongFields<Row, Expected>] extends [never] ? true : WrongFields<Row, Expected>;
 
 export async function positiveControl(
   admin: AdminSupabaseClient,
@@ -181,7 +200,71 @@ export async function positiveControl(
   const tenantRow: { id: string; name: string; slug: string } | null =
     tenant.data;
 
+  const donationFields = await admin
+    .from("donations")
+    .select("id, amount, currency, status, donor_id")
+    .maybeSingle();
+  const exactDonation: ExactRow<
+    NonNullable<typeof donationFields.data>,
+    {
+      id: string;
+      amount: number;
+      currency: string;
+      status: string | null;
+      donor_id: string | null;
+    }
+  > = true;
+  const exactProfile: ExactRow<
+    NonNullable<typeof profile.data>,
+    {
+      email: string | null;
+      first_name: string | null;
+      last_name: string | null;
+      avatar_url: string | null;
+    }
+  > = true;
+  const exactOrganization: ExactRow<
+    NonNullable<typeof orgs.data>[number],
+    { name: string; tenant_id: string }
+  > = true;
+  const exactAssignment: ExactRow<
+    NonNullable<typeof assignments.data>[number],
+    {
+      id: string;
+      is_tenant_admin: boolean;
+      role: string;
+      staff_role: string;
+      tenant_id: string;
+      updated_at: string;
+      user_id: string;
+    }
+  > = true;
+  const exactInteraction: ExactRow<
+    NonNullable<typeof interactions.data>[number],
+    {
+      post_id: string;
+      user_fired: boolean;
+      user_liked: boolean;
+      user_prayed: boolean;
+    }
+  > = true;
+  const exactHost: ExactRow<
+    NonNullable<typeof hosts.data>[number],
+    { host: string }
+  > = true;
+  const exactPage: ExactRow<
+    NonNullable<typeof pages.data>[number],
+    { doc_id: string; path: string }
+  > = true;
+  const exactDonationAmount: Exact<Tables<"donations">["amount"], number> = true;
+  const exactProfileEmail: Exact<Tables<"profiles">["email"], string | null> =
+    true;
+  const exactTenantSlug: Exact<Tables<"tenants">["slug"], string> = true;
+
   return {
+    exactDonation, exactProfile, exactOrganization, exactAssignment,
+    exactInteraction, exactHost, exactPage,
+    exactDonationAmount, exactProfileEmail, exactTenantSlug,
     serviceIds, scopedIds, probe,
     campaignIds, donorIds, runtimeProfiles, runtimeFunds, serverProfiles,
     tenantState,
@@ -478,6 +561,25 @@ export async function negSeedDemoUsersTenantsWrongProjection(
   const badRow: { id: string; name: string; slug: string } | null = data;
   return badRow;
 }
+
+export function negExactRowAnyField() {
+  const bad: ExactRow<
+    { amount: ReturnType<typeof JSON.parse> },
+    { amount: number }
+  > = true;
+  return bad;
+}
+
+export function negExactRowAnyRow() {
+  const bad: ExactRow<ReturnType<typeof JSON.parse>, { amount: number }> =
+    true;
+  return bad;
+}
+
+export function negExactRowWiderField() {
+  const bad: ExactRow<{ status: string | null }, { status: string }> = true;
+  return bad;
+}
 `;
 
     const { diagnostics, sourceFile } = compileVirtualFixture(
@@ -535,6 +637,9 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       "negEveRuntimeModelPoliciesWrongProjection",
       "negEveRuntimeBudgetOverridesWrongField",
       "negSeedDemoUsersTenantsWrongProjection",
+      "negExactRowAnyField",
+      "negExactRowAnyRow",
+      "negExactRowWiderField",
     ];
 
     for (const fnName of negativeCases) {
