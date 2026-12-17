@@ -415,6 +415,86 @@ describe("design L6 module mock policy", () => {
     ]);
   });
 
+  it("does not take a local value for a namespace because another scope binds its name to one", () => {
+    const inventory = scan({
+      "tests/unit/sibling.test.ts": [
+        `import { expect, it, vi } from "vitest";`,
+        `it("reads a module namespace", async () => {`,
+        `  const service = await import("node:fs");`,
+        `  expect(service).toBeDefined();`,
+        `});`,
+        `it("spies on a local double", () => {`,
+        `  const service = { run: () => 1 };`,
+        `  vi.spyOn(service, "run");`,
+        `});`,
+      ].join("\n"),
+      "tests/unit/shadow.test.ts": [
+        `import * as fs from "node:fs";`,
+        `import { it, vi } from "vitest";`,
+        `it("spies on a local double named like the namespace", () => {`,
+        `  const fs = { readFileSync: () => "" };`,
+        `  vi.spyOn(fs, "readFileSync");`,
+        `});`,
+        `function watch(fs: { readFileSync: () => string }) {`,
+        `  return vi.spyOn(fs, "readFileSync");`,
+        `}`,
+        `export { watch };`,
+      ].join("\n"),
+    });
+
+    expect(inventory.entries).toEqual([]);
+    expect(moduleMockPolicyOffenders(inventory)).toEqual([]);
+  });
+
+  it("names a spy on a namespace bound in its own or an enclosing scope, with that binding's module", () => {
+    const offenders = moduleMockPolicyOffenders(
+      scan({
+        "tests/unit/scoped.test.ts": [
+          `import * as fs from "node:fs";`,
+          `import { describe, it, vi } from "vitest";`,
+          `const shared = await import("@asym/api/shared/http-errors");`,
+          `describe("enclosing scopes", () => {`,
+          `  it("spies on the module namespace import", () => {`,
+          `    vi.spyOn(fs, "readFileSync");`,
+          `    vi.spyOn(shared, "toErrorResponse");`,
+          `  });`,
+          `  it("spies on a namespace read in the same scope", async () => {`,
+          `    const mod = await import("node:path");`,
+          `    vi.spyOn(mod, "join");`,
+          `  });`,
+          `  it("spies on another namespace under the same name", async () => {`,
+          `    const mod = await import("@asym/api/admin");`,
+          `    vi.spyOn(mod, "run");`,
+          `  });`,
+          `});`,
+        ].join("\n"),
+      }),
+    );
+
+    expect(offenders).toMatchObject([
+      { line: 6, kind: "namespace-spy", specifier: "node:fs" },
+      {
+        line: 7,
+        kind: "namespace-spy",
+        specifier: "@asym/api/shared/http-errors",
+        category: "core-internal",
+      },
+      {
+        line: 11,
+        kind: "namespace-spy",
+        specifier: "node:path",
+        category: "external-boundary",
+      },
+      {
+        line: 15,
+        kind: "namespace-spy",
+        specifier: "@asym/api/admin",
+        category: "core-internal",
+      },
+    ]);
+    expect(offenders).toHaveLength(4);
+  });
+
   it("accepts mocks of external boundaries only", () => {
     const inventory = scan({
       "tests/unit/external.test.ts": [

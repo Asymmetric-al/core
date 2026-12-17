@@ -171,6 +171,69 @@ function unwrap(expr: ts.Expression): ts.Expression {
   return current;
 }
 
+function namespaceBinding(
+  node: ts.Node,
+): { name: string; specifier: string | null } | undefined {
+  if (ts.isNamespaceImport(node)) {
+    const { moduleSpecifier } = node.parent.parent;
+
+    return {
+      name: node.name.text,
+      specifier: ts.isStringLiteral(moduleSpecifier)
+        ? moduleSpecifier.text
+        : null,
+    };
+  }
+
+  if (
+    !ts.isVariableDeclaration(node) ||
+    !ts.isIdentifier(node.name) ||
+    !node.initializer
+  ) {
+    return undefined;
+  }
+
+  const init = unwrap(node.initializer);
+
+  if (
+    !ts.isAwaitExpression(init) ||
+    !ts.isCallExpression(init.expression) ||
+    init.expression.expression.kind !== ts.SyntaxKind.ImportKeyword
+  ) {
+    return undefined;
+  }
+
+  const arg = init.expression.arguments[0];
+  const unwrappedArg = arg ? unwrap(arg) : null;
+
+  return {
+    name: node.name.text,
+    specifier:
+      unwrappedArg && ts.isStringLiteralLike(unwrappedArg)
+        ? unwrappedArg.text
+        : null,
+  };
+}
+
+function bindingChecker(source: ts.SourceFile) {
+  const options: ts.CompilerOptions = {
+    allowJs: true,
+    noLib: true,
+    noResolve: true,
+    types: [],
+  };
+
+  const host: ts.CompilerHost = {
+    ...ts.createCompilerHost(options),
+    getSourceFile: (fileName) =>
+      fileName === source.fileName ? source : undefined,
+  };
+
+  return ts
+    .createProgram({ rootNames: [source.fileName], options, host })
+    .getTypeChecker();
+}
+
 function sortedRecord(map: Map<string, number>): Record<string, number> {
   return Object.fromEntries(
     [...map.entries()].sort((left, right) => {
@@ -216,47 +279,30 @@ export function collectModuleMocks(
       true,
     );
 
-    const namespaces = new Map<string, string | null>();
+    const namespaceNames = new Set<string>();
 
-    const collectNamespaces = (node: ts.Node) => {
-      if (
-        ts.isImportDeclaration(node) &&
-        ts.isStringLiteral(node.moduleSpecifier) &&
-        node.importClause?.namedBindings &&
-        ts.isNamespaceImport(node.importClause.namedBindings)
-      ) {
-        namespaces.set(
-          node.importClause.namedBindings.name.text,
-          node.moduleSpecifier.text,
-        );
-      } else if (
-        ts.isVariableDeclaration(node) &&
-        ts.isIdentifier(node.name) &&
-        node.initializer
-      ) {
-        const init = unwrap(node.initializer);
+    const collectNamespaceNames = (node: ts.Node) => {
+      const binding = namespaceBinding(node);
 
-        if (
-          ts.isAwaitExpression(init) &&
-          ts.isCallExpression(init.expression) &&
-          init.expression.expression.kind === ts.SyntaxKind.ImportKeyword
-        ) {
-          const arg = init.expression.arguments[0];
-          const unwrappedArg = arg ? unwrap(arg) : null;
-
-          const spec =
-            unwrappedArg && ts.isStringLiteralLike(unwrappedArg)
-              ? unwrappedArg.text
-              : null;
-
-          namespaces.set(node.name.text, spec);
-        }
+      if (binding) {
+        namespaceNames.add(binding.name);
       }
 
-      ts.forEachChild(node, collectNamespaces);
+      ts.forEachChild(node, collectNamespaceNames);
     };
 
-    collectNamespaces(source);
+    collectNamespaceNames(source);
+
+    let checker: ts.TypeChecker | undefined;
+
+    const resolveNamespace = (identifier: ts.Identifier) => {
+      checker ??= bindingChecker(source);
+
+      return checker
+        .getSymbolAtLocation(identifier)
+        ?.declarations?.map((declaration) => namespaceBinding(declaration))
+        .find((binding) => binding !== undefined);
+    };
 
     const visit = (node: ts.Node) => {
       if (
@@ -308,13 +354,14 @@ export function collectModuleMocks(
             const firstArg = node.arguments[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
 
-            if (
+            const binding =
               unwrappedArg &&
               ts.isIdentifier(unwrappedArg) &&
-              namespaces.has(unwrappedArg.text)
-            ) {
-              const target = namespaces.get(unwrappedArg.text) ?? null;
+              namespaceNames.has(unwrappedArg.text)
+                ? resolveNamespace(unwrappedArg)
+                : undefined;
 
+            if (binding) {
               const { line, character } = source.getLineAndCharacterOfPosition(
                 node.getStart(source),
               );
@@ -326,8 +373,8 @@ export function collectModuleMocks(
                 workspace: workspaceOf(file),
                 kind: "namespace-spy",
                 method: `${receiver.text}.spyOn`,
-                specifier: target ?? "<dynamic>",
-                category: classifySpecifier(target),
+                specifier: binding.specifier ?? "<dynamic>",
+                category: classifySpecifier(binding.specifier),
               });
             }
           }
