@@ -1,94 +1,148 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { receiptFileStateSchema } from "../../../../../packages/api/src/receipt-files/staff-state";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
+const h = vi.hoisted(() => ({
+  createRequestSessionClient: vi.fn(),
+  requestCarriesSupabaseSession: vi.fn(() => true),
+}));
+
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
+  withOperation: (handler: unknown) => handler,
   withPlatformOperation: (handler: unknown) => handler,
 }));
 
+vi.mock(
+  import("../../../../../packages/api/src/shared/request-session-client"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    createRequestSessionClient: h.createRequestSessionClient,
+    requestCarriesSupabaseSession: h.requestCarriesSupabaseSession,
+  }),
+);
+
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
-const TENANT_B = "00000000-0000-4000-8000-00000000000b";
 const DONATION = "00000000-0000-4000-8000-000000000101";
-const OTHER_DONATION = "00000000-0000-4000-8000-000000000102";
-const GIFT = "00000000-0000-4000-8000-000000000201";
-const GIFT_B = "00000000-0000-4000-8000-000000000202";
 const FACTS_V1 = "00000000-0000-4000-8000-000000000301";
 const FACTS_V2 = "00000000-0000-4000-8000-000000000302";
-const FACTS_B = "00000000-0000-4000-8000-000000000303";
 const FILE_V1 = "00000000-0000-4000-8000-000000000401";
 const FILE_V2 = "00000000-0000-4000-8000-000000000402";
 const SHA_V1 = "a".repeat(64);
+const SHA_V2 = "b".repeat(64);
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 stored receipt");
+const EMPTY_DIGEST = createHash("sha256").update("[]").digest("hex");
 
-type Row = Record<string, unknown>;
+function staffAuth(tenantId = TENANT_A) {
+  return {
+    tenantId,
+    profileId: "profile_1",
+    userId: "user_1",
+    role: "admin",
+    assignment: {
+      tenantId,
+      assignmentId: "assignment_1",
+      role: "staff" as const,
+      staffRole: "finance" as const,
+      isTenantAdmin: true,
+    },
+    isAuthenticated: true as const,
+    memberships: membershipsForRole("admin", tenantId),
+  };
+}
 
-function fakeClient(input: {
-  printedWorker?: string | null;
-  tables: Record<string, Row[]>;
+type RpcReply = {
+  data: unknown;
+  error: { code?: string; message?: string } | null;
+};
+
+function readyRow(
+  over: Partial<Record<string, unknown>> = {},
+): Record<string, unknown> {
+  return {
+    file_state: "ready",
+    pending_reason: null,
+    facts_id: FACTS_V1,
+    facts_version: 1,
+    receipt_number: 1042,
+    file_status: "ready",
+    storage_key: `${TENANT_A}/${FILE_V1}.pdf`,
+    sha256: SHA_V1,
+    byte_size: PDF_BYTES.byteLength,
+    requires_projection_check: false,
+    expected_projection_digests: [EMPTY_DIGEST],
+    ...over,
+  };
+}
+
+function fakeStorage(input: {
   objects?: Record<string, Uint8Array>;
+  metadata?: Record<string, Record<string, unknown>>;
 }) {
-  const strict = strictTableClient(input.tables);
-  const reads: { table: string; filters: Record<string, unknown> }[] = [];
+  const adminDbCalls: string[] = [];
   const downloads: string[] = [];
+  const cancelled: string[] = [];
 
   return {
-    reads,
+    adminDbCalls,
     downloads,
+    cancelled,
     from(table: string) {
-      const filters: Record<string, unknown> = {};
-      reads.push({ table, filters });
-      const query = strict.from(table);
-      const eq = query.eq.bind(query);
-      query.eq = (column: string, value: unknown) => {
-        filters[column] = value;
-
-        return eq(column, value);
-      };
-
-      return query;
+      adminDbCalls.push(`from:${table}`);
+      throw new Error(`admin client must not read table ${table}`);
+    },
+    rpc(fn: string) {
+      adminDbCalls.push(`rpc:${fn}`);
+      throw new Error(`admin client must not call rpc ${fn}`);
     },
     storage: {
       from(bucket: string) {
         return {
-          info: async () => ({
-            data: {
-              metadata:
-                input.printedWorker === undefined
-                  ? {}
-                  : {
-                      receiptProjection: createHash("sha256")
-                        .update(
-                          JSON.stringify(
-                            input.printedWorker === null
-                              ? []
-                              : [[1, input.printedWorker]],
-                          ),
-                        )
-                        .digest("hex"),
-                    },
-            },
-            error: null,
-          }),
+          info: async (key: string) => {
+            const full = `${bucket}/${key}`;
+
+            if (!input.objects?.[full]) {
+              return {
+                data: null,
+                error: { statusCode: "404", message: "Not found" },
+              };
+            }
+
+            return {
+              data: { metadata: input.metadata?.[full] ?? {} },
+              error: null,
+            };
+          },
           download(key: string) {
             return {
               asStream: async () => {
-                downloads.push(`${bucket}/${key}`);
-                const bytes = input.objects?.[`${bucket}/${key}`];
+                const full = `${bucket}/${key}`;
+                downloads.push(full);
+                const bytes = input.objects?.[full];
 
-                return bytes
-                  ? {
-                      data: new Blob([new Uint8Array(bytes)]).stream(),
-                      error: null,
-                    }
-                  : {
-                      data: null,
-                      error: { statusCode: "404", message: "Object not found" },
-                    };
+                if (!bytes) {
+                  return {
+                    data: null,
+                    error: { statusCode: "404", message: "Not found" },
+                  };
+                }
+
+                const stream = new ReadableStream<Uint8Array>({
+                  type: "bytes",
+                  pull(controller) {
+                    controller.enqueue(new Uint8Array(bytes));
+                    controller.close();
+                  },
+                  cancel() {
+                    cancelled.push(full);
+                  },
+                });
+
+                return { data: stream, error: null };
               },
             };
           },
@@ -98,620 +152,329 @@ function fakeClient(input: {
   };
 }
 
-function policy(tenantId: string, pdfCapability: string | null = null): Row {
-  return {
-    tenant_id: tenantId,
-    default_choice: null,
-    allow_defer: null,
-    defer_reason_required: null,
-    require_delivery_action: null,
-    email_capability: null,
-    pdf_capability: pdfCapability,
-  };
-}
-
-function fileRow(input: {
-  id: string;
-  tenantId?: string;
-  factsId: string;
-  status: "pending" | "rendering" | "ready";
-  reason?: string | null;
-  templateVersion?: number;
-}): Row {
-  const tenantId = input.tenantId ?? TENANT_A;
-  const ready = input.status === "ready";
-
-  return {
-    id: input.id,
-    tenant_id: tenantId,
-    facts_id: input.factsId,
-    template_version: input.templateVersion ?? 1,
-    status: input.status,
-    pending_reason:
-      input.status === "pending" ? (input.reason ?? "awaiting_render") : null,
-    storage_key: `${tenantId}/${input.id}.pdf`,
-    sha256: ready ? SHA_V1 : null,
-    byte_size: ready ? PDF_BYTES.byteLength : null,
-  };
-}
-
-function baseTables(files: Row[], pdfCapability: string | null = null) {
-  return {
-    posted_gifts: [
-      { id: GIFT, tenant_id: TENANT_A, donation_id: DONATION },
-      { id: GIFT_B, tenant_id: TENANT_B, donation_id: OTHER_DONATION },
-    ],
-    gift_receipt_facts: [
-      {
-        id: FACTS_V1,
-        tenant_id: TENANT_A,
-        lines_snapshot: [{ line_number: 1, label: "General fund" }],
-        posted_gift_id: GIFT,
-        facts_version: 1,
-        receipt_number: 1042,
-      },
-      {
-        id: FACTS_B,
-        tenant_id: TENANT_B,
-        lines_snapshot: [{ line_number: 1, label: "General fund" }],
-        posted_gift_id: GIFT_B,
-        facts_version: 1,
-        receipt_number: 7,
-      },
-    ],
-    gift_receipt_files: [
-      ...files,
-      fileRow({
-        id: "00000000-0000-4000-8000-000000000409",
-        tenantId: TENANT_B,
-        factsId: FACTS_B,
-        status: "ready",
-      }),
-    ],
-    contribution_receipt_delivery_policies: [
-      policy(TENANT_A, pdfCapability),
-      policy(TENANT_B),
-    ],
-  };
-}
-
-function withVersionTwo(tables: ReturnType<typeof baseTables>) {
-  tables.gift_receipt_facts.push({
-    id: FACTS_V2,
-    tenant_id: TENANT_A,
-    lines_snapshot: [{ line_number: 1, label: "General fund" }],
-    posted_gift_id: GIFT,
-    facts_version: 2,
-    receipt_number: 1042,
-  });
-
-  return tables;
-}
-
-function staffAuth(tenantId = TENANT_A) {
-  return {
-    tenantId,
-    profileId: "profile_1",
-    userId: "user_1",
-    role: "admin",
-    isAuthenticated: true,
-    memberships: membershipsForRole("admin", tenantId),
-  };
-}
-
 async function routes() {
   return await import("../../../../../packages/api/src/receipt-files/staff-route");
 }
 
-async function call(
-  handler: unknown,
-  input: {
-    client: ReturnType<typeof fakeClient>;
-    contributionId: string;
-    auth?: ReturnType<typeof staffAuth>;
-  },
-) {
-  const run = handler as (context: {
-    supabaseAdmin: unknown;
+async function callState(input: {
+  contributionId: string;
+  sessionReplies: RpcReply[];
+}) {
+  const { GET_RECEIPT_FILE_STATE } = await routes();
+  const replies = [...input.sessionReplies];
+  const sessionCalls: { fn: string; args: unknown }[] = [];
+
+  const sessionClient = {
+    rpc: async (fn: string, args: unknown) => {
+      sessionCalls.push({ fn, args });
+
+      return replies.length > 1 ? replies.shift()! : replies[0]!;
+    },
+  };
+
+  const run = GET_RECEIPT_FILE_STATE as unknown as (context: {
+    sessionClient: unknown;
     auth: unknown;
     requestId: string;
     routeContext: { params: Promise<Record<string, string>> };
   }) => Promise<Response>;
 
-  return await run({
-    supabaseAdmin: input.client,
-    auth: input.auth ?? staffAuth(),
-    requestId: "req_1",
+  const response = await run({
+    sessionClient,
+    auth: staffAuth(),
+    requestId: "req_state",
     routeContext: {
       params: Promise.resolve({ contributionId: input.contributionId }),
     },
   });
+
+  return { response, sessionCalls };
 }
 
-describe("AL-2681 P4a staff receipt-file route", () => {
+async function callPdf(input: {
+  contributionId: string;
+  sessionReplies: RpcReply[];
+  objects?: Record<string, Uint8Array>;
+  metadata?: Record<string, Record<string, unknown>>;
+  hasSession?: boolean;
+}) {
+  const { GET_RECEIPT_FILE_PDF } = await routes();
+  const replies = [...input.sessionReplies];
+  const sessionCalls: { fn: string; args: unknown }[] = [];
+
+  const sessionClient = {
+    rpc: async (fn: string, args: unknown) => {
+      sessionCalls.push({ fn, args });
+
+      return replies.length > 1 ? replies.shift()! : replies[0]!;
+    },
+  };
+
+  const storage = fakeStorage({
+    objects: input.objects ?? {
+      [`gift-files/${TENANT_A}/${FILE_V1}.pdf`]: PDF_BYTES,
+    },
+    metadata: input.metadata,
+  });
+
+  h.requestCarriesSupabaseSession.mockReturnValue(input.hasSession ?? true);
+  h.createRequestSessionClient.mockResolvedValue(sessionClient);
+
+  const run = GET_RECEIPT_FILE_PDF as unknown as (context: {
+    supabaseAdmin: unknown;
+    auth: unknown;
+    request: NextRequest;
+    requestId: string;
+    routeContext: { params: Promise<Record<string, string>> };
+  }) => Promise<Response>;
+
+  const response = await run({
+    supabaseAdmin: storage,
+    auth: staffAuth(),
+    request: new NextRequest(
+      `https://admin.example.test/api/admin/contributions/${input.contributionId}/receipt-file/pdf`,
+      { headers: { authorization: "Bearer caller-jwt" } },
+    ),
+    requestId: "req_pdf",
+    routeContext: {
+      params: Promise.resolve({ contributionId: input.contributionId }),
+    },
+  });
+
+  return { response, storage, sessionCalls };
+}
+
+describe("AL-2681 RC1-7 staff receipt-file routes", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.clearAllMocks();
   });
 
-  it("holds the receipts capability the default tenant policy names", async () => {
-    const { resolveContributionCapabilities } =
-      await import("../../../../../packages/api/src/admin/contribution-operations/permissions");
-
-    expect(resolveContributionCapabilities(staffAuth() as never)).toContain(
-      "contributions.manage_receipts",
-    );
-  });
-
-  it.each([
-    ["fund_id", "720b11ba-4287-cd78-10b8-4470f0de5ef4", 200],
-    ["missionary_id", "21000000-0000-0000-0000-000000000001", 200],
-    ["fund_id", "malformed-fund", 409],
-    ["missionary_id", "malformed-worker", 409],
-  ] as const)(
-    "checks the stored PDF for %s %s and returns %i",
-    async (field, id, status) => {
-      const { GET_RECEIPT_FILE_PDF } = await routes();
-
-      const tables: Record<string, Row[]> = baseTables([
-        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-      ]);
-
-      tables.gift_receipt_facts![0]!.lines_snapshot = [
-        { line_number: 1, [field]: id },
-      ];
-      tables.funds = [{ tenant_id: TENANT_A, id, missionary_id: null }];
-      tables.missionaries = [
-        { tenant_id: TENANT_A, id, party_id: null, worker_public_name: null },
-      ];
-      const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
-
-      const client = fakeClient({
-        tables,
-        objects: { [key]: PDF_BYTES },
-        printedWorker: field === "fund_id" ? null : "Project",
-      });
-
-      const response = await call(GET_RECEIPT_FILE_PDF, {
-        client,
-        contributionId: DONATION,
-      });
-
-      expect(response.status).toBe(status);
-      expect(client.downloads).toEqual(status === 200 ? [key] : []);
-    },
-  );
-
-  it("withholds an older worker-fund PDF when its rendered name cannot be proved safe", async () => {
-    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
-    const worker = "00000000-0000-4000-8000-000000000777";
-    const fund = "00000000-0000-4000-8000-000000000778";
-    const party = "00000000-0000-4000-8000-000000000779";
-
-    const tables: Record<string, Row[]> = baseTables([
-      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-    ]);
-
-    tables.gift_receipt_facts![0]!.lines_snapshot = [
-      { line_number: 1, fund_id: fund, label: "Historical private name" },
-    ];
-    tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: worker }];
-    tables.missionaries = [
-      {
-        tenant_id: TENANT_A,
-        id: worker,
-        party_id: party,
-        worker_public_name: "Old alias",
-      },
-    ];
-    tables.parties = [{ tenant_id: TENANT_A, id: party, do_not_publish: true }];
-    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
-    const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
-    await expect(
-      (
-        await call(GET_RECEIPT_FILE_STATE, { client, contributionId: DONATION })
-      ).json(),
-    ).resolves.toMatchObject({
-      state: "pending",
-      reason: "awaiting_safe_reissue",
-    });
-    expect(
-      (await call(GET_RECEIPT_FILE_PDF, { client, contributionId: DONATION }))
-        .status,
-    ).toBe(409);
-    expect(client.downloads).toEqual([]);
-  });
-
-  it.each([undefined, "Former worker"])(
-    "holds a PDF when ownership at render cannot be established from the fund today (recorded name %s)",
-    async (printedWorker) => {
-      const { GET_RECEIPT_FILE_PDF } = await routes();
-      const fund = "00000000-0000-4000-8000-000000000778";
-
-      const tables: Record<string, Row[]> = baseTables([
-        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-      ]);
-
-      tables.gift_receipt_facts![0]!.lines_snapshot = [
-        { line_number: 1, fund_id: fund, restriction_class: "unrestricted" },
-      ];
-      tables.funds = [{ tenant_id: TENANT_A, id: fund, missionary_id: null }];
-      const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
-
-      const client = fakeClient({
-        tables,
-        objects: { [key]: PDF_BYTES },
-        printedWorker,
-      });
-
-      expect(
-        (await call(GET_RECEIPT_FILE_PDF, { client, contributionId: DONATION }))
-          .status,
-      ).toBe(409);
-      expect(client.downloads).toEqual([]);
-    },
-  );
-
-  it("releases a file rendered with the permitted worker alias, then withholds exactly those bytes after publication is withdrawn", async () => {
-    const { GET_RECEIPT_FILE_PDF } = await routes();
-
-    const worker = "00000000-0000-4000-8000-000000000777";
-    const party = "00000000-0000-4000-8000-000000000779";
-
-    const tables: Record<string, Row[]> = baseTables([
-      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-    ]);
-
-    tables.gift_receipt_facts![0]!.lines_snapshot = [
-      { line_number: 1, missionary_id: worker },
-    ];
-    tables.missionaries = [
-      {
-        tenant_id: TENANT_A,
-        id: worker,
-        party_id: party,
-        worker_public_name: "Field worker",
-      },
-    ];
-    tables.parties = [
-      { tenant_id: TENANT_A, id: party, do_not_publish: false },
-    ];
-    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
-
-    const opts = {
-      tables,
-      objects: { [key]: PDF_BYTES },
-      printedWorker: "Field worker",
-    };
-
-    expect(
-      (
-        await call(GET_RECEIPT_FILE_PDF, {
-          client: fakeClient(opts),
-          contributionId: DONATION,
-        })
-      ).status,
-    ).toBe(200);
-    tables.parties![0]!.do_not_publish = true;
-    const denied = fakeClient(opts);
-    expect(
-      (
-        await call(GET_RECEIPT_FILE_PDF, {
-          client: denied,
-          contributionId: DONATION,
-        })
-      ).status,
-    ).toBe(409);
-    expect(denied.downloads).toEqual([]);
-    expect(denied.reads.slice(-2)).toEqual([
-      { table: "missionaries", filters: { tenant_id: TENANT_A } },
-      { table: "parties", filters: { tenant_id: TENANT_A } },
-    ]);
-    expect(
-      (
-        await call(GET_RECEIPT_FILE_PDF, {
-          client: fakeClient({ ...opts, printedWorker: "Project" }),
-          contributionId: DONATION,
-        })
-      ).status,
-    ).toBe(200);
-  });
-
-  it("states a ready file and streams the stored bytes with private headers", async () => {
-    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
-    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
-
-    const tables = baseTables([
-      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-    ]);
-
-    const state = await call(GET_RECEIPT_FILE_STATE, {
-      client: fakeClient({ tables }),
+  it("reads state via caller-session withOperation and streams PDF with storage-only admin client and post-storage reproof", async () => {
+    const state = await callState({
       contributionId: DONATION,
+      sessionReplies: [{ data: [readyRow()], error: null }],
     });
 
-    expect(state.status).toBe(200);
-    const body: unknown = await state.json();
-    expect(body).toEqual({
+    expect(state.response.status).toBe(200);
+    expect(receiptFileStateSchema.parse(await state.response.json())).toEqual({
       state: "ready",
       receiptNumber: 1042,
       factsVersion: 1,
       byteSize: PDF_BYTES.byteLength,
     });
-    expect(receiptFileStateSchema.parse(body)).toEqual(body);
+    expect(state.sessionCalls).toEqual([
+      {
+        fn: "staff_receipt_file_projection",
+        args: { p_contribution_id: DONATION },
+      },
+    ]);
 
-    const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
-
-    const pdf = await call(GET_RECEIPT_FILE_PDF, {
-      client,
+    const pdf = await callPdf({
       contributionId: DONATION,
+      sessionReplies: [{ data: [readyRow()], error: null }],
     });
 
-    expect(pdf.status).toBe(200);
-    expect(pdf.headers.get("content-type")).toBe("application/pdf");
-    expect(pdf.headers.get("cache-control")).toBe("private, no-store");
-    expect(pdf.headers.get("content-disposition")).toBe(
+    expect(pdf.response.status).toBe(200);
+    expect(pdf.response.headers.get("content-type")).toBe("application/pdf");
+    expect(pdf.response.headers.get("content-disposition")).toBe(
       'attachment; filename="receipt-1042.pdf"',
     );
-    expect(pdf.headers.get("etag")).toBe(`"${SHA_V1}"`);
-    expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(PDF_BYTES);
-    expect(client.downloads).toEqual([key]);
-
-    for (const read of client.reads) {
-      expect(read.filters.tenant_id).toBe(TENANT_A);
-    }
-  });
-
-  it("(b) takes the gift's current facts version first: v1 ready, v2 pending gives pending and 409, never v1's file; with rendering off it reads renderer_not_configured", async () => {
-    vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "");
-    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
-    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
-
-    const tables = withVersionTwo(
-      baseTables([
-        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-        fileRow({ id: FILE_V2, factsId: FACTS_V2, status: "pending" }),
-      ]),
-    );
-
-    const state = await call(GET_RECEIPT_FILE_STATE, {
-      client: fakeClient({ tables }),
-      contributionId: DONATION,
-    });
-
-    expect(state.status).toBe(200);
-    await expect(state.json()).resolves.toEqual({
-      state: "pending",
-      reason: "renderer_not_configured",
-      receiptNumber: 1042,
-      factsVersion: 2,
-    });
-
-    const client = fakeClient({ tables, objects: { [key]: PDF_BYTES } });
-
-    const pdf = await call(GET_RECEIPT_FILE_PDF, {
-      client,
-      contributionId: DONATION,
-    });
-
-    expect(pdf.status).toBe(409);
-    await expect(pdf.json()).resolves.toMatchObject({
-      code: "renderer_not_configured",
-    });
-    expect(client.downloads).toEqual([]);
-  });
-
-  it("(note 2) the waiting reason: with rendering off, a missing row, a lease or a file awaiting its render read renderer_not_configured; with it on, they and a held file await the render; a parked file keeps its reason", async () => {
-    const { receiptFileWaitingReason } = await routes();
-
-    const rows = [
-      null,
-      { status: "rendering", pending_reason: null },
-      { status: "pending", pending_reason: "awaiting_render" },
-      { status: "pending", pending_reason: "renderer_not_configured" },
-      { status: "pending", pending_reason: "render_failed" },
-      { status: "pending", pending_reason: "template_unknown" },
-    ];
-
-    expect(rows.map((row) => receiptFileWaitingReason(row, false))).toEqual([
-      "renderer_not_configured",
-      "renderer_not_configured",
-      "renderer_not_configured",
-      "renderer_not_configured",
-      "render_failed",
-      "template_unknown",
+    expect(pdf.response.headers.get("etag")).toBe(`"${SHA_V1}"`);
+    expect(pdf.response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(new Uint8Array(await pdf.response.arrayBuffer())).toEqual(PDF_BYTES);
+    expect(pdf.storage.adminDbCalls).toEqual([]);
+    expect(pdf.storage.downloads).toEqual([
+      `gift-files/${TENANT_A}/${FILE_V1}.pdf`,
     ]);
-    expect(rows.map((row) => receiptFileWaitingReason(row, true))).toEqual([
-      "awaiting_render",
-      "awaiting_render",
-      "awaiting_render",
-      "awaiting_render",
-      "render_failed",
-      "template_unknown",
-    ]);
+    expect(pdf.sessionCalls).toHaveLength(2);
   });
 
-  it("(note 2) with rendering off, a current version with no file row yet, or a lease nobody holds, reads renderer_not_configured, never being made", async () => {
-    vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "");
-    const { GET_RECEIPT_FILE_STATE } = await routes();
+  it("exposes unavailable inconsistent/missing_facts as state unavailable and refuses PDF with 409", async () => {
+    for (const reason of ["inconsistent", "missing_facts"] as const) {
+      const reply: RpcReply = {
+        data: [
+          readyRow({
+            file_state: "unavailable",
+            pending_reason: reason,
+            file_status: null,
+            storage_key: null,
+            sha256: null,
+            byte_size: null,
+          }),
+        ],
+        error: null,
+      };
 
-    for (const files of [
-      [fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" })],
-      [
-        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-        fileRow({ id: FILE_V2, factsId: FACTS_V2, status: "rendering" }),
-      ],
-    ]) {
-      const state = await call(GET_RECEIPT_FILE_STATE, {
-        client: fakeClient({ tables: withVersionTwo(baseTables(files)) }),
+      const state = await callState({
         contributionId: DONATION,
+        sessionReplies: [reply],
       });
 
-      await expect(state.json()).resolves.toEqual({
-        state: "pending",
-        reason: "renderer_not_configured",
-        receiptNumber: 1042,
-        factsVersion: 2,
+      expect(state.response.status).toBe(200);
+      expect(receiptFileStateSchema.parse(await state.response.json())).toEqual(
+        {
+          state: "unavailable",
+          reason,
+          receiptNumber: 1042,
+          factsVersion: 1,
+        },
+      );
+
+      const pdf = await callPdf({
+        contributionId: DONATION,
+        sessionReplies: [reply],
       });
+
+      expect(pdf.response.status).toBe(409);
+      await expect(pdf.response.json()).resolves.toMatchObject({
+        code: reason,
+        error: "Needs review · receipt facts disagree.",
+      });
+      expect(pdf.storage.downloads).toEqual([]);
     }
   });
 
-  it.each(["renderer_not_configured", "render_failed", "template_unknown"])(
-    "states and refuses a file pending for %s",
+  it.each([
+    "awaiting_safe_reissue",
+    "renderer_not_configured",
+    "render_failed",
+    "template_unknown",
+  ] as const)(
+    "states and refuses a file withheld or pending for %s",
     async (reason) => {
-      const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+      vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "false");
 
-      const tables = baseTables([
-        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "pending", reason }),
-      ]);
+      const reply: RpcReply = {
+        data: [
+          readyRow({
+            file_state:
+              reason === "awaiting_safe_reissue" ? "reissuing" : "unavailable",
+            pending_reason: reason,
+            file_status: "pending",
+            storage_key: null,
+            sha256: null,
+            byte_size: null,
+          }),
+        ],
+        error: null,
+      };
 
-      const state = await call(GET_RECEIPT_FILE_STATE, {
-        client: fakeClient({ tables }),
+      const state = await callState({
         contributionId: DONATION,
+        sessionReplies: [reply],
       });
 
-      await expect(state.json()).resolves.toEqual({
+      expect(state.response.status).toBe(200);
+      await expect(state.response.json()).resolves.toEqual({
         state: "pending",
         reason,
         receiptNumber: 1042,
         factsVersion: 1,
       });
-      const client = fakeClient({ tables });
 
-      const pdf = await call(GET_RECEIPT_FILE_PDF, {
-        client,
+      const pdf = await callPdf({
         contributionId: DONATION,
+        sessionReplies: [reply],
       });
 
-      expect(pdf.status).toBe(409);
-      const body = (await pdf.json()) as { code?: string; error?: string };
-      expect(body.code).toBe(reason);
-      expect(body.error).toMatch(/receipt file/i);
-      expect(client.downloads).toEqual([]);
+      expect(pdf.response.status).toBe(409);
+      await expect(pdf.response.json()).resolves.toMatchObject({
+        code: reason,
+      });
+      expect(pdf.storage.downloads).toEqual([]);
     },
   );
 
-  it("answers an unknown, another organization's, a factless or a malformed contribution with the same 404", async () => {
-    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
+  it("maps SQL 42501 capability refusal to 403 and empty/malformed results to uniform 404", async () => {
+    const forbiddenState = await callState({
+      contributionId: DONATION,
+      sessionReplies: [
+        {
+          data: null,
+          error: {
+            code: "42501",
+            message: "Forbidden: requires contributions.manage_receipts",
+          },
+        },
+      ],
+    });
 
-    const tables = baseTables([
-      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
+    expect(forbiddenState.response.status).toBe(403);
+
+    const forbiddenPdf = await callPdf({
+      contributionId: DONATION,
+      sessionReplies: [
+        {
+          data: null,
+          error: {
+            code: "42501",
+            message: "Forbidden: requires contributions.manage_receipts",
+          },
+        },
+      ],
+    });
+
+    expect(forbiddenPdf.response.status).toBe(403);
+    expect(forbiddenPdf.storage.downloads).toEqual([]);
+
+    const missing = await callState({
+      contributionId: DONATION,
+      sessionReplies: [{ data: [], error: null }],
+    });
+
+    const malformed = await callState({
+      contributionId: "1 or 1=1",
+      sessionReplies: [{ data: [readyRow()], error: null }],
+    });
+
+    expect(missing.response.status).toBe(404);
+    expect(malformed.response.status).toBe(404);
+    expect(malformed.sessionCalls).toEqual([]);
+    expect(await missing.response.json()).toEqual(
+      await malformed.response.json(),
+    );
+  });
+
+  it("cancels the opened stream when post-storage reproof sees withdrawal or a newer facts version", async () => {
+    const withdrawn = await callPdf({
+      contributionId: DONATION,
+      sessionReplies: [
+        { data: [readyRow()], error: null },
+        { data: [], error: null },
+      ],
+    });
+
+    expect(withdrawn.response.status).toBe(404);
+    expect(withdrawn.storage.cancelled).toEqual([
+      `gift-files/${TENANT_A}/${FILE_V1}.pdf`,
     ]);
 
-    const factless = baseTables([]);
-    factless.gift_receipt_facts = factless.gift_receipt_facts.filter(
-      (row) => row.tenant_id !== TENANT_A,
-    );
-
-    const cases = [
-      { tables, contributionId: "00000000-0000-4000-8000-000000000999" },
-      { tables, contributionId: OTHER_DONATION },
-      { tables: factless, contributionId: DONATION },
-      { tables, contributionId: "not-a-uuid" },
-    ];
-
-    for (const handler of [GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF]) {
-      const bodies: unknown[] = [];
-
-      for (const entry of cases) {
-        const client = fakeClient({ tables: entry.tables });
-
-        const response = await call(handler, {
-          client,
-          contributionId: entry.contributionId,
-        });
-
-        expect(response.status).toBe(404);
-        bodies.push(await response.json());
-        expect(client.downloads).toEqual([]);
-      }
-
-      expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
-    }
-  });
-
-  it("never queries with a malformed contribution id", async () => {
-    const { GET_RECEIPT_FILE_PDF } = await routes();
-    const client = fakeClient({ tables: baseTables([]) });
-    await call(GET_RECEIPT_FILE_PDF, { client, contributionId: "1 or 1=1" });
-    expect(client.reads).toEqual([]);
-  });
-
-  it("asks for the tenant policy's PDF capability only after the current version is found", async () => {
-    const { GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF } = await routes();
-
-    const files = [
-      fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-    ];
-
-    for (const handler of [GET_RECEIPT_FILE_STATE, GET_RECEIPT_FILE_PDF]) {
-      const refused = fakeClient({
-        tables: baseTables(files, "contributions.capability_nobody_holds"),
-        objects: {
-          [`gift-files/${TENANT_A}/${FILE_V1}.pdf`]: PDF_BYTES,
-        },
-      });
-
-      const response = await call(handler, {
-        client: refused,
-        contributionId: DONATION,
-      });
-
-      expect(response.status).toBe(403);
-      expect(refused.downloads).toEqual([]);
-      expect(refused.reads.map((read) => read.table)).not.toContain(
-        "gift_receipt_files",
-      );
-
-      const unknown = await call(handler, {
-        client: fakeClient({
-          tables: baseTables(files, "contributions.capability_nobody_holds"),
-        }),
-        contributionId: "00000000-0000-4000-8000-000000000999",
-      });
-
-      expect(unknown.status).toBe(404);
-    }
-  });
-
-  it("pins the route's reach for a gift without a worker or fund: four tables, the gift-files bucket, no function and no write", async () => {
-    const { GET_RECEIPT_FILE_PDF } = await routes();
-    const key = `gift-files/${TENANT_A}/${FILE_V1}.pdf`;
-
-    const client = fakeClient({
-      tables: baseTables([
-        fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "ready" }),
-      ]),
-      objects: { [key]: PDF_BYTES },
-    });
-
-    const response = await call(GET_RECEIPT_FILE_PDF, {
-      client,
+    const superseded = await callPdf({
       contributionId: DONATION,
+      sessionReplies: [
+        { data: [readyRow()], error: null },
+        {
+          data: [
+            readyRow({
+              facts_id: FACTS_V2,
+              facts_version: 2,
+              storage_key: `${TENANT_A}/${FILE_V2}.pdf`,
+              sha256: SHA_V2,
+            }),
+          ],
+          error: null,
+        },
+      ],
     });
 
-    expect(response.status).toBe(200);
-    expect([...new Set(client.reads.map((read) => read.table))].sort()).toEqual(
-      [
-        "contribution_receipt_delivery_policies",
-        "gift_receipt_facts",
-        "gift_receipt_files",
-        "posted_gifts",
-      ],
-    );
-    expect(client.downloads).toEqual([key]);
-
-    const source = readFileSync(
-      new URL(
-        "../../../../../packages/api/src/receipt-files/staff-route.ts",
-        import.meta.url,
-      ),
-      "utf-8",
-    );
-
-    expect(source).not.toMatch(/\.(insert|update|upsert|delete|upload)\(/);
+    expect(superseded.response.status).toBe(409);
+    expect(superseded.storage.cancelled).toEqual([
+      `gift-files/${TENANT_A}/${FILE_V1}.pdf`,
+    ]);
   });
 
-  it("takes the organization from the session, never from the request", () => {
+  it("pins the route source: state uses withOperation, PDF uses caller-session RPC + storage-only admin client, and app routes re-export only", () => {
     const source = readFileSync(
       new URL(
         "../../../../../packages/api/src/receipt-files/staff-route.ts",
@@ -720,13 +483,19 @@ describe("AL-2681 P4a staff receipt-file route", () => {
       "utf-8",
     );
 
-    expect(source).toContain("auth.tenantId");
-    expect(source).not.toMatch(/searchParams|request\.headers|\.json\(\)/);
+    expect(source).toContain(
+      "export const GET_RECEIPT_FILE_STATE = withOperation(",
+    );
+    expect(source).toContain(
+      "export const GET_RECEIPT_FILE_PDF = withPlatformOperation(",
+    );
+    expect(source).toContain('"staff_receipt_file_projection"');
     expect(source).toContain('capability: "admin.gifts.manage"');
-    expect(source).not.toMatch(/\.rpc\(/);
-  });
+    expect(source).not.toMatch(/supabaseAdmin\.from\(/);
+    expect(source).not.toMatch(/supabaseAdmin\.rpc\(/);
+    expect(source).not.toMatch(/\.(insert|update|upsert|delete|upload)\(/);
+    expect(source).not.toMatch(/searchParams|request\.headers|\.json\(\)/);
 
-  it("is served at the admin contribution routes by re-export only", () => {
     for (const [path, name] of [
       [
         "apps/admin/app/api/admin/contributions/[contributionId]/receipt-file/route.ts",
@@ -737,12 +506,12 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         "GET_RECEIPT_FILE_PDF",
       ],
     ] as const) {
-      const source = readFileSync(
+      const appRoute = readFileSync(
         new URL(`../../../../../${path}`, import.meta.url),
         "utf-8",
       );
 
-      expect(source.trim()).toBe(
+      expect(appRoute.trim()).toBe(
         `export { ${name} as GET } from "@asym/api/receipt-files/staff-route";`,
       );
     }

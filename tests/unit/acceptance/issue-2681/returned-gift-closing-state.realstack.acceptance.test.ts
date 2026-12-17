@@ -62,7 +62,7 @@ const BASE_DEFINITIONS: Record<string, string> = {
   "private.apply_refund_evidence(uuid,uuid,jsonb,uuid,text,jsonb)":
     "0db160f8d121220b81c22fd99310f49e",
   "private.queue_receipt_resend(tenant_guard.command_context,uuid,uuid,uuid,text,text,jsonb)":
-    "fcf8f229655803ee6da4c3ad837b6651",
+    "47414c6f93cbc5e2f5e0fff905032578",
   "tenant_guard.auto_post_staged_gift(uuid,uuid)":
     "c49ab7c72d35875774e6ed68d6f74c8d",
   "tenant_guard.reduce_deferred_dispute(uuid,uuid,integer)":
@@ -596,10 +596,7 @@ describe.skipIf(!ADMIN_URL)(
             "a".repeat(64),
           ],
         );
-        expect(outcomeOf(await resend(c1))).toMatchObject({
-          outcome: "queued",
-          staged_gift_id: c1.stageId,
-        });
+        expect(outcomeOf(await resend(c1))).toEqual({ outcome: "not_due" });
 
         const postedGift = await stage(A, "PostedThenRefunded");
         expect((await approve(postedGift)).ok).toBe(true);
@@ -607,10 +604,19 @@ describe.skipIf(!ADMIN_URL)(
           "update public.staged_gifts set status='refunded' where tenant_id=$1 and id=$2",
           [A.tenant, postedGift.stageId],
         );
-        expect(outcomeOf(await resend(postedGift))).toMatchObject({
-          outcome: "queued",
-          staged_gift_id: postedGift.stageId,
+        expect(await resend(postedGift)).toMatchObject({
+          ok: false,
+          code: "23514",
+          message: "corrected_receipt_file_unavailable",
         });
+        expect(
+          (
+            await db.query(
+              "select id from public.workflow_dispatch_requests where tenant_id=$1 and subject_id in ($2,$3) and workflow_name='contributions/receipt-resend.requested'",
+              [A.tenant, c1.stageId, postedGift.stageId],
+            )
+          ).rows,
+        ).toEqual([]);
 
         const legacyDonor = await existingDonor(db, A, {
           name: "Ada Legacy",

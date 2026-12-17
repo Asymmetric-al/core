@@ -16,6 +16,7 @@ import {
 import { isFailedProviderOutcomeStatus } from "@asym/api/admin/contribution-operations/types";
 import {
   formatSharedContributionAmount,
+  receiptDeliveryAction,
   SHARED_RECEIPT_STATUS_LABELS,
 } from "@asym/api/admin/contribution-shared";
 import { fundDirectoryAnswerSchema } from "@asym/api/admin/fund-directory-answers";
@@ -74,6 +75,11 @@ import {
   formatReceiptFieldList,
   receiptOutcomeStatusLabel,
 } from "./receipt-delivery-model";
+import {
+  RECEIPT_QUEUED_MESSAGE,
+  receiptReplayMessage,
+  useQueuedReceiptRefetch,
+} from "./queued-receipt";
 import { heldWriteTitle } from "./unknown-outcome-title";
 
 // Type-only imports are erased at compile time, so pulling this one type
@@ -118,9 +124,16 @@ interface OperationCopy {
 function operationCopy(
   operation: { actionType: string; title: string; description: string },
   receiptStatus: string | undefined,
+  delivery?: Parameters<typeof receiptDeliveryAction>[0] | null,
 ): OperationCopy {
   if (operation.actionType !== "resend_receipt") {
     return { title: operation.title, description: operation.description };
+  }
+
+  if (delivery) {
+    const copy = receiptDeliveryAction(delivery);
+
+    return { title: copy.label, description: copy.description };
   }
 
   return receiptStatus === "sent"
@@ -162,6 +175,13 @@ type ShellPhase =
     }
   | { name: "failure"; message: string; staleSave: boolean; unknown: boolean };
 
+interface ReceiptRequestPayload {
+  stagedGiftId: string | undefined;
+  expectedFactsVersion: number | null;
+  resendOf?: string;
+  copy?: boolean;
+}
+
 async function submitOperation(input: {
   actionType: ContributionActionType;
   contributionId: string;
@@ -172,7 +192,9 @@ async function submitOperation(input: {
   expectedRevision: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
   idempotencyKey: string;
-  payload: ReturnType<OperationDefinition["buildPayload"]>;
+  payload:
+    | ReturnType<OperationDefinition["buildPayload"]>
+    | ReceiptRequestPayload;
 }): Promise<ContributionActionResult> {
   const answer = await writeRouteWithRefusal(
     () =>
@@ -218,6 +240,13 @@ function resolveResultPresentation(
   const isRefund = operation.actionType === "refund";
   const providerOutcome = result.providerOutcome ?? null;
 
+  if (operation.actionType === "resend_receipt" && result.idempotentReplay) {
+    return {
+      headline: receiptReplayMessage(result.receiptRequest),
+      tone: "success",
+    };
+  }
+
   if (result.approvalStatus === "pending_approval") {
     return {
       headline: isRefund
@@ -250,6 +279,13 @@ function resolveResultPresentation(
         : "The provider operation did not complete.",
       tone: "failure",
     };
+  }
+
+  if (
+    providerOutcome?.provider === "resend" &&
+    providerOutcome.status === "queued"
+  ) {
+    return { headline: RECEIPT_QUEUED_MESSAGE, tone: "pending" };
   }
 
   if (providerOutcome?.status === "pending") {
@@ -1068,6 +1104,7 @@ function OperationFormActions({
   let submitLabel: ReactNode = operationCopy(
     operation,
     detail?.shared.receiptStatus,
+    detail?.receiptState,
   ).title;
 
   if (submitting) {
@@ -1366,6 +1403,7 @@ function resolveOperationLoadState(
   donationId: string | null,
   draftRevision: string | null,
   phase: ShellPhase,
+  changedReceipt: boolean,
 ) {
   const detail = detailQuery.data;
   const detailQueryEnabled = isContributionGiftParam(donationId);
@@ -1385,9 +1423,10 @@ function resolveOperationLoadState(
   const latestRevision = detail?.revision ?? null;
 
   const hasBackgroundConflict =
-    draftRevision !== null &&
-    latestRevision !== null &&
-    draftRevision !== latestRevision;
+    changedReceipt ||
+    (draftRevision !== null &&
+      latestRevision !== null &&
+      draftRevision !== latestRevision);
 
   const detailStale = detail !== undefined && detailQuery.isError;
   const staleSave = phase.name === "failure" && phase.staleSave;
@@ -1596,6 +1635,7 @@ function useContributionOperationSession({
 }) {
   const queryClient = useQueryClient();
   const detailQuery = useContributionDetail(open ? donationId : null);
+  const watchQueuedReceipt = useQueuedReceiptRefetch();
 
   const detailReread = useRereadAfterUnknown(
     contributionDetailQueryKey(
@@ -1624,6 +1664,7 @@ function useContributionOperationSession({
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [draftRevision, setDraftRevision] = useState<string | null>(null);
+  const [receiptReview, setReceiptReview] = useState<string | null>(null);
 
   const [draftStagedGiftUpdatedAt, setDraftStagedGiftUpdatedAt] = useState<
     string | null
@@ -1650,6 +1691,7 @@ function useContributionOperationSession({
     setTouchedFields({ reason: false, confirmed: false });
     setIdempotencyKey(crypto.randomUUID());
     setDraftRevision(null);
+    setReceiptReview(null);
     setDraftStagedGiftUpdatedAt(null);
     // Re-arm the refund amount prefill so a reload after a stale draft
     // repopulates the amount from the refreshed detail.
@@ -1672,6 +1714,19 @@ function useContributionOperationSession({
 
   const detail = detailQuery.data;
 
+  const receiptAction = useMemo(
+    () =>
+      operation?.actionType === "resend_receipt" && detail?.receiptState
+        ? receiptDeliveryAction(detail.receiptState)
+        : null,
+    [detail, operation],
+  );
+
+  const receiptIdentity =
+    operation?.actionType === "resend_receipt" && detail
+      ? `${detail.receiptState?.factsVersion}/${detail.receiptAttempt?.id}/${detail.receiptState?.state}/${receiptAction?.sendsCopy}`
+      : null;
+
   const {
     detailLoading,
     detailLoadBlock,
@@ -1680,7 +1735,13 @@ function useContributionOperationSession({
     detailStale,
     draftStillValid,
     needsStaleDraftRecovery,
-  } = resolveOperationLoadState(detailQuery, donationId, draftRevision, phase);
+  } = resolveOperationLoadState(
+    detailQuery,
+    donationId,
+    draftRevision,
+    phase,
+    receiptReview !== null && receiptReview !== receiptIdentity,
+  );
 
   const captureDraftRevision = () => {
     setDraftRevision((current) => current ?? detail?.revision ?? null);
@@ -1697,6 +1758,7 @@ function useContributionOperationSession({
   // once per draft.
   if (nextOpenKey && latestRevision !== null && draftRevision === null) {
     setDraftRevision(latestRevision);
+    setReceiptReview(receiptIdentity);
     setDraftStagedGiftUpdatedAt(detail?.stagedGift?.updatedAt ?? null);
   }
 
@@ -1730,12 +1792,21 @@ function useContributionOperationSession({
       return null;
     }
 
+    if (
+      receiptAction &&
+      (receiptAction.blocked ||
+        (detail.receiptState?.factsVersion ?? 0) <= 0 ||
+        (receiptAction.sendsCopy && !detail.receiptAttempt))
+    ) {
+      return null;
+    }
+
     return (
       detail.actionAvailability.find(
         (entry) => entry.actionType === operation.actionType,
       ) ?? null
     );
-  }, [detail, operation]);
+  }, [detail, operation, receiptAction]);
 
   if (!operation) {
     return null;
@@ -1831,6 +1902,18 @@ function useContributionOperationSession({
         expectedStagedGiftUpdatedAt = draftStagedGiftUpdatedAt ?? updatedAt;
       }
 
+      const payload =
+        operation.actionType === "resend_receipt" && detail.receiptState
+          ? {
+              stagedGiftId: detail.stagedGift?.id,
+              expectedFactsVersion: detail.receiptState.factsVersion,
+              resendOf: detail.receiptAttempt?.id,
+              copy: detail.receiptAttempt
+                ? receiptAction?.sendsCopy === true
+                : undefined,
+            }
+          : operation.buildPayload({ values, stagedGiftId });
+
       result = await submitOperation({
         actionType: operation.actionType,
         contributionId: donationId,
@@ -1843,7 +1926,7 @@ function useContributionOperationSession({
         expectedRevision: draftRevision ?? detail.revision,
         expectedStagedGiftUpdatedAt,
         idempotencyKey,
-        payload: operation.buildPayload({ values, stagedGiftId }),
+        payload,
       });
     } catch (error) {
       // Failure preserves the entered form state for recovery (ADR-CD-033).
@@ -1875,6 +1958,13 @@ function useContributionOperationSession({
       refreshFailed: false,
     });
     runDetached(refreshAfterOperation(result));
+
+    if (
+      result.providerOutcome?.provider === "resend" &&
+      result.providerOutcome.status === "queued"
+    ) {
+      watchQueuedReceipt(donationId, detail.receiptAttempt?.id ?? null);
+    }
   };
 
   const handleReloadLatestDetail = async () => {
@@ -2068,7 +2158,13 @@ function ContributionOperationDialog({
           >
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <DialogTitle>
-                {operationCopy(operation, detail?.shared.receiptStatus).title}
+                {
+                  operationCopy(
+                    operation,
+                    detail?.shared.receiptStatus,
+                    detail?.receiptState,
+                  ).title
+                }
               </DialogTitle>
               {detail ? (
                 // Financial operations name the donor and gift they act on,
@@ -2089,8 +2185,11 @@ function ContributionOperationDialog({
               ) : null}
               <DialogDescription>
                 {
-                  operationCopy(operation, detail?.shared.receiptStatus)
-                    .description
+                  operationCopy(
+                    operation,
+                    detail?.shared.receiptStatus,
+                    detail?.receiptState,
+                  ).description
                 }
               </DialogDescription>
             </div>

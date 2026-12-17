@@ -16,7 +16,7 @@ accepted requirement still describes high-risk bulk actions as live.
   or calls a provider.
 - Refunds, donor relinks and posted-gift corrections stay available one gift at
   a time through the single-action path, with its own capability, reason and
-  confirmation rules.
+  confirmation rules. A donor relink exists only before a gift is posted.
 - A batch of another action stored before this change no longer acts when
   processing reaches it. Processing closes it and ends each open item with the
   reason, and the follow-up task where there was one, that the batch API gave

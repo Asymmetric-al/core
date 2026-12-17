@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +26,7 @@ import {
   provider,
   serviceClient,
 } from "./wp8b-3-p3-harness";
+import { fixtureSessionId } from "../shared/provider-session";
 import { deliverMail } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import {
@@ -35,9 +37,24 @@ import { GET_RECEIPT_FILE_PDF } from "../../../../packages/api/src/receipt-files
 import type { PlatformOperationContext } from "../../../../packages/api/src/shared/with-operation";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
+const h = vi.hoisted(() => ({
+  createRequestSessionClient: vi.fn(),
+  requestCarriesSupabaseSession: vi.fn(() => true),
+}));
+
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
+  withOperation: (handler: unknown) => handler,
   withPlatformOperation: (handler: unknown) => handler,
 }));
+
+vi.mock(
+  import("../../../../packages/api/src/shared/request-session-client"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    createRequestSessionClient: h.createRequestSessionClient,
+    requestCarriesSupabaseSession: h.requestCarriesSupabaseSession,
+  }),
+);
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the receipt delivery database",
@@ -83,24 +100,143 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     storage: files.storage,
   });
 
-  const posted = (side: Side) => files.posted(side);
+  const posted = (side: Side) => files.posted(side, { holdFirstReceipt: true });
+
+  async function registerStoredPdf(key: string) {
+    const bytes = files.objects.get(`gift-files/${key}`)!;
+
+    const projection =
+      files.projections.get(key) ?? sha(new TextEncoder().encode("[]"));
+
+    await db.query(
+      `INSERT INTO storage.objects(bucket_id, name, metadata)
+       VALUES ('gift-files', $1, jsonb_build_object('size', $2::bigint, 'receiptProjection', $3::text))`,
+      [key, bytes.byteLength, projection],
+    );
+  }
+
+  const staffByTenant = new Map<
+    string,
+    { user: string; tenant: string; assignment: string }
+  >();
+
+  async function financeActorFor(tenantId: string) {
+    const existing = staffByTenant.get(tenantId);
+
+    if (existing) {
+      return existing;
+    }
+
+    const row = (
+      await db.query(
+        `SELECT user_id AS user, tenant_id AS tenant, id AS assignment
+           FROM authz.memberships
+          WHERE tenant_id = $1 AND role = 'staff' AND staff_role = 'finance'
+            AND is_active AND revoked_at IS NULL
+          LIMIT 1`,
+        [tenantId],
+      )
+    ).rows[0] as { user: string; tenant: string; assignment: string };
+
+    staffByTenant.set(tenantId, row);
+
+    return row;
+  }
 
   async function downloadResponse(gift: {
     tenantId: string;
     donationId: string;
   }) {
+    const actor = await financeActorFor(gift.tenantId);
+
+    h.requestCarriesSupabaseSession.mockReturnValue(true);
+    h.createRequestSessionClient.mockResolvedValue({
+      rpc: async (fn: string, args: Record<string, unknown> = {}) => {
+        const c = new pg.Client({ connectionString: replay.url });
+        await c.connect();
+
+        try {
+          await c.query("BEGIN");
+
+          const sessionId = await fixtureSessionId(
+            c,
+            "authenticated",
+            actor.user,
+            actor.tenant,
+          );
+
+          await c.query(
+            `SELECT set_config('request.jwt.claims', $1, true),
+                    set_config('request.jwt.claim.sub', '', true),
+                    set_config('request.headers', $2, true),
+                    set_config('app.current_tenant_id', '', true)`,
+            [
+              JSON.stringify({
+                session_id: sessionId,
+                sub: actor.user,
+                role: "authenticated",
+              }),
+              JSON.stringify({
+                "x-asym-tenant": actor.tenant,
+                "x-asym-assignment": actor.assignment,
+              }),
+            ],
+          );
+          await c.query("SET LOCAL ROLE authenticated");
+          const entries = Object.entries(args);
+
+          const named = entries
+            .map(([key], i) => `${key} => $${i + 1}`)
+            .join(", ");
+
+          const res = await c.query(
+            `SELECT * FROM public.${fn}(${named})`,
+            entries.map(([, value]) => value),
+          );
+
+          await c.query("COMMIT");
+
+          return { data: res.rows, error: null };
+        } catch (error) {
+          await c.query("ROLLBACK").catch(() => undefined);
+          const pgErr = error as { code?: string; message?: string };
+
+          return {
+            data: null,
+            error: {
+              code: pgErr.code ?? "P0001",
+              message: pgErr.message ?? String(error),
+            },
+          };
+        } finally {
+          await c.end();
+        }
+      },
+    });
+
     const route = GET_RECEIPT_FILE_PDF as unknown as (
       context: Partial<PlatformOperationContext>,
     ) => Promise<Response>;
 
     return await route({
       supabaseAdmin: client() as never,
+      request: new NextRequest(
+        `https://admin.example.test/api/admin/contributions/${gift.donationId}/receipt-file/pdf`,
+        { headers: { authorization: "Bearer caller-jwt" } },
+      ),
       auth: {
         isAuthenticated: true,
         role: "admin",
         tenantId: gift.tenantId,
-        userId: "finance",
-        profileId: "finance",
+        userId: actor.user,
+        profileId: actor.user,
+        assignment: {
+          tenantId: gift.tenantId,
+          assignmentId: actor.assignment,
+          role: "staff",
+          staffRole: "finance",
+          isTenantAdmin: false,
+        },
         memberships: membershipsForRole("admin", gift.tenantId),
       } as never,
       requestId: "receipt-download",
@@ -124,6 +260,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   it("two simultaneous sends attach the exact current download bytes once; the other organization's distinct file never leaves", async () => {
     const a = await posted(world.A);
     const b = await posted(world.B);
+    await registerStoredPdf(a.key);
+    await registerStoredPdf(b.key);
     const store = client();
     const sink = provider();
 
@@ -429,17 +567,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
   it("keeps a publishable worker’s frozen PDF available after a public rename, without a reissue", async () => {
     const { side, fund, party } = await workerFundForDelivery();
-    const gift = await files.posted({ ...side, fund });
+    const gift = await posted({ ...side, fund });
 
     const projection = sha(
       new TextEncoder().encode('[[1,"Current public worker"]]'),
     );
 
     files.projections.set(gift.key, projection);
-    await db.query(
-      "INSERT INTO storage.objects(bucket_id,name,metadata) VALUES ('gift-files',$1,jsonb_build_object('receiptProjection',$2::text))",
-      [gift.key, projection],
-    );
+    await registerStoredPdf(gift.key);
     expect((await downloadResponse(gift)).status).toBe(200);
     expect(
       (
@@ -465,7 +600,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     "restriction and the first PDF claim, restriction first %s",
     async (restrictionFirst) => {
       const { side, fund, party } = await workerFundForDelivery();
-      const gift = await files.posted({ ...side, fund });
+      const gift = await posted({ ...side, fund });
       files.projections.set(
         gift.key,
         sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
@@ -559,7 +694,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ).toBe(1);
       }
 
-      const delivered = await files.posted({ ...side, fund });
+      const delivered = await posted({ ...side, fund });
       files.projections.set(
         delivered.key,
         sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
@@ -603,6 +738,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           row.storage_key,
           sha(new TextEncoder().encode('[[1,"Project"]]')),
         );
+        await registerStoredPdf(row.storage_key);
         await db.query(
           "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1",
           [row.id, sha(bytes), bytes.length],
@@ -1530,6 +1666,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   it("links an explicit resend to the reviewed attempt, reads the current address and consent, and refuses unresolved or foreign attempts", async () => {
     const gift = await posted(world.A);
     const other = await posted(world.B);
+    await registerStoredPdf(gift.key);
     const store = client();
     const sink = provider();
     const mail = mailDeps(replay.url, sink.send);

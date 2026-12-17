@@ -9,6 +9,9 @@ const receiptId = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 
+const receiptVersion = z.int().min(1).max(999_999_999).optional();
+const receiptCopyChoice = z.boolean().optional();
+
 const currentReceiptSelection = z.object({
   adjustmentId: receiptId,
   choice: z.enum(["email", "pdf"]),
@@ -27,6 +30,8 @@ interface ContributionCommandBase {
 export interface ResendReceiptCommand extends ContributionCommandBase {
   currentReceipt?: z.infer<typeof currentReceiptSelection>;
   resendOf?: string;
+  expectedFactsVersion?: number;
+  copy?: boolean;
   type: "resend_receipt";
   stagedGiftId?: string;
 }
@@ -165,6 +170,14 @@ export function parseContributionCommand(
   switch (actionType) {
     case "resend_receipt": {
       const rawResendOf = bag.resendOf;
+      const version = receiptVersion.safeParse(bag.expectedFactsVersion);
+
+      if (!version.success) {
+        throw new ApiHttpError(400, "Invalid receipt version.");
+      }
+
+      const expectedFactsVersion = version.data;
+
       let resendOf: string | undefined;
 
       if (rawResendOf !== undefined) {
@@ -177,6 +190,17 @@ export function parseContributionCommand(
         resendOf = parsed.data.toLowerCase();
       }
 
+      const choice = receiptCopyChoice.safeParse(bag.copy);
+
+      if (
+        !choice.success ||
+        (choice.data !== undefined &&
+          (!resendOf || expectedFactsVersion === undefined))
+      ) {
+        throw new ApiHttpError(400, "Invalid receipt copy choice.");
+      }
+
+      const copy = choice.data;
       let currentReceipt: ResendReceiptCommand["currentReceipt"];
 
       if (bag.currentReceipt !== undefined) {
@@ -194,6 +218,8 @@ export function parseContributionCommand(
       return {
         type: actionType,
         ...(resendOf && { resendOf }),
+        ...(expectedFactsVersion !== undefined && { expectedFactsVersion }),
+        ...(copy !== undefined && { copy }),
         ...(currentReceipt && { currentReceipt }),
         stagedGiftId,
         extras: extrasFromPayload(
@@ -201,6 +227,8 @@ export function parseContributionCommand(
           representedKeys([
             ["stagedGiftId", stagedGiftId],
             ["resendOf", resendOf],
+            ["expectedFactsVersion", expectedFactsVersion],
+            ["copy", copy],
             ["currentReceipt", currentReceipt],
           ]),
         ),
@@ -349,6 +377,8 @@ export function serializeContributionCommand(command: ContributionCommand) {
       return overlayDefined(command.extras, {
         stagedGiftId: command.stagedGiftId,
         resendOf: command.resendOf,
+        expectedFactsVersion: command.expectedFactsVersion,
+        copy: command.copy,
         currentReceipt: command.currentReceipt,
       });
     }

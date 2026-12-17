@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
+import { receiptAvailability } from "./action-availability";
 import type { ContributionDetailAnswer } from "./answers";
+import { receiptStatusForAction } from "./catalog";
 import {
   currentLegacyReceiptEligible,
   loadCorrectionApprovalPolicy,
@@ -10,6 +12,11 @@ import { resolveContributionCapabilities } from "./permissions";
 import { holdsReceiptSnapshotPdfCapability } from "./receipt-delivery";
 import { loadContributionDetailFromSupabase } from "./store";
 import { projectContributionDetailForViewer } from "./viewer-projection";
+import {
+  loadStaffReceiptDeliveryStates,
+  receiptDeliveryStateForViewer,
+} from "../contribution-shared/receipt-delivery-state";
+import { projectCurrentReceiptFields } from "../contribution-shared/row-contract";
 import { readStaffGiftReceiptAttempt } from "../../giving/receipt-attempt";
 import { receiptWithheld } from "../../giving/receipt-withheld";
 import { needsCorrectedReceiptFile } from "../../receipt-files/mail-attachment";
@@ -61,13 +68,34 @@ export const GET = withOperation(
         donorId: null,
       });
 
+      const receiptStates = await loadStaffReceiptDeliveryStates(
+        sessionClient,
+        [detail.id],
+      );
+
+      const pdfVisible = holdsReceiptSnapshotPdfCapability({
+        policy: receiptContext.policy,
+        viewerCapabilities,
+      });
+
+      const manages = viewerCapabilities.includes(
+        "contributions.manage_receipts",
+      );
+
+      const current = receiptStates.get(detail.id);
+
+      const delivery = receiptDeliveryStateForViewer(
+        current?.delivery ?? null,
+        pdfVisible,
+      );
+
       const attempt =
-        detail.stagedGift &&
-        viewerCapabilities.includes("contributions.manage_receipts")
+        detail.stagedGift && (!delivery || delivery.attemptId) && manages
           ? await readStaffGiftReceiptAttempt(
               sessionClient,
               auth.tenantId,
               detail.stagedGift.id,
+              delivery?.attemptId,
             )
           : null;
 
@@ -79,16 +107,51 @@ export const GET = withOperation(
           ? attempt.error_code
           : undefined;
 
-      const pdfVisible = holdsReceiptSnapshotPdfCapability({
-        policy: receiptContext.policy,
-        viewerCapabilities,
+      const matchesSuppression =
+        attempt?.status === "suppressed" &&
+        attempt.purpose === "receipt" &&
+        attempt.id === delivery?.attemptId &&
+        attempt.recipient_id === detail.donor?.id;
+
+      const receiptState =
+        delivery?.canRetrySuppressed && !matchesSuppression
+          ? { ...delivery, canRetrySuppressed: undefined }
+          : delivery;
+
+      const shared = current
+        ? projectCurrentReceiptFields(
+            projected.shared,
+            current.receiptStatus,
+            receiptState,
+          )
+        : projected.shared;
+
+      const receiptStatus =
+        receiptState &&
+        (receiptState.factsVersion !== null ||
+          receiptState.state === "withheld")
+          ? receiptStatusForAction(shared, receiptState)
+          : null;
+
+      const actionAvailability = projected.actionAvailability.map((entry) => {
+        if (
+          entry.actionType !== "resend_receipt" ||
+          !detail.stagedGift ||
+          receiptStatus === null
+        ) {
+          return entry;
+        }
+
+        return receiptAvailability(
+          { ...detail.stagedGift, receiptStatus },
+          detail.effective.paymentStatus,
+          detail.isLineBasedGift,
+        );
       });
 
-      const manages = viewerCapabilities.includes(
-        "contributions.manage_receipts",
-      );
-
-      const eligible = currentLegacyReceiptEligible(detail);
+      const eligible = delivery
+        ? delivery.state === "unknown"
+        : currentLegacyReceiptEligible(detail);
 
       const mayReview =
         attempt?.status === "unknown" &&
@@ -97,7 +160,9 @@ export const GET = withOperation(
         manages &&
         eligible;
 
-      const needsCorrectedFile = needsCorrectedReceiptFile(detail.adjustments);
+      const needsCorrectedFile =
+        (delivery?.factsVersion ?? 0) === 0 &&
+        needsCorrectedReceiptFile(detail.adjustments);
 
       const postedFileUnlinked =
         mayReview &&
@@ -110,16 +175,22 @@ export const GET = withOperation(
         attempt.purpose === "receipt" &&
         !needsCorrectedFile &&
         detail.stagedGift &&
-        receiptWithheld({
-          intakeFormat: detail.isLineBasedGift ? "line_based" : null,
-          status: detail.stagedGift.status ?? "received",
-          correctedPaymentStatus: detail.effective.paymentStatus,
-        }) === null
+        ((delivery?.factsVersion ?? 0) > 0 ||
+          receiptWithheld({
+            intakeFormat: detail.isLineBasedGift ? "line_based" : null,
+            status: detail.stagedGift.status ?? "received",
+            correctedPaymentStatus: detail.effective.paymentStatus,
+          }) === null)
           ? { kind: "ordinary" as const }
           : undefined;
 
       const contribution = {
         ...projected,
+        shared,
+        receipt: receiptStatus
+          ? { ...projected.receipt, status: receiptStatus }
+          : projected.receipt,
+        actionAvailability,
         canReviewPostedChanges:
           detail.isPostedLineBasedGift &&
           viewerCapabilities.some(
@@ -143,6 +214,7 @@ export const GET = withOperation(
             }
           : null,
         receiptFileVisible: pdfVisible,
+        receiptState,
       };
 
       return NextResponse.json({

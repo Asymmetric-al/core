@@ -6,6 +6,7 @@ import {
   sharedContributionCrmPostStatusSchema,
   sharedContributionRowFieldsSchema,
 } from "../contribution-shared/row-schema";
+import { receiptDeliveryStateSchema } from "../contribution-shared/receipt-delivery-state";
 
 import type { ContributionActionAvailability } from "./action-availability";
 import type { ContributionCrmPostState } from "./crm-post-state";
@@ -320,6 +321,7 @@ export const viewerProjectedContributionDetailSchema =
           .optional(),
       })
       .nullish(),
+    receiptState: receiptDeliveryStateSchema.nullish(),
   }) satisfies z.ZodType<ViewerProjectedContributionDetail>;
 
 export const contributionDetailAnswerSchema = z.object({
@@ -391,6 +393,12 @@ const providerOutcomeSchema = z.object({
 }) satisfies z.ZodType<ContributionProviderOutcome>;
 
 export const contributionActionResultSchema = z.object({
+  receiptRequest: z
+    .object({
+      state: z.string().nullable(),
+      factsVersion: z.number().int().positive().nullable(),
+    })
+    .optional(),
   canonicalContribution: z.unknown(),
   auditEventId: z.string(),
   correctionId: nullableString.optional(),

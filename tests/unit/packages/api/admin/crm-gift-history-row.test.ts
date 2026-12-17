@@ -363,7 +363,15 @@ describe("admin/crm/detail/gift-history", () => {
       ).toEqual(detailEntry);
     }
 
-    expect(row.inlineActions.nextBestActionType).toBe("resend_receipt");
+    expect(row.inlineActions.nextBestActionType).toBeNull();
+    expect(
+      row.inlineActions.entries.find(
+        (entry) => entry.actionType === "resend_receipt",
+      ),
+    ).toMatchObject({
+      available: false,
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
+    });
     expect(
       row.inlineActions.entries.find(
         (entry) => entry.actionType === "approve_staged_gift",

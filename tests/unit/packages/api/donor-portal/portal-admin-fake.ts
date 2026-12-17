@@ -102,10 +102,13 @@ export function fakeAdmin(input: {
         });
       }
 
-      if (fn === "donor_own_receipt_file_states") {
+      if (
+        fn === "donor_own_receipt_file_states" ||
+        fn === "donor_own_receipt_file_projections"
+      ) {
         const ids = (args.p_posted_gift_ids as string[] | undefined) ?? [];
         reads.push({
-          table: "donor_own_receipt_file_states",
+          table: fn,
           filters: { tenant_id: "t-1" },
           lists: { posted_gift_id: ids },
         });
@@ -163,16 +166,54 @@ export function fakeAdmin(input: {
 
         const rows: Row[] = [];
 
-        for (const [fId, file] of latestFiles) {
-          const f = ownFacts.get(fId)!;
+        for (const [fId, f] of ownFacts) {
+          const file = latestFiles.get(fId);
+
+          if (fn === "donor_own_receipt_file_states") {
+            if (!file) {
+              continue;
+            }
+
+            rows.push({
+              posted_gift_id: f.posted_gift_id,
+              facts_id: f.id,
+              facts_version: f.facts_version,
+              template_version: file.template_version,
+              status: file.status,
+              claimed_at: file.claimed_at,
+              receipt_file_reissue_pending: file.receipt_file_reissue_pending,
+            });
+            continue;
+          }
+
+          const reason =
+            typeof file?.pending_reason === "string"
+              ? file.pending_reason
+              : null;
+
+          const fileState =
+            file?.receipt_file_reissue_pending === true
+              ? "reissuing"
+              : file?.status === "ready"
+                ? "ready"
+                : file?.status === "pending" &&
+                    (reason === "render_failed" ||
+                      reason === "template_unknown" ||
+                      reason === "renderer_not_configured")
+                  ? "unavailable"
+                  : "pending";
+
           rows.push({
             posted_gift_id: f.posted_gift_id,
+            file_state: fileState,
+            pending_reason: fileState === "ready" ? null : reason,
             facts_id: f.id,
             facts_version: f.facts_version,
-            template_version: file.template_version,
-            status: file.status,
-            claimed_at: file.claimed_at,
-            receipt_file_reissue_pending: file.receipt_file_reissue_pending,
+            template_version: file ? file.template_version : 1,
+            file_status: file ? file.status : null,
+            claimed_at: file ? (file.claimed_at ?? null) : null,
+            receipt_file_reissue_pending:
+              file?.receipt_file_reissue_pending === true,
           });
         }
 
@@ -324,6 +365,13 @@ export function fileStateCases(): Record<string, Row | null> {
 
 export const EXPECTED_FILE_STATES = {
   [receiptFixtureId(100)]: { state: "pending" },
+  [receiptFixtureId(101)]: { state: "pending" },
+  [receiptFixtureId(102)]: { state: "pending" },
+  [receiptFixtureId(103)]: { state: "pending" },
+  [receiptFixtureId(104)]: { state: "unavailable" },
+  [receiptFixtureId(105)]: { state: "unavailable" },
+  [receiptFixtureId(106)]: { state: "unavailable" },
+  [receiptFixtureId(107)]: { state: "pending" },
   [receiptFixtureId(108)]: {
     state: "ready",
     url: `/api/donor/receipt-files/${receiptFixtureId(108)}`,

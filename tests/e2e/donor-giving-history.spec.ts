@@ -74,12 +74,14 @@ test.describe("Donor giving history (live query)", () => {
     await expect(
       card.getByText("$12.00 refunded", { exact: true }),
     ).toBeVisible();
+    await expect(card.getByText("$68.00 net", { exact: true })).toBeVisible();
 
     const reversed = page.getByRole("article", {
       name: "Gift to Reversed gift",
     });
 
     await expect(reversed.getByText("Reversed", { exact: true })).toBeVisible();
+    await expect(reversed.getByText("No receipt due")).toBeVisible();
     await expect(
       reversed.getByText("$80.00 reversed", { exact: true }),
     ).toBeVisible();
@@ -95,7 +97,11 @@ test.describe("Donor giving history (live query)", () => {
         .getByRole("table", { name: `Paid gifts by month in ${year}` })
         .getByRole("row", { name: "March $68.00" }),
     ).toBeVisible();
-    const receipt = card.getByRole("button", { name: /Download receipt/ });
+
+    const receipt = card.getByRole("button", {
+      name: /^Download net receipt for .*, \$68\.00$/,
+    });
+
     await receipt.focus();
     await expect(receipt).toBeFocused();
     expect(

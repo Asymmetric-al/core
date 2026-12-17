@@ -415,12 +415,34 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       const fns = await rows(
         `SELECT CASE WHEN p.proname = 'tenant_member_directory'
           THEN p.proname || '(' || oidvectortypes(p.proargtypes) || ')'
-          ELSE p.proname END AS proname, p.prosecdef FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+          ELSE p.proname END AS proname, p.prosecdef,
+          n.nspname || '.' || p.proname || '(' || oidvectortypes(p.proargtypes) || ')' AS signature,
+          p.prosrc
+       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname IN ('public', 'authz', 'private') AND p.prosrc ~* '\\mprofiles\\M' AND p.prosrc ~ '\\mtenant_id\\M'`,
       );
 
+      const receiptLookups = new Map([
+        ["private.receipt_has_mailbox(uuid, uuid)", false],
+        ["public.staff_receipt_delivery_states(uuid[], boolean)", true],
+      ]);
+
+      for (const [signature, definer] of receiptLookups) {
+        const lookup = fns.find((f) => f.signature === signature);
+
+        expect(lookup?.prosecdef, signature).toBe(definer);
+        const source = String(lookup?.prosrc);
+
+        expect(source, signature).toMatch(/\bp\.email\b/);
+        expect(source, signature).toMatch(
+          /\(a\.tenant_id,\s*a\.party_id\)\s*=\s*\(d\.tenant_id,\s*d\.party_id\)/,
+        );
+        expect(profilesTenantIdReads(source), signature).toEqual([]);
+      }
+
       expect(
         fns
+          .filter((f) => !receiptLookups.has(String(f.signature)))
           .map((f) => `${f.proname} ${f.prosecdef}`)
           .filter((f) => !NOT_A_TENANT_READER.has(f))
           .sort(),

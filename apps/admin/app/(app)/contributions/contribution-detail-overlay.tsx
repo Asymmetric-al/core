@@ -8,6 +8,10 @@ import {
   isStaleContributionErrorMessage,
   OPERATION_DEFINITIONS,
 } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  receiptDeliveryAction,
+  receiptDeliveryCoarseStatus,
+} from "@asym/api/admin/contribution-shared";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -24,12 +28,18 @@ import {
 import { ContributionDetailSheet } from "./contribution-detail-sheet";
 import type { ContributionDetailPendingAction } from "./contribution-detail-sheet";
 import { ContributionOperationShell } from "./operation-shell";
+import {
+  RECEIPT_QUEUED_MESSAGE,
+  receiptReplayMessage,
+  useQueuedReceiptRefetch,
+} from "./queued-receipt";
 import { unknownOutcomeTitle } from "./unknown-outcome-title";
 
 import type { Contribution } from "./types";
 import type {
   ContributionDetail,
   ContributionSourceSurface,
+  ViewerProjectedContributionDetail,
 } from "@asym/api/admin/contribution-operations";
 
 import {
@@ -43,6 +53,8 @@ type OverlayActionType = "approve_staged_gift" | "resend_receipt";
 
 interface OverlayActionPayload {
   resendOf?: string;
+  expectedFactsVersion?: number;
+  copy?: boolean;
 }
 
 async function postContributionOperation(input: {
@@ -59,6 +71,7 @@ async function postContributionOperation(input: {
    */
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
+  idempotencyKey?: string;
 }) {
   return await writeRouteWithRefusal(
     () =>
@@ -69,6 +82,7 @@ async function postContributionOperation(input: {
           expectedRevision: input.expectedRevision ?? null,
           expectedStagedGiftUpdatedAt:
             input.expectedStagedGiftUpdatedAt ?? null,
+          idempotencyKey: input.idempotencyKey || undefined,
           payload: input.payload ?? {},
           sourceSurface: input.sourceSurface,
           stagedGiftId: input.stagedGiftId,
@@ -166,10 +180,17 @@ function reconciliationStatusFromCrmPostStatus(
   return "unreconciled";
 }
 
-function contributionFromDetail(detail: ContributionDetail): Contribution {
+function contributionFromDetail(
+  detail: ViewerProjectedContributionDetail,
+): Contribution {
   const shared = detail.shared;
   const stagedGift = detail.stagedGift;
   const crmPostStatus = shared.crmPostStatus;
+  const receiptState = detail.receiptState ?? null;
+
+  const receiptStatus = receiptState
+    ? receiptDeliveryCoarseStatus(receiptState.state)
+    : shared.receiptStatus;
 
   return {
     shared,
@@ -207,9 +228,10 @@ function contributionFromDetail(detail: ContributionDetail): Contribution {
     missionaryId: shared.designationSummary.missionaryId,
     missionaryName: shared.designationSummary.missionaryName,
     campaignId: detail.gift.campaignId,
-    receiptStatus: shared.receiptStatus,
-    receiptSent: shared.receiptStatus === "sent",
+    receiptStatus,
+    receiptSent: receiptStatus === "sent",
     receiptSentAt: null,
+    receiptState,
     stagedGiftId: stagedGift?.id ?? null,
     stagedGiftStatus:
       stagedGift?.status === "received" ||
@@ -256,6 +278,7 @@ function useContributionDetailOverlayActions({
   afterWriteError: (error: Error, thing: string, giftId: string) => void;
 }) {
   const queryClient = useQueryClient();
+  const watchQueuedReceipt = useQueuedReceiptRefetch();
 
   /**
    * Stale-save recovery (ADR-CD-022): when the server rejects a save
@@ -323,12 +346,21 @@ function useContributionDetailOverlayActions({
       contributionId: string;
       stagedGiftId: string;
       resendOf?: string;
+      expectedFactsVersion?: number;
+      copy?: boolean;
+      requestKey: string;
     }) =>
       postContributionOperation({
-        ...input,
-        payload: input.resendOf ? { resendOf: input.resendOf } : {},
+        contributionId: input.contributionId,
+        stagedGiftId: input.stagedGiftId,
+        payload: {
+          resendOf: input.resendOf,
+          expectedFactsVersion: input.expectedFactsVersion,
+          copy: input.copy,
+        },
         actionType: "resend_receipt",
         expectedRevision: detailRevision ?? null,
+        idempotencyKey: input.requestKey,
         sourceSurface,
       }),
     onError(error, sent) {
@@ -339,28 +371,36 @@ function useContributionDetailOverlayActions({
         "Could not send receipt.",
       );
     },
-    async onSuccess(answer) {
+    async onSuccess(answer, sent) {
       const result = answer.result.receiptOutcome;
 
-      if (result?.reason) {
+      if (answer.result.idempotentReplay) {
+        toast.info(receiptReplayMessage(answer.result.receiptRequest));
+      } else if (result?.reason) {
         toast.info(result.reason);
       } else {
-        toast.success("Receipt send recorded.");
+        toast.success(RECEIPT_QUEUED_MESSAGE);
       }
 
       await invalidateContributionOperationQueries(queryClient);
+
+      if (!answer.result.idempotentReplay) {
+        watchQueuedReceipt(sent.contributionId, sent.resendOf ?? null);
+      }
+
       onActionSuccess?.();
     },
   });
 
-  return { approveMutation, receiptMutation };
+  return { approveMutation, receiptMutation, watchQueuedReceipt };
 }
 
 function resolveOverlayPendingAction({
   approveMutation,
   receiptMutation,
-}: ReturnType<
-  typeof useContributionDetailOverlayActions
+}: Pick<
+  ReturnType<typeof useContributionDetailOverlayActions>,
+  "approveMutation" | "receiptMutation"
 >): ContributionDetailPendingAction | null {
   if (approveMutation.isPending) {
     return {
@@ -429,7 +469,7 @@ export function ContributionDetailOverlay({
     detailQuery,
   );
 
-  const { approveMutation, receiptMutation } =
+  const { approveMutation, receiptMutation, watchQueuedReceipt } =
     useContributionDetailOverlayActions({
       sourceSurface,
       detailRevision: detailQuery.data?.revision,
@@ -515,13 +555,24 @@ export function ContributionDetailOverlay({
         onApproveStagedGift={(stagedGiftId, contributionId) =>
           approveMutation.mutate({ contributionId, stagedGiftId })
         }
-        onSendReceipt={(stagedGiftId, contributionId, resendOf) =>
+        onSendReceipt={(stagedGiftId, contributionId, resendOf, requestKey) =>
           receiptMutation.mutate({
             contributionId,
             stagedGiftId,
             resendOf,
+            expectedFactsVersion:
+              detailQuery.data?.receiptState?.factsVersion ?? undefined,
+            copy:
+              resendOf &&
+              detailQuery.data?.receiptState &&
+              Boolean(detailQuery.data.receiptState.factsVersion)
+                ? receiptDeliveryAction(detailQuery.data.receiptState)
+                    .sendsCopy === true
+                : undefined,
+            requestKey,
           })
         }
+        linkedResend={{ sourceSurface, onQueued: watchQueuedReceipt }}
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
         isActionPending={approveMutation.isPending || receiptMutation.isPending}
         pendingAction={pendingAction}

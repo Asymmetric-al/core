@@ -419,7 +419,13 @@ describe("admin/contribution-operations/inline-actions", () => {
       viewerCapabilities: ALL_CAPABILITIES,
     });
 
-    expect(failedPost.nextBestActionType).toBe("resend_receipt");
+    expect(failedPost.nextBestActionType).toBeNull();
+    expect(
+      failedPost.entries.find((entry) => entry.actionType === "resend_receipt"),
+    ).toMatchObject({
+      available: false,
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
+    });
     expect(
       failedPost.entries.find(
         (entry) => entry.actionType === "approve_staged_gift",
@@ -430,7 +436,14 @@ describe("admin/contribution-operations/inline-actions", () => {
     });
 
     const settled = buildInlineContributionActions({
-      availability: availabilityFor(),
+      availability: buildContributionActionAvailability({
+        stagedGift: postedStagedGift,
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+        isPostedLineBasedGift: true,
+      }),
+      isLineBasedGift: true,
+      isPostedLineBasedGift: true,
       providerPaymentIntentId: "pi_1",
       viewerCapabilities: ALL_CAPABILITIES,
     });

@@ -455,12 +455,15 @@ describe.skipIf(!ADMIN_URL)(
             RETURNING mail_disposition, completed_at IS NOT NULL AS completed`,
           [tenantIds],
         )
-      ).rows as { mail_disposition: string; completed: boolean }[];
+      ).rows as { mail_disposition: string | null; completed: boolean }[];
 
       expect(cleared.length).toBeGreaterThan(0);
 
       for (const row of cleared) {
-        expect(["held", "superseded"]).toContain(row.mail_disposition);
+        expect(
+          [null, "superseded"],
+          "D-18, AL-2681 RC1-9: a produced target is released to mail, no longer held",
+        ).toContain(row.mail_disposition);
         expect(row.completed).toBe(true);
       }
     }

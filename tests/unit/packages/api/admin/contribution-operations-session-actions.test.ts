@@ -7,14 +7,16 @@ const mocks = vi.hoisted(() => ({
   requireCapability: vi.fn(),
   requestScopeOf: vi.fn(),
   getAdminClient: vi.fn(() => {
-    throw new Error("approve and relink take no service-role client");
+    throw new Error("the single actions take no service-role client");
   }),
   createRequestSessionClient: vi.fn(),
   requestCarriesSupabaseSession: vi.fn(),
   revalidateAdminContributionsCache: vi.fn(),
   loadContributionDetail: vi.fn(),
   loadApprovalPolicy: vi.fn(),
+  dispatch: vi.fn(),
   requireFreshProof: vi.fn(),
+  afterTasks: [] as (() => unknown)[],
 }));
 
 vi.mock("@asym/auth/context", () => ({
@@ -37,6 +39,13 @@ vi.mock("@asym/lib/audit/logger", () => ({
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: (task: () => unknown) => {
+    mocks.afterTasks.push(task);
+  },
+}));
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
@@ -63,11 +72,15 @@ vi.mock(
   }),
 );
 
+vi.mock("../../../../../packages/api/src/workflows/dispatch", () => ({
+  dispatchWorkflowEvent: mocks.dispatch,
+}));
+
 import { isStaleContributionErrorMessage } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
   POST,
-  sessionActionRequestSchema,
+  actionRequestSchema,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
@@ -77,7 +90,9 @@ const DONATION_ID = "22222222-2222-4222-8222-222222222222";
 const STAGED_GIFT_ID = "33333333-3333-4333-8333-333333333333";
 const OTHER_GIFT_ID = "44444444-4444-4444-8444-444444444444";
 const NEW_DONOR_ID = "55555555-5555-4555-8555-555555555555";
+const PARENT_DELIVERY_ID = "66666666-6666-4666-8666-666666666666";
 const REQUEST_KEY = "77777777-7777-4777-8777-777777777777";
+const DISPATCH_ID = "88888888-8888-4888-8888-888888888888";
 const ASSIGNMENT_ID = "99999999-9999-4999-8999-999999999999";
 const STAGED_UPDATED_AT = "2026-12-01T07:15:30.123456+00:00";
 
@@ -135,13 +150,19 @@ const STAFF_CAPABILITIES = [
   "contributions.manage_receipts",
 ];
 
-function giftDetail(stagedStatus = "posted") {
+function giftDetail(
+  stagedStatus = "posted",
+  donor: { id: string; email: string | null } | null = {
+    id: "donor-1",
+    email: "donor@example.test",
+  },
+) {
   const source: ContributionDetailInput = {
     isLineBasedGift: true,
     donation: {
       id: DONATION_ID,
       tenantId: TENANT_ID,
-      donorId: "donor-1",
+      donorId: donor?.id ?? null,
       missionaryId: null,
       fundId: null,
       amount: 20_000,
@@ -168,15 +189,17 @@ function giftDetail(stagedStatus = "posted") {
       createdAt: "2026-05-01T00:00:00.000Z",
       updatedAt: "2026-05-01T00:00:00.000Z",
     },
-    donor: {
-      id: "donor-1",
-      profileId: null,
-      name: "Giver",
-      email: "donor@example.test",
-      phone: null,
-      location: null,
-      organization: null,
-    },
+    donor: donor
+      ? {
+          id: donor.id,
+          profileId: null,
+          name: "Giver",
+          email: donor.email,
+          phone: null,
+          location: null,
+          organization: null,
+        }
+      : null,
     stagedGift: {
       id: STAGED_GIFT_ID,
       status: stagedStatus,
@@ -258,8 +281,28 @@ const relinkBody = {
   payload: { donorId: NEW_DONOR_ID },
 };
 
+const resendBody = {
+  contributionId: DONATION_ID,
+  stagedGiftId: STAGED_GIFT_ID,
+  actionType: "resend_receipt",
+  sourceSurface: "contribution_hub",
+  idempotencyKey: REQUEST_KEY,
+  payload: { resendOf: PARENT_DELIVERY_ID },
+};
+
+async function runAfterTasks() {
+  const tasks = mocks.afterTasks.splice(0);
+
+  for (const task of tasks) {
+    await task();
+  }
+
+  return tasks.length;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.afterTasks.length = 0;
   mocks.getAuthContext.mockResolvedValue({
     userId: "user-1",
     profileId: "profile-1",
@@ -276,6 +319,11 @@ beforeEach(() => {
   mocks.loadContributionDetail.mockResolvedValue(giftDetail());
   mocks.loadApprovalPolicy.mockResolvedValue(null);
   mocks.requireFreshProof.mockResolvedValue(null);
+  mocks.dispatch.mockResolvedValue({
+    dispatched: true,
+    eventIds: ["event-1"],
+    error: null,
+  });
 });
 
 describe("single contribution actions run on the caller's session", () => {
@@ -500,7 +548,7 @@ describe("single contribution actions run on the caller's session", () => {
   });
 
   it("refuses a staged gift that is not this contribution's with 404 before any command", async () => {
-    for (const body of [approveBody, relinkBody]) {
+    for (const body of [approveBody, relinkBody, resendBody]) {
       const { calls } = sessionWith({});
       const response = await post({ ...body, stagedGiftId: OTHER_GIFT_ID });
 
@@ -508,11 +556,341 @@ describe("single contribution actions run on the caller's session", () => {
       expect(calls).toEqual([]);
     }
   });
+
+  it("resend queues with request_receipt_resend on the session, answers 202 queued and dispatches once after the response", async () => {
+    const { calls } = sessionWith({
+      request_receipt_resend: {
+        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+        error: null,
+      },
+    });
+
+    const response = await post(resendBody);
+    const body = await response.json();
+
+    expect(response.status, JSON.stringify(body)).toBe(202);
+    expect(calls).toEqual([
+      [
+        "request_receipt_resend",
+        {
+          p_tenant_id: TENANT_ID,
+          p_donation_id: DONATION_ID,
+          p_staged_gift_id: STAGED_GIFT_ID,
+          p_resend_of: PARENT_DELIVERY_ID,
+          p_request_key: REQUEST_KEY,
+          p_source_surface: "contribution_hub",
+          p_evidence: null,
+        },
+      ],
+    ]);
+    expect(body.result.providerOutcome).toMatchObject({
+      provider: "resend",
+      status: "queued",
+    });
+    expect(body.result.auditEventId).toBe(DISPATCH_ID);
+    expect(body.result.idempotentReplay).toBe(false);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    expect(await runAfterTasks()).toBe(1);
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      name: "contributions/receipt-resend.requested",
+      envelope: {
+        tenantId: TENANT_ID,
+        workflowName: "contributions/receipt-resend.requested",
+        schemaVersion: 1,
+        subject: { type: "staged_gift", id: STAGED_GIFT_ID },
+        dispatchRequestId: DISPATCH_ID,
+        context: {
+          donationId: DONATION_ID,
+          resendOf: PARENT_DELIVERY_ID,
+          requestedBy: ASSIGNMENT_ID,
+        },
+      },
+      dedupeId: `contributions/receipt-resend.requested:${DISPATCH_ID}`,
+    });
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
+      TENANT_ID,
+    );
+  });
+
+  it.each([false, true])(
+    "submits the displayed receipt version and copy choice (%s), and replays without a second handoff",
+    async (copy) => {
+      const { calls } = sessionWith({
+        request_receipt_resend: {
+          data: {
+            outcome: "replay",
+            dispatch_request_id: DISPATCH_ID,
+            current: { state: "not_due", facts_version: 3 },
+          },
+          error: null,
+        },
+      });
+
+      const response = await post({
+        ...resendBody,
+        payload: {
+          resendOf: PARENT_DELIVERY_ID,
+          expectedFactsVersion: 2,
+          copy,
+        },
+      });
+
+      expect(response.status).toBe(202);
+      expect(calls[0]?.[1]).toMatchObject({
+        p_resend_of: PARENT_DELIVERY_ID,
+        p_evidence: { expectedFactsVersion: 2, copy },
+      });
+      expect((await response.json()).result).toMatchObject({
+        idempotentReplay: true,
+        receiptRequest: { state: "not_due", factsVersion: 3 },
+      });
+      expect(await runAfterTasks()).toBe(0);
+    },
+  );
+
+  it("a first send passes no parent delivery", async () => {
+    const { calls } = sessionWith({
+      request_receipt_resend: {
+        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+        error: null,
+      },
+    });
+
+    const response = await post({ ...resendBody, payload: {} });
+
+    expect(response.status).toBe(202);
+    expect(calls[0]?.[1]).toMatchObject({ p_resend_of: null });
+  });
+
+  it("the same request key sent twice is one queued row: the second answer is a 202 replay that does not revalidate", async () => {
+    const rows = new Map<string, string>();
+
+    sessionWith({
+      request_receipt_resend: () => {
+        const outcome = rows.has(REQUEST_KEY) ? "replay" : "queued";
+        rows.set(REQUEST_KEY, DISPATCH_ID);
+
+        return {
+          data: { outcome, dispatch_request_id: DISPATCH_ID },
+          error: null,
+        };
+      },
+    });
+
+    const first = await post(resendBody);
+    const second = await post(resendBody);
+
+    expect(first.status).toBe(202);
+    expect(second.status).toBe(202);
+    expect((await second.json()).result.idempotentReplay).toBe(true);
+    expect(rows.size).toBe(1);
+    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledOnce();
+  });
+
+  it("answers 202 when the dispatch after the response throws, leaving the row pending for the recovery scan", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    sessionWith({
+      request_receipt_resend: {
+        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+        error: null,
+      },
+    });
+    mocks.dispatch.mockRejectedValue(new Error("inngest unreachable"));
+
+    const response = await post(resendBody);
+
+    expect(response.status).toBe(202);
+    await expect(runAfterTasks()).resolves.toBe(1);
+    errors.mockRestore();
+  });
+
+  it("a receipt that is being sent now is answered 409 and dispatches nothing", async () => {
+    sessionWith({
+      request_receipt_resend: {
+        data: { outcome: "in_progress" },
+        error: null,
+      },
+    });
+
+    const response = await post(resendBody);
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toMatch(/being sent now/);
+    expect(await runAfterTasks()).toBe(0);
+  });
+
+  it.each([{}, { expectedFactsVersion: 2, copy: true }])(
+    "passes provider evidence and the reviewed choice %j together on the staff session",
+    async (choice) => {
+      const { calls } = sessionWith({
+        request_receipt_resend: {
+          data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+          error: null,
+        },
+      });
+
+      const evidence = {
+        kind: "provider_case",
+        identifier: "case-key-1",
+        reference: "CASE-101",
+      };
+
+      const response = await post({
+        ...resendBody,
+        payload: { ...resendBody.payload, ...choice },
+        receiptEvidence: evidence,
+      });
+
+      expect(response.status).toBe(202);
+      expect(calls[0]?.[1]).toMatchObject({
+        p_tenant_id: TENANT_ID,
+        p_resend_of: PARENT_DELIVERY_ID,
+        p_request_key: REQUEST_KEY,
+        p_evidence: { ...evidence, ...choice },
+      });
+    },
+  );
+
+  it("maps the command's resend refusals to the staff messages", async () => {
+    for (const [error, status, text] of [
+      [{ code: "23514", message: "unposted_line_based_receipt" }, 409, /post/i],
+      [{ code: "23514", message: "receipt_delivery_bounced" }, 409, /bounced/],
+      [
+        { code: "P0002", message: "receipt_delivery_not_found" },
+        404,
+        /not found/i,
+      ],
+      [
+        { code: "23514", message: "corrected_receipt_file_unavailable" },
+        409,
+        /corrected/i,
+      ],
+      [
+        {
+          code: "40001",
+          message:
+            "Reload and review the current receipt delivery before sending another copy.",
+        },
+        409,
+        /Reload and review the current receipt delivery/,
+      ],
+      [
+        { code: "23505", message: "receipt_resend_key_reused" },
+        409,
+        /request/i,
+      ],
+      [
+        { code: "42501", message: "tenant_guard: denied" },
+        403,
+        /active assignment cannot authorize/,
+      ],
+      [
+        { code: "42501", message: "denied", hint: "SESSION_EXPIRED" },
+        401,
+        /Sign in again/,
+      ],
+    ] as const) {
+      sessionWith({ request_receipt_resend: { data: null, error } });
+
+      const response = await post(resendBody);
+      const body = await response.json();
+
+      expect(response.status, error.message).toBe(status);
+      expect(body.error, error.message).toMatch(text);
+    }
+  });
+});
+
+describe("a receipt with no one to send it to is refused before it is queued", () => {
+  function tableReads(rows: Record<string, unknown>) {
+    return vi.fn((table: string) => {
+      const result = { data: rows[table] ?? null, error: null };
+
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        in: () => chain,
+        order: async () => result,
+        maybeSingle: async () => result,
+      };
+
+      return chain;
+    });
+  }
+
+  it("reports the command's missing mailbox refusal without a profile read or handoff", async () => {
+    const { session, calls } = sessionWith({
+      request_receipt_resend: {
+        data: null,
+        error: { code: "23514", message: "receipt_email_unavailable" },
+      },
+    });
+
+    session.from = tableReads({
+      donors: { party_id: "party-1" },
+      account_links: [],
+    });
+    mocks.loadContributionDetail.mockResolvedValue(
+      giftDetail("posted", { id: "donor-1", email: null }),
+    );
+
+    const response = await post(resendBody);
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toBe("Cannot send a receipt without donor email.");
+    expect(session.from).not.toHaveBeenCalled();
+    expect(calls.map(([fn]) => fn)).toEqual(["request_receipt_resend"]);
+    expect(await runAfterTasks()).toBe(0);
+  });
+
+  it("a gift with no donor is answered 409 and nothing is queued", async () => {
+    const { calls } = sessionWith({
+      request_receipt_resend: {
+        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+        error: null,
+      },
+    });
+
+    mocks.loadContributionDetail.mockResolvedValue(giftDetail("posted", null));
+
+    const response = await post(resendBody);
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toBe("Cannot send a receipt without a donor.");
+    expect(calls).toEqual([]);
+  });
+
+  it("a donor whose email is on their one linked login is still queued", async () => {
+    const { session, calls } = sessionWith({
+      request_receipt_resend: {
+        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+        error: null,
+      },
+    });
+
+    session.from = tableReads({
+      donors: { party_id: "party-1" },
+      account_links: [{ party_id: "party-1", user_id: "login-1" }],
+    });
+    mocks.loadContributionDetail.mockResolvedValue(
+      giftDetail("posted", { id: "donor-1", email: null }),
+    );
+
+    const response = await post(resendBody);
+
+    expect(response.status).toBe(202);
+    expect(calls.map(([fn]) => fn)).toEqual(["request_receipt_resend"]);
+  });
 });
 
 describe("the route refuses before any command", () => {
   it("a missing, unknown or 'api' source surface is 400 for each live action, with no default", async () => {
-    for (const body of [approveBody, relinkBody]) {
+    for (const body of [approveBody, relinkBody, resendBody]) {
       for (const sourceSurface of [
         undefined,
         "api",
@@ -530,8 +908,24 @@ describe("the route refuses before any command", () => {
     }
   });
 
+  it("a resend without a request key, or with one out of the command's range, is 400", async () => {
+    for (const idempotencyKey of [
+      undefined,
+      "",
+      "short",
+      "has spaces in it!!",
+      "x".repeat(201),
+    ]) {
+      const { calls } = sessionWith({});
+      const response = await post({ ...resendBody, idempotencyKey });
+
+      expect(response.status, String(idempotencyKey)).toBe(400);
+      expect(calls).toEqual([]);
+    }
+  });
+
   it("a screen that is out of date gets 409 stale for each action, as today", async () => {
-    for (const body of [approveBody, relinkBody]) {
+    for (const body of [approveBody, relinkBody, resendBody]) {
       const { calls } = sessionWith({});
       const response = await post({ ...body, expectedRevision: "rev-old" });
       const answer = await response.json();
@@ -546,6 +940,7 @@ describe("the route refuses before any command", () => {
     for (const [body, capability] of [
       [approveBody, "contributions.apply_corrections"],
       [relinkBody, "contributions.apply_corrections"],
+      [resendBody, "contributions.manage_receipts"],
     ] as const) {
       mocks.getAuthContext.mockResolvedValue({
         userId: "user-1",
@@ -607,6 +1002,24 @@ describe("the route refuses before any command", () => {
       expect(calls).toEqual([]);
       expect(mocks.loadContributionDetail).not.toHaveBeenCalled();
     }
+  });
+
+  it("a retired current-receipt choice is 409 and runs nothing", async () => {
+    const { calls } = sessionWith({});
+
+    const response = await post({
+      ...resendBody,
+      payload: {
+        resendOf: PARENT_DELIVERY_ID,
+        currentReceipt: {
+          adjustmentId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          choice: "email",
+        },
+      },
+    });
+
+    expect(response.status).toBe(409);
+    expect(calls).toEqual([]);
   });
 });
 
@@ -681,8 +1094,8 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     }
   });
 
-  it("dispatches JSON resend_receipt to the resend handler and JSON approve_staged_gift to the session action", async () => {
-    mocks.getAdminClient.mockReturnValueOnce({ client: {}, error: null });
+  it("validates JSON resends and runs approvals on the caller's session", async () => {
+    sessionWith({});
 
     const resendRequest = new NextRequest(
       "http://localhost/api/admin/contribution-operations/actions",
@@ -703,10 +1116,8 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
 
     expect(resendResponse).not.toBe("stalled");
     expect((resendResponse as Response).status).toBe(400);
-    expect(mocks.getAdminClient).toHaveBeenCalledOnce();
-    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
-
-    mocks.getAdminClient.mockClear();
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
 
     const { calls } = sessionWith({
       approve_and_post_staged_gift: {
@@ -847,15 +1258,12 @@ describe("returned gift close answers honestly and refreshes cache only on a com
   });
 });
 
-describe("session action schema drops unreachable resend rules", () => {
-  it("rejects receiptEvidence in sessionActionRequestSchema even for resend_receipt and does not normalize payload.resendOf", () => {
+describe("session action receipt evidence", () => {
+  it("accepts evidence on resends and normalizes the parent delivery with or without evidence", () => {
     const upperResendOf = "55555555-5555-4555-8555-5555555555AA";
 
-    const withEvidence = sessionActionRequestSchema.safeParse({
-      contributionId: DONATION_ID,
-      stagedGiftId: STAGED_GIFT_ID,
-      actionType: "resend_receipt",
-      idempotencyKey: REQUEST_KEY,
+    const withEvidence = actionRequestSchema.safeParse({
+      ...resendBody,
       payload: { resendOf: upperResendOf },
       receiptEvidence: {
         kind: "provider_case",
@@ -864,20 +1272,23 @@ describe("session action schema drops unreachable resend rules", () => {
       },
     });
 
-    expect(withEvidence.success).toBe(false);
+    expect(withEvidence.success).toBe(true);
+    expect(withEvidence.data?.payload.resendOf).toBe(
+      upperResendOf.toLowerCase(),
+    );
 
-    const withoutEvidence = sessionActionRequestSchema.safeParse({
-      contributionId: DONATION_ID,
-      stagedGiftId: STAGED_GIFT_ID,
-      actionType: "resend_receipt",
+    const withoutEvidence = actionRequestSchema.safeParse({
+      ...resendBody,
       payload: { resendOf: upperResendOf },
     });
 
     expect(withoutEvidence.success).toBe(true);
-    expect(withoutEvidence.data?.payload.resendOf).toBe(upperResendOf);
+    expect(withoutEvidence.data?.payload.resendOf).toBe(
+      upperResendOf.toLowerCase(),
+    );
   });
 
-  it("answers 400 and makes no RPC call when a session action carries any receiptEvidence", async () => {
+  it("answers 400 and makes no RPC call when approval or relink carries any receiptEvidence", async () => {
     const evidences: unknown[] = [
       {
         kind: "provider_case",
