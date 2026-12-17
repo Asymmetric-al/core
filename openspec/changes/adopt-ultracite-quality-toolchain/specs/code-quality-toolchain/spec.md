@@ -222,7 +222,7 @@ report lint findings and leave an edit available when a tool fails.
 #### Scenario: A checkout lacks the formatter or the lint launcher
 
 - **WHEN** an agent edits an eligible file in a checkout where Oxfmt or the lint launcher is not installed
-- **THEN** the hook names each missing tool and the files it did not format or lint, and exits successfully
+- **THEN** the hook names each missing tool the edit needs and the files it did not format or lint, and exits successfully
 - **AND** it still runs the tool that is installed
 
 #### Scenario: An editor reports no findings

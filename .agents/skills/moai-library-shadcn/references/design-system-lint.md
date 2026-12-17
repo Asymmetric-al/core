@@ -297,8 +297,9 @@ For shared component/token/export/policy changes, check all relevant consumers;
 scoping to the changed package alone is insufficient.
 
 The wrapper resolves the requested paths from the caller's working directory,
-selects that root/workspace config, then invokes native ESLint with repository
-cwd so the suppression file always uses repository-relative keys. Its supported
+selects the root or workspace targets, always with
+`tooling/quality/eslint-ui.config.mjs`, then invokes native ESLint with
+repository cwd so the suppression file always uses repository-relative keys. Its supported
 flags preserve ESLint JSON diagnostics, locations, rule IDs, suggestions when
 available, and exit status: `1` for lint failure and `2` for setup/analysis
 failure. ESLint also exits `2` when a linted file has fewer findings than its

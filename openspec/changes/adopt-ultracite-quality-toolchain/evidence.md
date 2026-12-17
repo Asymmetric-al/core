@@ -3561,13 +3561,12 @@ Bun 1.4.3, Turbo 2.11.10, Oxlint 1.96.0, Oxfmt 0.81.0, ESLint 10.13.0 (the three
 The method is E94's: three consecutive runs of each public root script, in E94's order, with Turbo cache reads and
 telemetry disabled (`TURBO_FORCE=true`, `TURBO_TELEMETRY_DISABLED=1`). Elapsed time is wall-clock time, CPU is user
 plus system time from `wait4`, and peak memory is the largest sum of PSS across the command's process tree, sampled
-at 4 Hz. All nine runs exited 0, between 09:24Z and 10:04Z. The raw rows are kept outside the repository. Two
-things differ from E94, both in how the harness waited and neither in what it measured:
-
-- Between the format runs and the typecheck runs it waited 25 minutes, because another session's release run held
-  the shared pre-push gate.
-- It did not wait for E94's load threshold (one-minute load below 4). The one-minute load at the start of each run
-  was 3.2, 3.1 and 6.4 for the format runs and 1.6 to 2.7 for the typecheck and lint runs.
+at 4 Hz. All nine runs exited 0, between 09:24Z and 10:04Z. The raw rows are kept outside the repository. As in
+E94, each run waited for one-minute load below 4 and five-minute load below 6 and then took the coordinator's lock.
+The one-minute load the sampler read when the run started was 3.2, 3.1 and 6.4 for the format runs (the third waited
+about 70 s for the lock after passing the gate) and 1.6 to 2.7 for the typecheck and lint runs. One thing differs
+from E94, in how the harness waited and not in what it measured: between the format runs and the typecheck runs it
+waited 25 minutes, because another session's release run held the shared pre-push gate.
 
 <!-- prettier-ignore -->
 | Root script | What ran | Wall time (s) | Median (s) | Peak tree PSS (MiB) | Median (MiB) | CPU (s) | Peak processes |

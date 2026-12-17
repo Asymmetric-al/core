@@ -242,9 +242,10 @@ rule must fail through Oxlint. Each rule that remains on a bridge must reject it
 Repair additional findings at cutover. **A rule the repository enforces today is never pending
 on the paths where it is enforced.**
 
-The root config builds its parity blocks and pending refusal from `tooling/quality/parity-rules.json` (E111).
+The root config builds its parity blocks from `tooling/quality/parity-rules.json` (E111), and built its pending
+refusal from it while the pending list existed.
 The transition tests verify all 60 mapped names and paths and reconstruct the former overrides.
-The pending verifier reads that data at the merge base, falling back to the legacy PL-0 record for earlier revisions.
+The pending verifier read that data at the merge base, falling back to the legacy PL-0 record for earlier revisions.
 
 Every other rule of the policy that still has findings is listed in **one pending list**,
 `tooling/quality/pending.json`, which the root config reads to turn it off in its last override block: one entry per

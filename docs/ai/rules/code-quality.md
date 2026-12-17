@@ -145,8 +145,8 @@ from the rules below by hand rather than relying on autofix:
 - **Agent edits, native or through T3:** `scripts/agent-hooks/after-edit.mjs`
   can format eligible files with Oxfmt and report untyped Oxlint findings on
   JS/TS. It never applies lint fixes. When Oxfmt or the lint launcher is not
-  installed in the checkout, it names that tool and the files it did not
-  check, and still exits 0. Re-read reformatted files. When hook
+  installed in the checkout, it names each tool the edit needed and the files
+  it did not check, and still exits 0. Re-read reformatted files. When hook
   feedback is missing, run `bun run format:check <paths>` and, for JS/TS,
   `bun run lint:fast -- <paths>`. Check the active harness and worktree
   before assuming the hook ran.

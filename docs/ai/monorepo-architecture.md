@@ -138,7 +138,7 @@ Minimal app `package.json`:
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "lint": "node ../../tooling/quality/lint.mts --typed .",
+    "lint": "node ../../tooling/quality/lint.mts --typed . && node ../../tooling/eslint-config/lint.mjs",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
@@ -147,11 +147,13 @@ Minimal app `package.json`:
 }
 ```
 
-An app or package that renders shared UI also goes in
-`tooling/eslint-config/ui-workspaces.mjs`, and its `lint` script ends with
-`&& node ../../tooling/eslint-config/lint.mjs` so workspace lint runs the UI
-bridge; `bun run verify:eslint` checks the `lint` script of every workspace
-that list names.
+An app or package that renders shared UI, like this one, also goes in
+`tooling/eslint-config/ui-workspaces.mjs` and in the `workspaces` list of
+`tests/unit/scripts/design-system-workspace.test.ts`, and its `lint` script
+ends with `&& node ../../tooling/eslint-config/lint.mjs` so workspace lint runs
+the UI bridge; `bun run verify:eslint` checks the `lint` script of every
+workspace that list names. A workspace that renders no shared UI stops after
+the typed launcher.
 
 ### Add a new package
 

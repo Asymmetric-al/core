@@ -119,7 +119,7 @@ Record the actual routes, viewport, keyboard checks, revision and environment
 when reporting rendered verification.
 
 The blocking static accessibility check is now Oxlint's: root `bun run lint`
-enforces 35 `jsx-a11y` rules on every `.tsx` and `.jsx` file under `apps/`,
+enforces 34 `jsx-a11y` rules on `.tsx` and `.jsx` files under `apps/`,
 `packages/` and `tests/`, including the public CMS renderer in `packages/lib`.
 `jsx-a11y/no-autofocus` and `jsx-a11y/prefer-tag-over-role` are off, and the
 vendored ReUI data grid under `packages/ui/components/reui/data-grid/` stays

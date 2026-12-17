@@ -1,6 +1,6 @@
 # Agent Skills Maintenance Log
 
-Last updated: 2026-12-15
+Last updated: 2026-12-17
 
 ## Ultracite guidance — 2026-12-15
 
@@ -1266,4 +1266,4 @@ PR review of the import found three upstream defects, each reproduced with a fix
 
 ## 2026-12-17 — UI workspace lint in `moai-library-shadcn` (AL-2728)
 
-A Core-local edit to `moai-library-shadcn`'s `references/design-system-lint.md` states what a UI workspace's `lint` script now runs: typed Oxlint over that workspace, then the UI bridge on it, in each of the six workspaces `tooling/eslint-config/ui-workspaces.mjs` names; root `lint` runs the bridge once through `lint:ui` and calls no workspace `lint`. For that record in [skill-source-audit.json](skill-source-audit.json), only the installed payload `treeHash` was recomputed with `scripts/update-skill-audit-hashes.mjs`; the record has no `adaptedFileHashes`, and the entrypoint and source hashes, statuses and review dates are unchanged.
+A Core-local edit to `moai-library-shadcn`'s `references/design-system-lint.md` states what a UI workspace's `lint` script now runs: typed Oxlint over that workspace, then the UI bridge on it, in each of the six workspaces `tooling/eslint-config/ui-workspaces.mjs` names; root `lint` runs the bridge once through `lint:ui` and calls no workspace `lint`. A second edit the same day corrects the wrapper paragraph: the wrapper selects the root or workspace targets and always uses `tooling/quality/eslint-ui.config.mjs`, not a per-workspace config. For that record in [skill-source-audit.json](skill-source-audit.json), only the installed payload `treeHash` was recomputed with `scripts/update-skill-audit-hashes.mjs`; the record has no `adaptedFileHashes`, and the entrypoint and source hashes, statuses and review dates are unchanged.
