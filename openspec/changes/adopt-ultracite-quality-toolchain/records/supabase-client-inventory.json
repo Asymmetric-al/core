@@ -13134,7 +13134,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-safety-route.test.ts",
     "scope": "test",
-    "line": 216,
+    "line": 197,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13143,7 +13143,7 @@
   {
     "file": "tests/unit/packages/api/eve-launch-safety-route.test.ts",
     "scope": "test",
-    "line": 724,
+    "line": 721,
     "column": 13,
     "kind": "call",
     "name": "emptyAdminClient",
