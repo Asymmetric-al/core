@@ -207,7 +207,7 @@ async function fetchDonations(
 
     assertNoError(error, "Failed to load CRM report donations.");
 
-    const page = (data ?? []) as DonationRow[];
+    const page = data ?? [];
     donations.push(...page);
 
     // Stop on an empty page, not a short one: a server cap below the page
@@ -304,7 +304,7 @@ async function fetchFundLabels(
 
   assertNoError(error, "Failed to load fund labels.");
 
-  return new Map(((data ?? []) as FundLabelRow[]).map((row) => [row.id, row]));
+  return new Map((data ?? []).map((row) => [row.id, row]));
 }
 
 function canonicalGiftAt(
@@ -339,7 +339,7 @@ async function fetchDonors(
   const { data, error } = await query.eq("tenant_id", tenantId).in("id", ids);
   assertNoError(error, "Failed to load donor labels.");
 
-  return new Map(((data ?? []) as DonorRow[]).map((row) => [row.id, row]));
+  return new Map((data ?? []).map((row) => [row.id, row]));
 }
 
 /**
@@ -552,13 +552,7 @@ async function buildSyncFailureRows(
 
   assertNoError(linksResult.error, "Failed to load leftover CRM gift links.");
 
-  const linkRows = (
-    (linksResult.data ?? []) as {
-      id: string;
-      link_status: string | null;
-      updated_at: string | null;
-    }[]
-  ).map((row) => ({
+  const linkRows = (linksResult.data ?? []).map((row) => ({
     amountCents: 0,
     donorCount: 0,
     giftCount: 0,

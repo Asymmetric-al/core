@@ -490,7 +490,7 @@ async function readActivityRows(
     throw toQueryError(error, "Failed to read member care activities.");
   }
 
-  return (data ?? []) as ActivityRow[];
+  return data ?? [];
 }
 
 async function readGoalRows(
@@ -551,7 +551,7 @@ async function readRequirementRows(
     throw toQueryError(error, "Failed to read member care requirements.");
   }
 
-  const rows = (data ?? []) as RequirementRow[];
+  const rows = data ?? [];
 
   if (rows.length === 1000) {
     console.warn(
@@ -588,7 +588,7 @@ async function readPrivateNoteRows(
     throw toQueryError(error, "Failed to read member care private notes.");
   }
 
-  const rows = (data ?? []) as PrivateNoteRow[];
+  const rows = data ?? [];
 
   if (rows.length === 500) {
     console.warn(

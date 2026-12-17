@@ -14,9 +14,9 @@ import { createTenantFixture, removeTenantFixture } from "./fixtures";
 import { KNOWN_SELECT_DEFECTS } from "./known-defects";
 import {
   adminDatabase,
+  claimsOfUser,
   describeLive,
-  serviceClient,
-  userClient,
+  sweepClients,
 } from "./live-stack";
 import {
   compactSelect as compact,
@@ -71,7 +71,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
   const unresolved = sites.filter((site) => !isResolved(site));
 
   test("executes every resolvable select through PostgREST without an error", async () => {
-    const client = serviceClient(stack);
+    const client = sweepClients(stack, { role: "service_role" });
     const groups = new Map<string, Failure["sites"]>();
 
     for (const site of resolved) {
@@ -86,8 +86,10 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
     }
 
     const probe = async (c: typeof client, s: ResolvedSelectSite) => {
-      const from = s.schema ? c.schema(s.schema) : c;
-      const { error } = await from.from(s.table).select(s.select).limit(0);
+      const { error } = await c
+        .probeRelation(s.schema || null, s.table)
+        .select(s.select)
+        .limit(0);
 
       return error
         ? {
@@ -119,7 +121,7 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
 
     try {
       fixture = await createTenantFixture(db, "Sweep");
-      const user = await userClient(stack, db, fixture.userId);
+      const user = sweepClients(stack, await claimsOfUser(db, fixture.userId));
       session = await verifySessionSelects(
         serviceFailures,
         SESSION_READ_SELECTS,
@@ -192,9 +194,8 @@ describeLive("packages/api selects against the migrated schema", (stack) => {
   });
 
   test("serves only the exposed schemas, as the hosted Data API does", async () => {
-    const { error } = await serviceClient(stack)
-      .schema("authz")
-      .from("memberships")
+    const { error } = await sweepClients(stack, { role: "service_role" })
+      .probeRelation("authz", "memberships")
       .select("user_id")
       .limit(0);
 

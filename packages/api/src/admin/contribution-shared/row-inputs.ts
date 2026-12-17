@@ -356,27 +356,6 @@ function assertNoRowInputError(
   }
 }
 
-type FundMetaRow = {
-  id: string;
-  name: string | null;
-  missionary_id: string | null;
-  goal_amount?: number | string | null;
-  start_date: string | null;
-  end_date: string | null;
-  system_purpose?: string | null;
-  fund_kind?: string | null;
-};
-
-type AllocationRow = {
-  id: string;
-  staged_gift_id: string;
-  amount: number | string | null;
-  fund_id: string | null;
-  missionary_id: string | null;
-  memo: string | null;
-  is_fee_cover?: boolean | null;
-};
-
 async function loadContributionMissionaryLabels(
   client: Pick<AdminSupabaseClient, "from">,
   tenantId: string,
@@ -547,7 +526,7 @@ export async function loadSharedContributionRowInputs(
       : new Map<string, StaffPostedContributionRow>();
 
   const allocations: SharedRowAllocationSource[] = (
-    (allocationsResult.data ?? []) as AllocationRow[]
+    allocationsResult.data ?? []
   ).map((allocation) => ({
     id: allocation.id,
     staged_gift_id: allocation.staged_gift_id,
@@ -594,7 +573,7 @@ export async function loadSharedContributionRowInputs(
   assertNoRowInputError(fundsResult.error, "Failed to load fund metadata.");
 
   const fundsById = new Map<string, DesignationFundInput>(
-    ((fundsResult.data ?? []) as FundMetaRow[]).map((fund) => [
+    (fundsResult.data ?? []).map((fund) => [
       fund.id,
       {
         id: fund.id,

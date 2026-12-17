@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import type { Database } from "@asym/database/types";
 import { createClient } from "@supabase/supabase-js";
 import { Client } from "pg";
 import {
@@ -61,7 +62,7 @@ const db = new Client({ connectionString: ADMIN_URL });
 const { deferCharge } = deferredFixtures(db);
 
 async function read(who: Staff) {
-  const sessionClient = createClient("http://127.0.0.1", "fixture", {
+  const sessionClient = createClient<Database>("http://127.0.0.1", "fixture", {
     accessToken: async () => null,
     global: {
       fetch: async (input) => {

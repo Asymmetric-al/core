@@ -23,7 +23,7 @@ import { parseContributionCommand } from "../../../../../packages/api/src/admin/
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
-import type { JsonObject } from "@asym/database/types";
+import type { Database, JsonObject } from "@asym/database/types";
 import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
   strictReadFetch,
@@ -93,7 +93,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
         });
       }
 
-      return sdk.createServerClient(url, key, options);
+      return sdk.createServerClient<Database>(url, key, options);
     },
   };
 });
@@ -112,13 +112,13 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 
   return {
     ...sdk,
-    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+    createClient: (...args: Parameters<typeof sdk.createClient<Database>>) => {
       if (args[1] === "forbidden-admin-fixture") {
         state.adminClients += 1;
         throw new Error("Unexpected service-role client");
       }
 
-      return sdk.createClient(...args);
+      return sdk.createClient<Database>(...args);
     },
   };
 });

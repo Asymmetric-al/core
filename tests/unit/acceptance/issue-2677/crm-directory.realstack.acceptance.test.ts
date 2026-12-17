@@ -143,7 +143,7 @@ test.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
     const { session } = data;
     assert.isNotNull(session);
 
-    const client = createClient(stackUrl, key, {
+    const client = createClient<Database>(stackUrl, key, {
       auth,
       accessToken: async () => session.access_token,
       global: {

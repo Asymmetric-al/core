@@ -3277,6 +3277,15 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/tests/unit/donor-avatar-backfill.test.ts",
+    "scope": "test",
+    "line": 83,
+    "column": 18,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/tests/unit/missionary-donors-list.test.ts",
     "scope": "test",
     "line": 632,
@@ -4623,27 +4632,27 @@
     "column": 18,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "scripts/supabase-env-smoke.mjs",
     "scope": "script",
-    "line": 56,
+    "line": 57,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "scripts/supabase-env-smoke.mjs",
     "scope": "script",
-    "line": 62,
+    "line": 63,
     "column": 17,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
@@ -4665,9 +4674,45 @@
     "database": "generated"
   },
   {
+    "file": "tests/integration/api-contract/live-stack.test.ts",
+    "scope": "test",
+    "line": 41,
+    "column": 27,
+    "kind": "call",
+    "name": "sweepClients",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/live-stack.test.ts",
+    "scope": "test",
+    "line": 67,
+    "column": 29,
+    "kind": "call",
+    "name": "sweepClients",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/live-stack.test.ts",
+    "scope": "test",
+    "line": 103,
+    "column": 37,
+    "kind": "call",
+    "name": "sweepClients",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/live-stack.test.ts",
+    "scope": "test",
+    "line": 156,
+    "column": 33,
+    "kind": "call",
+    "name": "sweepClients",
+    "database": "generated"
+  },
+  {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 71,
+    "line": 93,
     "column": 1,
     "kind": "wrapper",
     "name": "dataApiClient",
@@ -4676,7 +4721,7 @@
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 78,
+    "line": 98,
     "column": 10,
     "kind": "factory",
     "name": "createClient",
@@ -4686,16 +4731,45 @@
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 94,
-    "column": 30,
+    "line": 116,
+    "column": 1,
     "kind": "wrapper",
-    "name": "serviceClient",
-    "database": "untyped"
+    "name": "sweepClients",
+    "database": "generated"
   },
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 95,
+    "line": 123,
+    "column": 19,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "other",
+    "generic": "ProbeCatalog"
+  },
+  {
+    "file": "tests/integration/api-contract/live-stack.ts",
+    "scope": "test",
+    "line": 133,
+    "column": 13,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/integration/api-contract/live-stack.ts",
+    "scope": "test",
+    "line": 138,
+    "column": 30,
+    "kind": "wrapper",
+    "name": "serviceClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/live-stack.ts",
+    "scope": "test",
+    "line": 139,
     "column": 3,
     "kind": "call",
     "name": "dataApiClient",
@@ -4704,7 +4778,7 @@
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 97,
+    "line": 141,
     "column": 27,
     "kind": "wrapper",
     "name": "anonClient",
@@ -4713,7 +4787,7 @@
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 98,
+    "line": 142,
     "column": 3,
     "kind": "call",
     "name": "dataApiClient",
@@ -4722,7 +4796,7 @@
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 125,
+    "line": 169,
     "column": 29,
     "kind": "wrapper",
     "name": "claimsClient",
@@ -4731,7 +4805,7 @@
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 129,
+    "line": 173,
     "column": 6,
     "kind": "call",
     "name": "dataApiClient",
@@ -4740,7 +4814,7 @@
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 132,
+    "line": 176,
     "column": 1,
     "kind": "wrapper",
     "name": "userClient",
@@ -4749,7 +4823,7 @@
   {
     "file": "tests/integration/api-contract/live-stack.ts",
     "scope": "test",
-    "line": 138,
+    "line": 182,
     "column": 10,
     "kind": "call",
     "name": "claimsClient",
@@ -4789,7 +4863,7 @@
     "column": 42,
     "kind": "call",
     "name": "serviceClient",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/integration/api-contract/select-sweep.live.test.ts",
@@ -4797,52 +4871,52 @@
     "line": 74,
     "column": 20,
     "kind": "call",
-    "name": "serviceClient",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/integration/api-contract/select-sweep.live.test.ts",
-    "scope": "test",
-    "line": 122,
-    "column": 26,
-    "kind": "call",
-    "name": "userClient",
+    "name": "sweepClients",
     "database": "generated"
   },
   {
     "file": "tests/integration/api-contract/select-sweep.live.test.ts",
     "scope": "test",
-    "line": 195,
+    "line": 124,
+    "column": 20,
+    "kind": "call",
+    "name": "sweepClients",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/api-contract/select-sweep.live.test.ts",
+    "scope": "test",
+    "line": 197,
     "column": 29,
     "kind": "call",
-    "name": "serviceClient",
-    "database": "untyped"
+    "name": "sweepClients",
+    "database": "generated"
   },
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
     "line": 217,
-    "column": 21,
+    "column": 10,
     "kind": "call",
-    "name": "userClient",
+    "name": "sweepClients",
     "database": "generated"
   },
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
     "line": 228,
-    "column": 21,
+    "column": 10,
     "kind": "call",
-    "name": "userClient",
+    "name": "sweepClients",
     "database": "generated"
   },
   {
     "file": "tests/integration/api-contract/tenant-isolation.live.test.ts",
     "scope": "test",
     "line": 239,
-    "column": 15,
+    "column": 10,
     "kind": "call",
-    "name": "anonClient",
+    "name": "sweepClients",
     "database": "generated"
   },
   {
@@ -4902,126 +4976,117 @@
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 143,
+    "line": 147,
     "column": 17,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 144,
+    "line": 148,
     "column": 19,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 145,
+    "line": 149,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 213,
+    "line": 217,
     "column": 18,
     "kind": "wrapper",
     "name": "server",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 214,
+    "line": 218,
     "column": 5,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 405,
+    "line": 409,
     "column": 22,
     "kind": "wrapper",
     "name": "asCaller",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 406,
+    "line": 410,
     "column": 7,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 419,
+    "line": 423,
     "column": 13,
     "kind": "call",
     "name": "asCaller",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 434,
+    "line": 438,
     "column": 29,
     "kind": "call",
     "name": "asCaller",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 445,
+    "line": 449,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 451,
+    "line": 455,
     "column": 29,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
+    "database": "generated",
     "generic": null
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 488,
+    "line": 492,
     "column": 22,
     "kind": "call",
     "name": "server",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/integration/supabase/client-runtime-verification.mjs",
-    "scope": "test",
-    "line": 491,
-    "column": 24,
-    "kind": "call",
-    "name": "server",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
@@ -5030,16 +5095,25 @@
     "column": 24,
     "kind": "call",
     "name": "server",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/integration/supabase/client-runtime-verification.mjs",
     "scope": "test",
-    "line": 498,
+    "line": 499,
+    "column": 24,
+    "kind": "call",
+    "name": "server",
+    "database": "generated"
+  },
+  {
+    "file": "tests/integration/supabase/client-runtime-verification.mjs",
+    "scope": "test",
+    "line": 502,
     "column": 22,
     "kind": "call",
     "name": "server",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2250/with-tenant.acceptance.test.ts",
@@ -5094,8 +5168,8 @@
     "column": 17,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2407/editor-image-routes.acceptance.test.ts",
@@ -5109,37 +5183,37 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 304,
+    "line": 305,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 336,
+    "line": 337,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2b-registration.localstack.test.ts",
     "scope": "test",
-    "line": 502,
+    "line": 503,
     "column": 28,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2c-change-of-email.localstack.test.ts",
     "scope": "test",
-    "line": 230,
+    "line": 231,
     "column": 30,
     "kind": "call",
     "name": "createClient",
@@ -5148,12 +5222,12 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-2c-change-of-email.localstack.test.ts",
     "scope": "test",
-    "line": 242,
+    "line": 243,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n4-sign-in-through-core.localstack.test.ts",
@@ -5167,17 +5241,17 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n4-unsent-links.localstack.test.ts",
     "scope": "test",
-    "line": 270,
+    "line": 271,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n4-unsent-links.localstack.test.ts",
     "scope": "test",
-    "line": 320,
+    "line": 321,
     "column": 34,
     "kind": "call",
     "name": "createClient",
@@ -5186,126 +5260,126 @@
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 60,
+    "line": 82,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 90,
+    "line": 112,
     "column": 19,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 122,
+    "line": 144,
     "column": 3,
     "kind": "wrapper",
     "name": "as",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 123,
+    "line": 145,
     "column": 12,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 134,
+    "line": 160,
     "column": 37,
     "kind": "call",
     "name": "as",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 282,
+    "line": 308,
     "column": 7,
     "kind": "call",
     "name": "as",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 358,
+    "line": 384,
     "column": 19,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 400,
+    "line": 427,
     "column": 33,
     "kind": "call",
     "name": "as",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 452,
+    "line": 482,
     "column": 31,
     "kind": "call",
     "name": "as",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/n6-staff-session.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 475,
+    "line": 505,
     "column": 22,
     "kind": "call",
     "name": "as",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
     "scope": "test",
-    "line": 30,
+    "line": 31,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
-    "scope": "test",
-    "line": 50,
-    "column": 21,
-    "kind": "factory",
-    "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
     "scope": "test",
     "line": 51,
+    "column": 21,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2671/password-sessions.localstack.test.ts",
+    "scope": "test",
+    "line": 52,
     "column": 23,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2674/app-health.postgrest.acceptance.test.ts",
@@ -5418,18 +5492,18 @@
     "column": 20,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2677/crm-export.acceptance.test.ts",
     "scope": "test",
-    "line": 60,
+    "line": 61,
     "column": 17,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2677/crm-reads.postgrest.acceptance.test.ts",
@@ -5516,12 +5590,12 @@
   {
     "file": "tests/unit/acceptance/issue-2677/demo-care-person.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 125,
+    "line": 126,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2677/field-policy-reader.postgrest.acceptance.test.ts",
@@ -5558,8 +5632,8 @@
     "column": 22,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
@@ -5613,13 +5687,13 @@
     "column": 29,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1388,
+    "line": 1392,
     "column": 34,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5628,7 +5702,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1533,
+    "line": 1537,
     "column": 30,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5637,7 +5711,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1596,
+    "line": 1600,
     "column": 46,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5646,7 +5720,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1612,
+    "line": 1616,
     "column": 48,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5655,7 +5729,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/member-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 1731,
+    "line": 1735,
     "column": 32,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -5769,8 +5843,8 @@
     "column": 29,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts",
@@ -5789,7 +5863,7 @@
     "column": 19,
     "kind": "wrapper",
     "name": "admin",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts",
@@ -5798,8 +5872,8 @@
     "column": 7,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts",
@@ -5827,7 +5901,7 @@
     "column": 29,
     "kind": "call",
     "name": "admin",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts",
@@ -5845,7 +5919,7 @@
     "column": 29,
     "kind": "wrapper",
     "name": "serviceClient",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts",
@@ -5854,8 +5928,8 @@
     "column": 9,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2678/worker-names.postgrest.acceptance.test.ts",
@@ -5874,7 +5948,7 @@
     "column": 24,
     "kind": "call",
     "name": "serviceClient",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2678/worker-record.postgrest.acceptance.test.ts",
@@ -5902,8 +5976,8 @@
     "column": 25,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -5921,8 +5995,8 @@
     "column": 26,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -5931,8 +6005,8 @@
     "column": 26,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -5941,8 +6015,8 @@
     "column": 33,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -5951,8 +6025,8 @@
     "column": 30,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -5961,8 +6035,8 @@
     "column": 19,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -5971,8 +6045,8 @@
     "column": 30,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -5981,8 +6055,8 @@
     "column": 27,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -5991,8 +6065,8 @@
     "column": 27,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -6001,8 +6075,8 @@
     "column": 27,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -6011,8 +6085,8 @@
     "column": 34,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -6021,8 +6095,8 @@
     "column": 34,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2679/media-storage.postgrest.acceptance.test.ts",
@@ -6031,45 +6105,45 @@
     "column": 27,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2680/anon-closed.postgrest.acceptance.test.ts",
-    "scope": "test",
-    "line": 34,
-    "column": 22,
-    "kind": "wrapper",
-    "name": "client",
-    "database": "untyped"
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/anon-closed.postgrest.acceptance.test.ts",
     "scope": "test",
     "line": 35,
+    "column": 22,
+    "kind": "wrapper",
+    "name": "client",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2680/anon-closed.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 36,
     "column": 9,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/anon-closed.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 42,
+    "line": 43,
     "column": 49,
     "kind": "call",
     "name": "client",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/anon-closed.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 54,
+    "line": 55,
     "column": 41,
     "kind": "call",
     "name": "client",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/cms-publish-restore.realstack.acceptance.test.ts",
@@ -6083,58 +6157,58 @@
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 116,
+    "line": 118,
     "column": 22,
     "kind": "wrapper",
     "name": "client",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 117,
+    "line": 119,
     "column": 9,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 122,
+    "line": 124,
     "column": 9,
     "kind": "call",
     "name": "client",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 211,
+    "line": 219,
     "column": 41,
     "kind": "call",
     "name": "client",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/public-admission.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 222,
+    "line": 231,
     "column": 33,
     "kind": "call",
     "name": "client",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-2680/review-routes.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 874,
+    "line": 875,
     "column": 21,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2681/contribution-reads-on-session.postgrest.acceptance.test.ts",
@@ -7150,7 +7224,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-legacy-receipt-fixture.ts",
     "scope": "fixture",
-    "line": 50,
+    "line": 51,
     "column": 7,
     "kind": "call",
     "name": "mailClient",
@@ -7159,7 +7233,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-legacy-receipt-fixture.ts",
     "scope": "fixture",
-    "line": 83,
+    "line": 84,
     "column": 20,
     "kind": "call",
     "name": "mailClient",
@@ -7168,7 +7242,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-legacy-receipt-fixture.ts",
     "scope": "fixture",
-    "line": 131,
+    "line": 133,
     "column": 5,
     "kind": "call",
     "name": "mailClient",
@@ -7852,6 +7926,25 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
+    "line": 75,
+    "column": 30,
+    "kind": "wrapper",
+    "name": "createServerClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 81,
+    "column": 14,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
+    "scope": "test",
     "line": 532,
     "column": 17,
     "kind": "call",
@@ -7861,7 +7954,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 590,
+    "line": 591,
     "column": 17,
     "kind": "call",
     "name": "receiptClient",
@@ -7870,7 +7963,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 641,
+    "line": 642,
     "column": 9,
     "kind": "call",
     "name": "receiptClient",
@@ -7879,7 +7972,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 857,
+    "line": 859,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7888,7 +7981,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 928,
+    "line": 930,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -7897,7 +7990,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 941,
+    "line": 943,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -7906,7 +7999,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 972,
+    "line": 974,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -8278,12 +8371,12 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-deferred-staff-followup.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 64,
+    "line": 65,
     "column": 25,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2681/wp8c2-disputes.realstack.acceptance.test.ts",
@@ -8337,7 +8430,7 @@
     "column": 23,
     "kind": "wrapper",
     "name": "clientFor",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.postgrest.acceptance.test.ts",
@@ -8346,8 +8439,8 @@
     "column": 7,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.postgrest.acceptance.test.ts",
@@ -8411,30 +8504,30 @@
     "column": 28,
     "kind": "call",
     "name": "clientFor",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 340,
+    "line": 343,
     "column": 30,
     "kind": "call",
     "name": "clientFor",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 349,
+    "line": 356,
     "column": 31,
     "kind": "call",
     "name": "clientFor",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/acceptance/issue-3013/dispatch-outcome-command.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 377,
+    "line": 384,
     "column": 21,
     "kind": "call",
     "name": "worker",
@@ -8653,6 +8746,36 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/auth/doorway-invitation.test.ts",
+    "scope": "test",
+    "line": 170,
+    "column": 11,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/auth/password-handler.test.ts",
+    "scope": "test",
+    "line": 58,
+    "column": 16,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/auth/password-recovery-key-set.test.ts",
+    "scope": "test",
+    "line": 40,
+    "column": 16,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/auth/recovery-request.test.ts",
     "scope": "test",
     "line": 104,
@@ -8705,6 +8828,26 @@
     "column": 22,
     "kind": "factory",
     "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/auth/sign-in-handler.test.ts",
+    "scope": "test",
+    "line": 48,
+    "column": 16,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/auth/supabase-response-headers.test.ts",
+    "scope": "test",
+    "line": 116,
+    "column": 16,
+    "kind": "factory",
+    "name": "createServerClient",
     "database": "generated",
     "generic": "Database"
   },
@@ -9223,12 +9366,12 @@
   {
     "file": "tests/unit/packages/api/admin-moderation-reads.test.ts",
     "scope": "test",
-    "line": 158,
+    "line": 160,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/admin-support-loaders.test.ts",
@@ -9413,12 +9556,32 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-action-dependencies.test.ts",
     "scope": "test",
-    "line": 16,
+    "line": 17,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
+    "scope": "test",
+    "line": 96,
+    "column": 14,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
+    "scope": "test",
+    "line": 121,
+    "column": 14,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/admin/contribution-detail-on-session.test.ts",
@@ -10252,12 +10415,12 @@
   {
     "file": "tests/unit/packages/api/admin/contribution-route-fixture.ts",
     "scope": "fixture",
-    "line": 38,
+    "line": 39,
     "column": 13,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/admin/contribution-shared-client-imports.test.ts",
@@ -10883,7 +11046,7 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 58,
+    "line": 64,
     "column": 1,
     "kind": "wrapper",
     "name": "createFakeSession",
@@ -10892,7 +11055,7 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 65,
+    "line": 95,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -10901,7 +11064,7 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 127,
+    "line": 169,
     "column": 12,
     "kind": "call",
     "name": "createFakeSession",
@@ -10910,7 +11073,7 @@
   {
     "file": "tests/unit/packages/api/admin/member-care/read-model.test.ts",
     "scope": "test",
-    "line": 223,
+    "line": 271,
     "column": 21,
     "kind": "call",
     "name": "createFakeSession",
@@ -11007,6 +11170,26 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/admin/staff-clients.ts",
+    "scope": "test",
+    "line": 46,
+    "column": 11,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/admin/staff-clients.ts",
+    "scope": "test",
+    "line": 73,
+    "column": 14,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/packages/api/admin/support-hub/canned-response-conflict.test.ts",
     "scope": "test",
     "line": 15,
@@ -11054,7 +11237,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/inbound-router.test.ts",
     "scope": "test",
-    "line": 45,
+    "line": 97,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11169,6 +11352,16 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/bearer-first-session-reads.test.ts",
+    "scope": "test",
+    "line": 70,
+    "column": 14,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/packages/api/crm-relationships.test.ts",
     "scope": "test",
     "line": 76,
@@ -11268,6 +11461,16 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/domains/operator-domain-routes.test.ts",
+    "scope": "test",
+    "line": 65,
+    "column": 14,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/packages/api/donate/guest-intake-route.test.ts",
     "scope": "test",
     "line": 374,
@@ -11279,12 +11482,32 @@
   {
     "file": "tests/unit/packages/api/donor-portal/auth-ownership.test.ts",
     "scope": "test",
-    "line": 43,
+    "line": 45,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/donor-portal/billing-lookup-error.test.ts",
+    "scope": "test",
+    "line": 47,
+    "column": 14,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
+    "scope": "test",
+    "line": 53,
+    "column": 14,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/donor-portal/line-based-reads.test.ts",
@@ -12703,12 +12926,12 @@
   {
     "file": "tests/unit/packages/api/eve-governance-route.test.ts",
     "scope": "test",
-    "line": 53,
+    "line": 55,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/eve-governance-store.test.ts",
@@ -13864,6 +14087,16 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/invitations/accept.test.ts",
+    "scope": "test",
+    "line": 79,
+    "column": 14,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
     "file": "tests/unit/packages/api/media/donor-avatar-custody.test.ts",
     "scope": "test",
     "line": 141,
@@ -13983,48 +14216,48 @@
   {
     "file": "tests/unit/packages/api/missionaries/queries.test.ts",
     "scope": "test",
-    "line": 6,
+    "line": 7,
     "column": 1,
     "kind": "wrapper",
     "name": "createSingleChainMock",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/missionaries/queries.test.ts",
     "scope": "test",
-    "line": 10,
+    "line": 11,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/missionaries/queries.test.ts",
     "scope": "test",
-    "line": 34,
+    "line": 38,
     "column": 18,
     "kind": "call",
     "name": "createSingleChainMock",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/missionaries/queries.test.ts",
     "scope": "test",
-    "line": 58,
+    "line": 62,
     "column": 18,
     "kind": "call",
     "name": "createSingleChainMock",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/missionaries/queries.test.ts",
     "scope": "test",
-    "line": 78,
+    "line": 82,
     "column": 18,
     "kind": "call",
     "name": "createSingleChainMock",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/missionary-metrics-history.test.ts",
@@ -14088,6 +14321,16 @@
     "kind": "call",
     "name": "fakeClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/missionary-portal/add-partner.test.ts",
+    "scope": "test",
+    "line": 47,
+    "column": 14,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/missionary-portal/audit-c1-effective-legacy-tasks.test.ts",
@@ -14207,6 +14450,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/missionary-portal/context-profile.test.ts",
+    "scope": "test",
+    "line": 29,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/missionary-portal/donor-anonymous-mutations.test.ts",
     "scope": "test",
     "line": 38,
@@ -14281,12 +14533,12 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/selected-authority.test.ts",
     "scope": "test",
-    "line": 180,
+    "line": 182,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/missionary-portal/snapshot-pledge-scope.test.ts",
@@ -14372,12 +14624,22 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/workspace-routes.test.ts",
     "scope": "test",
-    "line": 237,
+    "line": 239,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/packages/api/operator-mfa-verify-limit.test.ts",
+    "scope": "test",
+    "line": 62,
+    "column": 22,
+    "kind": "factory",
+    "name": "createServerClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/pdf-template-store.test.ts",
@@ -14598,48 +14860,48 @@
   {
     "file": "tests/unit/packages/api/posts/queries.test.ts",
     "scope": "test",
-    "line": 11,
+    "line": 12,
     "column": 1,
     "kind": "wrapper",
     "name": "createReactionClient",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/posts/queries.test.ts",
     "scope": "test",
-    "line": 14,
+    "line": 15,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/posts/queries.test.ts",
     "scope": "test",
-    "line": 60,
+    "line": 61,
     "column": 36,
     "kind": "call",
     "name": "createReactionClient",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/posts/queries.test.ts",
     "scope": "test",
-    "line": 88,
+    "line": 89,
     "column": 36,
     "kind": "call",
     "name": "createReactionClient",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/posts/queries.test.ts",
     "scope": "test",
-    "line": 103,
+    "line": 104,
     "column": 36,
     "kind": "call",
     "name": "createReactionClient",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/api/profile/patch-image-url.test.ts",
@@ -15018,6 +15280,16 @@
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/scope-refused-answers.test.ts",
+    "scope": "test",
+    "line": 48,
+    "column": 14,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/shared/gift-hold-labels.test.ts",
@@ -16442,18 +16714,18 @@
     "column": 23,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/upload/editor-image.test.ts",
     "scope": "test",
-    "line": 136,
+    "line": 138,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
@@ -19332,116 +19604,116 @@
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 155,
+    "line": 156,
     "column": 1,
     "kind": "wrapper",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 176,
+    "line": 177,
     "column": 18,
     "kind": "factory",
     "name": "createServerClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 275,
+    "line": 276,
     "column": 49,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 358,
+    "line": 359,
     "column": 40,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 382,
+    "line": 383,
     "column": 40,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 487,
+    "line": 488,
     "column": 45,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 519,
+    "line": 520,
     "column": 19,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 532,
+    "line": 533,
     "column": 19,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 553,
+    "line": 554,
     "column": 18,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 559,
+    "line": 560,
     "column": 19,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 565,
+    "line": 566,
     "column": 19,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 573,
+    "line": 574,
     "column": 40,
     "kind": "call",
     "name": "serverClientAt",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 591,
+    "line": 592,
     "column": 26,
     "kind": "call",
     "name": "createClient",
@@ -19450,7 +19722,7 @@
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 614,
+    "line": 615,
     "column": 26,
     "kind": "call",
     "name": "createClient",
@@ -19459,7 +19731,7 @@
   {
     "file": "tests/unit/packages/database/session-cookie.test.ts",
     "scope": "test",
-    "line": 636,
+    "line": 637,
     "column": 25,
     "kind": "call",
     "name": "createClient",
@@ -19468,161 +19740,161 @@
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 98,
+    "line": 99,
     "column": 1,
     "kind": "wrapper",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 119,
+    "line": 120,
     "column": 20,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 238,
+    "line": 239,
     "column": 22,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 244,
+    "line": 245,
     "column": 21,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
-  },
-  {
-    "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
-    "scope": "test",
-    "line": 276,
-    "column": 24,
-    "kind": "call",
-    "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
     "line": 277,
-    "column": 23,
+    "column": 24,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 305,
-    "column": 22,
+    "line": 278,
+    "column": 23,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
     "line": 306,
+    "column": 22,
+    "kind": "call",
+    "name": "table",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
+    "scope": "test",
+    "line": 307,
     "column": 21,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 330,
+    "line": 331,
     "column": 45,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 373,
+    "line": 374,
     "column": 45,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 386,
+    "line": 387,
     "column": 45,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 405,
+    "line": 406,
     "column": 34,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 421,
+    "line": 422,
     "column": 65,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 445,
+    "line": 446,
     "column": 65,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 479,
+    "line": 480,
     "column": 44,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 508,
+    "line": 509,
     "column": 45,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-adapter-compatibility.test.ts",
     "scope": "test",
-    "line": 527,
+    "line": 528,
     "column": 44,
     "kind": "call",
     "name": "table",
-    "database": "untyped"
+    "database": "generated"
   },
   {
     "file": "tests/unit/packages/database/supabase-generated-types.test.ts",
     "scope": "test",
-    "line": 829,
+    "line": 485,
     "column": 5,
     "kind": "wrapper",
     "name": "rpcClient",
@@ -19631,7 +19903,7 @@
   {
     "file": "tests/unit/packages/database/supabase-generated-types.test.ts",
     "scope": "test",
-    "line": 830,
+    "line": 486,
     "column": 14,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -19640,7 +19912,7 @@
   {
     "file": "tests/unit/packages/database/supabase-generated-types.test.ts",
     "scope": "test",
-    "line": 852,
+    "line": 508,
     "column": 25,
     "kind": "call",
     "name": "rpcClient",
@@ -19649,7 +19921,7 @@
   {
     "file": "tests/unit/packages/database/supabase-generated-types.test.ts",
     "scope": "test",
-    "line": 919,
+    "line": 575,
     "column": 31,
     "kind": "call",
     "name": "rpcClient",
@@ -19658,7 +19930,7 @@
   {
     "file": "tests/unit/packages/database/supabase-generated-types.test.ts",
     "scope": "test",
-    "line": 965,
+    "line": 621,
     "column": 31,
     "kind": "call",
     "name": "rpcClient",
@@ -19669,6 +19941,36 @@
     "scope": "test",
     "line": 13,
     "column": 18,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/scripts/dashboard-http-fixture.test.ts",
+    "scope": "test",
+    "line": 542,
+    "column": 27,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/scripts/dashboard-http-fixture.test.ts",
+    "scope": "test",
+    "line": 586,
+    "column": 20,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
+  },
+  {
+    "file": "tests/unit/scripts/dashboard-http-fixture.test.ts",
+    "scope": "test",
+    "line": 617,
+    "column": 20,
     "kind": "factory",
     "name": "createClient",
     "database": "generated",

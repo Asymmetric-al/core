@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { stubIdentityRequests } from "./identity-transport";
 import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
@@ -166,7 +167,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
     ...sdk,
     createClient: (url: string, key: string) =>
       key === "fixture-clear-key"
-        ? sdk.createClient(url, key, {
+        ? sdk.createClient<Database>(url, key, {
             auth: { autoRefreshToken: false, persistSession: false },
           })
         : { auth: h.verified, rpc: invitationRpc },

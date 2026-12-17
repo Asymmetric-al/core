@@ -42,10 +42,10 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
     createClient: (
       url: string,
       key: string,
-      options: Parameters<typeof sdk.createClient>[2],
+      options: Parameters<typeof sdk.createClient<Database>>[2],
     ) => {
       if (key !== "fixture-limits-key") {
-        return sdk.createClient(url, key, options);
+        return sdk.createClient<Database>(url, key, options);
       }
 
       return {

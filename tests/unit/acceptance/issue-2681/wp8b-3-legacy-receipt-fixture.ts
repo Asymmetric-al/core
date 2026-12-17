@@ -1,3 +1,4 @@
+import { rpcArgs } from "@asym/database/types";
 import {
   defaultMailDependencies,
   deliverMail,
@@ -87,19 +88,20 @@ export async function sendLegacySnapshotReceiptFixture(input: {
       p_snapshot_id: input.snapshotId,
     });
 
-    const attempt = Array.isArray(prior.data)
-      ? (prior.data[0] as { id?: string; status?: string } | undefined)
-      : undefined;
+    const attempt = Array.isArray(prior.data) ? prior.data[0] : undefined;
 
     if (attempt?.status === "submitting" || attempt?.status === "unknown") {
-      return { sendLogId: attempt.id ?? null, status: "unknown" };
+      return { sendLogId: null, status: "unknown" };
     }
 
-    const accepted = await client.rpc("receipt_donor_has_accepted", {
-      p_tenant_id: input.tenantId,
-      p_gift_id: input.stagedGiftId,
-      p_donor_id: giftRow.donor_id,
-    });
+    const accepted = await client.rpc(
+      "receipt_donor_has_accepted",
+      rpcArgs("receipt_donor_has_accepted", {
+        p_tenant_id: input.tenantId,
+        p_gift_id: input.stagedGiftId,
+        p_donor_id: giftRow.donor_id,
+      }),
+    );
 
     if (accepted.data !== true) {
       return { sendLogId: null, status: "withheld" };

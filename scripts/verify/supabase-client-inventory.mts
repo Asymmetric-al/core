@@ -52,6 +52,7 @@ function programFor(root: string, files: string[]) {
     strict: true,
     types: [],
     paths: {
+      vitest: [path.join(repo, "node_modules/vitest")],
       "@supabase/ssr": [
         path.join(repo, "packages/auth/node_modules/@supabase/ssr"),
       ],
@@ -130,7 +131,7 @@ function programFor(root: string, files: string[]) {
   host.getSourceFile = (file, ...args) => {
     const external =
       file.includes("/node_modules/") &&
-      !/\/(?:@supabase|@supabase-labs\/tanstack-db|typescript\/lib)\//.test(
+      !/\/(?:@supabase|@supabase-labs\/tanstack-db|typescript\/lib|vitest|@vitest\/mocker)\//.test(
         file,
       );
 
