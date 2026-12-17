@@ -8,6 +8,44 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/command";
 
 describe("parseContributionCommand", () => {
+  it("keeps the reviewed receipt version and exact copy parent together when a request is rebuilt", () => {
+    const payload = {
+      stagedGiftId: "staged_1",
+      expectedFactsVersion: 2,
+      copy: true,
+      resendOf: "a62ba53a-ccb4-4342-8cfe-ac3d5579054c",
+    };
+
+    const command = parseContributionCommand("resend_receipt", payload);
+
+    expect(serializeContributionCommand(command)).toEqual(payload);
+    expect(command).toMatchObject({ copy: true, extras: {} });
+
+    for (const copy of [1, "true", "false", null]) {
+      expect(() =>
+        parseContributionCommand("resend_receipt", { ...payload, copy }),
+      ).toThrow("Invalid receipt copy choice.");
+    }
+
+    for (const review of [
+      { resendOf: undefined },
+      { expectedFactsVersion: undefined },
+    ]) {
+      expect(() =>
+        parseContributionCommand("resend_receipt", { ...payload, ...review }),
+      ).toThrow("Invalid receipt copy choice.");
+    }
+
+    for (const expectedFactsVersion of [0, -1, 1.25, "2", null]) {
+      expect(() =>
+        parseContributionCommand("resend_receipt", {
+          ...payload,
+          expectedFactsVersion,
+        }),
+      ).toThrow("Invalid receipt version.");
+    }
+  });
+
   it("rejects unsupported action types with a 400 message", () => {
     expect(() => parseContributionCommand("not_an_action", {})).toThrow(
       "Unsupported contribution action: not_an_action",

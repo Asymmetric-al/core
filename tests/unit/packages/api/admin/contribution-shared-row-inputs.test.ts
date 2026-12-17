@@ -330,6 +330,89 @@ describe("admin/contribution-shared/row-inputs", () => {
     expect(set?.reconcilesToGiftAmount).toBe(true);
   });
 
+  it("moves a legacy gift's only staged allocation to an applied fund or worker correction, and keeps a split as staged", () => {
+    const legacy = { ...donation, fund_id: "fund-1", missionary_id: null };
+    const workerGift = { ...legacy, id: "donation-2" };
+    const splitGift = { ...legacy, id: "donation-3" };
+
+    const { effectiveByDonationId } = assembleSharedContributionEffectiveState({
+      donations: [legacy, workerGift, splitGift],
+      corrections: [],
+      correctionRequests: [],
+      adjustments: [
+        {
+          ...appliedAmountAdjustment,
+          effective_values: { fundId: "fund-2" },
+        },
+        {
+          ...appliedAmountAdjustment,
+          id: "adjustment-2",
+          donation_id: "donation-2",
+          effective_values: { missionaryId: "missionary-1" },
+        },
+        {
+          ...appliedAmountAdjustment,
+          id: "adjustment-3",
+          donation_id: "donation-3",
+          effective_values: { fundId: "fund-2" },
+        },
+      ],
+    });
+
+    const only = (id: string): DesignationAllocationInput => ({
+      id,
+      amount: 25_000,
+      fund_id: "fund-1",
+      missionary_id: null,
+      memo: null,
+    });
+
+    const sets = buildSharedContributionDesignationSets({
+      donations: [legacy, workerGift, splitGift],
+      stagedGifts: [
+        { id: "staged-1", donation_id: "donation-1" },
+        { id: "staged-2", donation_id: "donation-2" },
+        { id: "staged-3", donation_id: "donation-3" },
+      ],
+      allocationsByStagedGiftId: new Map([
+        ["staged-1", [only("alloc-1")]],
+        ["staged-2", [only("alloc-2")]],
+        [
+          "staged-3",
+          [
+            { ...only("alloc-3"), amount: 10_000 },
+            { ...only("alloc-4"), amount: 15_000 },
+          ],
+        ],
+      ]),
+      effectiveByDonationId,
+      funds,
+      missionaries,
+    });
+
+    expect(
+      sets
+        .get("donation-1")
+        ?.lines.map((line) => [
+          line.id,
+          line.fundId,
+          line.missionaryId,
+          line.amountCents,
+        ]),
+    ).toEqual([["alloc-1", "fund-2", "missionary-1", 25_000]]);
+    expect(
+      sets
+        .get("donation-2")
+        ?.lines.map((line) => [line.id, line.fundId, line.missionaryId]),
+    ).toEqual([["alloc-2", "fund-1", "missionary-1"]]);
+    expect(
+      sets.get("donation-3")?.lines.map((line) => [line.id, line.fundId]),
+    ).toEqual([
+      ["alloc-3", "fund-1"],
+      ["alloc-4", "fund-1"],
+    ]);
+  });
+
   it("keeps the Contributions Hub service-client queries and worker names, read through the worker's account link (AL-2678 WP5), tenant-scoped", async () => {
     type ChainCall = [method: string, args: unknown[]];
 

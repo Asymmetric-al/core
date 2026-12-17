@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import { isObject, isString } from "../../../helpers/workflow-values";
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
 import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAdminCrmDonorDetail } from "../../../../../packages/api/src/admin/crm/detail/service";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
@@ -18,17 +22,15 @@ import {
 import type { Row as PortalRow } from "../donor-portal/portal-admin-fake";
 import { fixtureGiftPage } from "../donor-portal/portal-admin-fake";
 
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "dashboard-fixture");
+});
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+afterAll(() => vi.unstubAllEnvs());
 
-const MANIFEST_FIELD_POLICIES = expectedFieldPolicyRows(
-  loadManifest(),
-) as Row[];
+const MANIFEST_FIELD_POLICIES = z
+  .array(z.record(z.string(), z.json()))
+  .parse(expectedFieldPolicyRows(loadManifest()));
 
 type Row = Record<string, Json | undefined>;
 
@@ -241,16 +243,68 @@ class FakeQuery extends SupabaseQuery<{
   }
 }
 
-type ReaderArgs = {
-  p_tenant_id?: string | null;
-  p_donor_id?: string | null;
-  p_fund_id?: string | null;
-  p_missionary_id?: string | null;
-  p_date_from?: string | null;
-  p_date_to?: string | null;
-  p_posted_gift_ids?: string[] | null;
-  p_ids?: string[] | null;
-};
+const readerArgs = z.looseObject({
+  p_after: z.string().nullish(),
+  p_limit: z.number().optional(),
+  p_tenant_id: z.string().nullish(),
+  p_donor_id: z.string().nullish(),
+  p_fund_id: z.string().nullish(),
+  p_missionary_id: z.string().nullish(),
+  p_date_from: z.string().nullish(),
+  p_date_to: z.string().nullish(),
+  p_posted_gift_ids: z.array(z.string()).nullish(),
+  p_ids: z.array(z.string()).nullish(),
+});
+
+type ReaderArgs = z.infer<typeof readerArgs>;
+
+function readFilters(query: FakeQuery, params: URLSearchParams) {
+  const start = Number(params.get("offset") ?? 0);
+  const limit = params.get("limit");
+
+  if (limit !== null) {
+    query.range(start, start + Number(limit) - 1);
+  }
+
+  for (const [name, term] of params) {
+    if (["select", "limit", "offset"].includes(name)) {
+      continue;
+    }
+
+    if (name === "order") {
+      for (const part of term.split(",")) {
+        const [key, dir] = part.split(".");
+        query.order(defined(key), { ascending: dir !== "desc" });
+      }
+    } else if (name === "or") {
+      query.or();
+    } else if (term.startsWith("eq.")) {
+      const value = term.slice(3);
+      query.eq(
+        name,
+        value === "true" || value === "false" ? value === "true" : value,
+      );
+    } else if (term.startsWith("neq.")) {
+      query.neq(name, term.slice(4));
+    } else if (term.startsWith("in.(")) {
+      query.in(name, term.slice(4, -1).split(","));
+    } else if (term === "is.null") {
+      query.is(name, null);
+    } else if (term === "not.is.null") {
+      query.not(name, "is", null);
+    } else if (term.startsWith("gte.")) {
+      query.gte(name, term.slice(4));
+    } else if (term.startsWith("lte.")) {
+      query.lte(name, term.slice(4));
+    } else if (term.startsWith("gt.")) {
+      query.gt(name, term.slice(3));
+    } else if (term.startsWith("cs.")) {
+      query.contains(name, term.slice(3));
+    } else {
+      throw new Error(`Unexpected reader filter ${name}=${term}`);
+    }
+  }
+}
 
 type RowReader = (args: ReaderArgs) => Row[];
 
@@ -344,7 +398,12 @@ function createFakeClient(
             p_donor_id: donorFilter,
           }) ?? [];
 
-        return new FakeQuery(fixtureGiftPage(donations, posted, args));
+        return new FakeQuery(
+          fixtureGiftPage(donations, posted, {
+            p_after: args.p_after ?? undefined,
+            p_limit: args.p_limit,
+          }),
+        );
       }
 
       if (fn === "donor_own_lifetime") {
@@ -370,7 +429,10 @@ function createFakeClient(
         });
       }
 
-      if (fn === "donor_own_receipt_file_states") {
+      if (
+        fn === "donor_own_receipt_file_states" ||
+        fn === "donor_own_receipt_file_projections"
+      ) {
         return Promise.resolve({ data: [], error: null });
       }
 
@@ -392,7 +454,49 @@ function createFakeClient(
     },
   };
 
-  return { client: client as never, rpcCalls };
+  const sessionClient = createFakeSupabaseClient(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const name = defined(url.pathname.split("/").at(-1));
+    const rpc = url.pathname.startsWith("/rest/v1/rpc/");
+
+    if (
+      request.method !== "GET" &&
+      request.method !== "HEAD" &&
+      !(rpc && request.method === "POST")
+    ) {
+      throw new Error("Unexpected reader write");
+    }
+
+    const query = rpc
+      ? client.rpc(name, readerArgs.parse(await request.json()))
+      : client.from(name);
+
+    if (!(query instanceof FakeQuery)) {
+      return Response.json((await query).data);
+    }
+
+    readFilters(query, url.searchParams);
+
+    if (request.headers.get("accept") === "application/vnd.pgrst.object+json") {
+      const { data, error } = await query.single();
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 406,
+      });
+    }
+
+    const { data, count } = await query;
+    const headers = { "content-range": `0-${data.length - 1}/${count}` };
+
+    if (request.method === "HEAD") {
+      return new Response(null, { headers });
+    }
+
+    return Response.json(data, { headers });
+  });
+
+  return { client: sessionClient, rpcCalls };
 }
 
 const TENANT = "tenant-1";
@@ -1030,14 +1134,33 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         },
       );
 
-      getAdminClientMock.mockImplementation(() => {
-        throw new Error(
-          "getAdminClient must not be called by getDashboardStats",
-        );
+      const clients = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+      const tables = vi.spyOn(SupabaseClient.prototype, "from");
+      const rpc = vi.spyOn(SupabaseClient.prototype, "rpc");
+
+      const unexpected = vi.fn<typeof fetch>(async () => {
+        throw new Error("Unexpected dashboard request");
       });
 
+      vi.stubGlobal("fetch", unexpected);
       const stats = await getDashboardStats(client, TENANT);
-
+      expect(
+        readFileSync(
+          new URL(
+            "../../../../../packages/api/src/reads/dashboard-stats.ts",
+            import.meta.url,
+          ),
+          "utf-8",
+        ),
+      ).not.toMatch(/getAdminClient|createAdminClient|supabase\/admin/);
+      expect(clients).not.toHaveBeenCalled();
+      expect(tables.mock.contexts.every((context) => context === client)).toBe(
+        true,
+      );
+      expect(rpc.mock.contexts.every((context) => context === client)).toBe(
+        true,
+      );
+      expect(unexpected).not.toHaveBeenCalled();
       expect(stats.totalDonationsThisMonth).toBe(4);
       expect(stats.revenueThisMonthCents).toBe(23_000);
       expect(stats.givingTrend.months.at(-1)).toMatchObject({
@@ -1045,6 +1168,8 @@ describe("AL-2681 WP8b PR 2b never line 6: every surface reader counts posted gi
         netCents: 23_000,
       });
     } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
       vi.useRealTimers();
     }
   });

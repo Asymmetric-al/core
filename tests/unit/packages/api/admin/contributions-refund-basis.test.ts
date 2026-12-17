@@ -62,6 +62,10 @@ function makeDatabase(amount: number, refunded: number) {
   const database = createFakeSupabaseClient(async (input) => {
     const { pathname } = postgrestRequestUrl(input);
 
+    if (pathname === "/rest/v1/rpc/staff_receipt_delivery_states") {
+      return Response.json([]);
+    }
+
     const rows = Object.entries(tables).find(
       ([name]) => pathname === `/rest/v1/${name}`,
     );

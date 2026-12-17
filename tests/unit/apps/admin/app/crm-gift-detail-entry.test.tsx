@@ -249,20 +249,24 @@ const VIEWER_CAPABILITIES = [
   "contributions.manage_receipts",
 ];
 
+interface GiftScenario {
+  intakeFormat?: "legacy_header" | "line_based";
+  stagedGiftStatus?: string;
+  viewerCapabilities?: string[];
+}
+
 /**
  * Canonical server-side detail for the gift these tests use: an offline gift
  * (no provider ids) with a posted staged gift and a completed payment, built
  * through the real read model so every derived field matches production.
  */
-function buildServerDetail(
-  donationId: string,
-  options?: { stagedGiftStatus?: string },
-) {
+function buildServerDetail(donationId: string, options?: GiftScenario) {
   return buildContributionDetail({
     donation: {
       id: donationId,
       tenantId: "tenant-1",
       donorId: "donor-1",
+      intakeFormat: options?.intakeFormat ?? "line_based",
       missionaryId: null,
       fundId: "fund-1",
       amount: 25_000,
@@ -312,7 +316,7 @@ function buildServerDetail(
 
 function contributionDetailPayloadFor(
   donationId: string,
-  options?: { stagedGiftStatus?: string; viewerCapabilities?: string[] },
+  options?: GiftScenario,
 ) {
   return {
     requestId: "req-crm",
@@ -323,12 +327,13 @@ function contributionDetailPayloadFor(
   };
 }
 
-function inlineActionsFor(
-  donationId: string,
-  options?: { stagedGiftStatus?: string; viewerCapabilities?: string[] },
-) {
+function inlineActionsFor(donationId: string, options?: GiftScenario) {
+  const detail = buildServerDetail(donationId, options);
+
   return buildInlineContributionActions({
-    availability: buildServerDetail(donationId, options).actionAvailability,
+    availability: detail.actionAvailability,
+    isLineBasedGift: detail.isLineBasedGift,
+    isPostedLineBasedGift: detail.isPostedLineBasedGift,
     providerPaymentIntentId: null,
     providerChargeId: null,
     viewerCapabilities: options?.viewerCapabilities ?? VIEWER_CAPABILITIES,
@@ -337,10 +342,7 @@ function inlineActionsFor(
 
 const contributionDetailPayload = contributionDetailPayloadFor(DONATION_ID);
 
-function crmDonorDetailFor(
-  donationId: string,
-  options?: { stagedGiftStatus?: string; viewerCapabilities?: string[] },
-) {
+function crmDonorDetailFor(donationId: string, options?: GiftScenario) {
   return {
     ...crmDonorDetail,
     giftHistory: [
@@ -1157,14 +1159,15 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
   it("blocks retired legacy inline corrections in the menu without opening the operation shell", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00c";
+    const legacy: GiftScenario = { intakeFormat: "legacy_header" };
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     useAdminCrmRecordDetailMock.mockReturnValue(
-      mockQuery({ data: crmDonorDetailFor(donationId) }),
+      mockQuery({ data: crmDonorDetailFor(donationId, legacy) }),
     );
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => contributionDetailPayloadFor(donationId),
+      json: async () => contributionDetailPayloadFor(donationId, legacy),
     });
 
     serveGift(donationId, fetchMock);
@@ -1432,8 +1435,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("shows a valid pinned action as the row action", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d004";
 
-    const reviewOptions = {
-      stagedGiftStatus: "needs_review",
+    const postedOptions = {
+      stagedGiftStatus: "posted",
       viewerCapabilities: [
         ...VIEWER_CAPABILITIES,
         "contributions.apply_corrections",
@@ -1442,7 +1445,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     useAdminCrmRecordDetailMock.mockReturnValue(
-      mockQuery({ data: crmDonorDetailFor(donationId, reviewOptions) }),
+      mockQuery({ data: crmDonorDetailFor(donationId, postedOptions) }),
     );
     useCrmTablePreferencesMock.mockReturnValue(
       mockQuery({
@@ -1459,7 +1462,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         json: async () =>
-          contributionDetailPayloadFor(donationId, reviewOptions),
+          contributionDetailPayloadFor(donationId, postedOptions),
       }),
     );
 
@@ -1480,8 +1483,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("falls back from a blocked pin to the tenant default with explanation", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d005";
 
-    const reviewOptions = {
-      stagedGiftStatus: "needs_review",
+    const postedOptions = {
+      stagedGiftStatus: "posted",
       viewerCapabilities: [
         ...VIEWER_CAPABILITIES,
         "contributions.apply_corrections",
@@ -1490,7 +1493,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     useAdminCrmRecordDetailMock.mockReturnValue(
-      mockQuery({ data: crmDonorDetailFor(donationId, reviewOptions) }),
+      mockQuery({ data: crmDonorDetailFor(donationId, postedOptions) }),
     );
     useCrmTablePreferencesMock.mockReturnValue(
       mockQuery({
@@ -1507,7 +1510,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         json: async () =>
-          contributionDetailPayloadFor(donationId, reviewOptions),
+          contributionDetailPayloadFor(donationId, postedOptions),
       }),
     );
 
@@ -1526,6 +1529,44 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     expect(view.getByRole("note").textContent).toMatch(
       /pinned action .* isn't available to you/i,
     );
+  });
+
+  it("falls back to approval when a pinned resend is blocked until posting", async () => {
+    const options = {
+      stagedGiftStatus: "needs_review",
+      viewerCapabilities: [
+        ...VIEWER_CAPABILITIES,
+        "contributions.apply_corrections",
+      ],
+    };
+
+    mockSearch = `donor=${DONOR_RECORD_ID}`;
+    useAdminCrmRecordDetailMock.mockReturnValue(
+      mockQuery({ data: crmDonorDetailFor(DONATION_ID, options) }),
+    );
+    useCrmTablePreferencesMock.mockReturnValue(
+      mockQuery({
+        data: {
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: { actionId: "resend_receipt", schemaVersion: 1 },
+          tenantDefault: { actionId: "approve_staged_gift", schemaVersion: 1 },
+        },
+      }),
+    );
+
+    const view = render(
+      <CrmProviders>
+        <CrmPage />
+      </CrmProviders>,
+    );
+
+    await expect(
+      view.findByRole("button", { name: /approve and post gift/i }),
+    ).resolves.toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: /^(re)?send receipt/i }),
+    ).toBeNull();
   });
 
   it("pins a row action by stable operation id from the menu", async () => {

@@ -292,7 +292,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     expect(moved && "receiptFile" in moved).toBe(false);
 
     const receiptReads = reads.filter(
-      (entry) => entry.table === "donor_own_receipt_file_states",
+      (entry) => entry.table === "donor_own_receipt_file_projections",
     );
 
     expect(receiptReads.length).toBeGreaterThan(0);
@@ -302,7 +302,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     }
   });
 
-  it("(item 1) with no rendering configuration in the donor app, shows 'not ready' only for a file whose claim is live, and nothing new for a waiting, held, failed, lapsed or missing file", async () => {
+  it("(item 1, D-18 AL-2681: donor portal maps queued/rendering files to pending and held/failed/unknown-template files to unavailable) exposes pending, unavailable and ready projections without requiring rendering env in donor app", async () => {
     vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", undefined);
     expect(receiptFileRenderingOn()).toBe(false);
     const { client } = portalWithFiles(fileStateCases());
@@ -372,7 +372,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     expect(shown).not.toContain("pg-nothing");
 
     const asked = reads
-      .filter((entry) => entry.table === "donor_own_receipt_file_states")
+      .filter((entry) => entry.table === "donor_own_receipt_file_projections")
       .flatMap((entry) => entry.lists.posted_gift_id ?? []);
 
     expect(

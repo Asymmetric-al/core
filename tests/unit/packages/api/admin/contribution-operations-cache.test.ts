@@ -1,3 +1,5 @@
+import { withRequestStore } from "../../../../../packages/api/tests/unit/next-request-store";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import {
   administrator,
   callerFetch,
@@ -5,33 +7,34 @@ import {
 } from "./organization-funds-fixture";
 import type { Caller } from "./organization-funds-fixture";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
-import { ApiHttpError } from "../../../../../packages/api/src/shared/api-http-error";
-
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import type { ContributionActionResult } from "../../../../../packages/api/src/admin/contribution-operations/types";
 import { z } from "zod";
 
 const actionAnswer = z.looseObject({
   result: z.looseObject({
     idempotentReplay: z.boolean().optional(),
-    approvalStatus: z.string().optional(),
+    correctionId: z.string().optional(),
   }),
 });
 
 const {
-  executeContributionActionMock,
-  getAdminClientMock,
   loadContributionDetailMock,
   loadCorrectionApprovalPolicyMock,
   revalidateTagMock,
   rpcMock,
 } = vi.hoisted(() => ({
-  executeContributionActionMock: vi.fn(),
-  getAdminClientMock: vi.fn(),
   loadContributionDetailMock: vi.fn(),
   loadCorrectionApprovalPolicyMock: vi.fn(),
   revalidateTagMock: vi.fn(),
@@ -45,16 +48,13 @@ const {
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
+  getAdminClient: () => {
+    throw new Error("the single actions take no service-role client");
+  },
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The receipt and relink tests record the exact tenant tags and invalidation order without a Next cache store.
 vi.mock("next/cache", () => ({ revalidateTag: revalidateTagMock }));
-
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/actions",
-  () => ({ executeContributionAction: executeContributionActionMock }),
-);
 
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/operations",
@@ -70,6 +70,8 @@ vi.mock(
 const DONATION_ID = "11111111-1111-4111-8111-111111111111";
 const STAGED_GIFT_ID = "33333333-3333-4333-8333-333333333333";
 const DONOR_ID = "55555555-5555-4555-8555-555555555555";
+const REQUEST_KEY = "77777777-7777-4777-8777-777777777777";
+const DISPATCH_ID = "88888888-8888-4888-8888-888888888888";
 const STAGED_UPDATED_AT = "2026-12-01T07:15:30.123456+00:00";
 
 const tenants = new Map([
@@ -112,6 +114,7 @@ function useActor(tenantId: string, denied = false) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -187,26 +190,25 @@ function actionRequest(
   );
 }
 
-function appliedResult(
-  overrides: Partial<ContributionActionResult> = {},
-): ContributionActionResult {
-  return {
-    canonicalContribution: null,
-    auditEventId: "audit-1",
-    correctionId: "correction-1",
-    adjustmentId: "adjustment-1",
-    approvalStatus: "applied",
-    taskIds: [],
-    ...overrides,
-  };
-}
-
-function resendRequest(): NextRequest {
-  return actionRequest({
+function sendReceipt() {
+  const request = actionRequest({
     contributionId: DONATION_ID,
     stagedGiftId: STAGED_GIFT_ID,
     actionType: "resend_receipt",
+    sourceSurface: "contribution_hub",
+    idempotencyKey: REQUEST_KEY,
     payload: {},
+  });
+
+  return withRequestStore(request, async () => {
+    const work = workAsyncStorage.getStore();
+    assert.isDefined(work);
+
+    const scheduled = vi
+      .spyOn(work.afterContext, "after")
+      .mockImplementation(() => {});
+
+    return { response: await POST(request), scheduled };
   });
 }
 
@@ -247,9 +249,6 @@ describe("contribution route cache invalidation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     useActor(primaryTenant);
-    getAdminClientMock.mockImplementation(() => {
-      throw new Error("approve and relink take no service-role client");
-    });
     loadCorrectionApprovalPolicyMock.mockResolvedValue(null);
     loadContributionDetailMock.mockImplementation(
       async ({ tenantId }: { tenantId: string }) => giftDetail(tenantId),
@@ -258,6 +257,118 @@ describe("contribution route cache invalidation", () => {
       data: { correction_id: "correction-1", updated_at: STAGED_UPDATED_AT },
       error: null,
     });
+  });
+
+  it.each(["tenant-1", "tenant-2"])(
+    "invalidates Contributions after a receipt is queued for %s",
+    async (label) => {
+      const tenantId = z.string().parse(tenants.get(label));
+      useActor(tenantId);
+      rpcMock.mockResolvedValue({
+        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+        error: null,
+      });
+
+      const { response, scheduled } = await sendReceipt();
+      expect(response.status).toBe(202);
+      expect(actionAnswer.parse(await response.json()).result).toMatchObject({
+        auditEventId: DISPATCH_ID,
+        idempotentReplay: false,
+        taskIds: [],
+        providerOutcome: {
+          provider: "resend",
+          status: "queued",
+          referenceId: DISPATCH_ID,
+        },
+        canonicalContribution: { id: DONATION_ID },
+      });
+      expect(rpcMock).toHaveBeenCalledExactlyOnceWith(
+        "request_receipt_resend",
+        expect.objectContaining({
+          p_tenant_id: tenantId,
+          p_request_key: REQUEST_KEY,
+        }),
+      );
+      expect(scheduled).toHaveBeenCalledOnce();
+      expectContributionInvalidation(tenantId);
+    },
+  );
+
+  it.each([
+    { status: 403, error: { code: "42501", message: "forbidden" } },
+    {
+      status: 409,
+      error: { code: "23505", message: "receipt_resend_key_reused" },
+    },
+    { status: 503, error: { code: "XX000", message: "queue unavailable" } },
+  ])(
+    "keeps the cache when the resend command fails with $status",
+    async ({ status, error }) => {
+      rpcMock.mockResolvedValue({ data: null, error });
+
+      const { response, scheduled } = await sendReceipt();
+      expect(response.status).toBe(status);
+      expect(rpcMock).toHaveBeenCalledExactlyOnceWith(
+        "request_receipt_resend",
+        expect.objectContaining({ p_tenant_id: primaryTenant }),
+      );
+      expect(scheduled).not.toHaveBeenCalled();
+      expect(revalidateTagMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not invalidate for a role-denied receipt resend", async () => {
+    useActor(primaryTenant, true);
+    const { response, scheduled } = await sendReceipt();
+    expect(response.status).toBe(403);
+    expect(scheduled).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(revalidateTagMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the cache on a replay with a current receipt version", async () => {
+    rpcMock.mockResolvedValue({
+      data: {
+        outcome: "replay",
+        dispatch_request_id: DISPATCH_ID,
+        current: { state: "not_due", facts_version: 3 },
+      },
+      error: null,
+    });
+    const { response, scheduled } = await sendReceipt();
+    expect(response.status).toBe(202);
+    expect(actionAnswer.parse(await response.json()).result).toMatchObject({
+      idempotentReplay: true,
+      receiptRequest: { state: "not_due", factsVersion: 3 },
+    });
+    expect(scheduled).not.toHaveBeenCalled();
+    expect(revalidateTagMock).not.toHaveBeenCalled();
+  });
+
+  it("invalidates a queued resend before a later projection failure", async () => {
+    rpcMock.mockResolvedValue({
+      data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+      error: null,
+    });
+    loadContributionDetailMock
+      .mockResolvedValueOnce(giftDetail(primaryTenant))
+      .mockResolvedValueOnce(unreadableDetail());
+
+    const { response, scheduled } = await sendReceipt();
+    expect(response.status).toBe(500);
+    expect(scheduled).toHaveBeenCalledOnce();
+    expectContributionInvalidation(primaryTenant);
+  });
+
+  it("leaves the cache alone when a 500 prevents the command", async () => {
+    loadContributionDetailMock.mockRejectedValueOnce(
+      new Error("Cannot read receipt"),
+    );
+    const { response, scheduled } = await sendReceipt();
+    expect(response.status).toBe(500);
+    expect(scheduled).not.toHaveBeenCalled();
+    expect(rpcMock).not.toHaveBeenCalled();
+    expect(revalidateTagMock).not.toHaveBeenCalled();
   });
 
   it.each(["tenant-1", "tenant-2"])(
@@ -329,16 +440,30 @@ describe("contribution route cache invalidation", () => {
         reason: "Checked allocations",
         payload: {},
       },
+      status: 200,
       answer: { posted_gift_id: "posted-1", duplicate: true },
+    },
+    {
+      label: "a receipt resend the command reports as a replay",
+      body: {
+        contributionId: DONATION_ID,
+        stagedGiftId: STAGED_GIFT_ID,
+        actionType: "resend_receipt",
+        sourceSurface: "contribution_hub",
+        idempotencyKey: REQUEST_KEY,
+        payload: {},
+      },
+      status: 202,
+      answer: { outcome: "replay", dispatch_request_id: DISPATCH_ID },
     },
   ])(
     "does not invalidate for an idempotent direct action replay: $label (D-18, AL-2681: replays now come from the session commands' own duplicate and replay answers)",
-    async ({ body, answer }) => {
+    async ({ body, answer, status }) => {
       rpcMock.mockResolvedValue({ data: answer, error: null });
 
       const response = await POST(actionRequest(body));
 
-      expect(response.status).toBe(200);
+      expect(response.status).toBe(status);
       expect(
         actionAnswer.parse(await response.json()).result.idempotentReplay,
       ).toBe(true);
@@ -362,109 +487,6 @@ describe("contribution route cache invalidation", () => {
       .mockResolvedValueOnce(unreadableDetail());
 
     const response = await POST(relinkRequest());
-
-    expect(response.status).toBe(500);
-    expectContributionInvalidation(primaryTenant);
-  });
-});
-
-describe("the single receipt resend's cache invalidation", () => {
-  beforeEach(() => {
-    vi.resetAllMocks();
-    useActor(primaryTenant);
-    getAdminClientMock.mockReturnValue({
-      client: { from: vi.fn() },
-      error: null,
-    });
-    loadCorrectionApprovalPolicyMock.mockResolvedValue({});
-    executeContributionActionMock.mockResolvedValue(appliedResult());
-  });
-
-  it.each(["tenant-1", "tenant-2"])(
-    "invalidates Contributions after an applied direct action for %s",
-    async (label) => {
-      const tenantId = z.string().parse(tenants.get(label));
-      useActor(tenantId);
-
-      const response = await POST(resendRequest());
-
-      expect(response.status).toBe(200);
-      expect(actionAnswer.parse(await response.json()).result).toEqual(
-        appliedResult(),
-      );
-      expect(executeContributionActionMock).toHaveBeenCalledWith(
-        expect.objectContaining({ tenantId }),
-      );
-      expectContributionInvalidation(tenantId);
-    },
-  );
-
-  it.each([403, 409, 500])(
-    "does not invalidate when a direct action fails with %s",
-    async (status) => {
-      executeContributionActionMock.mockRejectedValue(
-        new ApiHttpError(status, "Action was not applied"),
-      );
-
-      const response = await POST(resendRequest());
-
-      expect(response.status).toBe(status);
-      expect(revalidateTagMock).not.toHaveBeenCalled();
-    },
-  );
-
-  it("does not invalidate for a direct action awaiting approval", async () => {
-    executeContributionActionMock.mockResolvedValue(
-      appliedResult({
-        approvalStatus: "pending_approval",
-        correctionRequestId: "request-1",
-        correctionId: null,
-        adjustmentId: null,
-      }),
-    );
-
-    const response = await POST(resendRequest());
-
-    expect(response.status).toBe(200);
-    expect(
-      actionAnswer.parse(await response.json()).result.approvalStatus,
-    ).toBe("pending_approval");
-    expect(revalidateTagMock).not.toHaveBeenCalled();
-  });
-
-  it.each([undefined, "applied"] as const)(
-    "does not invalidate for an idempotent direct action replay with approval status %s",
-    async (approvalStatus) => {
-      executeContributionActionMock.mockResolvedValue(
-        appliedResult({ approvalStatus, idempotentReplay: true }),
-      );
-
-      const response = await POST(resendRequest());
-
-      expect(response.status).toBe(200);
-      expect(
-        actionAnswer.parse(await response.json()).result.idempotentReplay,
-      ).toBe(true);
-      expect(revalidateTagMock).not.toHaveBeenCalled();
-    },
-  );
-
-  it("does not invalidate for a role-denied direct request", async () => {
-    useActor(primaryTenant, true);
-
-    const response = await POST(resendRequest());
-
-    expect(response.status).toBe(403);
-    expect(executeContributionActionMock).not.toHaveBeenCalled();
-    expect(revalidateTagMock).not.toHaveBeenCalled();
-  });
-
-  it("invalidates an applied direct write before a later projection failure", async () => {
-    executeContributionActionMock.mockResolvedValueOnce(
-      appliedResult({ canonicalContribution: unreadableDetail() }),
-    );
-
-    const response = await POST(resendRequest());
 
     expect(response.status).toBe(500);
     expectContributionInvalidation(primaryTenant);

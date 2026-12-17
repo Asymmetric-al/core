@@ -149,8 +149,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | ---------- | -------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------- |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
-| admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Bulk contribution operations, admin client                              |
-| admin      | `/api/admin/contribution-batches/[batchId]/process`            | Node.js (no `runtime` segment export) | Bulk contribution background processing                                 |
+| admin      | `/api/admin/contribution-batches`                              | Node.js (no `runtime` segment export) | Caller-session bulk receipt resend (`withOperation`)                    |
 | admin      | `/api/admin/contributions`                                     | Node.js (no `runtime` segment export) | Caller-session contribution list (`withOperation`)                      |
 | admin      | `/api/admin/contributions/approve`                             | Node.js (no `runtime` segment export) | Caller-token gift approve/post (`withOperation`)                        |
 | admin      | `/api/admin/contributions/auto-posting`                        | Node.js (no `runtime` segment export) | Caller-token auto-posting setting (`withOperation`)                     |
@@ -419,7 +418,7 @@ full inventory around long dynamic path names.
 | App   | Route family                                                 | Runtime policy                        | Reason                                                                                            |
 | ----- | ------------------------------------------------------------ | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | admin | `/api/admin/contribution-operations/[contributionId]`        | Node.js (no `runtime` segment export) | Caller-session gift detail (`withOperation`)                                                      |
-| admin | `/api/admin/contribution-operations/actions`                 | Node.js (no `runtime` segment export) | Caller-session approve and relink (`withOperation`); the single receipt resend stays service-role |
+| admin | `/api/admin/contribution-operations/actions`                 | Node.js (no `runtime` segment export) | Staff approve, relink and queue single receipt resends on their own session using `withOperation` |
 | admin | `/api/admin/contribution-operations/parked`                  | Node.js (no `runtime` segment export) | Read and resolve parked provider payments                                                         |
 | admin | `/api/admin/contribution-operations/policy`                  | Node.js (no `runtime` segment export) | Set posted gift approval policy                                                                   |
 | admin | `/api/admin/contribution-operations/posted-changes`          | Node.js (no `runtime` segment export) | Read, request or decide posted changes                                                            |

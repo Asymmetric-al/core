@@ -106,7 +106,7 @@ function statements(sql: string) {
 }
 
 describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
-  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids)", () => {
+  it("lists every authz SECURITY DEFINER helper defined by any forward migration (D-18, AL-2678: the identity-key migration adds caller_missionary_ids; D-18, AL-2681: the receipt mail gates migration adds receipt_target_log_current, receipt_target_withhold and reissued_receipt_owed, the label reissue check for a receipt owed after money went back)", () => {
     const definers = new Set<string>();
 
     for (const { sql } of forwardMigrations()) {
@@ -131,23 +131,52 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
         "approved_profile_photo_uses",
         "media_asset_candidates",
         "post_comment_author_names",
+        "receipt_target_log_current",
+        "receipt_target_withhold",
         "receipt_version_obsolete",
         "reconciled_receipt_parent_accepted",
+        "reissued_receipt_owed",
         "reissued_receipt_still_due",
       ].sort(),
     );
   });
 
   it.each([
-    ["receipt_version_obsolete", "uuid,uuid,text"],
-    ["reconciled_receipt_parent_accepted", "uuid,uuid"],
-    ["reissued_receipt_still_due", "uuid,uuid"],
+    [
+      "receipt_version_obsolete",
+      "uuid,uuid,text",
+      "20270121010000_wp8b_3_p6_receipt_reissue.sql",
+    ],
+    [
+      "reconciled_receipt_parent_accepted",
+      "uuid,uuid",
+      "20270121010000_wp8b_3_p6_receipt_reissue.sql",
+    ],
+    [
+      "reissued_receipt_still_due",
+      "uuid,uuid",
+      "20270121010000_wp8b_3_p6_receipt_reissue.sql",
+    ],
+    [
+      "receipt_target_log_current",
+      "uuid, uuid",
+      "20270217010000_al2681_receipt_mail_gates.sql",
+    ],
+    [
+      "receipt_target_withhold",
+      "uuid, uuid",
+      "20270217010000_al2681_receipt_mail_gates.sql",
+    ],
+    [
+      "reissued_receipt_owed",
+      "uuid, uuid",
+      "20270217010000_al2681_receipt_mail_gates.sql",
+    ],
   ])(
     "limits authz.%s to service_role and tenant_guard only, revoked from PUBLIC, anon, and authenticated",
-    (name, args) => {
+    (name, args, file) => {
       const migration = forwardMigrations().find(
-        ({ filename }) =>
-          filename === "20270121010000_wp8b_3_p6_receipt_reissue.sql",
+        ({ filename }) => filename === file,
       );
 
       expect(migration).toBeDefined();

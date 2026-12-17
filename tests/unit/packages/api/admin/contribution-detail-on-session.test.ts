@@ -1,8 +1,10 @@
-import type { CookieMethodsServer } from "@supabase/ssr";
 import type { SupabaseClientOptions } from "@supabase/supabase-js";
+import type * as SupabaseSSR from "../../../../../packages/auth/node_modules/@supabase/ssr";
+
 import { NextRequest } from "next/server";
 import {
   afterAll,
+  assert,
   afterEach,
   beforeEach,
   describe,
@@ -11,6 +13,10 @@ import {
   vi,
 } from "vitest";
 
+import {
+  bulkReceiptRowsToSend,
+  planBulkReceipt,
+} from "../../../../../apps/admin/app/(app)/contributions/hub-model";
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import { contributionDetailAnswerSchema } from "../../../../../packages/api/src/admin/contribution-operations/answers";
 import { parseContributionCommand } from "../../../../../packages/api/src/admin/contribution-operations/command";
@@ -25,6 +31,12 @@ import {
   callerFetch,
   administrator,
 } from "./organization-funds-fixture";
+import {
+  receiptDeliveryAction,
+  receiptDeliveryMessage,
+} from "../../../../../packages/api/src/admin/contribution-shared/receipt-delivery-state";
+import { GET as listContributions } from "../../../../../packages/api/src/admin/contributions";
+import { adminContributionsListAnswerSchema } from "../../../../../packages/api/src/admin/contributions/answers";
 
 import { z } from "zod";
 
@@ -45,7 +57,7 @@ const state = vi.hoisted(() => {
   return { adminClients: 0, sessionScopes };
 });
 
-const staff = {
+const staff: import("./organization-funds-fixture").Caller = {
   ...administrator,
   userId: "00000000-0000-4000-8000-0000000000b1",
   profileId: "00000000-0000-4000-8000-0000000000c1",
@@ -62,7 +74,7 @@ let activeSession: ReturnType<typeof sessionOver>;
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count caller client construction and inspect the resolved gift scope separately from its many reads.
 vi.mock("@supabase/ssr", async (importOriginal) => {
-  const sdk = await importOriginal<typeof import("@supabase/ssr")>();
+  const sdk = await importOriginal<typeof SupabaseSSR>();
 
   return {
     ...sdk,
@@ -70,7 +82,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
       url: string,
       key: string,
       options: SupabaseClientOptions<"public"> & {
-        cookies: CookieMethodsServer;
+        cookies: SupabaseSSR.CookieMethodsServer;
       },
     ) => {
       if (url === "http://127.0.0.1:54321") {
@@ -113,7 +125,12 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 
 type Row = JsonObject;
 
-function sessionOver(tables: Record<string, Row[]>, rpcAnswers: Row) {
+function sessionOver(tables: Record<string, Row[]>, rpcOwnAnswers: Row) {
+  const rpcAnswers: Row = {
+    staff_receipt_delivery_states: [],
+    ...rpcOwnAnswers,
+  };
+
   const selects: string[] = [];
   const rpcs: { fn: string; args: Row }[] = [];
 
@@ -276,17 +293,25 @@ const HOLD_ROW = {
   resolution_reason: null,
 };
 
-async function detailOf(id: string) {
+function installSession(forList = false) {
   const rejected: unknown[] = [];
 
   const session = callerFetch(
     staff,
-    async (url, request) =>
-      await activeSession.read(url, {
+    async (url, request) => {
+      if (url.pathname === "/rest/v1/donations" && forList) {
+        expect(url.searchParams.get("or")).toContain(
+          "status.in.(processing,completed,failed,refunded)",
+        );
+        url.searchParams.delete("or");
+      }
+
+      return await activeSession.read(url, {
         method: request.method,
         headers: request.headers,
         body: request.method === "POST" ? await request.text() : undefined,
-      }),
+      });
+    },
     "session-token",
   );
 
@@ -301,6 +326,12 @@ async function detailOf(id: string) {
       }
     }),
   );
+
+  return rejected;
+}
+
+async function detailOf(id: string) {
+  const rejected = installSession();
 
   const response = await GET(
     new NextRequest(
@@ -318,15 +349,358 @@ async function detailOf(id: string) {
   };
 }
 
+function suppressedGiftSession(
+  current: Row = {},
+  {
+    log = {},
+    staged = "suppressed",
+    gift = {},
+  }: {
+    log?: Row;
+    staged?: string;
+    gift?: Row;
+  } = {},
+) {
+  const tables = tablesFor("posted", true);
+
+  assert.isDefined(tables.donations[1]);
+  assert.isDefined(tables.email_send_logs[1]);
+
+  const session = sessionOver(
+    {
+      ...tables,
+      donations: [
+        donation({ refund_amount: 713, ...gift }),
+        tables.donations[1],
+      ],
+      staged_gifts: [{ ...tables.staged_gifts[0], receipt_status: staged }],
+      email_send_logs: [
+        { ...tables.email_send_logs[0], status: "suppressed", ...log },
+        tables.email_send_logs[1],
+      ],
+    },
+    {
+      staff_staged_gift_holds: [],
+      staff_posted_contribution_rows: [
+        {
+          donation_id: GIFT,
+          correction_state: "none",
+          line_count: 2,
+          lines: POSTED_LINES,
+        },
+      ],
+      staff_receipt_delivery_states: [
+        {
+          contribution_id: GIFT,
+          state: "withheld",
+          receipt_status: "not_sent",
+          facts_version: 3,
+          receipt_number: 41,
+          reason: "contact_blocked",
+          attempted_at: "2026-12-02T00:00:00.000Z",
+          next_attempt_at: null,
+          attempt_id: DELIVERY,
+          can_retry_suppressed: true,
+          ...current,
+        },
+      ],
+    },
+  );
+
+  return session;
+}
+
+async function readReceiptDetail() {
+  const { status, body } = await detailOf(GIFT);
+  expect(status).toBe(200);
+  const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+  return {
+    contribution,
+    resend: contribution.actionAvailability.find(
+      (entry) => entry.actionType === "resend_receipt",
+    ),
+  };
+}
+
+async function bulkPlan() {
+  const rejected = installSession(true);
+
+  const response = await listContributions(
+    new NextRequest("https://admin.example.test/api/admin/contributions", {
+      headers: callerHeaders(staff, "session-token"),
+    }),
+  );
+
+  expect(rejected).toEqual([]);
+
+  expect(response.status).toBe(200);
+
+  const { rows } = adminContributionsListAnswerSchema.parse(
+    await response.json(),
+  );
+
+  expect(rows.map((row) => row.id)).toEqual([GIFT]);
+
+  return planBulkReceipt(rows);
+}
+
 describe("admin/contribution-operations GET: the gift detail on the caller's session", () => {
   beforeEach(() => {
     state.adminClients = 0;
     state.sessionScopes = [];
+    staff.staffRole = "finance";
+  });
+
+  it.each([
+    { state: "owed", receipt_status: "pending", reason: null },
+    { state: "withheld", receipt_status: "not_sent", reason: "sender_missing" },
+    { state: "failed", receipt_status: "failed", reason: "delivery_failed" },
+  ])(
+    "uses current $state version after a refund even when the first receipt was suppressed",
+    async (current) => {
+      const attempted = current.state === "failed";
+
+      activeSession = suppressedGiftSession(
+        {
+          ...current,
+          facts_version: 2,
+          attempt_id: attempted ? DELIVERY : null,
+          attempted_at: attempted ? "2026-12-03T00:00:00.000Z" : null,
+          can_retry_suppressed: null,
+        },
+        { log: { status: attempted ? "failed" : "suppressed" } },
+      );
+
+      const { contribution, resend } = await readReceiptDetail();
+
+      expect(contribution.stagedGift?.receiptStatus).toBe("suppressed");
+      expect(contribution.receiptState).toMatchObject({
+        state: current.state,
+        factsVersion: 2,
+      });
+      expect.soft(contribution.shared).not.toHaveProperty("receiptSuppressed");
+      expect.soft(contribution.receipt.status).toBe(current.receipt_status);
+      expect.soft(resend?.available).toBe(true);
+      assert.isDefined(contribution.receiptState);
+      assert.isNotNull(contribution.receiptState);
+      expect(receiptDeliveryAction(contribution.receiptState)).toMatchObject({
+        label: "Send receipt v2",
+        blocked: false,
+      });
+
+      const plan = await bulkPlan();
+
+      expect.soft(plan.skipped).toEqual([]);
+      expect(plan.alreadySent).toEqual([]);
+      expect(bulkReceiptRowsToSend(plan, false)).toMatchObject([
+        { id: GIFT, receiptState: { factsVersion: 2, state: current.state } },
+      ]);
+      expect(state.adminClients).toBe(0);
+    },
+  );
+
+  it("requires explicit copy approval for a sent replacement of a suppressed first receipt", async () => {
+    activeSession = suppressedGiftSession(
+      {
+        state: "sent",
+        receipt_status: "sent",
+        reason: null,
+        facts_version: 2,
+        can_retry_suppressed: null,
+      },
+      { log: { status: "sent" } },
+    );
+
+    const { contribution, resend } = await readReceiptDetail();
+
+    expect.soft(resend?.available).toBe(true);
+    assert.isDefined(contribution.receiptState);
+    assert.isNotNull(contribution.receiptState);
+    expect(receiptDeliveryAction(contribution.receiptState).sendsCopy).toBe(
+      true,
+    );
+
+    const plan = await bulkPlan();
+
+    expect(bulkReceiptRowsToSend(plan, false)).toEqual([]);
+    expect(bulkReceiptRowsToSend(plan, true)).toMatchObject([
+      { id: GIFT, receiptState: { factsVersion: 2, state: "sent" } },
+    ]);
+  });
+
+  it("offers the current suppressed receipt in gift detail after contact repair without changing the staged record", async () => {
+    activeSession = suppressedGiftSession();
+    const { contribution, resend } = await readReceiptDetail();
+    expect(resend).toMatchObject({
+      available: true,
+      blockedReason: null,
+      nextStep: null,
+    });
+    expect(contribution.receiptAttempt).toEqual({
+      id: DELIVERY,
+      status: "suppressed",
+    });
+    expect(contribution.receiptState).toMatchObject({
+      state: "withheld",
+      reason: "contact_blocked",
+      factsVersion: 3,
+      attemptId: DELIVERY,
+    });
+    assert.isDefined(contribution.receiptState);
+    assert.isNotNull(contribution.receiptState);
+    expect(receiptDeliveryMessage(contribution.receiptState)).toBe(
+      "Receipt #41 version 3 was withheld because email was blocked. The block has been cleared.",
+    );
+    const action = receiptDeliveryAction(contribution.receiptState);
+    expect(action).toMatchObject({ label: "Send receipt v3", blocked: false });
+    expect(action.sendsCopy).toBeUndefined();
+    expect(contribution.stagedGift?.receiptStatus).toBe("suppressed");
+    expect(contribution.receipt.status).toBe("not_sent");
+    expect(contribution.shared.receiptStatus).toBe("not_sent");
+    expect(contribution.shared).not.toHaveProperty("receiptSuppressed");
+    expect(state.adminClients).toBe(0);
+  });
+
+  it("includes the repaired replacement from the grid in the default bulk plan with its reviewed parent and version", async () => {
+    activeSession = suppressedGiftSession();
+    const plan = await bulkPlan();
+    expect(plan.skipped).toEqual([]);
+    expect(plan.alreadySent).toEqual([]);
+    expect(bulkReceiptRowsToSend(plan, false)).toMatchObject([
+      {
+        id: GIFT,
+        receiptStatus: "not_sent",
+        receiptSent: false,
+        receiptState: { attemptId: DELIVERY, factsVersion: 3 },
+      },
+    ]);
+    expect(plan.ready[0]?.shared).not.toHaveProperty("receiptSuppressed");
+    expect(state.adminClients).toBe(0);
+  });
+
+  it.each([
+    { can_retry_suppressed: false },
+    { can_retry_suppressed: undefined },
+    { attempt_id: null },
+    { facts_version: null },
+    { reason: "needs_review" },
+    { state: "queued", receipt_status: "pending" },
+    { state: "sent", receipt_status: "sent" },
+  ])(
+    "does not release a staged suppression on unverified or changed state %o",
+    async (current) => {
+      activeSession = suppressedGiftSession(current);
+      expect((await readReceiptDetail()).resend?.available).toBe(false);
+      expect(bulkReceiptRowsToSend(await bulkPlan(), false)).toEqual([]);
+    },
+  );
+
+  it.each([
+    { status: "sent" },
+    { recipient_id: "different-donor" },
+    { purpose: "updated_receipt" },
+    { id: "70000000-0000-4000-8000-000000000003" },
+  ])(
+    "keeps detail blocked if the scoped delivery no longer matches the reviewed suppression %o",
+    async (log) => {
+      activeSession = suppressedGiftSession({}, { log });
+      expect((await readReceiptDetail()).resend?.available).toBe(false);
+    },
+  );
+
+  it("keeps the current contact block even when an earlier receipt went out", async () => {
+    activeSession = suppressedGiftSession(
+      { can_retry_suppressed: false },
+      { staged: "sent" },
+    );
+    const { contribution, resend } = await readReceiptDetail();
+    expect(resend?.available).toBe(false);
+    assert.isDefined(contribution.receiptState);
+    assert.isNotNull(contribution.receiptState);
+    expect(receiptDeliveryAction(contribution.receiptState).blocked).toBe(true);
+    expect(bulkReceiptRowsToSend(await bulkPlan(), true)).toEqual([]);
+  });
+
+  it("requires an explicit copy when the same version was accepted before a suppressed attempt", async () => {
+    activeSession = suppressedGiftSession(
+      {
+        state: "sent",
+        receipt_status: "sent",
+        reason: null,
+        can_retry_suppressed: null,
+      },
+      { staged: "sent" },
+    );
+    const { contribution } = await readReceiptDetail();
+    assert.isDefined(contribution.receiptState);
+    assert.isNotNull(contribution.receiptState);
+    expect(receiptDeliveryAction(contribution.receiptState).sendsCopy).toBe(
+      true,
+    );
+    const plan = await bulkPlan();
+    expect(bulkReceiptRowsToSend(plan, false)).toEqual([]);
+    expect(plan.alreadySent).toMatchObject([
+      { id: GIFT, receiptStatus: "sent" },
+    ]);
+  });
+
+  it("skips a withheld replacement with hidden evidence without revealing a contact block", async () => {
+    activeSession = suppressedGiftSession(
+      {
+        reason: null,
+        facts_version: null,
+        receipt_number: null,
+        attempted_at: null,
+        attempt_id: null,
+        can_retry_suppressed: null,
+      },
+      { staged: "sent" },
+    );
+
+    const { contribution, resend } = await readReceiptDetail();
+    expect(contribution.receiptAttempt).toBeNull();
+    expect(contribution.shared).not.toHaveProperty("receiptSuppressed");
+    expect(resend).toMatchObject({
+      available: false,
+      blockedReason: "This receipt is withheld.",
+    });
+    const plan = await bulkPlan();
+    expect(bulkReceiptRowsToSend(plan, true)).toEqual([]);
+    expect(plan.skipped).toEqual([
+      { reason: "This receipt is withheld.", count: 1 },
+    ]);
+  });
+
+  it.each([{ intake_format: "legacy_header" }, { status: "processing" }])(
+    "does not let contact repair override the gift's eligibility %o",
+    async (gift) => {
+      activeSession = suppressedGiftSession({}, { gift });
+      expect((await readReceiptDetail()).resend?.available).toBe(false);
+      expect(bulkReceiptRowsToSend(await bulkPlan(), true)).toEqual([]);
+    },
+  );
+
+  it("does not grant receipt access or expose a repaired attempt to a viewer without receipt permission", async () => {
+    staff.staffRole = "development";
+    activeSession = suppressedGiftSession();
+    const { contribution, resend } = await readReceiptDetail();
+    expect(resend).toBeUndefined();
+    expect(contribution.receiptAttempt).toBeNull();
+    expect(contribution.receiptState).toMatchObject({
+      factsVersion: null,
+      reason: null,
+      attemptedAt: null,
+    });
+    expect(contribution.shared.receiptSuppressed).toBe(true);
+    expect(contribution.receiptState).not.toHaveProperty("canRetrySuppressed");
+    expect(JSON.stringify(contribution)).not.toContain(DELIVERY);
   });
 
   it("reads a held gift and its holds on the session with no service-role client, labels its fee-cover line Fee cover with no designation issue though the session cannot read the fee-cover fund, and reads the crm approval policy, the staff receipt attempt and no legacy request fields", async () => {
     const session = sessionOver(tablesFor("needs_review", false), {
       staff_staged_gift_holds: [HOLD_ROW],
+      staff_receipt_delivery_states: [],
     });
 
     activeSession = session;
@@ -369,7 +743,12 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
 
     expect(session.rpcs).toEqual([
       { fn: "staff_staged_gift_holds", args: { p_staged_gift_id: STAGED } },
+      {
+        fn: "staff_receipt_delivery_states",
+        args: { p_contribution_ids: [GIFT], p_include_attempts: true },
+      },
     ]);
+    expect(contribution.receiptState).toBeNull();
     expect(session.selects).toContain(
       "contribution_approval_policies:ownership_mode,suppressed_gates,stronger_approval_categories",
     );
@@ -424,7 +803,128 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     expect(session.rpcs.map(({ fn }) => fn)).toEqual([
       "staff_staged_gift_holds",
       "staff_posted_contribution_rows",
+      "staff_receipt_delivery_states",
     ]);
+  });
+
+  it("answers a posted gift's current receipt state and version from the caller's own read once money went back, while the staged status still says the first receipt was sent", async () => {
+    const tables = tablesFor("posted", true);
+
+    const session = sessionOver(
+      {
+        ...tables,
+        staged_gifts: tables.staged_gifts.map((row) => ({
+          ...row,
+          receipt_status: "sent",
+        })),
+      },
+      {
+        staff_staged_gift_holds: [],
+        staff_posted_contribution_rows: [
+          {
+            donation_id: GIFT,
+            correction_state: "none",
+            line_count: 2,
+            lines: POSTED_LINES,
+          },
+        ],
+        staff_receipt_delivery_states: [
+          {
+            contribution_id: GIFT,
+            state: "queued",
+            receipt_status: "pending",
+            facts_version: 2,
+            receipt_number: 41,
+            reason: null,
+            attempted_at: null,
+            next_attempt_at: "2026-12-02T00:05:00.000Z",
+          },
+          {
+            contribution_id: FOREIGN_GIFT,
+            state: "failed",
+            receipt_status: "failed",
+            facts_version: 3,
+            receipt_number: 9,
+            reason: "provider_rejected",
+            attempted_at: "2026-12-02T00:00:00.000Z",
+            next_attempt_at: null,
+          },
+        ],
+      },
+    );
+
+    activeSession = session;
+
+    const { status, body } = await detailOf(GIFT);
+
+    expect(status).toBe(200);
+    expect(state.adminClients).toBe(0);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.receiptState).toEqual({
+      state: "queued",
+      factsVersion: 2,
+      receiptNumber: 41,
+      reason: null,
+      attemptedAt: null,
+      nextAttemptAt: "2026-12-02T00:05:00.000Z",
+    });
+    expect(contribution.shared.receiptStatus).toBe("pending");
+    expect(contribution.receiptAttempt).toBeNull();
+    expect(JSON.stringify(body)).not.toContain("provider_rejected");
+    expect(
+      session.rpcs.find(({ fn }) => fn === "staff_receipt_delivery_states"),
+    ).toEqual({
+      fn: "staff_receipt_delivery_states",
+      args: { p_contribution_ids: [GIFT], p_include_attempts: true },
+    });
+  });
+
+  it("answers the receipt state to staff without the receipt PDF permission but no receipt number, version or mail outcome, as it hides the receipt file from them", async () => {
+    staff.staffRole = "development";
+    const tables = tablesFor("posted", true);
+
+    activeSession = sessionOver(tables, {
+      staff_staged_gift_holds: [],
+      staff_posted_contribution_rows: [
+        {
+          donation_id: GIFT,
+          correction_state: "none",
+          line_count: 2,
+          lines: POSTED_LINES,
+        },
+      ],
+      staff_receipt_delivery_states: [
+        {
+          contribution_id: GIFT,
+          state: "failed",
+          receipt_status: "failed",
+          facts_version: 2,
+          receipt_number: 41,
+          reason: "provider_rejected",
+          attempted_at: "2026-12-02T00:00:00.000Z",
+          next_attempt_at: null,
+        },
+      ],
+    });
+
+    const { status, body } = await detailOf(GIFT);
+
+    expect(status).toBe(200);
+
+    const { contribution } = contributionDetailAnswerSchema.parse(body);
+
+    expect(contribution.receiptFileVisible).toBe(false);
+    expect(contribution.receiptState).toEqual({
+      state: "failed",
+      factsVersion: null,
+      receiptNumber: null,
+      reason: null,
+      attemptedAt: null,
+      nextAttemptAt: null,
+    });
+    expect(JSON.stringify(body)).not.toContain("provider_rejected");
   });
 
   it("answers another organization's gift id with the same 404 as an id that does not exist, on the session", async () => {
@@ -543,6 +1043,7 @@ describe("contribution detail revision parity across session and admin reads", (
   beforeEach(() => {
     state.adminClients = 0;
     state.sessionScopes = [];
+    staff.staffRole = "finance";
   });
 
   it("computes equal revisions on the session client and the admin client for a gift with staged_gift_posted command history while keeping merged history on the session detail", async () => {

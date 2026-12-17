@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2681 receipt mail worker: the anchored defer command records a failure of a queued receipt mail before any delivery opens. Its private writer checks the organization tenant_guard entered, takes the gift lock, and changes only a released target with no delivery that is due now."
+  ],
+  "entries": ["private.defer_receipt_target(uuid,uuid,uuid,text) EXECUTE"]
+}

@@ -1459,7 +1459,7 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("unrelated Party edits never read receipt facts and restrictions find the affected snapshots through the designation index", () =>
+    it("unrelated Party edits never read receipt facts and restrictions find the affected snapshots through the designation index (D-18, AL-2681 RC1-9: the gift's first target is released, not held)", () =>
       inTx(db, async () => {
         const { fx, financeA, w, own } = await world();
 
@@ -1538,7 +1538,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             previous_facts_id: null,
             mail_reason: "first",
-            mail_disposition: "held",
+            mail_disposition: null,
           },
           {
             previous_facts_id: must((await factsOf(id))[0]).id,

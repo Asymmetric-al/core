@@ -51,7 +51,7 @@ describe("admin/contribution-operations/action-availability", () => {
       blockedReason: null,
       nextStep: null,
     });
-    expect(availabilityFor(reviewable, "resend_receipt").available).toBe(true);
+    expect(availabilityFor(reviewable, "resend_receipt").available).toBe(false);
 
     const failed = buildContributionActionAvailability({
       stagedGift: {
@@ -65,6 +65,23 @@ describe("admin/contribution-operations/action-availability", () => {
     expect(availabilityFor(failed, "approve_staged_gift").available).toBe(
       false,
     );
+  });
+
+  it("does not offer a receipt for a paid legacy gift with a staged record", () => {
+    const actions = buildContributionActionAvailability({
+      stagedGift: {
+        id: "legacy",
+        status: "received",
+        receiptStatus: "pending",
+      },
+      paymentStatus: "completed",
+      isLineBasedGift: false,
+    });
+
+    expect(availabilityFor(actions, "resend_receipt")).toMatchObject({
+      available: false,
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
+    });
   });
 
   it("blocks receipt sends for suppressed receipts and uncompleted payments", () => {
@@ -104,6 +121,7 @@ describe("admin/contribution-operations/action-availability", () => {
           receiptStatus: "sent",
         },
         paymentStatus,
+        isLineBasedGift: true,
         refund: {
           amountCents: 1200,
           refundedAmountCents: 0,

@@ -1,3 +1,8 @@
+import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
+import { isDeepStrictEqual } from "node:util";
+import { vi } from "vitest";
+import { callerFetch } from "../admin/organization-funds-fixture";
+import type { Caller } from "../admin/organization-funds-fixture";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import {
   createFakeSupabaseClient,
@@ -12,6 +17,8 @@ export const receiptFixtureId = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 export type Row = JsonObject & {
+  status?: string;
+  receipt_file_reissue_pending?: boolean;
   id?: string;
   tenant_id?: string;
   donor_id?: string | null;
@@ -114,6 +121,72 @@ export function portalClient(
   });
 }
 
+function projectedState(
+  file: {
+    receipt_file_reissue_pending?: JsonObject[string];
+    status?: string;
+  },
+  reason: string | null,
+) {
+  if (file.receipt_file_reissue_pending === true) {
+    return "reissuing";
+  }
+
+  if (file.status === "ready") {
+    return "ready";
+  }
+
+  if (
+    file.status === "pending" &&
+    (reason === "render_failed" ||
+      reason === "template_unknown" ||
+      reason === "renderer_not_configured")
+  ) {
+    return "unavailable";
+  }
+
+  return "pending";
+}
+
+export function fixtureReceiptProjection<
+  T extends {
+    tenant_id?: string;
+    facts_id?: string;
+    status?: string;
+    receipt_file_reissue_pending?: JsonObject[string];
+    template_version?: JsonObject[string];
+    pending_reason?: JsonObject[string];
+  },
+>(files: readonly T[], tenant: string, facts: string, version: unknown) {
+  const template = z.number().int().positive().parse(version) > 1 ? 2 : 1;
+
+  const matching = files.filter(
+    (row) => row.tenant_id === tenant && row.facts_id === facts,
+  );
+
+  const file = matching.find((row) => row.template_version === template);
+
+  if (!file) {
+    const olderReady =
+      template > 1 &&
+      matching.some(
+        (row) => row.template_version === 1 && row.status === "ready",
+      );
+
+    return {
+      file,
+      template,
+      fileState: olderReady ? "unavailable" : "pending",
+      reason: olderReady ? "template_unknown" : "awaiting_render",
+    };
+  }
+
+  const reason = z.string().nullish().parse(file.pending_reason) ?? null;
+  const fileState = projectedState(file, reason);
+
+  return { file, template, fileState, reason };
+}
+
 export function fakeAdmin(input: {
   donations: Row[];
   postedLines: Row[];
@@ -161,10 +234,13 @@ export function fakeAdmin(input: {
         });
       }
 
-      if (fn === "donor_own_receipt_file_states") {
+      if (
+        fn === "donor_own_receipt_file_states" ||
+        fn === "donor_own_receipt_file_projections"
+      ) {
         const ids = args.p_posted_gift_ids ?? [];
         reads.push({
-          table: "donor_own_receipt_file_states",
+          table: fn,
           filters: { tenant_id: "t-1" },
           lists: { posted_gift_id: ids },
         });
@@ -197,41 +273,45 @@ export function fakeAdmin(input: {
           }
         }
 
-        const latestFiles = new Map<string, Row>();
-
-        for (const row of input.tables.gift_receipt_files ?? []) {
-          if (row.tenant_id !== "t-1") {
-            continue;
-          }
-
-          const fId = String(row.facts_id);
-
-          if (!ownFacts.has(fId)) {
-            continue;
-          }
-
-          const seen = latestFiles.get(fId);
-
-          if (
-            !seen ||
-            Number(row.template_version) > Number(seen.template_version)
-          ) {
-            latestFiles.set(fId, row);
-          }
-        }
-
         const rows: Row[] = [];
 
-        for (const [fId, file] of latestFiles) {
-          const f = defined(ownFacts.get(fId));
+        for (const [fId, f] of ownFacts) {
+          const { file, template, fileState, reason } =
+            fixtureReceiptProjection(
+              input.tables.gift_receipt_files ?? [],
+              "t-1",
+              fId,
+              f.facts_version,
+            );
+
+          if (fn === "donor_own_receipt_file_states") {
+            if (fileState === "unavailable") {
+              continue;
+            }
+
+            rows.push({
+              posted_gift_id: f.posted_gift_id,
+              facts_id: f.id,
+              facts_version: f.facts_version,
+              template_version: template,
+              status: file?.status ?? "pending",
+              claimed_at: file?.claimed_at ?? null,
+              receipt_file_reissue_pending: fileState === "reissuing",
+            });
+            continue;
+          }
+
           rows.push({
             posted_gift_id: f.posted_gift_id,
+            file_state: fileState,
+            pending_reason: fileState === "ready" ? null : reason,
             facts_id: f.id,
             facts_version: f.facts_version,
-            template_version: file.template_version,
-            status: file.status,
-            claimed_at: file.claimed_at,
-            receipt_file_reissue_pending: file.receipt_file_reissue_pending,
+            template_version: template,
+            file_status: file ? file.status : null,
+            claimed_at: file?.claimed_at ?? null,
+            receipt_file_reissue_pending:
+              file?.receipt_file_reissue_pending === true,
           });
         }
 
@@ -369,6 +449,13 @@ export function fileStateCases() {
 
 export const EXPECTED_FILE_STATES = {
   [receiptFixtureId(100)]: { state: "pending" },
+  [receiptFixtureId(101)]: { state: "pending" },
+  [receiptFixtureId(102)]: { state: "pending" },
+  [receiptFixtureId(103)]: { state: "pending" },
+  [receiptFixtureId(104)]: { state: "unavailable" },
+  [receiptFixtureId(105)]: { state: "unavailable" },
+  [receiptFixtureId(106)]: { state: "unavailable" },
+  [receiptFixtureId(107)]: { state: "pending" },
   [receiptFixtureId(108)]: {
     state: "ready",
     url: `/api/donor/receipt-files/${receiptFixtureId(108)}`,
@@ -430,4 +517,229 @@ export function fileStatesOf(snapshot: {
       .filter((donation) => donation.receiptFile !== undefined)
       .map((donation) => [donation.id, donation.receiptFile]),
   );
+}
+
+export interface ReceiptReply {
+  data: JsonObject[] | null;
+  error: { code: string; message: string } | null;
+}
+
+interface ReceiptTransport {
+  caller: Caller;
+  additionalDonor?: boolean;
+  fn: "staff_receipt_file_projection" | "donor_own_receipt_file_download";
+  args: JsonObject;
+  replies: ReceiptReply[];
+  objects: Record<string, Uint8Array>;
+  metadata?: Record<string, JsonObject>;
+}
+
+const sharedSdk =
+  createFakeSupabaseClient(async () => {
+    throw new Error("SDK identity check makes no requests");
+  }) instanceof SupabaseClient;
+
+export function receiptTransport(input: ReceiptTransport) {
+  const cancelled: string[] = [];
+  const downloads: string[] = [];
+  const inspections: string[] = [];
+  const sessionCalls: { fn: string; args: JsonObject }[] = [];
+  const adminDbCalls: string[] = [];
+  const tableNames: string[] = [];
+  const rpcNames: string[] = [];
+
+  const auth = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+  const tables = vi.spyOn(SupabaseClient.prototype, "from");
+  const rpcs = vi.spyOn(SupabaseClient.prototype, "rpc");
+  const startAuth = auth.mock.calls.length;
+  const startTables = tables.mock.calls.length;
+  const startRpc = rpcs.mock.calls.length;
+
+  const session = callerFetch(
+    input.caller,
+    async (url, request) => {
+      if (
+        request.method !== "POST" ||
+        url.pathname !== `/rest/v1/rpc/${input.fn}`
+      ) {
+        throw new Error(`Unexpected session request ${url.pathname}`);
+      }
+
+      const args = z.record(z.string(), z.json()).parse(await request.json());
+
+      if (!isDeepStrictEqual(input.args, args)) {
+        throw new Error("Unexpected receipt arguments");
+      }
+
+      const reply = defined(
+        input.replies[Math.min(sessionCalls.length, input.replies.length - 1)],
+      );
+
+      sessionCalls.push({ fn: input.fn, args });
+
+      return Response.json(reply.error ?? reply.data, {
+        status: reply.error === null ? 200 : 400,
+      });
+    },
+    "caller-jwt",
+  );
+
+  const transport = vi.fn<typeof fetch>(async (source, init) => {
+    const request = new Request(source, init);
+    const url = new URL(request.url);
+
+    if (url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      throw new Error("Unexpected database destination");
+    }
+
+    const key = request.headers.get("apikey");
+
+    if (request.headers.get("authorization") !== "Bearer receipt-fixture") {
+      if (key !== process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+        throw new Error("Unexpected caller key");
+      }
+
+      if (
+        url.pathname === "/rest/v1/rpc/current_user_assignments" ||
+        (sharedSdk && url.pathname === `/rest/v1/rpc/${input.fn}`)
+      ) {
+        rpcNames.push(defined(url.pathname.split("/").at(-1)));
+      }
+
+      if (url.pathname === "/rest/v1/profiles") {
+        tableNames.push("profiles");
+      }
+
+      const response = await session(request);
+
+      if (
+        input.additionalDonor === true &&
+        url.pathname === "/rest/v1/rpc/current_user_assignments"
+      ) {
+        const rows = z
+          .array(z.record(z.string(), z.json()))
+          .parse(await response.json());
+
+        return Response.json([
+          ...rows,
+          {
+            ...defined(rows[0]),
+            id: "20000000-0000-4000-8000-000000000002",
+            role: "donor",
+            staff_role: null,
+          },
+        ]);
+      }
+
+      return response;
+    }
+
+    if (url.pathname.startsWith("/rest/v1/")) {
+      adminDbCalls.push(url.pathname);
+    }
+
+    if (key !== "receipt-fixture" || request.method !== "GET") {
+      throw new Error("Unexpected privileged request");
+    }
+
+    const info = "/storage/v1/object/info/";
+    const object = "/storage/v1/object/";
+    const metadata = url.pathname.startsWith(`${info}gift-files/`);
+
+    if (!metadata && !url.pathname.startsWith(`${object}gift-files/`)) {
+      throw new Error(`Unexpected storage request ${url.pathname}`);
+    }
+
+    const name = url.pathname.slice(metadata ? info.length : object.length);
+
+    if (!name.startsWith(`gift-files/${input.caller.tenantId}/`)) {
+      throw new Error("Unexpected receipt tenant");
+    }
+
+    const bytes = input.objects[name];
+
+    if (metadata) {
+      inspections.push(name);
+    } else {
+      downloads.push(name);
+    }
+
+    if (!bytes) {
+      return Response.json(
+        { statusCode: "404", message: "Not found" },
+        { status: 404 },
+      );
+    }
+
+    if (metadata) {
+      return Response.json({ metadata: input.metadata?.[name] ?? {} });
+    }
+
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        type: "bytes",
+        pull(controller) {
+          controller.enqueue(new Uint8Array(bytes));
+          controller.close();
+        },
+        cancel() {
+          cancelled.push(name);
+        },
+      }),
+    );
+  });
+
+  vi.stubGlobal("fetch", transport);
+
+  function verify() {
+    for (const result of transport.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline receipt request", {
+          cause: result.value,
+        });
+      }
+    }
+
+    const callerKey = z.object({ supabaseKey: z.literal("test-anon-key") });
+
+    for (const client of [
+      ...tables.mock.contexts.slice(startTables),
+      ...rpcs.mock.contexts.slice(startRpc),
+    ]) {
+      callerKey.parse(client);
+    }
+
+    const expectedKey = z.object({
+      headers: z.object({
+        apikey: z.union([
+          z.literal("receipt-fixture"),
+          z.literal("test-anon-key"),
+        ]),
+      }),
+    });
+
+    for (const client of auth.mock.contexts.slice(startAuth)) {
+      expectedKey.parse(client);
+    }
+
+    if (
+      !isDeepStrictEqual(
+        tables.mock.calls.slice(startTables),
+        tableNames.map((name) => [name]),
+      ) ||
+      !isDeepStrictEqual(
+        rpcs.mock.calls.slice(startRpc).map(([name]) => name),
+        rpcNames,
+      ) ||
+      adminDbCalls.length !== 0
+    ) {
+      throw new Error("Unexpected SDK receipt table or RPC access");
+    }
+  }
+
+  return {
+    storage: { downloads, inspections, cancelled, adminDbCalls },
+    sessionCalls,
+    verify,
+  };
 }

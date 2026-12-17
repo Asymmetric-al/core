@@ -92,11 +92,7 @@ test("requires each HTTP entry to the contribution action or batch engine to use
     .filter((name) => name.endsWith("route.ts"))) {
     const source = readFileSync(path.join("packages/api/src", file), "utf-8");
 
-    if (
-      !/executeContributionAction|processPersistedContributionBatch|processContributionBatch/.test(
-        source,
-      )
-    ) {
+    if (!/executeContributionAction|request_receipt_resends/.test(source)) {
       continue;
     }
 
@@ -125,11 +121,7 @@ test("requires each HTTP entry to the contribution action or batch engine to use
       for (const decl of statement.declarationList.declarations) {
         const body = decl.initializer?.getText(tree) ?? "";
 
-        if (
-          !/\b(?:executeContributionAction|processPersistedContributionBatch|processContributionBatch)\s*\(/.test(
-            body,
-          )
-        ) {
+        if (!/\bexecuteContributionAction\s*\(/.test(body)) {
           continue;
         }
 
@@ -147,9 +139,8 @@ test("requires each HTTP entry to the contribution action or batch engine to use
   ).not.toMatch(
     /executePostedBatchItem|apply_posted_gift_item|findPostedGiftId|"refund"/,
   );
-  expect(checked).toContain(resendOnly);
   expect(
-    checked.length,
-    "the single-action entry is gated; the two batch handlers are one resend-only file",
-  ).toBeGreaterThanOrEqual(2);
+    checked,
+    "the batch route is the one HTTP entry left: the single actions run session commands and reach neither engine",
+  ).toEqual([resendOnly]);
 });

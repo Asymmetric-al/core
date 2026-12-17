@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { processContributionBatch } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 import {
   assertExpectedRevisionMatches,
   assertStagedGiftBelongsToContribution,
@@ -403,60 +402,5 @@ describe("contribution command boundaries", () => {
     await expect(
       loadWorkerReceiptNames(client, TENANT_ID, [W]),
     ).rejects.toThrow("worker public names are unavailable");
-  });
-
-  it("keeps skipped items first and records both failures before continuing the batch", async () => {
-    const executeBatchItem = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("Send failed"))
-      .mockResolvedValueOnce({ auditEventId: "audit" });
-
-    const createFollowUpTask = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("Task failed"));
-
-    const batch = await processContributionBatch({
-      tenantId: "org",
-      actorProfileId: "staff",
-      actionType: "resend_receipt",
-      sourceSurface: "bulk_action",
-      records: [
-        { id: "first", stagedGiftId: "s1" },
-        { id: "missing", stagedGiftId: null },
-        { id: "last", stagedGiftId: "s2" },
-      ],
-      executeContributionAction: executeBatchItem,
-      createFollowUpTask,
-    });
-
-    expect(createFollowUpTask).toHaveBeenCalledExactlyOnceWith({
-      tenantId: "org",
-      actorProfileId: "staff",
-      actionType: "resend_receipt",
-      contributionId: "first",
-      reason: "Send failed",
-    });
-    expect(batch.results).toMatchObject([
-      {
-        contributionId: "missing",
-        status: "skipped",
-        skipReason: "Missing staged gift id.",
-      },
-      {
-        contributionId: "first",
-        status: "failed",
-        failureReason:
-          "Send failed Follow-up task creation failed: Task failed",
-        taskId: null,
-      },
-      { contributionId: "last", status: "succeeded", auditEventId: "audit" },
-    ]);
-    expect(batch.summary).toEqual({
-      processed: 3,
-      succeeded: 1,
-      failed: 1,
-      skipped: 1,
-      followUpTasksCreated: 0,
-    });
   });
 });

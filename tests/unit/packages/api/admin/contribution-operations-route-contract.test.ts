@@ -12,10 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import {
+  POST,
   actionRequestSchema,
-  receiptResendPOST,
 } from "../../../../../packages/api/src/admin/contribution-operations/route";
-import { sessionActionPOST } from "../../../../../packages/api/src/admin/contribution-operations/session-actions";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
@@ -93,10 +92,22 @@ describe("admin/contribution-operations route contract", () => {
     }
   });
 
-  it("defaults action requests to the api source surface", () => {
-    expect(actionRequestSchema.parse(VALID_ACTION_REQUEST).sourceSurface).toBe(
-      "api",
-    );
+  it("gives an action request no default source surface, and refuses a live action that names none (D-18, AL-2681: the screen now names contribution_hub or donor_crm_record, and the 'api' default is gone for the single gift actions)", () => {
+    expect(
+      actionRequestSchema.parse(VALID_ACTION_REQUEST).sourceSurface,
+    ).toBeUndefined();
+
+    for (const sourceSurface of [undefined, "api", "bulk_action"]) {
+      expect(
+        actionRequestSchema.safeParse({
+          contributionId: VALID_ACTION_REQUEST.contributionId,
+          actionType: "donor_relink",
+          reason: "Merged duplicate donor",
+          sourceSurface,
+          payload: { donorId: "00000000-0000-4000-8000-000000000009" },
+        }).success,
+      ).toBe(false);
+    }
   });
 
   it("accepts refund now that provider refund dependencies are wired", () => {
@@ -427,73 +438,10 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
     reference: "CASE-101",
   };
 
-  function postAction(body: JsonObject) {
+  async function postAction(body: JsonObject, rpc = vi.fn()) {
     const tenantId = "tenant-1";
-
-    const { donation } = detailInputWithCorrectionRequests([]);
-
-    const supabaseAdmin = checkedClient(async (input) => {
-      const { pathname, searchParams } = postgrestRequestUrl(input);
-      const table = pathname.slice("/rest/v1/".length);
-
-      if (searchParams.get("tenant_id") !== `eq.${tenantId}`) {
-        throw new Error(`Unexpected receipt tenant on ${table}`);
-      }
-
-      if (
-        table === "donations" &&
-        searchParams.get("id") === `eq.${CONTRIBUTION_ID}`
-      ) {
-        return Response.json({
-          id: CONTRIBUTION_ID,
-          tenant_id: tenantId,
-          amount: donation.amount,
-          currency: donation.currency,
-          status: donation.status,
-          donation_type: donation.donationType,
-          payment_method: donation.paymentMethod,
-          is_recurring: donation.isRecurring,
-          refund_amount: donation.refundAmount,
-          created_at: donation.createdAt,
-          updated_at: donation.updatedAt,
-        });
-      }
-
-      if (
-        table === "staged_gifts" &&
-        searchParams.get("donation_id") === `eq.${CONTRIBUTION_ID}`
-      ) {
-        return Response.json([
-          {
-            id: STAGED_GIFT_ID,
-            donation_id: CONTRIBUTION_ID,
-            status: "received",
-          },
-        ]);
-      }
-
-      if (
-        [
-          "contribution_approval_policies",
-          "contribution_adjustments",
-          "contribution_operation_audit_events",
-          "contribution_corrections",
-          "contribution_correction_requests",
-          "donation_crm_links",
-          "staged_gift_holds",
-          "staged_gift_allocations",
-        ].includes(table)
-      ) {
-        return Response.json([]);
-      }
-
-      throw new Error(`Unexpected receipt request ${pathname}`);
-    });
-
-    mocks.getAdminClient.mockReturnValueOnce({
-      client: supabaseAdmin,
-      error: null,
-    });
+    const session = strictTableClient({});
+    mocks.createRequestSessionClient.mockResolvedValueOnce({ ...session, rpc });
 
     const request = new NextRequest(
       "http://localhost/api/admin/contribution-operations/actions",
@@ -530,17 +478,22 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
       },
     });
 
-    return receiptResendPOST(request);
+    const response = await POST(request);
+
+    expect(session.calls).toEqual([]);
+    expect(rpc).not.toHaveBeenCalled();
+
+    return response;
   }
 
-  it("returns retirement 409 for valid currentReceipt email selection with receiptEvidence before any RPC or mail send", async () => {
+  it("returns retirement 409 for valid currentReceipt email selection with receiptEvidence before any RPC or mail send (D-18, AL-2681: the request names its source surface and the route runs on the caller's session, whose rpc is the spy)", async () => {
     const rpcSpy = vi.fn();
-    mocks.createRequestSessionClient.mockResolvedValue({ rpc: rpcSpy });
 
     const body = {
       contributionId: CONTRIBUTION_ID,
       stagedGiftId: STAGED_GIFT_ID,
       actionType: "resend_receipt",
+      sourceSurface: "contribution_hub",
       idempotencyKey: IDEMPOTENCY_KEY,
       payload: {
         resendOf: RESEND_OF_ID,
@@ -554,21 +507,22 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
 
     expect(actionRequestSchema.safeParse(body).success).toBe(true);
 
-    const response = await postAction(body);
+    const response = await postAction(body, rpcSpy);
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
       error: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
     });
-    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
     expect(rpcSpy).not.toHaveBeenCalled();
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
     expect(mocks.sendStagedGiftReceipt).not.toHaveBeenCalled();
   });
 
-  it("still rejects malformed receiptEvidence or invalid currentReceipt with 400", async () => {
+  it("still rejects malformed receiptEvidence or invalid currentReceipt with 400 (D-18, AL-2681: each request names its source surface, so only the evidence or currentReceipt fault refuses it)", async () => {
     const malformedEvidence = {
       contributionId: CONTRIBUTION_ID,
       stagedGiftId: STAGED_GIFT_ID,
       actionType: "resend_receipt",
+      sourceSurface: "contribution_hub",
       idempotencyKey: IDEMPOTENCY_KEY,
       payload: {
         resendOf: RESEND_OF_ID,
@@ -601,6 +555,7 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
           contributionId: CONTRIBUTION_ID,
           stagedGiftId: STAGED_GIFT_ID,
           actionType: "resend_receipt",
+          sourceSurface: "contribution_hub",
           idempotencyKey: IDEMPOTENCY_KEY,
           payload: {
             resendOf: RESEND_OF_ID,
@@ -616,6 +571,7 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
         contributionId: CONTRIBUTION_ID,
         stagedGiftId: STAGED_GIFT_ID,
         actionType: "resend_receipt",
+        sourceSurface: "contribution_hub",
         idempotencyKey: IDEMPOTENCY_KEY,
         payload: { resendOf: RESEND_OF_ID },
         receiptEvidence: validEvidence,
@@ -659,7 +615,7 @@ describe("a request that names a deleted action type", () => {
       },
     });
     mocks.createRequestSessionClient.mockResolvedValueOnce(sessionClient);
-    const response = await sessionActionPOST(request);
+    const response = await POST(request);
 
     const body: unknown = await response.json();
 

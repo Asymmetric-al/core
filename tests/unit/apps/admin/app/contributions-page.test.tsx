@@ -1655,7 +1655,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
   });
 
-  it("keeps the detail sheet open after a receipt send succeeds", async () => {
+  it("keeps the detail sheet open after a receipt send succeeds (D-18, AL-2681: the success now says the receipt is queued)", async () => {
     const donationId = "00000000-0000-4000-8000-00000000012e";
     mockSearch = `gift=${donationId}`;
 
@@ -1682,7 +1682,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     fireEvent.click(view.getByRole("button", { name: /send receipt/i }));
 
     await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith("Receipt send recorded.");
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringMatching(/^Receipt queued\./),
+      );
     });
     // The refreshed gift stays beside the success message instead of the
     // sheet closing on the staffer.

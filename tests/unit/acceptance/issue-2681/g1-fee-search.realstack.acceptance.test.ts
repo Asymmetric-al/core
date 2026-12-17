@@ -94,6 +94,7 @@ describe.skipIf(!ADMIN_URL)(
       who: Staff,
       sql: string,
       params: unknown[] = [],
+      previousParams: unknown[] = params,
     ) {
       const isSearch = sql === lookup;
 
@@ -107,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
       await read(
         who,
         `CREATE TEMP TABLE prior_rows ON COMMIT DROP AS ${sql}`,
-        params,
+        previousParams,
       );
       await db.query(readText(readRow(rows[0]).live));
 
@@ -123,6 +124,21 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("ROLLBACK TO compare_reads; RELEASE compare_reads");
 
       return await read(who, sql, params);
+    }
+
+    function expectSearchParity(
+      who: Staff,
+      tenant: string,
+      term: string | null,
+    ) {
+      const previousPattern = term?.replaceAll(/[\\%_]/g, "\\$&") ?? null;
+
+      return expectReaderParity(
+        who,
+        lookup,
+        [tenant, term],
+        [tenant, previousPattern],
+      );
     }
 
     async function nestedPlans(run: () => Promise<void>) {
@@ -563,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    it("preserves escaped and mixed-case matches, staff visibility, anonymous totals and link cardinality", () =>
+    it("escapes LIKE metacharacters in SQL while preserving mixed-case matches, staff visibility, anonymous totals, link cardinality and tenant isolation (D-18: search_crm_donors now escapes \\, % and _ in SQL instead of treating them as LIKE wildcards)", () =>
       inTx(db, async () => {
         const { A, B } = await seedTwoTenants(db);
         const finance = await staff(db, A, "finance");
@@ -593,19 +609,17 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const [term, expected] of [
           ["gIVer 100", [...twins, unrelated].sort()],
-          ["100\\%", twins],
-          ["\\_Test", twins],
-          ["\\\\a", twins],
+          ["100%", twins],
+          ["_Test", twins],
+          ["\\a", twins],
+          ["100\\%", []],
           ["mixed@", [unrelated]],
           ["cAMPus", [unrelated]],
           ["5102", [unrelated]],
           ["missing", []],
           [null, []],
         ] as const) {
-          const rows = await expectReaderParity(finance, lookup, [
-            A.tenant,
-            term,
-          ]);
+          const rows = await expectSearchParity(finance, A.tenant, term);
 
           expect(
             rows.map((r) => readText(r.id)).sort(compareText),
@@ -613,10 +627,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual(expected);
         }
 
-        const visible = await expectReaderParity(finance, lookup, [
-          A.tenant,
-          "100\\%",
-        ]);
+        const visible = await expectSearchParity(finance, A.tenant, "100%");
 
         expect(visible).toContainEqual(
           expect.objectContaining({ id: twin, profile_id: null }),
@@ -629,7 +640,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
         await expect(
-          expectReaderParity(development, lookup, [A.tenant, "100\\%"]),
+          expectSearchParity(development, A.tenant, "100%"),
         ).resolves.toContainEqual(
           expect.objectContaining({
             id: giver.donor,
@@ -638,18 +649,25 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
         await expect(
-          expectReaderParity(giver, lookup, [A.tenant, "giver"]),
+          expectSearchParity(giver, A.tenant, "giver"),
         ).resolves.toEqual([]);
         await expect(
-          expectReaderParity(finance, lookup, [B.tenant, "giver"]),
+          expectSearchParity(finance, B.tenant, "giver"),
         ).resolves.toEqual([]);
+        await expect(
+          expectSearchParity(finance, A.tenant, "%"),
+        ).resolves.toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: twin, tenant_id: A.tenant }),
+          ]),
+        );
         const second = await person(db, A);
         await db.query(
           "INSERT INTO public.account_links(tenant_id,user_id,party_id,linked_via) VALUES($1,$2,$3,'account_claim')",
           [A.tenant, second.user, giver.party],
         );
         await expect(
-          expectReaderParity(finance, lookup, [A.tenant, "100\\%"]),
+          expectSearchParity(finance, A.tenant, "100%"),
         ).resolves.toContainEqual(
           expect.objectContaining({ id: giver.donor, profile_id: null }),
         );

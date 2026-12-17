@@ -425,9 +425,10 @@ describe("contribution operations detail read model", () => {
       },
       {
         actionType: "resend_receipt",
-        available: true,
-        blockedReason: null,
-        nextStep: null,
+        available: false,
+        blockedReason: "Receipts cannot be sent for gifts in the older format.",
+        nextStep:
+          "Check the gift's receipt history before contacting the donor.",
         riskLevel: "low",
       },
       {

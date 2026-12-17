@@ -34,6 +34,7 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Contact, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { serviceClient } from "./wp8b-3-p3-harness";
+import { receiptSessionRequest } from "./wp8b-3-mail-file-fixture";
 import { GET_DONOR_RECEIPT_FILE } from "../../../../packages/api/src/receipt-files/donor-route";
 import { runReceiptFileJob } from "../../../../packages/api/src/receipt-files/render-job";
 import type {
@@ -90,39 +91,13 @@ function receiptRequests(
         credentials.get("apikey") === "donor-receipt-public" &&
         credentials.get("authorization") === "Bearer donor-receipt-session"
       ) {
-        if (init?.method === "GET" && pathname === "/auth/v1/user") {
-          return Response.json({
-            id: user.user,
-            aud: "authenticated",
-            email: null,
-          });
-        }
-
-        if (
-          init?.method === "GET" &&
-          pathname === "/rest/v1/profiles" &&
-          searchParams.get("user_id") === `eq.${user.user}` &&
-          searchParams.get("select") === "id"
-        ) {
-          return Response.json({ id: user.user });
-        }
-
-        if (
-          init?.method === "POST" &&
-          pathname === "/rest/v1/rpc/current_user_assignments"
-        ) {
-          return Response.json([
-            {
-              id: user.assignment,
-              user_id: user.user,
-              tenant_id: user.tenant,
-              role: "donor",
-              staff_role: null,
-              is_tenant_admin: false,
-              updated_at: "2026-11-01T00:00:00Z",
-            },
-          ]);
-        }
+        return await receiptSessionRequest(
+          ADMIN_URL,
+          user,
+          "donor",
+          input,
+          init,
+        );
       }
 
       if (credentials.get("apikey") !== "donor-receipt-service") {
@@ -297,8 +272,13 @@ function memoryBucket(url: string) {
 
         try {
           await db.query(
-            "INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ($1, $2, jsonb_build_object('size', $3::bigint))",
-            [bucket, key, bytes.byteLength],
+            "INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ($1, $2, jsonb_build_object('size', $3::bigint) || $4::jsonb)",
+            [
+              bucket,
+              key,
+              bytes.byteLength,
+              JSON.stringify(options.metadata ?? {}),
+            ],
           );
         } finally {
           await db.end();
