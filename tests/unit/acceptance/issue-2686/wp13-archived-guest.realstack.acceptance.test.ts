@@ -137,6 +137,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
         source: row.source,
         external_id: "recipient",
         legal_name: "Monthly recipient",
+        legal_entity_id: fx.A.entity,
       },
     ];
 
