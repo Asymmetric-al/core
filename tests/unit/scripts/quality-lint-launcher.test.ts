@@ -148,6 +148,47 @@ test.each(["default", "json"])(
   },
 );
 
+test.each(["default", "json"])(
+  "fails a root run that matches no file in %s mode",
+  { timeout },
+  (format) => {
+    config(
+      'export default { ignorePatterns: ["**/*"], rules: { "no-debugger": "error" } };',
+    );
+
+    const result = run(...(format === "json" ? ["--format", "json"] : []));
+
+    expect(result.status, result.output).toBe(2);
+    expect(result.stderr).toContain("The root lint run matched no file");
+  },
+);
+
+test.each([
+  ["default", [], "Finished in 1ms on 0 files using 1 thread.\n"],
+  [
+    "json",
+    ["--format", "json"],
+    JSON.stringify({
+      number_of_files: 0,
+      number_of_rules: null,
+      threads_count: 1,
+      start_time: 0.1,
+      diagnostics: [],
+    }),
+  ],
+])(
+  "fails a root run when Oxlint reports zero files and exits 0 in %s mode",
+  { timeout },
+  (_format, args, output) => {
+    fakeOxlint(0, output);
+
+    const result = run(...args);
+
+    expect(result.status, result.output).toBe(2);
+    expect(result.stderr).toContain("The root lint run matched no file");
+  },
+);
+
 test("rejects a text footer without a rule count for a nonempty scope", () => {
   fakeOxlint(0, cleanSummary.replace(" with 1 rule", ""));
   expect(run("sample.js").status).toBe(2);
