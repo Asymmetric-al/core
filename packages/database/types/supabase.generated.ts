@@ -18487,7 +18487,7 @@ export type Database = {
       };
       fail_abandoned_media_uploads: {
         Args: {
-          p_disposable_tenant_id?: string;
+          p_disposable_tenant_id?: string | null;
           p_fencing_token: string | null;
           p_limit?: number | null;
         };
