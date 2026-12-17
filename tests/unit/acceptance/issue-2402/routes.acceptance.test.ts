@@ -199,7 +199,7 @@ function run(i: number, body?: unknown, bearer = true) {
 
 test.each(names)("13: session-only %s; no actor arguments", async (name) => {
   expect((await run(names.indexOf(name))).status).toBe(200);
-  expect(adminRpc).not.toHaveBeenCalled();
+  expect(adminRpc.mock.invocationCallOrder).toHaveLength(0);
   expect(adminFrom).not.toHaveBeenCalled();
   expect(calls).toHaveLength(1);
   const call = calls[0];
@@ -220,7 +220,7 @@ test.each(names)("13: session-only %s; no actor arguments", async (name) => {
 
 test("13: cookie-only request uses session RPC", async () => {
   expect((await run(0, {}, false)).status).toBe(200);
-  expect(adminRpc).not.toHaveBeenCalled();
+  expect(adminRpc.mock.invocationCallOrder).toHaveLength(0);
   expect(adminFrom).not.toHaveBeenCalled();
   expect(calls).toHaveLength(1);
 });

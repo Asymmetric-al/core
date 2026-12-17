@@ -976,75 +976,80 @@ describe.skipIf(!ADMIN_URL)(
       ).toHaveLength(1);
     }
 
-    it.each([false, true])(
-      "a late acceptance just before claim cancels only a same-version reconciliation (newer version %s)",
-      async (newer) => {
-        const g = await setup();
-        const first = outcomeOf(await single(g, randomUUID(), 1));
-        await run(g, String(first.dispatch_request_id));
-        const parent = requiredFixture((await logs(g))[0]);
-        await db.query(
-          "update public.email_send_logs set status='unknown',sent_at=null where tenant_id=$1 and id=$2",
-          [g.tenantId, parent.id],
-        );
-        const current = newer ? await refund(g, 400) : await head(g);
+    async function acceptJustBeforeClaim(newer: boolean) {
+      const g = await setup();
+      const first = outcomeOf(await single(g, randomUUID(), 1));
+      await run(g, String(first.dispatch_request_id));
+      const parent = requiredFixture((await logs(g))[0]);
+      await db.query(
+        "update public.email_send_logs set status='unknown',sent_at=null where tenant_id=$1 and id=$2",
+        [g.tenantId, parent.id],
+      );
+      const current = newer ? await refund(g, 400) : await head(g);
 
-        if (newer) {
-          await files.readyFile(g.tenantId, g.stagedGiftId, current.id);
+      if (newer) {
+        await files.readyFile(g.tenantId, g.stagedGiftId, current.id);
+      }
+
+      const evidence = {
+        kind: "provider_case",
+        reference: "CASE-451",
+        identifier: parent.idempotency_key,
+      };
+
+      const request = (copy?: boolean) =>
+        single(g, randomUUID(), current.version, parent.id, evidence, copy);
+
+      await expect(request(true)).resolves.toMatchObject({ ok: false });
+      const reviewed = outcomeOf(await request());
+
+      const rpc: typeof client.rpc = async (name, args) => {
+        if (name === "mail_delivery_claim_anchored") {
+          await providerEvent(parent, "email.delivered", 3);
         }
 
-        const evidence = {
-          kind: "provider_case",
-          reference: "CASE-451",
-          identifier: parent.idempotency_key,
-        };
+        return await client.rpc(name, args);
+      };
 
-        const request = (copy?: boolean) =>
-          single(g, randomUUID(), current.version, parent.id, evidence, copy);
+      await run(
+        g,
+        String(reviewed.dispatch_request_id),
+        receiptClient({ ...client, rpc }, "resend"),
+      );
+      const delivery = requiredFixture((await logs(g))[1]);
 
-        await expect(request(true)).resolves.toMatchObject({ ok: false });
-        const reviewed = outcomeOf(await request());
+      const sent = transport.calls.filter(
+        (c) => c.options.idempotencyKey === delivery.idempotency_key,
+      );
 
-        const rpc: typeof client.rpc = async (name, args) => {
-          if (name === "mail_delivery_claim_anchored") {
-            await providerEvent(parent, "email.delivered", 3);
-          }
+      return { g, parent, delivery, current, sent };
+    }
 
-          return await client.rpc(name, args);
-        };
+    it("a late acceptance just before claim cancels only a same-version reconciliation (newer version false)", async () => {
+      const { g, parent, delivery, current, sent } =
+        await acceptJustBeforeClaim(false);
 
-        await run(
-          g,
-          String(reviewed.dispatch_request_id),
-          receiptClient({ ...client, rpc }, "resend"),
-        );
-        const delivery = requiredFixture((await logs(g))[1]);
-        expect(delivery).toMatchObject(
-          newer
-            ? {
-                status: "sent",
-                resend_of: null,
-                idempotency_key: `receipt-reissue/${current.id}`,
-              }
-            : {
-                status: "not_sent",
-                error_code: "receipt_already_accepted",
-                resend_of: parent.id,
-              },
-        );
-        expect(
-          transport.calls.filter(
-            (c) => c.options.idempotencyKey === delivery.idempotency_key,
-          ),
-        ).toHaveLength(newer ? 1 : 0);
+      expect(delivery).toMatchObject({
+        status: "not_sent",
+        error_code: "receipt_already_accepted",
+        resend_of: parent.id,
+      });
+      expect(sent).toHaveLength(0);
+      await confirmCopyAfterAcceptance(g, parent, delivery, current);
+      await expect(logs(g.control)).resolves.toEqual([]);
+    });
 
-        if (!newer) {
-          await confirmCopyAfterAcceptance(g, parent, delivery, current);
-        }
+    it("a late acceptance just before claim cancels only a same-version reconciliation (newer version true)", async () => {
+      const { g, delivery, current, sent } = await acceptJustBeforeClaim(true);
 
-        await expect(logs(g.control)).resolves.toEqual([]);
-      },
-    );
+      expect(delivery).toMatchObject({
+        status: "sent",
+        resend_of: null,
+        idempotency_key: `receipt-reissue/${current.id}`,
+      });
+      expect(sent).toHaveLength(1);
+      await expect(logs(g.control)).resolves.toEqual([]);
+    });
 
     async function repairedFirstReceipt() {
       const g = await setup();
@@ -1726,53 +1731,52 @@ describe.skipIf(!ADMIN_URL)(
       return { g, parent, request };
     }
 
-    type CopyRequest = Awaited<
-      ReturnType<typeof uncertainReplacementCopy>
-    >["request"];
-
-    async function acceptBeforeReservation(
+    async function expectStoppedCopy(
       g: Gift,
       parent: Delivery,
-      request: CopyRequest,
+      before: number,
+      boundary: string,
     ) {
+      const deliveries = await logs(g);
+      expect(deliveries[1]).toMatchObject({ id: parent.id, status: "sent" });
+
+      expect({
+        child: deliveries[2],
+        count: deliveries.length,
+      }).toMatchObject(
+        boundary === "mail_delivery_claim_anchored"
+          ? {
+              child: {
+                status: "not_sent",
+                error_code: "receipt_already_accepted",
+                resend_of: parent.id,
+              },
+            }
+          : { count: 2 },
+      );
+
+      await expect(receiptState(g)).resolves.toMatchObject({
+        state: "sent",
+        attempt_id: requiredFixture(deliveries.at(-1)).id,
+      });
+      expect(transport.calls).toHaveLength(before);
+      await expect(logs(g.control)).resolves.toEqual([]);
+    }
+
+    it("stops an unknown approved copy accepted before reservation", async () => {
+      const { g, parent, request } = await uncertainReplacementCopy();
+      const before = transport.calls.length;
+
       await providerEvent(parent, "email.delivered", 3);
       await expect(request()).resolves.toMatchObject({
         ok: false,
         code: "40001",
       });
       await expect(dispatches(g)).resolves.toHaveLength(2);
-    }
-
-    async function acceptDuringDispatch(
-      g: Gift,
-      parent: Delivery,
-      request: CopyRequest,
-      boundary: string,
-    ) {
-      const reviewed = await request();
-      expect(reviewed.ok, reviewed.message).toBe(true);
-      const id = String(outcomeOf(reviewed).dispatch_request_id);
-      let accepted = false;
-
-      const rpc: typeof client.rpc = async (name, args) => {
-        if (name === boundary && !accepted) {
-          await providerEvent(parent, "email.delivered", 3);
-          accepted = true;
-        }
-
-        return await client.rpc(name, args);
-      };
-
-      await run(g, id, receiptClient({ ...client, rpc }, "resend"));
-      expect(accepted).toBe(true);
-      expect(outcomeOf(await request())).toMatchObject({
-        outcome: "replay",
-      });
-      await run(g, id);
-    }
+      await expectStoppedCopy(g, parent, before, "reservation");
+    });
 
     it.each([
-      "reservation",
       "mail_delivery_receipt_request_anchored",
       "mail_delivery_open_anchored",
       "mail_delivery_claim_anchored",
@@ -1782,34 +1786,27 @@ describe.skipIf(!ADMIN_URL)(
         const { g, parent, request } = await uncertainReplacementCopy();
         const before = transport.calls.length;
 
-        await (boundary === "reservation"
-          ? acceptBeforeReservation(g, parent, request)
-          : acceptDuringDispatch(g, parent, request, boundary));
+        const reviewed = await request();
+        expect(reviewed.ok, reviewed.message).toBe(true);
+        const id = String(outcomeOf(reviewed).dispatch_request_id);
+        let accepted = false;
 
-        const deliveries = await logs(g);
-        expect(deliveries[1]).toMatchObject({ id: parent.id, status: "sent" });
+        const rpc: typeof client.rpc = async (name, args) => {
+          if (name === boundary && !accepted) {
+            await providerEvent(parent, "email.delivered", 3);
+            accepted = true;
+          }
 
-        expect({
-          child: deliveries[2],
-          count: deliveries.length,
-        }).toMatchObject(
-          boundary === "mail_delivery_claim_anchored"
-            ? {
-                child: {
-                  status: "not_sent",
-                  error_code: "receipt_already_accepted",
-                  resend_of: parent.id,
-                },
-              }
-            : { count: 2 },
-        );
+          return await client.rpc(name, args);
+        };
 
-        await expect(receiptState(g)).resolves.toMatchObject({
-          state: "sent",
-          attempt_id: requiredFixture(deliveries.at(-1)).id,
+        await run(g, id, receiptClient({ ...client, rpc }, "resend"));
+        expect(accepted).toBe(true);
+        expect(outcomeOf(await request())).toMatchObject({
+          outcome: "replay",
         });
-        expect(transport.calls).toHaveLength(before);
-        await expect(logs(g.control)).resolves.toEqual([]);
+        await run(g, id);
+        await expectStoppedCopy(g, parent, before, boundary);
       },
     );
 
