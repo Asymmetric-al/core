@@ -74,16 +74,54 @@ function bunRunTarget(directory: string, tokens: string[]) {
   return { cwd, name: tokens[index] ?? "" };
 }
 
-function startedFile(tokens: string[]) {
-  const [program, ...rest] = tokens;
+const runners = new Set(["node", "bun", "bash"]);
 
-  if (program !== "node" && program !== "bun" && program !== "bash") {
-    return null;
+function startedFiles(tokens: string[]) {
+  return tokens.flatMap((token, index) => {
+    if (!runners.has(token)) {
+      return [];
+    }
+
+    const target = tokens
+      .slice(index + 1)
+      .find((next) => !next.startsWith("-"));
+
+    return target?.includes("/") ? [target] : [];
+  });
+}
+
+const turboConfigSchema = z.object({
+  tasks: z.record(z.string(), z.unknown()).optional(),
+});
+
+function turboTasks(directories: string[]) {
+  return new Set(
+    directories.flatMap((directory) => {
+      const file = path.posix.join(directory, "turbo.json");
+
+      return existsSync(file)
+        ? Object.keys(
+            turboConfigSchema.parse(JSON.parse(readFileSync(file, "utf-8")))
+              .tasks ?? {},
+          ).map((key) => key.slice(key.lastIndexOf("#") + 1))
+        : [];
+    }),
+  );
+}
+
+function turboRunTasks(tokens: string[]) {
+  const start = tokens.findIndex(
+    (token, index) => token === "turbo" && tokens[index + 1] === "run",
+  );
+
+  if (start === -1) {
+    return [];
   }
 
-  const target = rest.find((token) => !token.startsWith("-"));
+  const rest = tokens.slice(start + 2);
+  const end = rest.findIndex((token) => token.startsWith("-"));
 
-  return target?.includes("/") ? target : null;
+  return end === -1 ? rest : rest.slice(0, end);
 }
 
 function providesTool(manifest: Manifest, name: string) {
@@ -164,17 +202,29 @@ describe("local gates contract", () => {
     expect(dangling).toEqual([]);
   });
 
-  it("starts only files that exist when a root or workspace script runs node, bun or bash on a path", () => {
+  it("starts only files that exist each time a root or workspace script runs node, bun or bash on a path", () => {
     const missing = scripts.flatMap(({ directory, name, script }) =>
-      commands(script).flatMap((tokens) => {
-        const file = startedFile(tokens);
-
-        return file === null || existsSync(path.posix.join(directory, file))
-          ? []
-          : [`${directory} ${name}: ${file}`];
-      }),
+      commands(script).flatMap((tokens) =>
+        startedFiles(tokens)
+          .filter((file) => !existsSync(path.posix.join(directory, file)))
+          .map((file) => `${directory} ${name}: ${file}`),
+      ),
     );
 
     expect(missing).toEqual([]);
+  });
+
+  it("names, in every turbo run of a root or workspace script, a task a turbo config defines", () => {
+    const tasks = turboTasks([...manifests.keys()]);
+
+    const unknown = scripts.flatMap(({ directory, name, script }) =>
+      commands(script).flatMap((tokens) =>
+        turboRunTasks(tokens)
+          .filter((task) => !tasks.has(task))
+          .map((task) => `${directory} ${name}: turbo run ${task}`),
+      ),
+    );
+
+    expect(unknown).toEqual([]);
   });
 });

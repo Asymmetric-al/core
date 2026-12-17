@@ -1306,6 +1306,33 @@ describe("edit hook process", () => {
     ]);
   }, 120_000);
 
+  it("names both tools and leaves the file unchanged in a checkout with no installed tools", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "core-edit-hook-bare-"));
+    created.push(root);
+    mkdirSync(path.dirname(path.join(root, HOOK)), { recursive: true });
+    copyFileSync(HOOK, path.join(root, HOOK));
+    const file = path.join(root, "scripts", "probe.mjs");
+    writeFileSync(file, "export   const a=1\n");
+
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, HOOK), "claude"],
+      {
+        input: JSON.stringify({ tool_input: { file_path: file } }),
+        encoding: "utf-8",
+        env: { ...process.env, ASYM_EDIT_HOOK: "" },
+        timeout: 60_000,
+      },
+    );
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
+    expect(contextOf(result).split("\n")).toEqual([
+      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout (run bun install). Pre-commit and CI still check formatting.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout (run bun install). Pre-commit and CI still lint.",
+    ]);
+  });
+
   it("does nothing when switched off", () => {
     const result = runHook(
       "claude",

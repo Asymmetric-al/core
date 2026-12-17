@@ -52,6 +52,27 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
   );
 
   it.each(workspaces)(
+    "points the UI bridge at %s alone when its lint script passes no paths",
+    (workspace) => {
+      const invocation = lintInvocation({
+        rootDir: root,
+        cwd: path.join(root, workspace),
+        args: [],
+      });
+
+      expect(invocation.workspaces).toEqual([workspace]);
+      expect(invocation.args).toEqual([
+        "--no-config-lookup",
+        "--config",
+        path.join(root, "tooling/quality/eslint-ui.config.mjs"),
+        "--suppressions-location",
+        path.join(root, "tooling/eslint-config/suppressions.json"),
+        path.join(root, workspace),
+      ]);
+    },
+  );
+
+  it.each(workspaces)(
     "preserves the TypeScript parser and all six shadcn rules for %s",
     async (workspace) => {
       const workspaceRoot = path.join(root, workspace);
