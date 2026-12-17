@@ -2005,45 +2005,47 @@ describe.skipIf(!ADMIN_URL)(
           "select 1 from information_schema.columns where table_schema = 'auth' and table_name = 'users' and column_name = 'deleted_at'",
         );
 
-        if (hasDeletedAt.rows.length > 0) {
-          const delInv = readRow(
-            readColumn(
-              (
-                await runAs(
-                  db,
-                  "authenticated",
-                  i.adminA,
-                  "select public.invite_member($1, $2, 'staff', 'hr', false, 'Soft-deleted test') as r",
-                  {
-                    tenant: i.tenantA,
-                    headers: { "x-asym-assignment": i.mAdminA },
-                    params: [
-                      i.tenantA,
-                      `other-${i.tenantA.slice(0, 8)}@example.org`,
-                    ],
-                  },
-                )
-              ).rows[0],
-              "r",
-            ),
-          );
-
-          await db.query(
-            "update auth.users set deleted_at = now() where id = $1",
-            [i.otherUser],
-          );
-
-          const delAccept = await runAs(
-            db,
-            "authenticated",
-            i.otherUser,
-            "select public.accept_membership_invitation($1, $2)",
-            { params: [delInv.selector, delInv.verifier] },
-          );
-
-          expect(delAccept.code).toBe("42501");
-          expect(delAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
+        if (hasDeletedAt.rows.length === 0) {
+          return;
         }
+
+        const delInv = readRow(
+          readColumn(
+            (
+              await runAs(
+                db,
+                "authenticated",
+                i.adminA,
+                "select public.invite_member($1, $2, 'staff', 'hr', false, 'Soft-deleted test') as r",
+                {
+                  tenant: i.tenantA,
+                  headers: { "x-asym-assignment": i.mAdminA },
+                  params: [
+                    i.tenantA,
+                    `other-${i.tenantA.slice(0, 8)}@example.org`,
+                  ],
+                },
+              )
+            ).rows[0],
+            "r",
+          ),
+        );
+
+        await db.query(
+          "update auth.users set deleted_at = now() where id = $1",
+          [i.otherUser],
+        );
+
+        const delAccept = await runAs(
+          db,
+          "authenticated",
+          i.otherUser,
+          "select public.accept_membership_invitation($1, $2)",
+          { params: [delInv.selector, delInv.verifier] },
+        );
+
+        expect(delAccept.code).toBe("42501");
+        expect(delAccept.message).toBe(GENERIC_ACCEPT_REFUSAL);
       }));
 
     it("D-82: an admin in tenant A with profiles.role=super_admin invited as unflagged staff in tenant B reads zero restricted crm_notes in tenant B", () =>

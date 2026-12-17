@@ -5,7 +5,6 @@ import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { exerciseMovedDonorPatch } from "../../../fixtures/missionary-task-patch";
 import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
 import * as portal from "../../../../packages/api/src/missionary-portal";
@@ -48,46 +47,30 @@ let caller = "";
 let role: "donor" | "missionary" = "missionary";
 let client: ReturnType<typeof createClient<Database>>;
 
-vi.mock("@asym/auth/context", async (original) => ({
-  ...(await original<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => ({
-    userId: caller,
-    email: null,
-    profileId: caller,
-    tenantId: selected.tenant,
-    isAuthenticated: true,
-    role,
-    memberships: membershipsForRole(role, selected.tenant),
-    assignment: {
-      userId: caller,
-      tenantId: selected.tenant,
-      membershipRole: role,
-      assignmentId:
-        role === "missionary" ? selected.assignment : selected.wrong,
-      revision: "1",
-      staffRole: null,
-      isTenantAdmin: false,
-    },
-    assignmentDenial: null,
-  }),
-}));
-
 function request(method: string, path: string, body?: unknown) {
   // Changed by AL-2677 (G1 + Wave 2A): typed JSON body (415 otherwise) and the
   // caller's Supabase bearer session for Wave 2A handlers; assertions unchanged.
   const token = tokens.get(caller);
 
-  const headers: Record<string, string> = {};
+  const headers = new Headers({
+    "x-asym-role-class": role,
+    "x-asym-name-tenant": selected.tenant,
+    "x-asym-name-generation": "1",
+    "x-asym-scope-generation": "1",
+    "x-asym-tenant": selected.tenant,
+    "x-asym-assignment":
+      role === "missionary" ? selected.assignment : selected.wrong,
+    "sec-fetch-site": "same-origin",
+  });
 
   if (token) {
-    headers.authorization = `Bearer ${token}`;
+    headers.set("authorization", `Bearer ${token}`);
   }
 
-  headers["sec-fetch-site"] = "same-origin";
   const hasBody = Boolean(body);
 
   if (hasBody) {
-    headers["content-type"] = "application/json";
+    headers.set("content-type", "application/json");
   }
 
   const init = hasBody
@@ -159,6 +142,8 @@ describe.skipIf(!configured)(
     }
 
     beforeAll(async () => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+
       if (!url || !anon || !key || !database) {
         throw new Error(
           "Set all four MISSIONARY_IT settings for the disposable local stack",
@@ -278,6 +263,8 @@ describe.skipIf(!configured)(
           await db.query("commit");
         }
       } finally {
+        vi.unstubAllEnvs();
+
         if (publicEnv.url === undefined) {
           delete process.env.NEXT_PUBLIC_SUPABASE_URL;
         } else {

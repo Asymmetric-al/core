@@ -34,11 +34,6 @@ const SESSION_HOOKS = vi.hoisted(
     >(),
 );
 
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
-
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The delete race needs two cookie-scoped Postgres sessions with lock probes between calls. A live Supabase Auth session cannot run those probes.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(

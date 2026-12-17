@@ -2,7 +2,7 @@ import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -17,11 +17,6 @@ import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
-
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
 
 const SIXTH = "20261125_120829_clean_baseline";
 

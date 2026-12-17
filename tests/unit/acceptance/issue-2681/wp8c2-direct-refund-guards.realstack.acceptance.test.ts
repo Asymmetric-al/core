@@ -2,7 +2,15 @@ import { readStrings, readColumn } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   leftovers,
@@ -487,7 +495,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        expect(observed.rowCount).toBe(1);
+        assert.strictEqual(observed.rowCount, 1);
         ids.planted = planted.donationId;
 
         const late = await giftIntake(db, A);
@@ -504,7 +512,7 @@ describe.skipIf(!ADMIN_URL)(
           amount: late.amount,
         });
 
-        await expect(work(db, lateEvent.id)).resolves.toMatchObject({
+        assert.deepInclude(await work(db, lateEvent.id), {
           outcome: "case_opened",
           kind: "paid_after_abandon",
         });
@@ -535,7 +543,7 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, stage.id, revision, randomUUID(), "Post the fixture gift"],
         );
 
-        expect(approved.ok, approved.message).toBe(true);
+        assert.strictEqual(approved.ok, true, approved.message);
         ids.posted = postedIntake.donationId;
         await db.query("COMMIT");
       } catch (error) {
@@ -555,7 +563,7 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           await removeTenantsAndLogins(db, made);
-          await expect(leftovers(db, made)).resolves.toEqual({});
+          assert.deepEqual(await leftovers(db, made), {});
         }
       } finally {
         await db.end();

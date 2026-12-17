@@ -133,7 +133,7 @@ describe.skipIf(!ADMIN_URL)(
           [[localIds[1], localIds[2]]],
         );
 
-        expect(abandoned.rowCount).toBe(2);
+        assert.strictEqual(abandoned.rowCount, 2);
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK");

@@ -33,11 +33,6 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
-
 const REF = "wp6rest1sweeptestref";
 
 type Org = { tenant: string; site: string };

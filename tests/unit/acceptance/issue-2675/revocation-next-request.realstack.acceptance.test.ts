@@ -9,7 +9,17 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { createServerClient } from "@supabase/ssr";
 import type { Database } from "@asym/database/types";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { webStudioPrincipalFixture } from "./web-studio-principal-fixture";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, fixtureIds, fixtureSql } from "./harness";
 import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
@@ -48,15 +58,18 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
     });
 
-    afterAll(async () => {
-      vi.unstubAllEnvs();
-      await db.end();
-
+    afterEach(() => {
       if (unexpected.length > 0) {
         throw new Error(
-          `Unexpected Web Studio requests: ${unexpected.join(", ")}`,
+          `Unexpected Web Studio requests: ${unexpected.splice(0).join(", ")}`,
         );
       }
+    });
+
+    afterAll(async () => {
+      vi.restoreAllMocks();
+      vi.unstubAllEnvs();
+      await db.end();
     });
 
     async function tx(fn: () => Promise<void>) {
@@ -227,7 +240,12 @@ describe.skipIf(!ADMIN_URL)(
                     pathname === "/rest/v1/rpc/current_user_assignments"
                   ) {
                     return Response.json(
-                      await readerFor(who).listActiveAssignments(),
+                      await readerFor(who)
+                        .listActiveAssignments()
+                        .catch((error: unknown) => {
+                          unexpected.push("current_user_assignments rejected");
+                          throw error;
+                        }),
                     );
                   }
                 }
@@ -241,74 +259,21 @@ describe.skipIf(!ADMIN_URL)(
           readWebStudioCookie(value, SECRET),
       });
 
-      const store = new Map<string, { collection?: string; id?: number }>();
-
-      const payload = {
-        find: async (options: {
-          collection: string;
-          where?: Record<string, { equals?: unknown }>;
-        }) => {
-          const [filter] = Object.entries(options.where ?? {});
-
-          if (!filter) {
-            throw new TypeError("Expected a principal link filter");
-          }
-
-          const [field, condition] = filter;
-
-          return {
-            docs: [...store.values()].filter(
-              (doc) =>
-                doc.collection === options.collection &&
-                readRow(doc)[field] === condition?.equals,
-            ),
-          };
-        },
-        create: async (options: { collection: string; data: object }) => {
-          const doc = {
-            id: store.size + 1,
-            collection: options.collection,
-            ...options.data,
-          };
-
-          store.set(`${options.collection}:${doc.id}`, doc);
-
-          return doc;
-        },
-        update: async (options: {
-          collection: string;
-          id: string | number;
-          data: object;
-        }) => {
-          const key = `${options.collection}:${options.id}`;
-          const doc = { ...store.get(key), ...options.data };
-          store.set(key, doc);
-
-          return doc;
-        },
-      };
+      const principalRequest = webStudioPrincipalFixture();
 
       const cookie = await signWebStudioSelection(
         { tenantId: readText(id.TA), assignmentId: readText(id[row]) },
         SECRET,
       );
 
-      type StudioRequest = NonNullable<
-        Parameters<typeof readWebStudioRefusal>[0]
-      > & {
-        method: "GET";
-        responseHeaders?: Headers;
-      };
-
-      const req: StudioRequest = { method: "GET", context: {} };
-
-      const { user } = await strategy.authenticate({
-        headers: new Headers({
+      const input = await principalRequest(
+        new Headers({
           cookie: `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${cookie}`,
         }),
-        payload,
-        req,
-      } as never);
+      );
+
+      const { req } = input;
+      const { user } = await strategy.authenticate(input);
 
       if (user) {
         return { admitted: true };
@@ -322,7 +287,7 @@ describe.skipIf(!ADMIN_URL)(
         error: forbidden,
         req,
         context: req.context,
-      } as never);
+      });
 
       return {
         admitted: false,

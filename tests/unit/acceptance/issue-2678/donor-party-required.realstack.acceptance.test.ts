@@ -380,7 +380,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(fixtureSql(id));
 
-        const verifyDonor = async (donorId: string, expectedParty?: string) => {
+        const verifyDonor = async (donorId: string, expectedParty: string) => {
           const r = await db.query(
             `select d.tenant_id, d.party_id, p.tenant_id as party_tenant
                from public.donors d
@@ -394,9 +394,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(readColumn(r.rows[0], "party_tenant")).toBe(id.TA);
           expect(readColumn(r.rows[0], "party_id")).toBeTypeOf("string");
 
-          if (expectedParty) {
-            expect(readColumn(r.rows[0], "party_id")).toBe(expectedParty);
-          }
+          expect(readColumn(r.rows[0], "party_id")).toBe(expectedParty);
         };
 
         const partner = await keep(

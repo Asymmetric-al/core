@@ -42,11 +42,6 @@ import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import { OVERRIDE_LOCK_WRITE_MESSAGE } from "../../../../apps/admin/src/cms/web-studio-api-route";
 
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
-
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),

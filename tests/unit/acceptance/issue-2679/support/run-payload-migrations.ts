@@ -8,15 +8,14 @@ process.chdir(adminDir);
 
 process.env.PAYLOAD_DISABLE_SCHEMA_PUSH = "1";
 
-const { getPayload } =
+const { getPayload, readMigrationFiles } =
   await import("../../../../../apps/admin/node_modules/payload/dist/index.js");
 
 const { default: config } =
   await import("../../../../../apps/admin/payload.config.ts");
 
-const { migrations } = await import(
-  path.join(adminDir, "src", "migrations", "index.ts")
-);
+const { migrations } =
+  await import("../../../../../apps/admin/src/migrations/index.ts");
 
 const payload = await getPayload({ config, importMap: {} });
 let code = 0;
@@ -26,7 +25,19 @@ try {
     ? migrations.slice(0, count)
     : migrations;
 
-  await payload.db.migrate({ migrations: selected });
+  const files = await readMigrationFiles({ payload });
+
+  const steps = selected.map(({ name, up, down }) => {
+    const file = files.find((entry) => entry.name === name);
+
+    if (!file || file.up !== up || file.down !== down) {
+      throw new Error(`Payload migration differs from the registry: ${name}`);
+    }
+
+    return file;
+  });
+
+  await payload.db.migrate({ migrations: steps });
   process.stdout.write("MIGRATED\n");
 } catch (error) {
   code = 1;

@@ -506,9 +506,8 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           : [],
       );
 
-      if (readable[table]) {
-        expect(
-          readColumn(
+      const columns = readable[table]
+        ? readColumn(
             (
               await db.query(
                 `select array_agg(a.attname::text order by a.attname) as columns from pg_attribute a
@@ -518,9 +517,10 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
               )
             ).rows[0],
             "columns",
-          ),
-        ).toEqual(readable[table]);
-      }
+          )
+        : undefined;
+
+      expect(columns).toEqual(readable[table]);
 
       expect(
         (

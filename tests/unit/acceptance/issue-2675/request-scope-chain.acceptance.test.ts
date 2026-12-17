@@ -1,3 +1,5 @@
+import { createAuthRequests } from "../../auth/next-auth-request";
+import { createAuditLogger } from "@asym/lib/audit/logger";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,29 +28,25 @@ import type { E2EAuthMembership } from "../../../../packages/auth/e2e-auth";
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The operator check needs an empty Next.js cookie store in Vitest. Ambient headers must fail so the resolver uses only the API request.
-vi.mock("next/headers", () => ({
-  // The session client reads the request's Supabase session cookies; this
-  // caller has none, so its Data API requests go out with the anon key.
-  cookies: vi.fn(async () => ({ getAll: () => [], set: () => undefined })),
-  headers: vi.fn(async () => {
-    throw new Error("an API request carries its own headers");
-  }),
-}));
+const lifecycle = createAuthRequests();
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
+const adminAccess = (): never => {
+  unexpected.push("service-key client used");
+  throw new Error("service-key client used");
+};
+
+async function inScope(
+  request: NextRequest,
+  handle: (input: NextRequest) => Promise<Response>,
+) {
+  const { runWithOperationResources } =
+    await import("../../../../packages/api/src/shared/with-operation");
+
+  return await runWithOperationResources(
+    { createAuditLogger, getAdminClient: adminAccess },
+    () => lifecycle.inRequest(request, () => handle(request), new Headers()),
+  );
+}
 
 const SUPABASE_URL = "https://example.supabase.co";
 const DEMO = "00000000-0000-0000-0000-000000000001";
@@ -161,11 +159,14 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.resetModules();
-
-  vi.unstubAllEnvs();
+afterEach(async () => {
+  try {
+    await lifecycle.settle();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    vi.unstubAllEnvs();
+  }
 
   if (unexpected.length > 0) {
     throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
@@ -180,7 +181,7 @@ async function listUsers(
   sessionRows = memberships;
   const { GET } = await import("../../../../packages/api/src/admin/users");
 
-  return await GET(
+  return await inScope(
     new NextRequest("http://localhost:3030/api/admin/users", {
       headers: {
         ...scopeHeaders,
@@ -188,6 +189,7 @@ async function listUsers(
         "x-asym-role-class": "staff",
       },
     }),
+    GET,
   );
 }
 
@@ -336,7 +338,7 @@ describe("Eve governance operator route", () => {
 
     const identity = await identityCookie([IN_SECOND]);
 
-    return await PATCH(
+    return await inScope(
       new NextRequest("http://localhost:3030/api/eve/governance", {
         method: "PATCH",
         headers: {
@@ -345,6 +347,7 @@ describe("Eve governance operator route", () => {
           "x-asym-role-class": "staff",
         },
       }),
+      PATCH,
     );
   }
 

@@ -3289,27 +3289,31 @@ describe.skipIf(!ADMIN_URL)(
           throw cleanupFailure;
         }
 
-        if (seededP5Sentinel) {
-          const restored = (
-            await rehearsalDb.query<{
-              version: string;
-              name: string | null;
-              statements: string[] | null;
-            }>(
-              "select version, name, statements from supabase_migrations.schema_migrations where version = $1",
-              [p5SentinelVersion],
-            )
-          ).rows[0];
+        const restored = seededP5Sentinel
+          ? (
+              await rehearsalDb.query<{
+                version: string;
+                name: string | null;
+                statements: string[] | null;
+              }>(
+                "select version, name, statements from supabase_migrations.schema_migrations where version = $1",
+                [p5SentinelVersion],
+              )
+            ).rows[0]
+          : undefined;
 
-          expect(
-            restored,
-            "P5: way-back test must restore whole schema_migrations rows including name and statements",
-          ).toEqual({
-            version: p5SentinelVersion,
-            name: p5SentinelName,
-            statements: p5SentinelStatements,
-          });
-        }
+        expect(
+          restored,
+          "P5: way-back test must restore whole schema_migrations rows including name and statements",
+        ).toEqual(
+          seededP5Sentinel
+            ? {
+                version: p5SentinelVersion,
+                name: p5SentinelName,
+                statements: p5SentinelStatements,
+              }
+            : undefined,
+        );
       } finally {
         if (seededP5Sentinel) {
           await rehearsalDb.query(

@@ -1,7 +1,17 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { z } from "zod";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -15,45 +25,45 @@ import {
 } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
-import { readBoolean, readRows } from "./postgres-result";
+import { serviceClient } from "./wp8b-3-p3-harness";
+import { readBoolean, readRow, readRows, readText } from "./postgres-result";
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-budget-token";
 
-const http = vi.hoisted(() => ({ calls: [] as string[] }));
-
-vi.mock("@asym/database/supabase/admin", async () => {
-  const harness = await import("./wp8b-3-p3-harness");
-
-  return {
-    getAdminClient: () => {
-      const service = harness.serviceClient(
-        process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "",
-      );
-
-      return {
-        client: {
-          ...service,
-          rpc: (name: string, params?: Parameters<typeof service.rpc>[1]) =>
-            name === "read_eve_governance_for_worker"
-              ? Promise.resolve({
-                  data: {
-                    release_enabled: true,
-                    emergency_off: false,
-                    kill_switch_state: OPEN_SWITCHES,
-                    policy_status: "ready",
-                    policy_summary: null,
-                    state_version: 7,
-                    updated_at: new Date().toISOString(),
-                  },
-                  error: null,
-                })
-              : service.rpc(name, params),
-        },
-        error: null,
-      };
-    },
-  };
+vi.hoisted(() => {
+  if (process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL) {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "notification-test-client");
+  }
 });
+
+const http = { calls: new Array<string>() };
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected budget sweep traffic",
+    );
+  }
+});
+
+function rejectedSweepQuery(error: unknown) {
+  const failure = readRow(error);
+  transportFailures.push(new Error(readText(failure.message)));
+
+  return Response.json(failure, { status: 400 });
+}
+
+const budgetCommands = new Set([
+  "due_eve_notification_records",
+  "claim_eve_notification_record",
+  "read_eve_notification_worker_context",
+  "consult_eve_runtime_budget_policy",
+  "defer_eve_notification_attempt",
+  "complete_eve_notification_attempt",
+]);
 
 async function discord(input: RequestInfo | URL) {
   const url = String(input instanceof Request ? input.url : input);
@@ -70,6 +80,115 @@ async function discord(input: RequestInfo | URL) {
       headers: { "content-type": "application/json" },
     },
   );
+}
+
+async function sweepRequest(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    const request = new Request(input, init);
+    const { method, headers } = request;
+    const { origin, pathname, searchParams } = new URL(request.url);
+
+    if (method === "POST" && request.url === `${WEBHOOK}?wait=true`) {
+      return await discord(request);
+    }
+
+    if (
+      origin !== "https://example.supabase.co" ||
+      headers.get("apikey") !== "notification-test-client" ||
+      headers.get("authorization") !== "Bearer notification-test-client"
+    ) {
+      throw new Error("Unexpected budget sweep client");
+    }
+
+    const client = serviceClient(ADMIN_URL);
+    const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+    if (rpc && method === "POST" && !searchParams.size) {
+      const params = readRow(await request.json());
+
+      if (
+        rpc === "read_eve_governance_for_worker" &&
+        !Object.keys(params).length
+      ) {
+        return Response.json({
+          release_enabled: true,
+          emergency_off: false,
+          kill_switch_state: OPEN_SWITCHES,
+          policy_status: "ready",
+          policy_summary: null,
+          state_version: 7,
+          updated_at: new Date().toISOString(),
+        });
+      }
+
+      if (!budgetCommands.has(rpc)) {
+        throw new Error("Unexpected budget sweep RPC");
+      }
+
+      const { data, error } = await client.rpc(rpc, params);
+
+      if (error !== null) {
+        return rejectedSweepQuery(error);
+      }
+
+      return Response.json(data);
+    }
+
+    const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+    if (
+      method === "POST" &&
+      !searchParams.size &&
+      (table === "eve_session_ownership" || table === "eve_audit_events")
+    ) {
+      const row = z.record(z.string(), z.json()).parse(await request.json());
+      const { data, error } = await client.from(table).insert(row);
+
+      if (error !== null) {
+        if (
+          table === "eve_session_ownership" &&
+          readRow(error).code === "23505"
+        ) {
+          return Response.json(error, { status: 409 });
+        }
+
+        return rejectedSweepQuery(error);
+      }
+
+      return Response.json(data);
+    }
+
+    if (
+      method === "GET" &&
+      searchParams.size === 2 &&
+      (table === "eve_session_ownership" ||
+        table === "eve_notification_records")
+    ) {
+      const field = table === "eve_session_ownership" ? "session_id" : "id";
+      const columns = readText(searchParams.get("select"));
+      const value = readText(searchParams.get(field));
+
+      if (!value.startsWith("eq.") || !/^[a-z_]+(?:,[a-z_]+)*$/.test(columns)) {
+        throw new Error("Unexpected budget sweep query");
+      }
+
+      const { data, error } = await client
+        .from(table)
+        .select(columns)
+        .eq(field, value.slice(3));
+
+      if (error !== null) {
+        return rejectedSweepQuery(error);
+      }
+
+      return Response.json(data);
+    }
+
+    throw new Error("Unexpected budget sweep request");
+  } catch (error) {
+    transportFailures.push(error);
+    throw error;
+  }
 }
 
 const OPEN_SWITCHES = {
@@ -143,7 +262,7 @@ describe.skipIf(!ADMIN_URL)(
         [JSON.stringify(OPEN_SWITCHES)],
       );
       vi.stubEnv("EVE_DISCORD_WEBHOOK_URL", WEBHOOK);
-      vi.stubGlobal("fetch", vi.fn(discord));
+      vi.stubGlobal("fetch", vi.fn(sweepRequest));
     });
 
     afterAll(async () => {

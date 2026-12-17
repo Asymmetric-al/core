@@ -19,10 +19,7 @@ import {
 } from "../../../../packages/api/src/missionary-portal/donor";
 import { GET as listPartners } from "../../../../packages/api/src/missionary-portal/donors";
 import { GET as getTasks } from "../../../../packages/api/src/missionary-portal/tasks";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
-import type { AuthContext } from "../../../../packages/auth/context";
-import type * as AuthModule from "../../../../packages/auth/context";
 import { readOptionalColumn } from "../../../fixtures/pg-results";
 import {
   fixtureSetting,
@@ -30,13 +27,6 @@ import {
   readResponse,
   readResponseText,
 } from "./harness";
-
-let currentAuth: AuthModule.AuthContext | null = null;
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => currentAuth,
-}));
 
 vi.hoisted(() => {
   vi.stubEnv(
@@ -100,29 +90,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       });
 
-    const auth = (who: Person): AuthContext => {
-      const userId = readResponseText(user, who);
-
-      return {
-        userId,
-        email: null,
-        tenantId: TA,
-        role: "missionary",
-        memberships: membershipsForRole("missionary", TA),
-        profileId: userId,
-        isAuthenticated: true,
-        assignment: {
-          assignmentId: readResponseText(membership, who),
-          userId,
-          tenantId: TA,
-          revision: "1",
-          membershipRole: "missionary",
-          staffRole: null,
-          isTenantAdmin: false,
-        },
-      };
-    };
-
     const request = (
       who: Person,
       method: string,
@@ -130,11 +97,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       body?: unknown,
       headers: Record<string, string> = {},
     ) => {
-      currentAuth = auth(who);
+      readResponseText(user, who);
 
       const requestHeaders = {
         authorization: `Bearer ${token[who]}`,
         "sec-fetch-site": "same-origin",
+        "x-asym-role-class": "missionary",
+        "x-asym-tenant": TA,
+        "x-asym-assignment": readResponseText(membership, who),
       };
 
       const hasBody = Boolean(body);

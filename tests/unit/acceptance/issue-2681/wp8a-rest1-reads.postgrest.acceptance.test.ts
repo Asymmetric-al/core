@@ -1,3 +1,4 @@
+import { withRequestStore } from "../../../../packages/api/tests/unit/next-request-store";
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
@@ -34,9 +35,8 @@ import { readMissionaryGiftHistory } from "../../../../packages/api/src/missiona
 import { loadLineBasedGiftLines } from "../../../../packages/api/src/shared/line-based-gifts";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
-import type * as RequestSessionModule from "../../../../packages/api/src/shared/request-session-client";
+import { withGiftReadSession } from "./gift-read-session";
 import type { AuthContext } from "../../../../packages/auth/context";
-import type * as AuthModule from "../../../../packages/auth/context";
 import {
   readRow,
   readRows,
@@ -61,26 +61,6 @@ const anon = process.env.WP8A_REST_IT_ANON_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, service, anon].every(Boolean);
 
-type PortalSession = {
-  auth: AuthContext | null;
-  session: RequestSessionModule.RequestSessionClient | null;
-};
-
-const s = vi.hoisted((): PortalSession => ({ auth: null, session: null }));
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (orig) => ({
-    ...(await orig<typeof RequestSessionModule>()),
-    createRequestSessionClient: async () => s.session,
-  }),
-);
-
 vi.hoisted(() => {
   const stackUrl = process.env.WP8A_REST_IT_URL;
   const stackKey = process.env.WP8A_REST_IT_SERVICE_KEY;
@@ -100,7 +80,7 @@ test.runIf(required && !ready)(
   () => expect(ready).toBe(true),
 );
 
-type Login = { id: string; email: string; token: string };
+type Login = { id: string; email: string; token: string; cookie: string };
 
 describe.skipIf(!ready)(
   "AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gift, through the routes, readers and Data API they use, beside a legacy gift whose reading does not change (closes :1161; :1162 in part; fix round F1, F2, F5, F7, F12; real stack and PostgREST; the fixture commits and is removed in afterAll)",
@@ -173,9 +153,11 @@ describe.skipIf(!ready)(
         throw new Error(`sign-in ${label}: ${login.status}`);
       }
 
-      const token = readText(readRow(await login.json()).access_token);
+      const session = readRow(await login.json());
+      const token = readText(session.access_token);
+      const cookie = Buffer.from(JSON.stringify(session)).toString("base64url");
 
-      return { id, email: credentials.email, token };
+      return { id, email: credentials.email, token, cookie };
     }
 
     async function membership(
@@ -255,6 +237,8 @@ describe.skipIf(!ready)(
     }
 
     beforeAll(async () => {
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", must(anon));
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
       await db.connect();
       fx = await commit(() => seedTwoTenants(db));
       const aliceLogin = await signedIn("alice");
@@ -542,8 +526,7 @@ describe.skipIf(!ready)(
         profileId: user,
         isAuthenticated: true,
         assignment: {
-          assignmentId:
-            assignments[who] ?? "00000000-0000-4000-8000-000000000001",
+          assignmentId: must(assignments[who]),
           userId: user,
           tenantId: tenant,
           revision: "1",
@@ -584,16 +567,21 @@ describe.skipIf(!ready)(
 
     async function portal(tenant: string, user = must(ids.login)) {
       const who = loginKeyFor(user);
-      s.auth = authFor(tenant, user);
-      s.session = asUser(who, tenant);
+      const token = must(logins[who]).token;
 
-      const response = await getPortal(
-        new NextRequest("http://localhost/api/donor/portal", {
-          headers: {
-            "x-asym-tenant": tenant,
-            authorization: `Bearer ${must(logins[who]).token}`,
-          },
-        }),
+      const response = await withGiftReadSession(
+        authFor(tenant, user),
+        token,
+        () =>
+          getPortal(
+            new NextRequest("http://localhost/api/donor/portal", {
+              headers: {
+                "x-asym-tenant": tenant,
+                authorization: `Bearer ${token}`,
+                "x-asym-role-class": "donor",
+              },
+            }),
+          ),
       );
 
       return {
@@ -908,15 +896,17 @@ describe.skipIf(!ready)(
       const stateBefore = await giftState();
 
       const review = async (allocations: unknown[]) => {
-        s.auth = financeFor(fx.A.tenant);
-        s.session = asUser("finance");
+        const { token, cookie } = must(logins.finance);
 
-        const response = await reviewPOST(
-          new NextRequest("http://localhost/api/admin/contributions/review", {
+        const request = new NextRequest(
+          "http://localhost/api/admin/contributions/review",
+          {
             method: "POST",
             headers: {
               "content-type": "application/json",
-              cookie: "sb-127-auth-token=session",
+              host: "localhost",
+              cookie: `sb-127-auth-token=base64-${cookie}`,
+              "x-asym-role-class": "staff",
               "x-asym-tenant": fx.A.tenant,
             },
             body: JSON.stringify({
@@ -925,7 +915,13 @@ describe.skipIf(!ready)(
               reason: "review fee-covered gift allocations",
               allocations,
             }),
-          }),
+          },
+        );
+
+        const response = await withGiftReadSession(
+          financeFor(fx.A.tenant),
+          token,
+          () => withRequestStore(request, () => reviewPOST(request)),
         );
 
         return {

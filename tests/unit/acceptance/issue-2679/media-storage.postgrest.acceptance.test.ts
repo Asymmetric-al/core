@@ -32,7 +32,16 @@ import { rpcArgs } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { Client } from "pg";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
 import {
@@ -68,28 +77,6 @@ vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", process.env.WP6_MEDIA_IT_URL);
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", process.env.WP6_MEDIA_IT_SERVICE_KEY);
 });
-
-const { registered, registerFailures } = vi.hoisted(() => ({
-  registered: [] as { id: string; tenantId: string }[],
-  registerFailures: [] as Error[],
-}));
-
-vi.mock("../../../../apps/admin/src/cms/ports/service-port", () => ({
-  registerMediaRecord: async (
-    _payload: unknown,
-    media: { id: string; tenantId: string },
-  ) => {
-    registered.push({ id: media.id, tenantId: media.tenantId });
-    const failure = registerFailures.shift();
-
-    if (failure) {
-      throw failure;
-    }
-
-    return { id: media.id };
-  },
-  deleteMediaRecord: async () => undefined,
-}));
 
 const uploadStart = z.looseObject({
   assetId: z.string(),
@@ -2114,7 +2101,47 @@ describe.skipIf(!required && !configured)(
         await import("../../../../apps/admin/payload.config")
       ).default;
 
-      registered.length = 0;
+      const registered: { id: string; tenantId: string }[] = [];
+      const registerFailures: Error[] = [];
+
+      const find = vi.spyOn(payload, "find").mockResolvedValue({
+        docs: [],
+        hasNextPage: false,
+        hasPrevPage: false,
+        limit: 1,
+        pagingCounter: 1,
+        totalDocs: 0,
+        totalPages: 1,
+      });
+
+      const create = vi
+        .spyOn(payload, "create")
+        .mockImplementation(async (options) => {
+          const { data } = z
+            .object({
+              collection: z.literal("media"),
+              data: z.looseObject({
+                id: z.string(),
+                tenant: z.string(),
+                alt: z.literal("Registered"),
+              }),
+            })
+            .parse(options);
+
+          registered.push({ id: data.id, tenantId: data.tenant });
+          const failure = registerFailures.shift();
+
+          if (failure) {
+            throw failure;
+          }
+
+          return data;
+        });
+
+      onTestFinished(() => {
+        find.mockRestore();
+        create.mockRestore();
+      });
 
       const actor = (
         user: CreatedUser,
@@ -2277,6 +2304,7 @@ describe.skipIf(!required && !configured)(
         expect(refused.status, label).toBeGreaterThanOrEqual(400);
       }
 
+      expect(find).not.toHaveBeenCalled();
       expect(registered).toEqual([]);
 
       const objectsBefore = await objectsUnder(tenantA);
@@ -2293,6 +2321,15 @@ describe.skipIf(!required && !configured)(
 
       expect(retried.status).toBe(200);
       await expect(objectsUnder(tenantA)).resolves.toBe(objectsBefore);
+      expect(find).toHaveBeenCalledTimes(2);
+
+      for (const [options] of find.mock.calls) {
+        expect(options).toMatchObject({
+          collection: "media",
+          where: { id: { equals: readyA } },
+        });
+      }
+
       expect(registered).toEqual([
         { id: readyA, tenantId: tenantA },
         { id: readyA, tenantId: tenantA },

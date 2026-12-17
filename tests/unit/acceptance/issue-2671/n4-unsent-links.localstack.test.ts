@@ -3,7 +3,17 @@ import { z } from "zod";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
 import { createClient as createSupabase } from "@supabase/supabase-js";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import { createAuthRequests } from "../../auth/next-auth-request";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
@@ -30,95 +40,13 @@ test.runIf(REQUIRED && !READY)(
   () => expect(READY).toBe(true),
 );
 
-const h = vi.hoisted(() => ({
-  jar: new Map<string, string>(),
-  tasks: [] as (() => Promise<void> | void)[],
-  sent: [] as { to: string; text: string }[],
-  withdraw: new Set<string>(),
-  suppress: async (_tenant: string, _email: string): Promise<void> => {},
-  messages: 0,
-}));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The address-change flow needs writable session cookies without a Next request store.
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "localhost:3000" }),
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    get: (name: string) =>
-      h.jar.has(name) ? { name, value: h.jar.get(name) } : undefined,
-    set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) {
-        h.jar.delete(name);
-      } else {
-        h.jar.set(name, value);
-      }
-    },
-  }),
-}));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Registration queues after() work that this test must drain before checking consent and live links.
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<typeof import("next/server")>()),
-  after: (task: () => Promise<void>) => {
-    h.tasks.push(task);
-  },
-}));
-
-vi.mock(
-  "../../../../packages/api/src/auth/auth-mail",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../../packages/api/src/auth/auth-mail")
-    >()),
-    readAuthSender: async () => ({
-      apiKey: "re_never_used",
-      fromEmail: "accounts@unsent.example.test",
-      fromName: "Unsent Organization",
-      replyTo: null,
-    }),
-  }),
-);
-
-vi.mock("@asym/email", async (importActual) => ({
-  ...(await importActual<typeof import("@asym/email")>()),
-  sendEmail: async (
-    _apiKey: string,
-    options: { to: { email: string }; text: string },
-  ) => {
-    h.sent.push({ to: options.to.email, text: options.text });
-    h.messages += 1;
-
-    return {
-      success: true,
-      messageId: `unsent-fixture-${h.messages}`,
-      correlationId: `unsent-fixture-${h.messages}`,
-      recipientCount: 1,
-    };
-  },
-}));
-
-vi.mock(
-  "../../../../packages/api/src/identity/auth-mail-store",
-  async (importActual) => {
-    const actual =
-      await importActual<
-        typeof import("../../../../packages/api/src/identity/auth-mail-store")
-      >();
-
-    return {
-      ...actual,
-      deliverAuthMail: async (
-        ...[request, mail, anchor]: Parameters<typeof actual.deliverAuthMail>
-      ) => {
-        if (h.withdraw.has(request.recipient.email)) {
-          await h.suppress(request.tenantId, request.recipient.email);
-        }
-
-        return await actual.deliverAuthMail(request, mail, anchor);
-      },
-    };
-  },
-);
+const requests = createAuthRequests();
+const sent: { to: string; text: string }[] = [];
+const expectedMail = new Set<string>();
+const withdraw = new Set<string>();
+const checked = new Set<string>();
+const unexpected: string[] = [];
+const mailEndpoint = "https://resend.invalid";
 
 type Kind = "invitation" | "recovery" | "registration";
 
@@ -130,6 +58,110 @@ const SENDER = {
   fromName: "Unsent Organization",
   replyTo: null,
 };
+
+async function installMailTransport(
+  tenantId: string,
+  suppress: (tenant: string, email: string) => Promise<void>,
+) {
+  const { encryptResendApiKey } =
+    await import("../../../../packages/api/src/email/crypto");
+
+  const transport = globalThis.fetch;
+  const stack = new URL(API).origin;
+
+  const sender = {
+    id: randomUUID(),
+    tenant_id: tenantId,
+    is_connected: true,
+    domain_authenticated: true,
+    default_from_email: SENDER.fromEmail,
+    default_from_name: SENDER.fromName,
+    reply_to_email: SENDER.replyTo,
+    resend_api_key_encrypted: encryptResendApiKey(SENDER.apiKey),
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const { origin, pathname } = new URL(request.url);
+
+      try {
+        if (
+          origin === mailEndpoint &&
+          pathname === "/emails" &&
+          request.method === "POST" &&
+          request.headers.get("authorization") === `Bearer ${SENDER.apiKey}`
+        ) {
+          const {
+            to: [to],
+            text,
+          } = z
+            .object({
+              to: z.tuple([z.string()]),
+              text: z.string(),
+            })
+            .parse(await request.json());
+
+          if (!expectedMail.delete(to)) {
+            throw new Error("Unexpected auth mail recipient");
+          }
+
+          sent.push({ to, text });
+
+          return Response.json({ id: `unsent-fixture-${sent.length}` });
+        }
+
+        if (origin !== stack || !/^\/(?:rest|auth)\/v1\//.test(pathname)) {
+          throw new Error("Unexpected N4 destination");
+        }
+
+        if (
+          request.method === "POST" &&
+          pathname === "/rest/v1/rpc/mail_read_tenant_sender"
+        ) {
+          z.object({ p_tenant_id: z.literal(tenantId) }).parse(
+            await request.json(),
+          );
+
+          return Response.json(sender);
+        }
+
+        if (
+          request.method === "POST" &&
+          pathname === "/rest/v1/rpc/mail_suppression_key"
+        ) {
+          const { raw } = z
+            .object({ raw: z.string() })
+            .parse(await request.clone().json());
+
+          if (withdraw.has(raw)) {
+            checked.add(raw);
+          }
+        }
+
+        if (
+          request.method === "POST" &&
+          pathname === "/rest/v1/rpc/mail_link_source_id"
+        ) {
+          for (const email of withdraw) {
+            if (!checked.delete(email)) {
+              throw new Error("Expected a consent check before link delivery");
+            }
+
+            await suppress(tenantId, email);
+            withdraw.delete(email);
+          }
+        }
+
+        return await transport(request);
+      } catch (error) {
+        unexpected.push(`${request.method} ${pathname}`);
+        throw error;
+      }
+    },
+  );
+}
 
 describe.skipIf(!READY)(
   "AL-2671 N4, review of pull request 2993: consent withdrawn between the refusal check and the send leaves no live link record, for each of the three kinds (local stack)",
@@ -156,12 +188,14 @@ describe.skipIf(!READY)(
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       await f.setup();
-      h.suppress = async (tenant, email) => {
+      vi.stubEnv("RESEND_BASE_URL", mailEndpoint);
+      vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
+      await installMailTransport(f.tenantA, async (tenant, email) => {
         await f.admin.query(
           "insert into public.email_suppressions (tenant_id, email, suppression_type, source) values ($1, $2, 'bounce', 'n4-unsent fixture')",
           [tenant, email],
         );
-      };
+      });
 
       ({ signInAccountKey: accountKey } =
         await import("../../../../packages/api/src/auth/sign-in-answers"));
@@ -177,7 +211,24 @@ describe.skipIf(!READY)(
         await import("@asym/database/supabase/server"));
     });
 
+    afterEach(async () => {
+      await requests.settle();
+
+      const errors = unexpected.splice(0);
+      const withdrawals = checked.size;
+      const deliveries = expectedMail.size;
+      checked.clear();
+      expectedMail.clear();
+
+      if (errors.length || withdrawals || deliveries) {
+        throw new Error(
+          `N4 transport failures: ${errors.join(", ")}; pending withdrawals: ${withdrawals}; pending mail: ${deliveries}`,
+        );
+      }
+    });
+
     afterAll(async () => {
+      vi.unstubAllGlobals();
       await f.admin.query(
         "delete from auth.sessions where user_id = any($1::uuid[])",
         [f.users],
@@ -246,16 +297,11 @@ describe.skipIf(!READY)(
       person: { email: string; password: string },
       newEmail: string,
     ) {
-      const jar = new Map<string, string>();
-      h.jar = jar;
-      const client = await serverClient(null);
-      expect((await client.auth.signInWithPassword(person)).error).toBeNull();
-      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       const address = visitor();
       f.trackWindowKey(address);
 
       try {
-        const answer = await askChange(
+        const answer = await requests.inRequest(
           new Request(`http://${f.core.staff}/admin/api/auth/email-change`, {
             method: "POST",
             headers: {
@@ -270,19 +316,21 @@ describe.skipIf(!READY)(
               newEmail,
             }),
           }),
+          async (request) => {
+            const client = await serverClient(null);
+            expect(
+              (await client.auth.signInWithPassword(person)).error,
+            ).toBeNull();
+            vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+
+            return await askChange(request);
+          },
+          { host: "localhost:3000" },
         );
 
         expect(answer.status, await answer.clone().text()).toBe(200);
 
-        while (h.tasks.length) {
-          const task = h.tasks.shift();
-
-          if (task === undefined) {
-            throw new TypeError("Missing task");
-          }
-
-          await task();
-        }
+        await requests.settle();
       } finally {
         vi.stubEnv("CORE_APP_BASE_PATH", "");
       }
@@ -379,7 +427,7 @@ describe.skipIf(!READY)(
         f.trackWindowKey(address);
         f.trackLeaseAccount(email);
 
-        const response = await register(
+        const response = await requests.inRequest(
           new Request(`http://${f.core.donor_account}/api/auth/registration`, {
             method: "POST",
             headers: {
@@ -392,20 +440,14 @@ describe.skipIf(!READY)(
             },
             body: JSON.stringify({ email }),
           }),
+          register,
+          { host: "localhost:3000" },
         );
 
         expect(response.status).toBe(200);
         const body: unknown = await response.json();
 
-        while (h.tasks.length) {
-          const task = h.tasks.shift();
-
-          if (task === undefined) {
-            throw new TypeError("Missing task");
-          }
-
-          await task();
-        }
+        await requests.settle();
 
         await trackLogin(email);
 
@@ -441,17 +483,19 @@ describe.skipIf(!READY)(
       );
 
     const mailedSelectors = (email: string) =>
-      h.sent
-        .filter((mail) => mail.to === email)
-        .map((mail) => {
-          const link = /open this link: (\S+)/.exec(mail.text)?.[1];
+      sent.flatMap((mail) => {
+        if (mail.to !== email) {
+          return [];
+        }
 
-          if (link === undefined) {
-            throw new TypeError("Expected an action link in the message");
-          }
+        const link = /open this link: (\S+)/.exec(mail.text)?.[1];
 
-          return new URL(link).pathname.split("/").pop();
-        });
+        if (link === undefined) {
+          throw new TypeError("Expected an action link in the message");
+        }
+
+        return [new URL(link).pathname.split("/").pop()];
+      });
 
     it.each(["invitation", "recovery", "registration"] as const)(
       "%s: the send finds the address suppressed, nothing is mailed, the person is told what they were told before, and the record is not live; a second request then behaves as a first",
@@ -462,12 +506,12 @@ describe.skipIf(!READY)(
           await staffMember(email);
         }
 
-        h.withdraw.add(email);
+        withdraw.add(email);
 
         try {
           await expect(asks[kind](email)).resolves.toEqual(firstAnswer[kind]());
         } finally {
-          h.withdraw.delete(email);
+          withdraw.delete(email);
         }
 
         expect(mailedSelectors(email)).toEqual([]);
@@ -479,6 +523,7 @@ describe.skipIf(!READY)(
           "delete from public.email_suppressions where tenant_id = $1 and email = $2",
           [f.tenantA, email],
         );
+        expectedMail.add(email);
         await expect(asks[kind](email)).resolves.toEqual(secondAnswer[kind]());
         const mailed = mailedSelectors(email);
         expect(mailed).toHaveLength(1);
@@ -502,12 +547,12 @@ describe.skipIf(!READY)(
 
       const newEmail = `n4-unsent-change-new-${randomUUID()}@example.test`;
 
-      h.withdraw.add(first.email);
+      withdraw.add(first.email);
 
       try {
         await askToChange(first, newEmail);
       } finally {
-        h.withdraw.delete(first.email);
+        withdraw.delete(first.email);
       }
 
       expect(mailedSelectors(first.email)).toEqual([]);
@@ -523,6 +568,8 @@ describe.skipIf(!READY)(
         ).toEqual(["replaced"]);
       }
 
+      expectedMail.add(second.email);
+      expectedMail.add(newEmail);
       await askToChange(second, newEmail);
       const mailed = mailedSelectors(newEmail);
       expect(mailed).toHaveLength(1);

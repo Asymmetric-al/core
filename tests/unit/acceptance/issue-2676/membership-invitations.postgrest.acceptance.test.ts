@@ -588,25 +588,50 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const CRM_MSG =
         "Forbidden: CRM table preferences require a CRM role in this tenant.";
 
+      let createdViewId: string | undefined;
+
+      const checkTenant = (payload: unknown) => {
+        expect(payload).toMatchObject({ tenant_id: tenantB });
+      };
+
       const calls: readonly {
         rpc: string;
         message: string;
+        verify: (payload: unknown) => void;
         body: (tag: string, deleteViewId?: string) => { p_tenant_id: string };
       }[] = [
         {
           rpc: "tenant_member_directory",
+          verify: (payload) => {
+            assert(Array.isArray(payload));
+            expect(readRows(payload).map((r) => r.membership_id)).toContain(
+              adminBMembershipId,
+            );
+          },
           message:
             "Forbidden: the member directory requires a live staff membership in this tenant.",
           body: () => ({ p_tenant_id: tenantB }),
         },
         {
           rpc: "tenant_membership_invitations",
+          verify: (payload) => {
+            assert(Array.isArray(payload));
+            expect(readRows(payload).map((r) => r.id)).toContain(
+              plantedInvitationId,
+            );
+          },
           message:
             "Forbidden: listing invitations requires people.manage_members in this tenant.",
           body: () => ({ p_tenant_id: tenantB }),
         },
         {
           rpc: "create_crm_table_named_view",
+          verify: (payload) => {
+            const created = readRow(payload);
+            expect(created).toMatchObject({ tenant_id: tenantB });
+            expect(created.id).toBeTruthy();
+            createdViewId = readText(created.id);
+          },
           message: CRM_MSG,
           body: (tag) => ({
             p_tenant_id: tenantB,
@@ -620,6 +645,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         {
           rpc: "update_crm_table_named_view",
+          verify: checkTenant,
           message: CRM_MSG,
           body: () => ({
             p_tenant_id: tenantB,
@@ -638,6 +664,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         {
           rpc: "save_crm_user_table_preference",
+          verify: checkTenant,
           message: CRM_MSG,
           body: () => ({
             p_tenant_id: tenantB,
@@ -650,6 +677,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         {
           rpc: "save_crm_tenant_table_default",
+          verify: checkTenant,
           message: CRM_MSG,
           body: () => ({
             p_tenant_id: tenantB,
@@ -662,6 +690,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
         {
           rpc: "delete_crm_table_named_view",
+          verify: (payload) => {
+            expect(payload).toMatchObject({ deleted: true });
+          },
           message: CRM_MSG,
           body: (_tag, deleteViewId) => ({
             p_tenant_id: tenantB,
@@ -774,7 +805,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ];
 
         for (const twin of servedTwins) {
-          let createdViewId: string | undefined;
+          createdViewId = undefined;
 
           for (const call of calls) {
             const deleteTarget =
@@ -789,26 +820,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             expect(ok.status, `${call.rpc} ${twin.label}`).toBe(200);
             const payload: unknown = await ok.json();
 
-            if (call.rpc === "tenant_member_directory") {
-              assert(Array.isArray(payload));
-              expect(readRows(payload).map((r) => r.membership_id)).toContain(
-                adminBMembershipId,
-              );
-            } else if (call.rpc === "tenant_membership_invitations") {
-              assert(Array.isArray(payload));
-              expect(readRows(payload).map((r) => r.id)).toContain(
-                plantedInvitationId,
-              );
-            } else if (call.rpc === "create_crm_table_named_view") {
-              const created = readRow(payload);
-              expect(created).toMatchObject({ tenant_id: tenantB });
-              expect(created.id).toBeTruthy();
-              createdViewId = readText(created.id);
-            } else if (call.rpc === "delete_crm_table_named_view") {
-              expect(payload).toMatchObject({ deleted: true });
-            } else {
-              expect(payload).toMatchObject({ tenant_id: tenantB });
-            }
+            call.verify(payload);
           }
         }
       } finally {

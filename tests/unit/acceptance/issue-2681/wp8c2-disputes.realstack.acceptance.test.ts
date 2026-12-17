@@ -33,6 +33,7 @@ import {
   serviceClient,
   mailDeps,
 } from "./wp8b-3-p3-harness";
+import { receiptClient } from "./wp8c2-receipt-client";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
@@ -578,7 +579,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     const fake = provider([accepted()]);
     await expect(
       sendStagedGiftReceipt({
-        supabaseAdmin: mailClient() as never,
+        supabaseAdmin: receiptClient(mailClient()),
         tenantId: f.A.tenant,
         stagedGiftId: f.stage,
         mail: mailDeps(ADMIN_URL, fake.send),
@@ -1031,7 +1032,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       ]);
 
       const sending = sendStagedGiftReceipt({
-        supabaseAdmin: mailClient() as never,
+        supabaseAdmin: receiptClient(mailClient()),
         tenantId: f.A.tenant,
         stagedGiftId: f.stage,
         mail: mailDeps(ADMIN_URL, fake.send),
@@ -1388,7 +1389,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       }
 
       const receipt = sendStagedGiftReceipt({
-        supabaseAdmin: {
+        supabaseAdmin: receiptClient({
           ...client,
           rpc: async (name: string, args: Parameters<typeof client.rpc>[1]) => {
             if (
@@ -1401,7 +1402,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
             return await client.rpc(name, args);
           },
-        } as never,
+        }),
         tenantId: f.A.tenant,
         stagedGiftId: f.stage,
         mail: mailDeps(ADMIN_URL, fake.send),

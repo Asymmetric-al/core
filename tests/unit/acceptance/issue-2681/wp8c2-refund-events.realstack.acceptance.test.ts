@@ -38,6 +38,7 @@ import {
   mailDeps,
   serviceClient,
 } from "./wp8b-3-p3-harness";
+import { receiptClient } from "./wp8c2-receipt-client";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
@@ -413,7 +414,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       ]);
 
       const sending = sendStagedGiftReceipt({
-        supabaseAdmin: mailClient() as never,
+        supabaseAdmin: receiptClient(mailClient()),
         tenantId: f.A.tenant,
         stagedGiftId: readText(f.stage),
         mail: mailDeps(ADMIN_URL, fake.send),
@@ -693,7 +694,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       expect(readyCount).toBe(pending ? undefined : 0);
 
       const delivery = sendStagedGiftReceipt({
-        supabaseAdmin: {
+        supabaseAdmin: receiptClient({
           ...client,
           rpc: async (name: string, args: Parameters<typeof client.rpc>[1]) => {
             if (
@@ -706,7 +707,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
 
             return await client.rpc(name, args);
           },
-        } as never,
+        }),
         tenantId: f.A.tenant,
         stagedGiftId: readText(f.stage),
         mail: mailDeps(ADMIN_URL, fake.send),
