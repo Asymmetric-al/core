@@ -40,6 +40,8 @@ export type MockInventory = {
 
 const MOCK_METHODS = new Set(["mock", "doMock", "unstable_mockModule"]);
 
+const PATH_SPECIFIER = /^(?:\.|[/\\]|[A-Za-z]:|file:)/;
+
 const TEST_FILE_PATTERN =
   /^(?:tests\/unit\/.*\.[cm]?[jt]sx?|tests\/setup\/.*\.[cm]?[jt]sx?|packages\/api\/tests\/unit\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.[cm]?[jt]sx?|tests\/integration\/api-contract\/.*\.[cm]?[jt]sx?|packages\/(?:api|auth)\/tests\/oracles\/.*\.[cm]?[jt]sx?)$/;
 
@@ -123,7 +125,13 @@ export function classifySpecifier(
     return "dynamic";
   }
 
-  const segments = specifier.split("/");
+  const target = specifier.startsWith("file:")
+    ? specifier.replaceAll(/%([\dA-Fa-f]{2})/g, (_escape, hex: string) =>
+        String.fromCodePoint(Number.parseInt(hex, 16)),
+      )
+    : specifier;
+
+  const segments = target.split(/[/\\]/);
   const lastNodeModules = segments.lastIndexOf("node_modules");
 
   if (lastNodeModules !== -1) {
@@ -136,10 +144,10 @@ export function classifySpecifier(
   }
 
   if (
-    specifier.startsWith(".") ||
-    specifier.startsWith("@/") ||
-    specifier === "@payload-config" ||
-    isCorePackage(specifier, packages)
+    PATH_SPECIFIER.test(target) ||
+    target.startsWith("@/") ||
+    target === "@payload-config" ||
+    isCorePackage(target, packages)
   ) {
     return "core-internal";
   }

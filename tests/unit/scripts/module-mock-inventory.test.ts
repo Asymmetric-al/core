@@ -82,6 +82,42 @@ describe("MK-1 module mock inventory", () => {
     ).toBe("external-boundary");
   });
 
+  it("classifies a root-relative, absolute or file URL path as Core-owned unless it reaches an external package through node_modules", () => {
+    expect(classifySpecifier("/packages/api/src/shared/http-errors.ts")).toBe(
+      "core-internal",
+    );
+    expect(classifySpecifier("C:/repo/packages/api/src/x.ts")).toBe(
+      "core-internal",
+    );
+    expect(classifySpecifier(String.raw`C:\repo\packages\api\src\x.ts`)).toBe(
+      "core-internal",
+    );
+    expect(
+      classifySpecifier(String.raw`\\server\share\repo\packages\api\x.ts`),
+    ).toBe("core-internal");
+    expect(classifySpecifier("file:///repo/packages/api/src/x.ts")).toBe(
+      "core-internal",
+    );
+    expect(
+      classifySpecifier("/repo/node_modules/@asym/api/shared/http-errors"),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier(String.raw`C:\repo\node_modules\@asym\api\x.ts`),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier("file:///repo/node_modules/%40asym/api/x.js"),
+    ).toBe("core-internal");
+    expect(
+      classifySpecifier("/repo/node_modules/@payloadcms/ui/dist/index.js"),
+    ).toBe("external-boundary");
+    expect(
+      classifySpecifier(String.raw`C:\repo\node_modules\recharts\index.js`),
+    ).toBe("external-boundary");
+    expect(classifySpecifier("file:///repo/node_modules/recharts/x.js")).toBe(
+      "external-boundary",
+    );
+  });
+
   it("classifies a workspace package outside the @asym scope as Core-owned", () => {
     const packages = ["give-hope-tools"];
 
