@@ -1447,7 +1447,8 @@ BEGIN
   ELSIF v_state = 'incomplete_expired' AND g.commitment_status IN ('pending', 'stop_pending') THEN
     v_next := 'not_started';
     v_ended := 'first_invoice_expired';
-  ELSIF v_state IN ('canceled', 'unpaid') THEN
+  -- An unpaid report records the collection state without confirming a requested stop.
+  ELSIF v_state = 'canceled' OR (v_state = 'unpaid' AND g.commitment_status <> 'stop_pending') THEN
     v_ended := CASE
       WHEN g.commitment_status = 'stop_pending' AND g.cancel_kind = 'donor' THEN 'donor_cancelled'
       WHEN g.commitment_status = 'stop_pending' AND g.cancel_kind = 'staff' THEN 'staff_cancelled'
