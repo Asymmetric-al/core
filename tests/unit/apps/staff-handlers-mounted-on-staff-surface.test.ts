@@ -267,6 +267,16 @@ function requirements(files: string[]) {
   return { capabilities, administrator };
 }
 
+function passesStaffOptionsToGetAuthContext(text: string): boolean {
+  return (
+    /staffAuthOptions:\s*AuthContextOptions\s*=\s*\{\s*roleClass:\s*["']staff["']/.test(
+      text,
+    ) &&
+    /\.readAuth\(\s*request,\s*staffAuthOptions\s*\)/.test(text) &&
+    /\breadAuth:\s*getAuthContext\b/.test(text)
+  );
+}
+
 function unreachableChecks() {
   const findings: string[] = [];
 
@@ -384,7 +394,7 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
       expect(administrator).toBe(false);
       expect(
         sources.some((file) =>
-          /getAuthContext\([\s\S]*?roleClass:\s*["']staff["']/.test(
+          passesStaffOptionsToGetAuthContext(
             readFileSync(nodePath.join(root, file), "utf-8"),
           ),
         ),

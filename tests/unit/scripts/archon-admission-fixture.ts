@@ -428,6 +428,17 @@ export async function prepareIdentity(
   );
   const configFile = `${root}/config.json`;
   write(configFile, JSON.stringify(config));
+
+  for (const name of Object.keys(process.env)) {
+    if (
+      /^(?:ANTHROPIC_|CLAUDE_|NODE_OPTIONS$|BUN_OPTIONS$|XDG_CONFIG_HOME$|IS_SANDBOX$)/.test(
+        name,
+      )
+    ) {
+      vi.stubEnv(name, undefined);
+    }
+  }
+
   vi.stubEnv("HOME", archon.serviceHome);
   vi.stubEnv("CLAUDE_CONFIG_DIR", profile);
   vi.stubEnv("ARCHON_HOME", archon.home);
