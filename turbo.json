@@ -118,9 +118,6 @@
       "cache": false,
       "persistent": true
     },
-    "generate:icons": {
-      "cache": false
-    },
     "cms:migrate": {
       "cache": false,
       "passThroughEnv": [
