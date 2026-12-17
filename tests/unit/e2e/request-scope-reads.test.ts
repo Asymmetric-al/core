@@ -10,6 +10,8 @@ function pageResponses() {
   return {
     page: { on },
     emit: (response: ObservedResponse) => {
+      expect(on).toHaveBeenCalledOnce();
+
       const registration = on.mock.calls[0];
       assert.isDefined(registration);
       expect(registration[0]).toBe("response");
@@ -59,9 +61,11 @@ describe("collectReads", () => {
     });
 
     expect(reads).toEqual([]);
-    await reading;
-    await vi.waitFor(() =>
-      expect(reads).toMatchObject([{ status: 200, json: body }]),
-    );
+    await Promise.all([
+      reading,
+      vi.waitFor(() =>
+        expect(reads).toMatchObject([{ status: 200, json: body }]),
+      ),
+    ]);
   });
 });
