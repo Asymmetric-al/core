@@ -857,9 +857,10 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
-      "Design 4.5: MK-1 mock-evasion checks cover both test suites and imported test helper modules.",
+      "Design 4.5: MK-1 mock-evasion checks cover both test suites, imported test helper modules and the unit setup files Vitest loads before every test.",
     override: {
       files: [
+        "tests/setup/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "packages/api/tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "packages/auth/**/*.test.ts",
