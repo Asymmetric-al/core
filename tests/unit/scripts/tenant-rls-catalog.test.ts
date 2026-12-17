@@ -3525,6 +3525,27 @@ describe("AL-2685 recurring commands for the signed-in donor", () => {
     codes(evaluate([], listed(), [], [human(signature, { body })]));
 
   it.each(signatures)(
+    "keeps the disabled schema and rollback stub of %s closed to active use",
+    (signature) => {
+      const disabled = `BEGIN
+  PERFORM tenant_guard.begin_human_command(p_tenant, 'contributions.view_detail');
+  RAISE EXCEPTION 'not built yet' USING ERRCODE = '0A000';
+END;`;
+
+      expect(judge(signature, disabled)).toEqual([]);
+
+      const active = disabled.replace(
+        "RAISE EXCEPTION 'not built yet' USING ERRCODE = '0A000';",
+        "RETURN NULL;",
+      );
+
+      expect(judge(signature, active)).toContain(
+        `COMMAND_CAPABILITY ${signature}`,
+      );
+    },
+  );
+
+  it.each(signatures)(
     "admits only the reviewed body of %s and leaves its public wrapper outside the definer inventory",
     (signature) => {
       const body = latestBody(signature.slice(0, signature.indexOf("(")));
@@ -3536,6 +3557,7 @@ describe("AL-2685 recurring commands for the signed-in donor", () => {
       for (const changed of [
         body.replace("v_ctx.role IS DISTINCT FROM 'donor'", "false"),
         body.replace("v_ctx.actor_id", "p_tenant"),
+        body.replace("v_ctx.assignment_id", "p_tenant"),
         body.replace("v_donor IS NULL", "false"),
         body.replace("END;", "PERFORM 1; END;"),
       ]) {

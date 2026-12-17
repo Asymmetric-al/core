@@ -461,6 +461,25 @@ describe("staff monthly gifts", () => {
     return client;
   }
 
+  it("shows staff a recorded stop that Core cannot send to the provider", async () => {
+    const pending = {
+      ...gift,
+      ctrl_state: "control_lost",
+      status: "stop_pending",
+      stop_failed: false,
+      next_date: null,
+    };
+
+    await open(vi.fn<typeof fetch>().mockResolvedValueOnce(page([pending])));
+    await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
+    expect(screen.getByText(/recorded.*cannot send/i)).toBeTruthy();
+    expect(screen.getByText(/payments may continue/i)).toBeTruthy();
+    expect(
+      screen.queryByText(/until the payment provider confirms/i),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
+  });
+
   it("keeps live monthly controls out of the sample contributions body", () => {
     renderMainBody([makeContribution()]);
     expect(screen.queryByRole("button", { name: "Monthly gifts" })).toBeNull();

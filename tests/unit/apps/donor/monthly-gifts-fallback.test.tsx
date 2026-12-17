@@ -63,7 +63,8 @@ const gift = {
 
 function show(hasLegacy: boolean, wallet = false) {
   state.recurring.mockReturnValue(state.query);
-  render(
+
+  return render(
     <MonthlyGifts donorId="donor" hasLegacy={hasLegacy} wallet={wallet}>
       <p>Earlier page</p>
     </MonthlyGifts>,
@@ -402,6 +403,26 @@ test("reports a parked stop when the gift disconnects during confirmation", asyn
   state.change.mockResolvedValueOnce(parked);
   fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
   await expectRecordedStop();
+});
+
+test("uses a later managed stop result after a disconnected request was recorded", async () => {
+  state.query = { data: [disconnected] };
+
+  const view = show(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Stop monthly gift" }));
+  state.change.mockResolvedValueOnce(parked);
+  fireEvent.click(screen.getByRole("button", { name: "Record stop request" }));
+  await expectRecordedStop();
+  state.recurring.mockReturnValue({ data: [{ ...failedStop, revision: 2 }] });
+  view.rerender(
+    <MonthlyGifts donorId="donor" hasLegacy={false} wallet={false}>
+      <p>Earlier page</p>
+    </MonthlyGifts>,
+  );
+  expect(screen.getByText("Stop failed")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retry stop" })).toBeTruthy();
+  expect(screen.queryByText(/stop request.*recorded/i)).toBeNull();
 });
 
 test("keeps a disconnected stop pending after reload without inviting a retry", async () => {
