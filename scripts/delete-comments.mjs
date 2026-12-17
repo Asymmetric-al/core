@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import formatter from "../oxfmt.config.mts";
-import { formatSource } from "./lib/format-source.mts";
+import { SourceFormatError, formatSource } from "./lib/format-source.mts";
 
 import { inCommentBanScope } from "../tooling/eslint-config/no-comments.mjs";
 
@@ -319,7 +319,11 @@ export async function runDeleteComments({
       result = sameProgram(text, formatted, file)
         ? { removed, formatted }
         : null;
-    } catch {
+    } catch (error_) {
+      if (error_ instanceof SourceFormatError) {
+        throw error_;
+      }
+
       result = null;
     }
 
