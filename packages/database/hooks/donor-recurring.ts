@@ -20,7 +20,9 @@ const pageSchema = z.object({
 
 type MonthlyPage = z.infer<typeof pageSchema>;
 
-export function useDonorRecurring<T>(
+type MonthlyGift = { group_id: string; status: string; stop_failed?: boolean };
+
+export function useDonorRecurring<T extends MonthlyGift>(
   donorId: string,
   parse: (rows: MonthlyPage["commitments"]) => T[],
 ) {
@@ -42,7 +44,26 @@ export function useDonorRecurring<T>(
       return { gifts: parse(commitments), nextCursor };
     },
     getNextPageParam: (page) => page.nextCursor,
-    select: (data) => data.pages.flatMap((page) => page.gifts),
+    select: (data) => {
+      const gifts = new Map<string, T>();
+
+      for (const page of data.pages) {
+        for (const gift of page.gifts) {
+          gifts.set(gift.group_id, gift);
+        }
+      }
+
+      return [...gifts.values()];
+    },
+    refetchInterval: (query) =>
+      query.state.status === "success" &&
+      query.state.data?.pages.some((page) =>
+        page.gifts.some(
+          (gift) => gift.status === "stop_pending" && !gift.stop_failed,
+        ),
+      )
+        ? 5000
+        : false,
     retry: false,
   });
 }

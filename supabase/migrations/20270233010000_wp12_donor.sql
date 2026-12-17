@@ -1,6 +1,7 @@
 -- AL-2685 / AL-2671. Linked donors manage their own monthly gifts on their own sign-in.
 -- EXPAND-EXCEPTION: replace only the six unused raising stubs and their wrappers with caller-scoped donor commands of the same signatures. issue=AL-2685
--- Locks: catalog objects only during installation. No table rewrite or change to existing gifts.
+-- Locks: installing the setup expiry trigger takes SHARE ROW EXCLUSIVE on recurring_groups.
+-- No table rewrite or change to existing gifts.
 -- The previous application reads pledges and calls none of the stubs.
 --
 -- Read-only check:
@@ -11,8 +12,9 @@
 -- Check ends
 -- Expected: true.
 --
--- Down: revert the portal first. Before live commitments run rollback_20270233010000_wp12_donor.sql
--- as the migrating role. With live commitments retain the commands and repair forward.
+-- Down: disable monthly checkout, drain in-flight starts and restore the intake stubs
+-- with rollback_20270235010000_wp12_intake.sql. Revert the portal before running
+-- rollback_20270233010000_wp12_donor.sql as the migrating role. With live commitments repair forward.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -79,12 +81,48 @@ BEGIN
       AND c1.binding_id=g.binding_id AND c1.provider_account_id=g.provider_account_id AND c1.livemode=g.livemode
     WHERE g.tenant_id=p_tenant AND g.id=p_group AND g.donor_id=v_donor AND NOT g.needs_proof
     FOR UPDATE OF g,c1;
-  IF v_binding='disconnected' OR c.ctrl_state<>'managed' OR c.livemode THEN
+  IF v_binding NOT IN ('active','restricted') OR c.ctrl_state<>'managed' OR c.livemode THEN
     RAISE EXCEPTION 'Payment account unavailable' USING ERRCODE='55000';
   END IF;
   RETURN c;
 END;
 $$;
+
+-- The binding and gift are already locked. Stops and exact replays remain
+-- available when the worker may cancel but cannot send a new edit.
+CREATE FUNCTION private.require_recurring_edit(p_tenant uuid, p_group uuid)
+RETURNS void LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT FROM public.recurring_groups g
+    JOIN public.payment_account_bindings b ON b.tenant_id=g.tenant_id AND b.id=g.binding_id
+    WHERE g.tenant_id=p_tenant AND g.id=p_group
+      AND g.commitment_status IN ('active','past_due') AND b.status='active'
+  ) THEN
+    RAISE EXCEPTION 'Monthly gift cannot be edited' USING ERRCODE='55000';
+  END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.require_recurring_edit(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Preparation and attachment both lock the group. Invalidate unused setups
+-- in the revision writer's transaction, leaving applied setups for replays.
+CREATE FUNCTION private.expire_recurring_setups()
+RETURNS trigger LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+BEGIN
+  UPDATE public.recurring_pm_setups s SET status='expired',updated_at=clock_timestamp()
+    FROM public.recurring_cohorts c
+    WHERE c.tenant_id=NEW.tenant_id AND c.group_id=NEW.id
+      AND s.tenant_id=c.tenant_id AND s.cohort_id=c.id AND s.status='created';
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION private.expire_recurring_setups() FROM PUBLIC, anon, authenticated, service_role;
+CREATE TRIGGER expire_recurring_setups AFTER UPDATE OF commitment_revision ON public.recurring_groups
+  FOR EACH ROW WHEN (OLD.commitment_revision IS DISTINCT FROM NEW.commitment_revision)
+  EXECUTE FUNCTION private.expire_recurring_setups();
 
 CREATE FUNCTION private.queue_recurring_change(p_tenant uuid, p_user_id uuid, p_group uuid, p_rev integer, p_key text, p_kind text, p_change jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
@@ -144,6 +182,7 @@ BEGIN
     v_idem := 'rec:'||p_group;
     v_request := v_request || jsonb_build_object('sub_id',v_sub);
     IF p_kind<>'cancel_subscription' THEN
+      PERFORM private.require_recurring_edit(p_tenant,p_group);
       PERFORM private.recurring_require_sendable(p_tenant,c.id,NULL);
     END IF;
     IF p_kind='update_item_amount' THEN
@@ -197,7 +236,7 @@ BEGIN
         WHERE tenant_id=p_tenant AND id=v_setup AND cohort_id=c.id AND binding_id=c.binding_id
           AND provider_account_id=c.provider_account_id AND livemode=c.livemode AND customer_id=c.customer_id
           AND req_user_id=p_user_id AND status='created' AND setup_intent_id=p_change->>'setup_intent_id'
-          AND created_at>now()-interval '1 hour';
+          AND created_at>clock_timestamp()-interval '1 hour';
       IF NOT FOUND OR (p_change->>'pm_id' ~ '^pm_[a-zA-Z0-9]+$') IS NOT TRUE THEN
         RAISE EXCEPTION 'Unknown card setup' USING ERRCODE='P0002';
       END IF;
@@ -242,6 +281,7 @@ DECLARE
   v_scope record;
   v_donor uuid;
   v_after uuid;
+  v_after_current boolean;
   result jsonb;
 BEGIN
   SELECT s.out_tenant_id AS tenant_id, s.out_user_id AS user_id, s.out_donor_id AS donor_id
@@ -254,6 +294,7 @@ BEGIN
   END IF;
   v_donor := private.recurring_donor(p_tenant,v_scope.user_id);
   v_after := (nullif(current_setting('request.headers',true),'')::jsonb->>'x-asym-recurring-after')::uuid;
+  v_after_current := (nullif(current_setting('request.headers',true),'')::jsonb->>'x-asym-recurring-current')::boolean;
   WITH visible AS NOT MATERIALIZED (
     SELECT r.*,r.commitment_status IN ('active','past_due','stop_pending') AS current_gift
       FROM public.recurring_groups r
@@ -272,7 +313,8 @@ BEGIN
       FROM public.recurring_provider_ops o
       WHERE o.tenant_id=p_tenant AND o.cohort_id=c.id AND o.request_kind='update_item_amount'
       ORDER BY o.cohort_seq DESC LIMIT 1),
-    'ctrl_state',CASE WHEN b.status='disconnected' OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
+    'ctrl_state',CASE WHEN b.status NOT IN ('active','restricted') OR c.livemode THEN 'control_lost' ELSE c.ctrl_state END,
+    'can_edit',b.status='active' AND NOT c.livemode AND c.ctrl_state='managed' AND g.commitment_status IN ('active','past_due'),
     'currency',g.currency,'cover_fees',g.cover_fees,'amount_cents',lines.total,'lines',lines.items,
     'giving_tz',e.giving_tz,'anchor_date',e.anchor_date,
     'next_date',CASE WHEN g.commitment_status IN ('active','past_due') THEN private.recurring_next_date(p_tenant,c.id) END,
@@ -288,7 +330,7 @@ BEGIN
   FROM (
     SELECT v.* FROM visible v
      WHERE v_after IS NULL OR (v.current_gift,v.created_at,v.id) < (
-       SELECT a.current_gift,a.created_at,a.id FROM visible a WHERE a.id=v_after
+       SELECT coalesce(v_after_current,a.current_gift),a.created_at,a.id FROM visible a WHERE a.id=v_after
      )
      ORDER BY v.current_gift DESC,v.created_at DESC,v.id DESC
      LIMIT least(greatest(coalesce(p_limit,50),1),100)
@@ -379,12 +421,14 @@ BEGIN
       SELECT 1 FROM public.recurring_groups WHERE tenant_id=p_tenant AND id=p_group
         AND commitment_revision=p_rev AND commitment_status IN ('active','past_due')
   ) THEN
+    PERFORM private.require_recurring_edit(p_tenant,p_group);
     SELECT id INTO v_setup FROM public.recurring_pm_setups WHERE tenant_id=p_tenant AND cohort_id=c.id
+      AND binding_id=c.binding_id AND provider_account_id=c.provider_account_id AND livemode=c.livemode
       AND req_user_id=v_scope.user_id AND customer_id=c.customer_id AND status='created'
-      AND created_at>now()-interval '1 hour' ORDER BY created_at DESC LIMIT 1;
+      AND created_at>clock_timestamp()-interval '1 hour' ORDER BY created_at DESC LIMIT 1;
     IF NOT FOUND THEN
-      INSERT INTO public.recurring_pm_setups(tenant_id,cohort_id,binding_id,provider_account_id,livemode,customer_id,req_user_id,status)
-      VALUES(p_tenant,c.id,c.binding_id,c.provider_account_id,c.livemode,c.customer_id,v_scope.user_id,'created')
+      INSERT INTO public.recurring_pm_setups(tenant_id,cohort_id,binding_id,provider_account_id,livemode,customer_id,req_user_id,status,created_at)
+      VALUES(p_tenant,c.id,c.binding_id,c.provider_account_id,c.livemode,c.customer_id,v_scope.user_id,'created',clock_timestamp())
       RETURNING id INTO v_setup;
     END IF;
   ELSE
@@ -392,6 +436,7 @@ BEGIN
       JOIN public.recurring_provider_ops o ON o.tenant_id=s.tenant_id AND o.cohort_id=s.cohort_id
         AND o.request_kind='set_payment_method' AND o.req_params->>'setup_id'=s.id::text
       WHERE s.tenant_id=p_tenant AND s.cohort_id=c.id AND s.req_user_id=v_scope.user_id
+        AND s.binding_id=c.binding_id AND s.provider_account_id=c.provider_account_id AND s.livemode=c.livemode
         AND s.customer_id=c.customer_id AND s.status='applied' AND o.req_params->>'revision'=(p_rev+1)::text;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Monthly gift changed' USING ERRCODE='40001';
@@ -424,12 +469,14 @@ BEGIN
     JOIN public.recurring_cohorts co ON co.tenant_id=s.tenant_id AND co.id=s.cohort_id
     WHERE s.tenant_id=p_tenant AND s.id=p_setup AND s.req_user_id=v_scope.user_id;
   c := private.lock_recurring_cohort(p_tenant,v_scope.user_id,v_group);
-  UPDATE public.recurring_pm_setups SET setup_intent_id=p_setup_intent_id,updated_at=now()
+  PERFORM private.require_recurring_edit(p_tenant,v_group);
+  UPDATE public.recurring_pm_setups SET setup_intent_id=p_setup_intent_id,updated_at=clock_timestamp()
     WHERE tenant_id=p_tenant AND id=p_setup AND req_user_id=v_scope.user_id AND status='created'
       AND cohort_id=c.id AND binding_id=c.binding_id AND customer_id=c.customer_id AND provider_account_id=c.provider_account_id
+      AND livemode=c.livemode AND created_at>clock_timestamp()-interval '1 hour'
       AND (setup_intent_id IS NULL OR setup_intent_id=p_setup_intent_id) AND p_setup_intent_id IS NOT NULL;
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Unknown setup' USING ERRCODE='P0002';
+    RAISE EXCEPTION 'Card setup changed or expired' USING ERRCODE='40001';
   END IF;
   RETURN jsonb_build_object('setup_id',p_setup,'setup_intent_id',p_setup_intent_id);
 END;

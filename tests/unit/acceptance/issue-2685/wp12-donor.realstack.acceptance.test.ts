@@ -299,7 +299,11 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       ]);
     }));
 
-  async function stoppableGift(workerName?: string, cents = 500) {
+  async function stoppableGift(
+    workerName?: string,
+    cents = 500,
+    beforeAttach?: (tenant: string) => Promise<void>,
+  ) {
     const { A } = await seedTwoTenants(db);
     const owner = await person(db, A, { link: true, donor: true });
 
@@ -371,10 +375,14 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       },
       tenantId: A.tenant,
       adapter: {
-        createSetupIntent: async ({ idempotencyKey }) => ({
-          setupIntentId: `seti_${idempotencyKey.replaceAll(/[^a-zA-Z0-9]/g, "")}`,
-          clientSecret: "fixture",
-        }),
+        createSetupIntent: async ({ idempotencyKey }) => {
+          await beforeAttach?.(A.tenant);
+
+          return {
+            setupIntentId: `seti_${idempotencyKey.replaceAll(/[^a-zA-Z0-9]/g, "")}`,
+            clientSecret: "fixture",
+          };
+        },
         retrieveSetupIntent: async ({ setupIntentId }) => ({
           id: setupIntentId,
           status: "succeeded",
@@ -435,6 +443,95 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     };
   }
 
+  it.each([
+    [
+      "expired setup",
+      "UPDATE public.recurring_pm_setups SET created_at=clock_timestamp()-interval '1 hour' WHERE tenant_id=$1",
+    ],
+    [
+      "later revision",
+      "UPDATE public.recurring_groups SET commitment_revision=2 WHERE tenant_id=$1",
+    ],
+    [
+      "stop in progress",
+      "UPDATE public.recurring_groups SET commitment_status='stop_pending' WHERE tenant_id=$1",
+    ],
+    [
+      "restricted account",
+      "UPDATE public.payment_account_bindings SET status='restricted' WHERE tenant_id=$1",
+    ],
+    [
+      "lost control",
+      "UPDATE public.recurring_cohorts SET ctrl_state='control_lost' WHERE tenant_id=$1",
+    ],
+  ])(
+    "withholds the card form after a concurrent change (%s)",
+    (reason, change) =>
+      inTx(db, async () => {
+        const { A, group, portal, ops } = await stoppableGift(
+          undefined,
+          500,
+          async (tenant) => {
+            await db.query(change, [tenant]);
+          },
+        );
+
+        await expect(
+          portal.setup(group, { revision: 1 }),
+        ).rejects.toMatchObject({
+          status: 409,
+        });
+        expect(
+          (
+            await db.query(
+              "SELECT setup_intent_id FROM public.recurring_pm_setups WHERE tenant_id=$1",
+              [A.tenant],
+            )
+          ).rows,
+        ).toEqual([{ setup_intent_id: null }]);
+        expect(await ops()).toEqual([]);
+
+        if (reason === "later revision") {
+          const fresh = await portal.setup(group, { revision: 2 });
+          expect(
+            (
+              await db.query(
+                "SELECT id FROM public.recurring_pm_setups WHERE tenant_id=$1 AND status='created'",
+                [A.tenant],
+              )
+            ).rows,
+          ).toEqual([{ id: fresh.setupId }]);
+        }
+      }),
+  );
+
+  it("reuses only the same valid setup and intent, including a repeated confirmation", () =>
+    inTx(db, async () => {
+      const { A, group, login, portal, ops } = await stoppableGift();
+      const first = await portal.setup(group, { revision: 1 });
+      expect(await portal.setup(group, { revision: 1 })).toEqual(first);
+
+      const different = await asCaller(
+        db,
+        login,
+        "SELECT public.attach_recurring_setup($1,$2,'seti_Different')",
+        [A.tenant, first.setupId],
+      );
+
+      expect(different.ok).toBe(false);
+
+      const body = {
+        key: randomUUID(),
+        revision: 1,
+        setupId: first.setupId,
+        setupIntentId: first.setupIntentId,
+      };
+
+      const accepted = await portal.confirm(group, body);
+      expect(await portal.confirm(group, body)).toEqual(accepted);
+      expect(await ops()).toHaveLength(1);
+    }));
+
   it("puts current gifts ahead of history and reaches a tied second page without exposing gifts awaiting proof", () =>
     inTx(db, async () => {
       const { A, login, group, portal } = await stoppableGift();
@@ -470,7 +567,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         [A.tenant],
       );
 
-      async function after(id: string) {
+      async function after(id: string, current?: boolean) {
         const result = await asCaller(
           db,
           login,
@@ -480,6 +577,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             "x-asym-tenant": A.tenant,
             "x-asym-assignment": login.assignment,
             "x-asym-recurring-after": id,
+            ...(current === undefined
+              ? {}
+              : { "x-asym-recurring-current": String(current) }),
           },
         );
 
@@ -510,6 +610,33 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           key: randomUUID(),
         }),
       ).toMatchObject({ status: "stop_pending" });
+      const boundary = await portal.list(51);
+      expect(boundary.at(-1)).toMatchObject({
+        group_id: group,
+        status: "stop_pending",
+      });
+      await db.query(
+        "UPDATE public.recurring_groups SET commitment_status='cancelled' WHERE tenant_id=$1 AND id=$2",
+        [A.tenant, group],
+      );
+      const history = await after(group, true);
+      expect(history.map((gift) => gift.group_id)).toEqual(
+        [...next.slice(1), ...last].map((gift) => gift.group_id),
+      );
+      expect(await after(hidden, true)).toEqual([]);
+    }));
+
+  it("requires monthly intake to be disabled before restoring donor stubs", () =>
+    inTx(db, async () => {
+      const down = migrationBody(
+        "supabase/migrations/rollback_20270233010000_wp12_donor.sql",
+      );
+
+      expect(await launch(db, down)).toMatchObject({
+        ok: false,
+        code: "55000",
+        message: expect.stringMatching(/intake/i),
+      });
     }));
 
   it("refuses rollback while a first monthly gift is still uncommitted", async () => {
@@ -612,6 +739,115 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
       return { ...gift, readStaff, readSupport, stop, change, request };
     }
+
+    it("keeps a restricted gift readable and stoppable without accepting an amount change", () =>
+      inTx(db, async () => {
+        const { A, group, portal, request, refusal, ops, revision } =
+          await monthly();
+
+        expect.soft(await portal.list()).toMatchObject([{ can_edit: true }]);
+        await db.query(
+          "UPDATE public.payment_account_bindings SET status='restricted' WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, A.binding],
+        );
+        expect.soft(await portal.list()).toMatchObject([
+          {
+            group_id: group,
+            amount_cents: 5000,
+            ctrl_state: "managed",
+            can_edit: false,
+          },
+        ]);
+        expect(await refusal(request)).toBe("55000");
+        expect(await revision()).toBe(1);
+        expect(await ops()).toEqual([]);
+
+        const stop = await portal.cancel(group, {
+          revision: 1,
+          key: randomUUID(),
+        });
+
+        expect(stop.status).toBe("stop_pending");
+        const claim = claimArgs(stop.op_id);
+        expect(
+          await service("SELECT public.claim_recurring_op($1,$2) AS answer", [
+            claim.p_op,
+            claim.p_lease,
+          ]),
+        ).toMatchObject({ outcome: "claimed" });
+      }));
+
+    it("checks the binding again before a card is prepared or queued", () =>
+      inTx(db, async () => {
+        const { A, group, login, portal, refusal, ops, revision } =
+          await stoppableGift();
+
+        const setup = await portal.setup(group, { revision: 1 });
+        await db.query(
+          "UPDATE public.payment_account_bindings SET status='restricted' WHERE tenant_id=$1 AND id=$2",
+          [A.tenant, A.binding],
+        );
+        expect
+          .soft(
+            await asCaller(
+              db,
+              login,
+              "SELECT public.set_recurring_pm($1,$2,$3,'pm_Replacement',$4,1,$5)",
+              [
+                A.tenant,
+                group,
+                setup.setupId,
+                { setup_intent_id: setup.setupIntentId },
+                randomUUID(),
+              ],
+            ),
+          )
+          .toMatchObject({ code: "55000" });
+        expect(await refusal(() => portal.setup(group, { revision: 1 }))).toBe(
+          "55000",
+        );
+        expect(await revision()).toBe(1);
+        expect(await ops()).toEqual([]);
+      }));
+
+    it("starts a new setup for the new terms if the amount changes after attachment", () =>
+      inTx(db, async () => {
+        const { group, portal, request, ops } = await monthly();
+        const old = await portal.setup(group, { revision: 1 });
+        await request();
+        const fresh = await portal.setup(group, { revision: 2 });
+        expect(fresh.setupId).not.toBe(old.setupId);
+        await expect(
+          portal.confirm(group, {
+            revision: 2,
+            key: randomUUID(),
+            setupId: old.setupId,
+            setupIntentId: old.setupIntentId,
+          }),
+        ).rejects.toMatchObject({ status: 409 });
+        expect(await ops()).toHaveLength(1);
+      }));
+
+    it.each(["pending", "disconnected"])(
+      "keeps the gift readable without controls on a %s binding",
+      (status) =>
+        inTx(db, async () => {
+          const { A, group, portal, refusal, ops } = await stoppableGift();
+          await db.query(
+            "UPDATE public.payment_account_bindings SET status=$3 WHERE tenant_id=$1 AND id=$2",
+            [A.tenant, A.binding, status],
+          );
+          expect(await portal.list()).toMatchObject([
+            { group_id: group, ctrl_state: "control_lost", can_edit: false },
+          ]);
+          expect(
+            await refusal(() =>
+              portal.cancel(group, { revision: 1, key: randomUUID() }),
+            ),
+          ).toBe("55000");
+          expect(await ops()).toEqual([]);
+        }),
+    );
 
     it("reports the latest card attempt separately from the confirmed card and never labels an unknown outcome a refusal", () =>
       inTx(db, async () => {

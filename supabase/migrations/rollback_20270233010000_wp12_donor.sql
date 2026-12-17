@@ -1,4 +1,5 @@
--- AL-2685. Restore the contract stubs before removing the monthly schema.
+-- AL-2685. Disable monthly checkout and drain its in-flight requests first.
+-- Run rollback_20270235010000_wp12_intake.sql before restoring donor stubs.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 LOCK TABLE public.recurring_groups IN SHARE MODE;
@@ -7,8 +8,18 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.recurring_groups) THEN
     RAISE EXCEPTION 'Repair live monthly gifts forward';
   END IF;
+  IF (SELECT count(*) FROM pg_catalog.pg_proc
+       WHERE oid IN (
+         'tenant_guard.begin_recurring_gift(uuid,text,text,text,jsonb,bigint,text,boolean,text,jsonb,jsonb,uuid,text)'::regprocedure,
+         'tenant_guard.signed_in_recurring_gift(uuid,jsonb,jsonb)'::regprocedure
+       ) AND prosrc LIKE '%RAISE EXCEPTION ''not built yet''%') <> 2 THEN
+    RAISE EXCEPTION 'Disable monthly checkout and roll back intake before donor controls' USING ERRCODE='55000';
+  END IF;
 END;
 $$;
+DROP TRIGGER expire_recurring_setups ON public.recurring_groups;
+DROP FUNCTION private.expire_recurring_setups();
+DROP FUNCTION private.require_recurring_edit(uuid, uuid);
 DROP FUNCTION public.donor_recurring_commitments(uuid, integer);
 DROP FUNCTION public.change_recurring_amount(uuid, uuid, uuid, bigint, bigint, integer, text);
 DROP FUNCTION public.prepare_recurring_pm_setup(uuid, uuid, integer);

@@ -248,12 +248,19 @@ function Controls({
   }
 
   if (!edit) {
+    const restricted = gift.can_edit === false;
+
     const uncertain =
       gift.amount_change === "uncertain" || gift.card_change === "uncertain";
 
     return (
       <div className="flex flex-wrap gap-2">
-        {wallet || gift.amount_change === "pending" || uncertain
+        {restricted ? (
+          <p className="w-full text-muted-foreground">
+            Amount and card changes are unavailable.
+          </p>
+        ) : null}
+        {wallet || restricted || gift.amount_change === "pending" || uncertain
           ? null
           : gift.lines.map((line) =>
               line.is_fee_cover ? null : (
@@ -269,7 +276,7 @@ function Controls({
                 </Button>
               ),
             )}
-        {uncertain || gift.card_change === "pending" ? null : (
+        {restricted || uncertain || gift.card_change === "pending" ? null : (
           <Button variant="outline" onClick={() => choose({ kind: "card" })}>
             {gift.card_change === "failed"
               ? "Retry card change"
@@ -516,7 +523,7 @@ function MonthlyGift({
             ) : null}
           </div>
           <Controls
-            key={`${gift.revision}-${gift.amount_change}-${gift.card_change}-${gift.stop_failed}`}
+            key={`${gift.revision}-${gift.status}-${gift.ctrl_state}-${gift.can_edit}-${gift.amount_change}-${gift.card_change}-${gift.stop_failed}`}
             gift={gift}
             donorId={donorId}
             wallet={wallet}
@@ -575,16 +582,43 @@ export function MonthlyGifts({
     }
   }
 
-  if (query.isError && !query.isFetchNextPageError) {
+  const showEarlier = hasLegacy || wallet;
+  const earlier = showEarlier ? children : null;
+
+  if (query.isPending) {
     return (
       <>
-        {children}
+        {earlier}
+        <p
+          role="status"
+          aria-label="Loading monthly gifts"
+          aria-busy="true"
+          className="text-sm text-muted-foreground"
+        >
+          Loading monthly gifts…
+        </p>
+      </>
+    );
+  }
+
+  const status =
+    query.error && "status" in query.error ? query.error.status : null;
+
+  const accessLost = status === 401 || status === 403 || status === 404;
+  const gifts = accessLost ? [] : (query.data ?? []);
+
+  const loadError =
+    query.isError && (!query.isFetchNextPageError || accessLost) ? (
+      <>
         <p role="alert" className="text-sm text-destructive">
-          We couldn’t load monthly gifts.
+          {gifts.length > 0
+            ? "We couldn’t refresh monthly gifts. Showing the last details we loaded."
+            : "We couldn’t load monthly gifts."}
         </p>
         <Button
           variant="outline"
           className="self-start"
+          disabled={query.isFetching}
           onClick={() => {
             query.refetch().catch(() => undefined);
           }}
@@ -592,11 +626,17 @@ export function MonthlyGifts({
           Try again
         </Button>
       </>
-    );
-  }
+    ) : null;
 
-  if (query.isPending || !query.data?.length) {
-    return children;
+  if (gifts.length === 0) {
+    return loadError ? (
+      <>
+        {earlier}
+        {loadError}
+      </>
+    ) : (
+      children
+    );
   }
 
   const nextLabel = query.isFetchNextPageError
@@ -605,7 +645,8 @@ export function MonthlyGifts({
 
   return (
     <>
-      {query.data.map((gift) => (
+      {loadError}
+      {gifts.map((gift) => (
         <MonthlyGift
           key={gift.group_id}
           gift={gift}
@@ -632,12 +673,12 @@ export function MonthlyGifts({
           {query.isFetchingNextPage ? "Loading more…" : nextLabel}
         </Button>
       ) : null}
-      {hasLegacy ? (
+      {showEarlier ? (
         <>
           <h2 className="text-lg font-semibold">
             {wallet ? "Other payment methods" : "Earlier recurring gifts"}
           </h2>
-          {children}
+          {earlier}
         </>
       ) : null}
     </>
