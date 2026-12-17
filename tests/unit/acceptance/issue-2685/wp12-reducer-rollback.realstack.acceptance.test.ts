@@ -72,7 +72,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(rows.rows).toEqual([]);
       await expect(db.query(down)).rejects.toMatchObject({
         code: "55000",
-        message: expect.stringMatching(/repair forward/i),
+        message: expect.stringMatching(
+          /stored payment events require monthly reconciliation.*repair forward/i,
+        ),
       });
     }
 
