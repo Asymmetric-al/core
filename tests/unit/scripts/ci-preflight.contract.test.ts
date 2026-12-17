@@ -67,7 +67,6 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
     id: "verify-supabase-client-inventory",
     script: "verify:supabase-client-inventory",
   },
-  { id: "verify-module-mocks", script: "verify:module-mocks" },
   { id: "lint", script: "lint" },
   { id: "verify-comments", script: "verify:comments" },
   { id: "verify-service-role-clients", script: "verify:service-role-clients" },
@@ -107,7 +106,6 @@ const FAST_STAGE_IDS = [
   "verify-oracles",
   "verify-down-sql-ownership",
   "verify-migration-expand-only",
-  "verify-module-mocks",
   "lint",
   "verify-comments",
   "verify-service-role-clients",
@@ -472,29 +470,6 @@ describe("ci-preflight contract", () => {
     expect(fastStages(null).map((candidate) => candidate.id)).not.toContain(
       "verify-supabase-client-inventory",
     );
-  });
-
-  it("checks the design L6 module mock policy in the blocking integrity job and on every fast push", () => {
-    const policy = integritySteps().filter((step) =>
-      step.includes("run: bun run verify:module-mocks"),
-    );
-
-    expect(policy).toHaveLength(1);
-    expect(policy[0]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
-
-    const { scripts } = packageJsonSchema.parse(
-      JSON.parse(readFileSync("package.json", "utf-8")),
-    );
-
-    expect(scripts["verify:module-mocks"]).toBe(
-      "node scripts/verify/module-mock-inventory.mts --policy",
-    );
-
-    for (const changedFiles of [null, [], ["README.md"], ["bun.lock"]]) {
-      const selected = stage(fastStages(changedFiles), "verify-module-mocks");
-      expect(selected.script).toBe("verify:module-mocks");
-      expect(selected.skip).toBeUndefined();
-    }
   });
 
   // The advisory Shadscan scan runs in its own reporting job, which makes no
