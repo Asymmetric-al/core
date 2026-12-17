@@ -1,4 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { fileURLToPath } from "node:url";
+import { factoryConfig } from "./archon-admission-fixture";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +23,9 @@ import { repairRoute } from "../../../scripts/archon-factory/pack/deliver/script
 import { sealReview } from "../../../scripts/archon-factory/pack/deliver/scripts/review-logic.mjs";
 
 import type { Mock } from "vitest";
-import type * as RoundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
+import { factoryPaths } from "../../../scripts/archon-factory/pack/.shared/config.mjs";
+import { runReadiness } from "../../../scripts/archon-factory/pack/deliver/scripts/readiness-operation.ts";
+import { runFeedbackFacts } from "../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts-operation.ts";
 
 function present<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -24,58 +35,21 @@ function present<T>(value: T | null | undefined): T {
   return value;
 }
 
-const state = vi.hoisted(() => ({
-  round: null as Round | null,
-  document: null as WorkDocument | null,
-  github: null as GitHub | null,
-  dispose: null as Dispose | null,
-  output: null as Output | null,
-}));
+type CallerState = {
+  round: Round | null;
+  document: WorkDocument | null;
+  github: GitHub | null;
+  dispose: Dispose | null;
+  output: Output | null;
+};
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/round.mjs",
-  async (original) => {
-    const actual = await original<typeof RoundModule>();
-
-    return {
-      ...actual,
-      openRound: () => state.round,
-      input: () => state.dispose,
-      workItem: async () => structuredClone(state.document),
-      writeWorkItem: async (
-        _round: unknown,
-        plan: { value: CandidateValue },
-      ) => {
-        const document = present(state.document);
-
-        state.document = {
-          ...document,
-          value: plan.value,
-          revision: document.revision + 1,
-        };
-      },
-      policyRevision: () => ({ policyRevision: "c".repeat(64) }),
-      runInIssueRepo: () => {
-        throw new Error("Unexpected candidate command");
-      },
-      emit: (output: Output) => {
-        state.output = output;
-      },
-    };
-  },
-);
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
-  createGitHub: () => state.github,
-  githubToken: async () => "fixture-token",
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
-  () => ({
-    checkFactoryStorage: async () => ({ ok: true, code: "STORAGE_READY" }),
-  }),
-);
+const state: CallerState = {
+  round: null,
+  document: null,
+  github: null,
+  dispose: null,
+  output: null,
+};
 
 const materialDirs: string[] = [];
 
@@ -199,6 +173,7 @@ type PullFixture = {
 };
 
 type GitHub = Record<
+  | "rerunFailedJob"
   | "pull"
   | "reviewThreads"
   | "reviews"
@@ -221,8 +196,9 @@ type Round = {
   issue: number;
   assignment: string;
   runId: string;
-  paths: { root?: string };
-  where: { repo: string };
+  paths: ReturnType<typeof factoryPaths>;
+  artifacts: string;
+  where: { root: string; repo: string; outbox: string };
   config: {
     github: { executable: string; configDir: string };
     repository: { slug: string; targetBranch: string; mergeMethod: string };
@@ -230,7 +206,7 @@ type Round = {
   limits: { maxFeedbackRounds: number };
   materials: () => string;
   now: () => string;
-  git: { ok: Mock };
+  git: { ok: Mock; git: Mock };
   ledger: {
     read: (name: string) => LedgerEntry | null;
     write: (name: string, entry: LedgerEntry) => void;
@@ -292,6 +268,9 @@ beforeEach(() => {
   const value = createAssignment({
     issue: 7,
     assignmentId: "A-7",
+    by: undefined,
+    lane: undefined,
+    reason: undefined,
     owner: "fixture",
     profileDigest: "a".repeat(64),
     scopeRevision: "b".repeat(64),
@@ -371,6 +350,7 @@ beforeEach(() => {
     mergeable_state: "clean",
   };
   state.github = {
+    rerunFailedJob: vi.fn(),
     pull: vi.fn(async () => structuredClone(pr)),
     reviewThreads: vi.fn(async () => structuredClone(threads)),
     reviews: vi.fn(async () => []),
@@ -393,14 +373,24 @@ beforeEach(() => {
     issue: vi.fn(async () => ({ state: "closed" })),
     closeIssue: vi.fn(),
   };
+  const paths = factoryPaths({ root: materials });
+  mkdirSync(path.posix.join(paths.control, ".archon"), { recursive: true });
+  writeFileSync(
+    path.posix.join(paths.control, ".archon", "core-factory-release.json"),
+    JSON.stringify({ policyRevision: "c".repeat(64) }),
+  );
   state.round = {
     issue: 7,
     assignment: "A-7",
     runId: "round-1",
-    paths: {},
-    where: { repo: "/candidate" },
+    paths,
+    artifacts: materials,
+    where: { root: materials, repo: "/candidate", outbox: paths.outbox },
     config: {
-      github: { executable: "gh", configDir: "/no-auth" },
+      github: {
+        executable: path.join(materials, "missing-gh"),
+        configDir: "/no-auth",
+      },
       repository: {
         slug: "fixture/core",
         targetBranch: "develop",
@@ -411,6 +401,9 @@ beforeEach(() => {
     materials: () => materials,
     now: () => "2026-11-12T10:00:00Z",
     git: {
+      git: vi.fn(() => {
+        throw new Error("Unexpected git execution");
+      }),
       ok: vi.fn(() => {
         throw new Error("Unexpected git execution");
       }),
@@ -423,14 +416,47 @@ beforeEach(() => {
     },
     archon: {
       get: vi.fn(async (name: string) =>
-        structuredClone(documents.get(name) ?? { revision: 0, value: null }),
+        structuredClone(
+          name === "core/issues/7"
+            ? present(state.document)
+            : (documents.get(name) ?? { revision: 0, value: null }),
+        ),
       ),
-      put: vi.fn(async (name: string, next: StoredValue | null) => {
-        documents.set(name, {
-          revision: (documents.get(name)?.revision ?? 0) + 1,
-          value: structuredClone(next),
-        });
-      }),
+      put: vi.fn(
+        async (
+          name: string,
+          next: StoredValue | CandidateValue | null,
+          options: { ifRevision: number; lease?: string },
+        ) => {
+          if (name === "core/issues/7") {
+            const document = present(state.document);
+
+            if (
+              !next ||
+              !("assignment" in next) ||
+              options.ifRevision !== document.revision ||
+              options.lease !== undefined
+            ) {
+              throw new Error(
+                "Expected an issue checkpoint at the current revision without changing the lease",
+              );
+            }
+
+            state.document = {
+              ...document,
+              value: structuredClone(next),
+              revision: document.revision + 1,
+            };
+
+            return;
+          }
+
+          documents.set(name, {
+            revision: (documents.get(name)?.revision ?? 0) + 1,
+            value: structuredClone(next),
+          });
+        },
+      ),
     },
   };
 });
@@ -444,13 +470,28 @@ afterEach(() => {
 });
 
 async function runScript(script: "feedback-facts" | "readiness") {
-  vi.resetModules();
   state.output = null;
+
+  const round = present(state.round);
+
+  const dependencies = {
+    tokenFor: async () => "fixture-token",
+    client: () => present(state.github),
+    output: (result: Output) => {
+      state.output = result;
+    },
+  };
 
   try {
     await (script === "feedback-facts"
-      ? import("../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts")
-      : import("../../../scripts/archon-factory/pack/deliver/scripts/readiness.ts"));
+      ? runFeedbackFacts(round, dependencies)
+      : runReadiness(round, state.dispose, {
+          ...dependencies,
+          checkStorage: async () => ({ ok: true, code: "STORAGE_READY" }),
+          run: () => {
+            throw new Error("Unexpected candidate command");
+          },
+        }));
   } catch (error) {
     if (error !== EXIT) {
       throw error;
@@ -1178,4 +1219,127 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     expect(github().merge).not.toHaveBeenCalled();
     expect(state.round?.git.ok).not.toHaveBeenCalled();
   });
+});
+
+describe("trusted delivery script entry points", () => {
+  it.each(["readiness", "feedback-facts", "freeze"])(
+    "executes the %s entry when the runner imports it",
+    (script) => {
+      const entry = new URL(
+        `../../../scripts/archon-factory/pack/deliver/scripts/${script}.ts`,
+        import.meta.url,
+      );
+
+      const imported = spawnSync(
+        "bun",
+        ["-e", `await import(${JSON.stringify(entry.href)})`],
+        {
+          cwd: present(state.round).materials(),
+          timeout: 10_000,
+          windowsHide: true,
+          env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot },
+          encoding: "utf-8",
+        },
+      );
+
+      expect(imported.status).toBe(1);
+      expect(imported.stdout).toBe("");
+      expect(imported.stderr).toContain("Not inside a factory run");
+    },
+  );
+
+  it.each(["readiness", "feedback-facts"])(
+    "runs %s with the factory inputs and fails closed outside a run",
+    (script) => {
+      const entry = fileURLToPath(
+        new URL(
+          `../../../scripts/archon-factory/pack/deliver/scripts/${script}.ts`,
+          import.meta.url,
+        ),
+      );
+
+      const directory = present(state.round).materials();
+
+      const env = {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+      };
+
+      const options = { cwd: directory, timeout: 10_000, windowsHide: true };
+
+      const outside = spawnSync("bun", [entry], {
+        ...options,
+        env,
+        encoding: "utf-8",
+      });
+
+      expect(outside.status).toBe(1);
+      expect(outside.stdout).toBe("");
+      expect(outside.stderr).toContain("Not inside a factory run");
+
+      const config = factoryConfig(directory);
+
+      const file = path.join(directory, "factory.json");
+      writeFileSync(file, JSON.stringify(config));
+
+      const result = spawnSync("bun", [entry], {
+        ...options,
+        encoding: "utf-8",
+        env: {
+          ...env,
+          CORE_FACTORY_CONFIG: file,
+          ARCHON_CLI_COMMAND: JSON.stringify([
+            process.execPath,
+            "-p",
+            "JSON.stringify({name:process.argv[3],value:{pr:null}})",
+          ]),
+          WORKFLOW_ID: "round-1",
+          ARTIFACTS_DIR: config.root,
+          INPUTS_ISSUE: "7",
+          INPUTS_ASSIGNMENT: "A-7",
+          INPUTS_DISPOSE: JSON.stringify({
+            output: "untrusted",
+            tokenFor: "untrusted",
+            client: "untrusted",
+            checkStorage: "untrusted",
+            run: "untrusted",
+          }),
+        },
+      });
+
+      const blocked = { verdict: "BLOCKED", reason: "No feedback facts" };
+
+      const output =
+        script === "readiness"
+          ? blocked
+          : {
+              dispose: "no",
+              samson_assignment: "",
+              reason: "No PR recorded",
+            };
+
+      const ledger =
+        script === "readiness"
+          ? blocked
+          : {
+              blocked: {
+                code: "no-pr",
+                detail: "Feedback round without a published PR",
+              },
+            };
+
+      expect({
+        status: result.status,
+        stdout: result.stdout,
+        stderr: result.stderr,
+      }).toStrictEqual({
+        status: 0,
+        stdout: `${JSON.stringify(output)}\n`,
+        stderr: "",
+      });
+      expect(
+        readFileSync(path.join(directory, "round", `${script}.json`), "utf-8"),
+      ).toBe(JSON.stringify(ledger, null, 2));
+    },
+  );
 });

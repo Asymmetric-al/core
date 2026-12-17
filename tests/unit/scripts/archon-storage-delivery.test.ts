@@ -120,36 +120,6 @@ vi.mock("node:fs", async (original) => {
   };
 });
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
-  () => ({
-    checkFactoryStorage: (...args: unknown[]) => state.guard(...args),
-  }),
-);
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  openRound: () => state.round,
-  input: () => null,
-  policyRevision: () => ({ policyRevision: "c".repeat(64) }),
-  workItem: async () => structuredClone(state.document),
-  writeWorkItem: async (_round: unknown, plan: { value: Candidate }) => {
-    state.events.push(
-      `checkpoint:${plan.value.pr?.mergeRequest?.status ?? "other"}`,
-    );
-    const document = present(state.document);
-
-    state.document = {
-      ...document,
-      value: plan.value,
-      revision: document.revision + 1,
-    };
-  },
-  runInIssueRepo: (...args: unknown[]) => state.run(...args),
-  emit: (output: Output) => {
-    state.output = output;
-  },
-}));
-
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Readiness requests the gh token before its first GitHub fetch and accepts no injected runner. Replay that command and reject every other spawn.
 vi.mock("node:child_process", async (original) => ({
   ...(await original<typeof ChildProcesses>()),
@@ -189,7 +159,7 @@ type Round = {
   issue: number;
   runId: string;
   artifacts: string;
-  paths: { root: string; issues: string; mirror: string };
+  paths: { root: string; issues: string; mirror: string; control: string };
   where: { root: string; repo: string; outbox: string };
   config: {
     root: string;
@@ -202,6 +172,7 @@ type Round = {
     github: { executable: string; configDir: string };
   };
   limits: { admittedIssues?: number };
+  materials: () => string;
   now: () => string;
   git: { ok: Mock; git: Mock };
   ledger: { read: () => object; write: Mock };
@@ -342,6 +313,12 @@ beforeEach(async () => {
     .split(path.sep)
     .join("/");
 
+  const control = path.posix.join(root, "control");
+  await mkdir(path.posix.join(control, ".archon"), { recursive: true });
+  await writeFile(
+    path.posix.join(control, ".archon", "core-factory-release.json"),
+    JSON.stringify({ policyRevision: "c".repeat(64) }),
+  );
   const issues = path.posix.join(root, "issues");
   const mirror = path.posix.join(root, "mirror.git");
   const checkout = path.posix.join(issues, "12");
@@ -407,6 +384,9 @@ beforeEach(async () => {
   const value = createAssignment({
     issue: 12,
     assignmentId: "a12",
+    by: undefined,
+    lane: undefined,
+    reason: undefined,
     owner: "fixture",
     profileDigest: "a".repeat(64),
     scopeRevision: "b".repeat(64),
@@ -500,7 +480,10 @@ beforeEach(async () => {
     issue: 12,
     runId: "round-12",
     artifacts: "/external/artifacts/round-12",
-    paths: { root, issues, mirror },
+    paths: { root, issues, mirror, control },
+    materials: () => {
+      throw new Error("Unexpected material read");
+    },
     where: {
       root: checkout,
       repo,
@@ -583,6 +566,10 @@ beforeEach(async () => {
     ledger: { read: () => ({}), write: vi.fn() },
     archon: {
       get: vi.fn(async (name: string) => {
+        if (name === "core/issues/12") {
+          return structuredClone(present(state.document));
+        }
+
         if (name === "core/factory") {
           return { revision: 1, value: { mode: "run", mergeHold: false } };
         }
@@ -593,7 +580,46 @@ beforeEach(async () => {
 
         return { revision: 1, value: {} };
       }),
-      put: vi.fn(async () => ({ revision: 2 })),
+      put: vi.fn(
+        async (
+          name: string,
+          next: Candidate | { issue: number | null; pr: number | null },
+          options: { ifRevision: number; lease?: string },
+        ) => {
+          if (name === "core/issues/12") {
+            const document = present(state.document);
+
+            if (
+              !("assignment" in next) ||
+              options.ifRevision !== document.revision ||
+              options.lease !== undefined
+            ) {
+              throw new Error(
+                "Expected an issue checkpoint at the current revision without changing the lease",
+              );
+            }
+
+            state.events.push(
+              `checkpoint:${next.pr?.mergeRequest?.status ?? "other"}`,
+            );
+            state.document = {
+              ...document,
+              value: structuredClone(next),
+              revision: document.revision + 1,
+            };
+
+            return { revision: state.document.revision };
+          }
+
+          if (name !== "core/merge-lane") {
+            throw new Error("Unexpected state write");
+          }
+
+          state.events.push(`lane:${options.lease}`);
+
+          return { revision: 2 };
+        },
+      ),
     },
   };
   vi.spyOn(process, "exit").mockImplementation(() => {
@@ -615,16 +641,53 @@ const publish = async (branch = "factory/12-fixture") => {
   const { publishCandidate } =
     await import("../../../scripts/archon-factory/pack/.shared/publication.mjs");
 
-  return await publishCandidate(present(state.round), {
-    branch,
-    candidate: HEAD,
-  });
+  return await publishCandidate(
+    present(state.round),
+    {
+      branch,
+      candidate: HEAD,
+    },
+    { checkStorage: state.guard, run: state.run },
+  );
 };
 
-const readiness = () =>
-  import("../../../scripts/archon-factory/pack/deliver/scripts/readiness.ts");
+async function readiness() {
+  const { runReadiness } =
+    await import("../../../scripts/archon-factory/pack/deliver/scripts/readiness-operation.ts");
+
+  await runReadiness(present(state.round), null, {
+    checkStorage: state.guard,
+    run: state.run,
+    output: (result: Output) => {
+      state.output = result;
+    },
+  });
+}
 
 describe("fresh storage on the actual publication caller", () => {
+  it("uses the installed storage policy without taking overrides from the candidate", async () => {
+    const { publishCandidate } =
+      await import("../../../scripts/archon-factory/pack/.shared/publication.mjs");
+
+    const candidate = {
+      branch: "factory/12-fixture",
+      candidate: HEAD,
+      checkStorage: state.guard,
+      run: state.run,
+    };
+
+    await expect(
+      publishCandidate(present(state.round), candidate),
+    ).resolves.toMatchObject({
+      ok: false,
+      blocked: { code: "STORAGE_POLICY_MISSING" },
+    });
+    expect(state.guard).not.toHaveBeenCalled();
+    expect(state.remove).not.toHaveBeenCalled();
+    expect(state.run).not.toHaveBeenCalled();
+    expect(state.publish).not.toHaveBeenCalled();
+  });
+
   it.each([
     "STORAGE_POLICY_MISSING",
     "STORAGE_INODES_LOW",
@@ -635,6 +698,33 @@ describe("fresh storage on the actual publication caller", () => {
     await expect(publish()).resolves.toMatchObject({
       ok: false,
       blocked: { code },
+    });
+    expect(state.guard).toHaveBeenCalledExactlyOnceWith({
+      ...present(state.round),
+      operation: "publish",
+    });
+    expect(state.round?.ledger.write).toHaveBeenCalledExactlyOnceWith(
+      "publication-storage",
+      refused(code),
+    );
+    expect(state.remove).not.toHaveBeenCalled();
+    expect(state.run).not.toHaveBeenCalled();
+    expect(state.publish).not.toHaveBeenCalled();
+  });
+
+  it("holds all publication effects until the first publish probe completes", async () => {
+    const probe = Promise.withResolvers<ReturnType<typeof refused>>();
+
+    state.guard.mockReturnValueOnce(probe.promise);
+    const running = publish();
+    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
+    expect(state.remove).not.toHaveBeenCalled();
+    expect(state.run).not.toHaveBeenCalled();
+    expect(state.publish).not.toHaveBeenCalled();
+    probe.resolve(refused());
+    await expect(running).resolves.toMatchObject({
+      ok: false,
+      blocked: { code: "STORAGE_PROBE_FAILED" },
     });
     expect(state.remove).not.toHaveBeenCalled();
     expect(state.run).not.toHaveBeenCalled();
@@ -721,6 +811,30 @@ describe("fresh storage on the actual publication caller", () => {
 });
 
 describe("storage immediately before readiness writer effects", () => {
+  it("uses the real guard by default after taking the lane and recording intent", async () => {
+    const { runReadiness } =
+      await import("../../../scripts/archon-factory/pack/deliver/scripts/readiness-operation.ts");
+
+    await expect(
+      runReadiness(present(state.round), null, {
+        output: (result: Output) => {
+          state.output = result;
+        },
+      }),
+    ).rejects.toBe(EXIT);
+    expect(state.output).toStrictEqual({
+      verdict: "BLOCKED",
+      reason: "Storage refused: STORAGE_POLICY_MISSING",
+    });
+    expect(state.events).toStrictEqual([
+      "lane:take",
+      "checkpoint:requested",
+      "checkpoint:refused",
+      "lane:release",
+    ]);
+    expect(state.github?.merge).not.toHaveBeenCalled();
+  });
+
   it("blocks the base-writer command on an inode or persistence refusal", async () => {
     state.behind = true;
     state.guard.mockResolvedValue(refused("STORAGE_INODES_LOW"));
@@ -786,6 +900,27 @@ describe("storage immediately before readiness writer effects", () => {
     await expect(readiness()).rejects.toBe(EXIT);
     expect(state.output).toMatchObject({ verdict: "BLOCKED" });
     expect(state.output?.reason).toEqual(expect.stringContaining(code));
+    expect(state.guard).toHaveBeenCalledExactlyOnceWith({
+      ...present(state.round),
+      operation: "merge",
+    });
+    expect(state.events).toStrictEqual([
+      "lane:take",
+      "checkpoint:requested",
+      "checkpoint:refused",
+      "lane:release",
+    ]);
+    expect(state.round?.archon.put).toHaveBeenNthCalledWith(
+      1,
+      "core/merge-lane",
+      {
+        v: 1,
+        issue: 12,
+        pr: 99,
+        at: "2026-11-12T00:00:00Z",
+      },
+      { ifRevision: 1, lease: "take" },
+    );
     expect(state.github?.merge).not.toHaveBeenCalled();
     expect(state.round?.archon.put).toHaveBeenLastCalledWith(
       "core/merge-lane",
@@ -794,8 +929,47 @@ describe("storage immediately before readiness writer effects", () => {
     );
   });
 
+  it("holds the lane with intent recorded while the final merge probe is pending", async () => {
+    const probe = Promise.withResolvers<ReturnType<typeof refused>>();
+
+    state.guard.mockReturnValueOnce(probe.promise);
+    const running = readiness();
+    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
+    expect(state.events).toStrictEqual(["lane:take", "checkpoint:requested"]);
+    expect(state.document?.value.pr?.mergeRequest).toStrictEqual({
+      head: HEAD,
+      at: "2026-11-12T00:00:00Z",
+      run: "round-12",
+      status: "requested",
+    });
+    expect(state.github?.merge).not.toHaveBeenCalled();
+    expect(state.output).toBeNull();
+    probe.resolve(refused());
+    await expect(running).rejects.toBe(EXIT);
+    expect(state.events).toStrictEqual([
+      "lane:take",
+      "checkpoint:requested",
+      "checkpoint:refused",
+      "lane:release",
+    ]);
+    expect(state.github?.merge).not.toHaveBeenCalled();
+  });
+
   it("checks storage after recording intent, just before expected-head merge", async () => {
     await expect(readiness()).rejects.toBe(EXIT);
+    expect(state.events).toStrictEqual([
+      "lane:take",
+      "checkpoint:requested",
+      "storage",
+      "github-merge",
+      "checkpoint:confirmed",
+      "checkpoint:confirmed",
+      "lane:release",
+    ]);
+    expect(state.guard).toHaveBeenCalledExactlyOnceWith({
+      ...present(state.round),
+      operation: "merge",
+    });
     expect(state.events).toContain("storage");
     expect(state.events.indexOf("storage")).toBeGreaterThan(
       state.events.indexOf("checkpoint:requested"),

@@ -10,43 +10,30 @@ import path from "node:path";
 
 import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  openRound: vi.fn<() => ReturnType<typeof makeRound>>(),
+import type { settleRound } from "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs";
+
+const state = {
+  emit: vi.fn<(value: unknown) => void>(),
   create: vi.fn(),
   reconcile: vi.fn(),
   readNativeFaults: vi.fn(),
-  settle: vi.fn<
-    (input: { nativeFaults: object }) => Promise<{
-      outcome: string;
-      cleanupPending: boolean;
-      nativePending?: boolean;
-    }>
-  >(),
-}));
+  settle:
+    vi.fn<
+      (input: { nativeFaults: object }) => ReturnType<typeof settleRound>
+    >(),
+};
 
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  openRound: state.openRound,
-  emit: vi.fn(),
-}));
+async function record() {
+  const { recordRound } =
+    await import("../../../scripts/archon-factory/pack/deliver/scripts/record-operation.ts");
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs",
-  () => ({
+  await recordRound(round, {
     createCleanupReconciler: state.create,
-  }),
-);
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/native-faults.mjs",
-  () => ({
     readNativeFaults: state.readNativeFaults,
-  }),
-);
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs",
-  () => ({ settleRound: state.settle }),
-);
+    settleRound: state.settle,
+    emit: state.emit,
+  });
+}
 
 function makeRound(root: string) {
   return {
@@ -76,7 +63,6 @@ beforeEach(() => {
 
   roots.push(root);
   round = makeRound(root);
-  state.openRound.mockReturnValue(round);
   const outcomesFile = path.join(root, "outcomes.json");
   writeFileSync(outcomesFile, JSON.stringify({ nodes: [] }));
   vi.stubEnv("NODE_OUTCOMES_FILE", outcomesFile);
@@ -84,6 +70,9 @@ beforeEach(() => {
   state.readNativeFaults.mockResolvedValue({ action: "none" });
   state.settle.mockResolvedValue({
     outcome: "cleanup-unconfirmed",
+    reason: "cleanup-unconfirmed",
+    next: "",
+    reservations: "kept",
     cleanupPending: true,
   });
 });
@@ -97,7 +86,7 @@ afterEach(() => {
 });
 
 test("binds record reconciliation to trusted executor, round identity and engine artifacts", async () => {
-  await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+  await record();
 
   const root1 = roots[0];
   assert.isDefined(root1);
@@ -138,7 +127,7 @@ test.each(["unavailable", "malformed"])(
 
     state.readNativeFaults.mockResolvedValue(nativeFaults);
 
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    await record();
 
     expect(state.readNativeFaults).toHaveBeenCalledExactlyOnceWith({
       archon: round.archon,
@@ -160,8 +149,7 @@ test("awaits native evidence before settling while retaining cleanup reconciliat
 
   state.readNativeFaults.mockReturnValue(pendingFaults);
 
-  const recording =
-    import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+  const recording = record();
 
   await vi.waitFor(() => expect(state.readNativeFaults).toHaveBeenCalledOnce());
   expect(state.settle).not.toHaveBeenCalled();
@@ -191,11 +179,14 @@ test("retains mounted views during a native hold even when cleanup is not pendin
   round.archon = { get: getItem };
   state.settle.mockResolvedValue({
     outcome: "reconcile",
+    reason: "reconcile",
+    next: "",
+    reservations: "kept",
     cleanupPending: false,
     nativePending: true,
   });
 
-  await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+  await record();
 
   expect(existsSync(candidate)).toBe(true);
   expect(getItem).not.toHaveBeenCalled();
@@ -218,7 +209,7 @@ test.each([null, [], { nodes: null }, { nodes: {} }, { nodes: "invalid" }])(
 
     state.readNativeFaults.mockResolvedValue(nativeFaults);
 
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    await record();
 
     expect(state.readNativeFaults).toHaveBeenCalledExactlyOnceWith({
       archon: round.archon,

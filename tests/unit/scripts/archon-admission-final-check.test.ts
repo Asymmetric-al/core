@@ -33,9 +33,7 @@ type Fresh = {
 const scope = { v: 1, owner: "conrad", issues: [12], endState: "PR_READY" };
 const revision = scopeDigest(scope);
 
-const state = vi.hoisted(() => ({
-  observe: vi.fn<(...args: unknown[]) => Promise<Fresh>>(),
-}));
+const observe = vi.fn<(...args: unknown[]) => Promise<Fresh>>();
 
 const runId = "select-final-check";
 let admission: Awaited<ReturnType<typeof setupAdmission>>;
@@ -46,11 +44,6 @@ vi.mock("node:child_process", async (original) => ({
   spawn: (file: string, args: string[], options: ChildProcesses.SpawnOptions) =>
     admission.spawn(file, args, options),
 }));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
-  () => ({ observeAdmission: (...args: unknown[]) => state.observe(...args) }),
-);
 
 const stopped = new Error("final admission fixture stopped");
 let root: string;
@@ -110,7 +103,7 @@ beforeEach(async () => {
     capacity: 1,
     input: { scope: structuredClone(input.scope), items: freshItems },
   };
-  state.observe.mockImplementation(async () => fresh);
+  observe.mockImplementation(async () => fresh);
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
   });
@@ -132,9 +125,11 @@ afterEach(() => {
 
 async function run(failure = stopped) {
   writeFileSync(path.join(runDir, "eligibility.json"), JSON.stringify(ledger));
-  await expect(
-    import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),
-  ).rejects.toThrow(failure);
+
+  const { admit } =
+    await import("../../../scripts/archon-factory/pack/select/scripts/admit-operation.mjs");
+
+  await expect(admit(observe)).rejects.toThrow(failure);
   expect(admission.unexpected).toEqual([]);
   expect(admission.verify).toHaveBeenCalledOnce();
   expect(admission.authenticate).toHaveBeenCalledOnce();
@@ -182,7 +177,7 @@ describe("final admission fresh observation barrier", () => {
   });
 
   it("refuses unavailable fresh evidence", async () => {
-    state.observe.mockRejectedValue(new Error("synthetic unavailable"));
+    observe.mockRejectedValue(new Error("synthetic unavailable"));
     await run();
     expect(admission.put).not.toHaveBeenCalled();
   });
@@ -220,9 +215,9 @@ describe("final admission fresh observation barrier", () => {
         { code: 1, stderr: "" },
       ),
     );
-    expect(state.observe).toHaveBeenCalledOnce();
-    expect(admission.verify).toHaveBeenCalledBefore(state.observe);
-    expect(state.observe).toHaveBeenCalledBefore(admission.put);
+    expect(observe).toHaveBeenCalledOnce();
+    expect(admission.verify).toHaveBeenCalledBefore(observe);
+    expect(observe).toHaveBeenCalledBefore(admission.put);
     expect(admission.storage.mounts).toHaveBeenCalledTimes(2);
     expect(admission.storage.mounts).toHaveBeenCalledBefore(admission.put);
     expect(admission.storage.probe.mock.calls.flat()).toEqual(
