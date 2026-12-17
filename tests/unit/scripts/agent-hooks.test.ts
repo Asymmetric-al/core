@@ -682,21 +682,25 @@ describe("edit hook runs and time budget", () => {
       { oxlint: false, oxfmt: false },
       [],
       [
-        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout \(run bun install\)/u,
-        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout \(run bun install\)/u,
+        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI checks formatting\./u,
+        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI lints\./u,
       ],
     ],
     [
       "Oxlint",
       { oxlint: false, oxfmt: true },
       ["oxfmt"],
-      [/did not lint .*: Oxlint is not installed in this checkout/u],
+      [
+        /did not lint .*: Oxlint is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI lints\./u,
+      ],
     ],
     [
       "Oxfmt",
       { oxlint: true, oxfmt: false },
       ["oxlint"],
-      [/did not format .*: Oxfmt is not installed in this checkout/u],
+      [
+        /did not format .*: Oxfmt is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI checks formatting\./u,
+      ],
     ],
   ])(
     "reports a missing %s instead of passing quietly, and still exits 0",
@@ -725,6 +729,8 @@ describe("edit hook runs and time budget", () => {
       for (const report of reports) {
         expect(contextOf(response)).toMatch(report);
       }
+
+      expect(contextOf(response)).not.toContain("Pre-commit and CI still");
     },
   );
 
@@ -1302,7 +1308,7 @@ describe("edit hook process", () => {
     expect(readFileSync(file, "utf-8")).not.toBe("export   const a=1\n");
     expect(contextOf(result).split("\n")).toEqual([
       "scripts/probe.mjs: reformatted by Oxfmt; re-read it before the next edit.",
-      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout (run bun install). Pre-commit and CI still lint.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI lints.",
     ]);
   }, 120_000);
 
@@ -1328,8 +1334,8 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
     expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
     expect(contextOf(result).split("\n")).toEqual([
-      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout (run bun install). Pre-commit and CI still check formatting.",
-      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout (run bun install). Pre-commit and CI still lint.",
+      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI checks formatting.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI lints.",
     ]);
   });
 
