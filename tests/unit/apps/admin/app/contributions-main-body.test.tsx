@@ -14,6 +14,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  screen,
   waitFor,
   within,
 } from "@testing-library/react";
@@ -27,6 +28,11 @@ import {
   vi,
 } from "vitest";
 import { z } from "zod";
+
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import type {
   ContributionBatchApiResponse,
@@ -365,6 +371,495 @@ afterEach(() => {
       Reflect.deleteProperty(window, "confirm");
     }
   }
+});
+
+describe("staff monthly gifts", () => {
+  const group = "10000000-0000-4000-8000-000000000001";
+  const donor = "20000000-0000-4000-8000-000000000002";
+  const caseId = "30000000-0000-4000-8000-000000000003";
+  const first = "40000000-0000-4000-8000-000000000004";
+  const second = "50000000-0000-4000-8000-000000000005";
+
+  const gift = {
+    group_id: group,
+    donor_id: donor,
+    donor_label: "Maria Chen",
+    needs_proof: false,
+    status: "active",
+    revision: 3,
+    ctrl_state: "managed",
+    has_subscription: true,
+    amount_cents: 2500,
+    currency: "usd",
+    giving_tz: "UTC",
+    anchor_date: "2027-01-03",
+    next_date: "2027-03-03",
+    invoice_status: "paid",
+    cases: [],
+    lines: [
+      {
+        line_id: first,
+        label: "General",
+        amount_cents: 1500,
+        is_fee_cover: false,
+      },
+      {
+        line_id: second,
+        label: "Education",
+        amount_cents: 1000,
+        is_fee_cover: false,
+      },
+    ],
+  };
+
+  const held = {
+    ...gift,
+    cases: [
+      {
+        case_id: caseId,
+        kind: "amount_mismatch",
+        expected_cents: 2500,
+        paid_cents: 3000,
+        currency: "usd",
+      },
+    ],
+  };
+
+  const adopted = {
+    outcome: "adopted",
+    case_id: caseId,
+    donation_id: "60000000-0000-4000-8000-000000000006",
+    staged_gift_id: "70000000-0000-4000-8000-000000000007",
+  };
+
+  const page = (commitments: unknown[], nextCursor?: string) =>
+    Response.json({ commitments, canCancel: true, canAdopt: true, nextCursor });
+
+  function describedBy(control: HTMLElement) {
+    const id = control.getAttribute("aria-describedby");
+
+    return id ? document.querySelector(`[id="${id}"]`) : null;
+  }
+
+  async function open(fetchMock: typeof globalThis.fetch, donorId?: string) {
+    vi.stubGlobal("fetch", fetchMock);
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    });
+
+    const { RecurringCommitmentsPanel } =
+      await import("../../../../../apps/admin/app/(app)/contributions/recurring-commitments-panel");
+
+    render(
+      <QueryClientProvider client={client}>
+        <RecurringCommitmentsPanel donorId={donorId} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+
+    return client;
+  }
+
+  it("shows staff a recorded stop that Core cannot send to the provider", async () => {
+    const pending = {
+      ...gift,
+      ctrl_state: "control_lost",
+      status: "stop_pending",
+      stop_failed: false,
+      next_date: null,
+    };
+
+    await open(vi.fn<typeof fetch>().mockResolvedValueOnce(page([pending])));
+    await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
+    expect(screen.getByText(/recorded.*cannot send/i)).toBeTruthy();
+    expect(screen.getByText(/payments may continue/i)).toBeTruthy();
+    expect(
+      screen.queryByText(/until the payment provider confirms/i),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
+  });
+
+  it("keeps live monthly controls out of the sample contributions body", () => {
+    renderMainBody([makeContribution()]);
+    expect(screen.queryByRole("button", { name: "Monthly gifts" })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps refusal distinct from a successful empty read and retries", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ error: "Active assignment required" }, { status: 403 }),
+      )
+      .mockResolvedValueOnce(page([]));
+
+    await open(fetchMock);
+    await expect(
+      screen.findByText("Active assignment required"),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText("No monthly gifts.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    await expect(screen.findByText("No monthly gifts.")).resolves.toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("identifies otherwise identical commitments and carries the donor filter to older gifts", async () => {
+    const older = "10000000-0000-4000-8000-000000000009";
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([gift], group))
+      .mockResolvedValueOnce(
+        page([{ ...gift, group_id: older, has_failed_invoice: true }]),
+      );
+
+    await open(fetchMock, donor);
+
+    const current = await screen.findByRole("group", {
+      name: new RegExp(`Maria Chen.*${group}`),
+    });
+
+    const cancel = within(current).getByRole("button", {
+      name: "Cancel monthly gift",
+    });
+
+    expect(describedBy(cancel)?.textContent).toContain(group);
+    fireEvent.click(screen.getByRole("button", { name: /older gifts/i }));
+
+    const earlier = await screen.findByRole("group", {
+      name: new RegExp(older),
+    });
+
+    expect(within(earlier).getByText(/earlier payment failed/i)).toBeTruthy();
+    expect(fetchMock.mock.calls[1]?.[0]).toBe(
+      `/api/admin/recurring?donorId=${donor}&after=${group}`,
+    );
+    expect(screen.queryByRole("button", { name: /older gifts/i })).toBeNull();
+    expect(screen.queryByText("Last payment failed")).toBeNull();
+  });
+
+  it("can record money already collected after losing provider control, without offering a stop", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([{ ...held, ctrl_state: "control_lost" }]));
+
+    await open(fetchMock);
+    await expect(
+      screen.findByText("Not controlled by Core"),
+    ).resolves.toBeTruthy();
+    expect(screen.getByRole("button", { name: "Adopt as gift" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeNull();
+  });
+
+  it("withholds cancellation until a pending gift has a current subscription", async () => {
+    const preparing = {
+      ...gift,
+      status: "pending",
+      has_subscription: false,
+      next_date: null,
+    };
+
+    const ready = {
+      ...preparing,
+      group_id: "10000000-0000-4000-8000-000000000019",
+      has_subscription: true,
+    };
+
+    await open(
+      vi.fn<typeof fetch>().mockResolvedValueOnce(page([preparing, ready])),
+    );
+
+    const preparingGroup = await screen.findByRole("group", {
+      name: new RegExp(group),
+    });
+
+    const readyGroup = screen.getByRole("group", {
+      name: new RegExp(ready.group_id),
+    });
+
+    expect(
+      within(preparingGroup).queryByRole("button", {
+        name: "Cancel monthly gift",
+      }),
+    ).toBeNull();
+    expect(
+      within(preparingGroup).getByText(/cancel.*once.*setup/i),
+    ).toBeTruthy();
+    expect(
+      within(readyGroup).getByRole("button", { name: "Cancel monthly gift" }),
+    ).toBeTruthy();
+  });
+
+  it("refreshes a pending amount until the confirmed amount changes", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    try {
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(page([{ ...gift, amount_change: "pending" }]))
+        .mockImplementation(async () =>
+          page([
+            {
+              ...gift,
+              amount_cents: 3100,
+              lines: [{ ...gift.lines[0], amount_cents: 2100 }, gift.lines[1]],
+            },
+          ]),
+        );
+
+      await open(fetchMock);
+      await screen.findByText(/Amount change pending/);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      await expect(
+        screen.findByText(/[$]31[.]00 a month/),
+      ).resolves.toBeTruthy();
+      expect(screen.queryByText(/Amount change pending/)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("rereads a pending stop until the provider fails, then offers retry without polling further", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    try {
+      const pending = { ...gift, status: "stop_pending", next_date: null };
+
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(page([pending]))
+        .mockImplementation(async () =>
+          page([{ ...pending, stop_failed: true }]),
+        );
+
+      await open(fetchMock);
+      await screen.findByText("Stop pending");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      await expect(
+        screen.findByRole("button", { name: "Retry stop" }),
+      ).resolves.toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(15_000);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  function enter(label: string, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+
+  const covered = {
+    ...gift,
+    amount_cents: 5210,
+    lines: [
+      { ...gift.lines[0], amount_cents: 5000 },
+      {
+        line_id: second,
+        label: "Processing costs",
+        amount_cents: 210,
+        is_fee_cover: true,
+      },
+    ],
+    cases: [{ ...held.cases[0], expected_cents: 5180, paid_cents: 5080 }],
+  };
+
+  it("shows the collected fee cover as fixed and submits only the balance to the ordinary destination", async () => {
+    const fee = { line_id: second, amount_cents: 180 };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        page([
+          { ...covered, cases: [{ ...covered.cases[0], fee_cover: fee }] },
+        ]),
+      )
+      .mockResolvedValueOnce(Response.json({ result: adopted }))
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetchMock);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    expect(screen.queryByLabelText(/Amount for Processing costs/)).toBeNull();
+    expect(screen.getByText(/fee cover.*\$1\.80/i)).toBeTruthy();
+    expect(
+      screen.getByLabelText("Amount for General").getAttribute("value"),
+    ).toBe("49.00");
+    enter("Reason to adopt", "Checked invoice");
+    enter("Amount for General", "50.80");
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toContain("$49.00");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    enter("Amount for General", "49");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const body = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(JSON.parse(body)).toEqual({
+      lines: [{ line_id: first, amount_cents: 4900 }, fee],
+      reason: "Checked invoice",
+    });
+  });
+
+  it.each([
+    ["legacy", undefined],
+    ["unverified", "unverified"],
+    ["wrong line", { line_id: first, amount_cents: 180 }],
+    ["no ordinary balance", { line_id: second, amount_cents: 5080 }],
+  ] as const)(
+    "keeps %s fee cover in review without offering adoption",
+    async (_, fee) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        page([
+          {
+            ...covered,
+            cases: [{ ...covered.cases[0], fee_cover: fee }],
+          },
+        ]),
+      );
+
+      await open(fetchMock);
+      await screen.findByText(/paid \$50\.80/i);
+      expect(
+        screen.queryByRole("button", { name: "Adopt as gift" }),
+      ).toBeNull();
+      expect(screen.getByText(/fee cover.*review/i)).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("links amount errors, checks the total, omits an excluded line and refreshes the hub after adoption", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([held]))
+      .mockResolvedValueOnce(Response.json({ result: adopted }))
+      .mockResolvedValueOnce(page([gift]));
+
+    const client = await open(fetchMock);
+    const list = ["admin", "contributions", "page"];
+    const attention = ["admin", "mission-control", "needs-attention", "tenant"];
+    client.setQueryData(list, []);
+    client.setQueryData(attention, []);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    enter("Reason to adopt", "Donor confirmed");
+    fireEvent.click(submit);
+    const field = screen.getByLabelText("Amount for General");
+    await waitFor(() =>
+      expect(field.getAttribute("aria-invalid")).toBe("true"),
+    );
+
+    const error = describedBy(field);
+
+    expect(error?.textContent).toMatch(/\$30\.00/);
+    expect(error?.getAttribute("role")).toBe("alert");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    enter("Amount for General", "30");
+    enter("Amount for Education", "0");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const body = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(JSON.parse(body)).toEqual({
+      lines: [{ line_id: first, amount_cents: 3000 }],
+      reason: "Donor confirmed",
+    });
+    expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(attention)?.isInvalidated).toBe(true);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Adopt as gift" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("refreshes an unknown result once and distinguishes a matching retry from a new gift", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([held]))
+      .mockRejectedValueOnce(new Error("Reply lost"))
+      .mockResolvedValueOnce(page([held]))
+      .mockResolvedValueOnce(
+        Response.json({ result: { ...adopted, outcome: "already_adopted" } }),
+      )
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetchMock);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    enter("Reason to adopt", "Confirmed by phone");
+    enter("Amount for General", "");
+    enter("Amount for Education", "30");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    const retry = await screen.findByRole("button", { name: "Adopt as gift" });
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /may have been made/i,
+    );
+    expect(
+      receiptToasts().filter(
+        (item) => "type" in item && item.type === "success",
+      ),
+    ).toHaveLength(0);
+    fireEvent.click(retry);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+    const originalBody = z.string().parse(fetchMock.mock.calls[1]?.[1]?.body);
+    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(originalBody);
+    expect(receiptToasts()).toContainEqual(
+      receiptNotice("success", expect.stringMatching(/already adopted/i)),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the original split visible after refreshing a conflicting adoption", async () => {
+    const result = {
+      ...adopted,
+      outcome: "allocation_conflict",
+      recorded_lines: [
+        { line_id: first, amount_cents: 1200 },
+        { line_id: second, amount_cents: 1800 },
+      ],
+    };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([held]))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: "Payment already adopted.", result },
+          { status: 409 },
+        ),
+      )
+      .mockResolvedValueOnce(page([gift]));
+
+    await open(fetchMock);
+    const submit = await screen.findByRole("button", { name: "Adopt as gift" });
+    enter("Reason to adopt", "Donor confirmed");
+    enter("Amount for General", "20");
+    fireEvent.click(submit);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Adopt as gift" }),
+      ).toBeNull(),
+    );
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /already.*General.*\$12\.00.*Education.*\$18\.00/i,
+    );
+    expect(
+      receiptToasts().filter(
+        (item) => "type" in item && item.type === "success",
+      ),
+    ).toHaveLength(0);
+  });
 });
 
 describe("ContributionsMainBody bulk receipt confirmation", () => {

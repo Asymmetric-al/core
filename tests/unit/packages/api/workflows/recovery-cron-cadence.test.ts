@@ -1,6 +1,7 @@
 import { assert, describe, expect, it } from "vitest";
 
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
+import { importSchedule } from "../../../../../packages/api/src/workflows/functions/import-schedule";
 import { mailSchedule } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
 import { mediaPurge } from "../../../../../packages/api/src/workflows/functions/media-purge";
 import { moneySchedule } from "../../../../../packages/api/src/workflows/functions/money-schedule";
@@ -58,6 +59,12 @@ function runsPer31Days(cron: string): number {
 describe("workflow recovery cron cadence (free-tier execution budget)", () => {
   const scans = [
     {
+      name: "import-schedule",
+      fn: importSchedule,
+      expectedCron: "*/10 * * * *",
+      stepsPerRun: 0,
+    },
+    {
       name: "workflow-dispatch-recovery-scan",
       fn: dispatchRecoveryScan,
       expectedCron: "*/30 * * * *",
@@ -89,14 +96,14 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
     },
   ] as const;
 
-  it("runs recovery, money, mail and receipt-file schedules every 30 minutes and the media purge daily at 04:00 UTC", () => {
+  it("runs imports every ten minutes and preserves the other schedules", () => {
     for (const scan of scans) {
       const cron = getSingleCronTrigger(scan.fn.opts.triggers);
       expect(cron, scan.name).toBe(scan.expectedCron);
     }
   });
 
-  it("keeps the 31-day total including receipt-file scheduling and daily media purge at 7,471 executions, below the free-plan cap", () => {
+  it("keeps the 31-day total at 11,935 executions, below the free-plan cap", () => {
     let totalExecutions = 0;
 
     for (const scan of scans) {
@@ -105,7 +112,7 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
       totalExecutions += runsPer31Days(cron) * (scan.stepsPerRun + 1);
     }
 
-    expect(totalExecutions).toBe(7471);
+    expect(totalExecutions).toBe(11_935);
     expect(totalExecutions).toBeLessThanOrEqual(15_000);
     expect(totalExecutions).toBeLessThan(INNGEST_FREE_MONTHLY_EXECUTIONS);
   });

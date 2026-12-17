@@ -1,0 +1,16 @@
+{
+  "reasons": [
+    "AL-2686 WP13 lane 0: internal tenant_guard helpers and raising owner stubs that implement the sealed import state machine, authority re-proving, summary accounting, and feature gate for guard-owned import commands. The worker wrappers read tenant_guard.import_batch_anchors as service_role. The view grants tenant_guard no additional privileges."
+  ],
+  "entries": [
+    "tenant_guard.accumulate_import_summary(jsonb,text,text,jsonb) EXECUTE",
+    "tenant_guard.apply_import_person_or_fund(uuid,uuid,bigint) EXECUTE",
+    "tenant_guard.archive_import_person(uuid,uuid,bigint) EXECUTE",
+    "tenant_guard.empty_import_summary() EXECUTE",
+    "tenant_guard.import_batch_status(uuid,uuid,bigint) EXECUTE",
+    "tenant_guard.import_enabled() EXECUTE",
+    "tenant_guard.post_import_gift(uuid,uuid,bigint) EXECUTE",
+    "tenant_guard.prove_import_authority(uuid,uuid,uuid) EXECUTE",
+    "tenant_guard.validate_import_row(uuid,uuid,bigint,jsonb) EXECUTE"
+  ]
+}

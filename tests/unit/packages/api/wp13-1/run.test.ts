@@ -1,0 +1,364 @@
+import { randomUUID } from "node:crypto";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { parseImportChunk } from "../../../../../packages/api/src/admin/crm/imports/parse";
+import { runImports } from "../../../../../packages/api/src/admin/crm/imports/run";
+import type {
+  Claim,
+  ImportStore,
+  WorkerImports,
+} from "../../../../../packages/api/src/admin/crm/imports/contract";
+
+const batch = randomUUID();
+
+const claim: Claim = {
+  batch_id: batch,
+  attempt: 2,
+  byte_offset: 12,
+  cursor: 4,
+  phase: "validate",
+  object_key: `${randomUUID()}/${batch}/input.ndjson`,
+};
+
+const donor = { kind: "donor", source: "src", external_id: "A", name: "Zoë" };
+
+const gift = {
+  kind: "gift",
+  source: "src",
+  external_id: "B",
+  donor_ref: "ext:A",
+  amount: "1",
+  gift_date: "2024-01-01",
+  currency: "usd",
+  is_anonymous: false,
+  lines: [{ kind: "fund", target_ref: "ext:F", amount: "1" }],
+};
+
+const line = `${JSON.stringify(donor)}\n`;
+
+function parse(input: string | Uint8Array, eof = true) {
+  return parseImportChunk(claim, { bytes: Buffer.from(input), eof });
+}
+
+describe("bounded import decoding", () => {
+  it("advances only by complete UTF-8 rows and rereads a partial row", () => {
+    const data = Buffer.from(line + line);
+    const result = parse(data.subarray(0, -4), false);
+    expect(result).toMatchObject({
+      p_offset: 12,
+      p_next: 12 + Buffer.byteLength(line),
+      p_eof: false,
+      p_rows: [{ row_no: 5, row: donor, code: null }],
+    });
+  });
+
+  it("retains only a hash and safe code for malformed, unknown, duplicate and unrepresentable fields", () => {
+    const malformed = [
+      "",
+      "{",
+      "[]",
+      "null",
+      line.replace('"name"', '"na\\u006de":"other","name"').trim(),
+      JSON.stringify(gift).replace(
+        '"target_ref"',
+        '"kind":"worker","target_ref"',
+      ),
+      JSON.stringify({ ...donor, id: "injected" }),
+      JSON.stringify({ ...donor, name: "\0" }),
+      JSON.stringify({ ...donor, name: "\uD800" }),
+      JSON.stringify({
+        ...gift,
+        lines: Array.from({ length: 21 }, () => gift.lines[0]),
+      }),
+      JSON.stringify({ ...gift, is_anonymous: "false" }),
+      JSON.stringify({ ...donor, name: "a".repeat(16_384) }),
+    ];
+
+    const { p_rows } = parse(`${malformed.join("\n")}\n`);
+    expect(p_rows).toHaveLength(malformed.length);
+
+    const code: unknown = expect.stringMatching(/^[a-z_]+$/);
+    const raw_hash: unknown = expect.stringMatching(/^[0-9a-f]{64}$/);
+
+    for (const row of p_rows) {
+      expect(row).toMatchObject({
+        row: null,
+        code,
+        raw_hash,
+      });
+    }
+
+    expect(parse(Buffer.from([255, 10])).p_rows[0]?.code).toBeTruthy();
+  });
+
+  it("rejects a truncated last row and an oversized unterminated range without advancing into a partial row", () => {
+    const code: unknown = expect.any(String);
+
+    for (const result of [
+      parse(line.trim()),
+      parse("a".repeat(262_144), false),
+    ]) {
+      expect(result).toMatchObject({
+        p_next: 12,
+        p_eof: true,
+        p_rows: [{ row: null, code }],
+      });
+    }
+
+    expect(parse("")).toMatchObject({ p_next: 12, p_eof: true, p_rows: [] });
+  });
+
+  it("stops before row 26 or gift six even in the final range", () => {
+    expect(parse(line.repeat(26)).p_rows).toHaveLength(25);
+    const input = `${JSON.stringify(gift)}\n`;
+    const result = parse(input.repeat(6));
+    expect(result.p_rows).toHaveLength(5);
+    expect(result).toMatchObject({
+      p_next: 12 + 5 * input.length,
+      p_eof: false,
+    });
+  });
+});
+
+function ports() {
+  const tick = { state: "ready", cursor: 5, problem: null } as const;
+
+  const db: WorkerImports = {
+    claim_import_chunk: vi.fn<WorkerImports["claim_import_chunk"]>(
+      async ({ p_phase }) => ({
+        ...claim,
+        phase: p_phase,
+      }),
+    ),
+    stage_import_chunk: vi.fn(async () => tick),
+    apply_import_chunk: vi.fn(async () => tick),
+    reverse_import_chunk: vi.fn(async () => tick),
+  };
+
+  const store: ImportStore = {
+    read: vi.fn(async () => ({ bytes: Buffer.from(line), eof: true })),
+    sign: vi.fn(),
+    remove: vi.fn(),
+  };
+
+  return { db, store };
+}
+
+describe("import schedule", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("rotates validate, apply and reverse for at most twenty chunks without returning input", async () => {
+    const { db, store } = ports();
+    const result = await runImports(db, store);
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(20);
+    expect(db.stage_import_chunk).toHaveBeenCalledTimes(7);
+    expect(db.apply_import_chunk).toHaveBeenCalledTimes(7);
+    expect(db.reverse_import_chunk).toHaveBeenCalledTimes(6);
+    expect(db.reverse_import_chunk).toHaveBeenCalledWith({
+      p_batch_id: batch,
+      p_attempt: 2,
+    });
+    expect(store.read).toHaveBeenCalledWith(claim, 262_144);
+    expect(store.remove).not.toHaveBeenCalled();
+    expect(JSON.stringify(result)).not.toContain("Zoë");
+  });
+
+  it("reports a missing upload without inventing an input row or losing a lease", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk)
+      .mockResolvedValue(null)
+      .mockResolvedValueOnce({
+        ...claim,
+        cursor: 0,
+        byte_offset: 0,
+      });
+    vi.mocked(store.read).mockResolvedValue({ problem: "upload_missing" });
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith({
+      p_batch_id: batch,
+      p_attempt: 2,
+      p_offset: 0,
+      p_next: 0,
+      p_eof: true,
+      p_rows: [{ problem: "upload_missing" }],
+    });
+  });
+
+  it("stops on an idle rotation", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk).mockResolvedValue(null);
+    await runImports(db, store);
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(3);
+  });
+
+  it("finishes the fenced stage when a successful read crosses the deadline", async () => {
+    const { db, store } = ports();
+    vi.mocked(store.read).mockImplementation(async () => {
+      vi.advanceTimersByTime(21_000);
+
+      return { bytes: Buffer.from(line), eof: true };
+    });
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        p_batch_id: batch,
+        p_attempt: 2,
+        p_offset: 12,
+        p_next: 12 + Buffer.byteLength(line),
+      }),
+    );
+    expect(db.claim_import_chunk).toHaveBeenCalledOnce();
+  });
+
+  it("keeps applying and reversing after yielding a late read with time to write", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk)
+      .mockResolvedValue(null)
+      .mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(9000);
+
+        return claim;
+      })
+      .mockResolvedValueOnce({ ...claim, phase: "apply", object_key: null })
+      .mockResolvedValueOnce({ ...claim, phase: "reverse", object_key: null });
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 2,
+      failed: 0,
+    });
+    expect(store.read).not.toHaveBeenCalled();
+    expect(db.stage_import_chunk).toHaveBeenCalledOnce();
+    expect(db.apply_import_chunk).toHaveBeenCalledOnce();
+    expect(db.reverse_import_chunk).toHaveBeenCalledOnce();
+    expect(
+      vi.mocked(db.claim_import_chunk).mock.calls.map(([arg]) => arg.p_phase),
+    ).toEqual(["validate", "apply", "reverse", "apply", "reverse"]);
+  });
+
+  it.each([11_000, 20_001])(
+    "yields a validation claim returned after %i ms without reading or recording progress",
+    async (elapsed) => {
+      const { db, store } = ports();
+      vi.mocked(db.claim_import_chunk)
+        .mockResolvedValue(null)
+        .mockImplementationOnce(async () => {
+          vi.advanceTimersByTime(elapsed);
+
+          return claim;
+        });
+      await expect(runImports(db, store)).resolves.toEqual({
+        chunks: 0,
+        failed: 0,
+      });
+      expect(store.read).not.toHaveBeenCalled();
+      expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith({
+        p_batch_id: batch,
+        p_attempt: 2,
+        p_offset: 12,
+        p_next: 12,
+        p_rows: [],
+        p_eof: false,
+      });
+      expect(
+        vi.mocked(db.claim_import_chunk).mock.calls.map(([arg]) => arg.p_phase),
+      ).toEqual(
+        elapsed === 11_000 ? ["validate", "apply", "reverse"] : ["validate"],
+      );
+    },
+  );
+
+  it.each(["apply", "reverse"] as const)(
+    "finishes an admitted %s claim even when the claim response is late",
+    async (phase) => {
+      const { db, store } = ports();
+      vi.mocked(db.claim_import_chunk).mockImplementation(async (args) => {
+        if (args.p_phase !== phase) {
+          return null;
+        }
+
+        vi.advanceTimersByTime(20_001);
+
+        return { ...claim, phase, object_key: null };
+      });
+      await expect(runImports(db, store)).resolves.toEqual({
+        chunks: 1,
+        failed: 0,
+      });
+      expect(db[`${phase}_import_chunk`]).toHaveBeenCalledExactlyOnceWith({
+        p_batch_id: batch,
+        p_attempt: 2,
+      });
+      expect(store.read).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not claim another validation without time for a full storage read", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.stage_import_chunk).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(11_000);
+
+      return { state: "validating", cursor: 5, problem: null };
+    });
+    vi.mocked(db.claim_import_chunk).mockImplementation(async (args) =>
+      args.p_phase === "validate" ? claim : null,
+    );
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(store.read).toHaveBeenCalledOnce();
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves a failed claim unacknowledged and still validates the next organization's batch", async () => {
+    const { db, store } = ports();
+
+    const other: Claim = {
+      ...claim,
+      batch_id: randomUUID(),
+      object_key: `${randomUUID()}/${randomUUID()}/input.ndjson`,
+    };
+
+    const queue = [claim, other];
+
+    vi.mocked(db.claim_import_chunk).mockImplementation(async ({ p_phase }) =>
+      p_phase === "validate" ? (queue.shift() ?? null) : null,
+    );
+    vi.mocked(store.read).mockRejectedValueOnce(new Error("raw signed URL"));
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 1,
+    });
+    expect(store.read).toHaveBeenCalledWith(other, 262_144);
+    expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ p_batch_id: other.batch_id }),
+    );
+  });
+
+  it("stops after three failed claims without throwing or returning provider details", async () => {
+    const { db, store } = ports();
+    vi.mocked(store.read).mockRejectedValue(new Error("raw signed URL"));
+    vi.mocked(db.apply_import_chunk).mockRejectedValue(new Error("raw"));
+    vi.mocked(db.reverse_import_chunk).mockRejectedValue(new Error("raw"));
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      failed: 3,
+    });
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(3);
+    expect(db.stage_import_chunk).not.toHaveBeenCalled();
+  });
+});

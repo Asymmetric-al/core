@@ -381,7 +381,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       }),
   );
 
-  it(`C5/C6: the evaluator passes: 7 spine FKs, 29 FKs into donors = 7 spine + 8 follow-ups + 14 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2, AL-2681 WP8b PR 1's staged_gifts and donation_saga_outbox 2, AL-2678 Media Purge PR 2a's donor_avatar_uploads, media_uses, and donor_avatar_clears 3, AL-2671's contribution audit event and follower request 2); ${AL2678_D18}; ${AL2681_WP8B}; ${AL2678_MEDIA_PURGE_2A}; ${AL2671_BATCH_KEYS}`, () =>
+  it(`C5/C6: the evaluator passes: 7 spine FKs, 31 FKs into donors = 7 spine + 8 follow-ups + 16 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2, AL-2681 WP8b PR 1's staged_gifts and donation_saga_outbox 2, AL-2678 Media Purge PR 2a's donor_avatar_uploads, media_uses, and donor_avatar_clears 3, AL-2671's contribution audit event and follower request 2, AL-2685's donor_provider_customers and recurring_groups 2); ${AL2678_D18}; ${AL2681_WP8B}; ${AL2678_MEDIA_PURGE_2A}; ${AL2671_BATCH_KEYS}`, () =>
     tx(async () => {
       const r = await rows();
       expect(evaluate(r)).toEqual([]);
@@ -394,7 +394,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       expect(into).toEqual(
         [...SPINE.map(([, n]) => n), ...FOLLOW_UPS, ...OTHER_COMPOSITE].sort(),
       );
-      expect(into).toHaveLength(29);
+      expect(into).toHaveLength(31);
 
       for (const n of OTHER_COMPOSITE) {
         const x = r.find((y) => y.name === n);

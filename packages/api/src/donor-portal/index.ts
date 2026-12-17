@@ -352,3 +352,11 @@ export function createDonorPortalPatchHandler(
 }
 
 export const PATCH = createDonorPortalPatchHandler();
+
+export {
+  getDonorRecurring,
+  changeRecurringAmount,
+  cancelRecurring,
+  setupRecurringCard,
+  confirmRecurringCard,
+} from "./recurring-routes";

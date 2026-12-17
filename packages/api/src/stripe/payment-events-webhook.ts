@@ -10,11 +10,23 @@ import { z } from "zod";
 
 import { createStripeClient } from "./client";
 import {
+  INVOICE_READ_TIMEOUT_MS,
   PAYMENT_EVENT_LEASE_SECONDS,
   PAYMENT_EVENT_RETRY_DELAY_SECONDS,
-  isDeferredEventType,
+  invoiceApplyArgs,
+  paymentEventRoute,
+  subscriptionApplyArgs,
 } from "./payment-event-types";
-import { sendCancelPayment } from "../workflows/functions/money-schedule";
+import { assertStripeTestModeKey } from "./test-mode-key";
+import type {
+  RecurringDispatchPort,
+  RecurringInvoice,
+  RecurringInvoiceReader,
+} from "../donate/recurring-contract";
+import {
+  recurringDispatch,
+  sendCancelPayment,
+} from "../workflows/functions/money-schedule";
 
 export { DEFERRED_EVENT_TYPES } from "./payment-event-types";
 
@@ -38,11 +50,28 @@ export interface PaymentEventVerifier {
   };
 }
 
+export type InvoicePaymentsReader = Pick<
+  RecurringInvoiceReader,
+  "retrieveInvoiceWithPayments"
+>;
+
+export interface InvoiceRetriever {
+  invoices: {
+    retrieve: (
+      id: string,
+      params: { expand: string[] },
+      options: { stripeAccount: string; timeout: number },
+    ) => Promise<RecurringInvoice>;
+  };
+}
+
 export interface StripePaymentEventsWebhookDeps {
   getWebhookSecret?: () => string | undefined;
   adminClientFactory?: () => AdminClientResult;
   createVerifier?: () => PaymentEventVerifier;
   sendCancel?: (operationId: string) => Promise<void>;
+  invoiceReader?: () => InvoicePaymentsReader;
+  dispatch?: RecurringDispatchPort;
 }
 
 const CONNECTED_ACCOUNT = /^acct_[A-Za-z0-9]+$/;
@@ -71,6 +100,20 @@ const claimPaymentOutcomeSchema = z.object({
 const applyPaymentOutcomeSchema = z.object({
   outcome: z.coerce.string().nullish().catch(null),
   cancel_operation_id: z.string().nullable().catch(null),
+  disable_op_id: z.string().nullable().catch(null),
+});
+
+const invoiceIdentitySchema = z.object({ id: z.string() });
+
+const subscriptionInvoiceSchema = z.object({
+  data: z.object({
+    object: invoiceIdentitySchema.extend({
+      amount_due: z.unknown().optional(),
+      parent: z.object({
+        subscription_details: z.object({ subscription: z.string() }),
+      }),
+    }),
+  }),
 });
 
 function amountsAreIntegers(rawBody: string): boolean {
@@ -114,6 +157,43 @@ function resolveIgnoredOutcome(
   return accountId ? "ignored_unknown_account" : "ignored";
 }
 
+export function createInvoiceReader(
+  stripe: InvoiceRetriever,
+): InvoicePaymentsReader {
+  return {
+    async retrieveInvoiceWithPayments({ account, invoiceId, timeoutMs }) {
+      const invoice = await stripe.invoices.retrieve(
+        invoiceId,
+        { expand: ["payments"] },
+        { stripeAccount: account, timeout: timeoutMs },
+      );
+
+      if (invoiceIdentitySchema.safeParse(invoice).data?.id !== invoiceId) {
+        throw new Error("invoice_mismatch");
+      }
+
+      return invoice;
+    },
+  };
+}
+
+function defaultInvoiceReader(): InvoicePaymentsReader {
+  return createInvoiceReader(
+    createStripeClient(
+      assertStripeTestModeKey(serverEnv.STRIPE_SECRET_KEY ?? ""),
+      { timeout: INVOICE_READ_TIMEOUT_MS, maxNetworkRetries: 0 },
+    ),
+  );
+}
+
+function paidSubscriptionInvoice(
+  event: Stripe.Event | PaymentEvent,
+): string | null {
+  const invoice = subscriptionInvoiceSchema.safeParse(event).data?.data.object;
+
+  return invoice && invoice.amount_due !== 0 ? invoice.id : null;
+}
+
 function retryLater(eventId: string, outcome: string) {
   return NextResponse.json(
     { received: false, eventId, outcome, retry: true },
@@ -130,6 +210,7 @@ export function createStripePaymentEventsWebhookHandler(
 
   const resolveAdminClient = deps.adminClientFactory ?? getAdminClient;
   const sendCancel = deps.sendCancel ?? sendCancelPayment;
+  const invoiceReader = deps.invoiceReader ?? defaultInvoiceReader;
 
   const createVerifier =
     deps.createVerifier ??
@@ -299,24 +380,65 @@ export function createStripePaymentEventsWebhookHandler(
     }
 
     const attempt = claimData.attempt ?? Number.NaN;
+    const eventId = storedId;
+    const route = paymentEventRoute(event.type);
 
-    const applied = await db.rpc(
-      isDeferredEventType(event.type)
-        ? "defer_payment_event"
-        : "apply_payment_outcome",
-      { p_event_id: storedId, p_attempt: attempt },
-    );
+    const recordFailure = (code: string, message: string) =>
+      db.rpc("record_provider_event_failure", {
+        p_event_id: eventId,
+        p_attempt: attempt,
+        p_error_code: code,
+        p_error_message: message,
+        p_retryable: true,
+        p_retry_delay_seconds: PAYMENT_EVENT_RETRY_DELAY_SECONDS,
+      });
+
+    let applied;
+
+    if (route === "invoice") {
+      const invoiceId =
+        event.type === "invoice.paid"
+          ? paidSubscriptionInvoice(verified)
+          : null;
+
+      let payments: RecurringInvoice | null = null;
+
+      if (invoiceId && accountId) {
+        try {
+          payments = await invoiceReader().retrieveInvoiceWithPayments({
+            account: accountId,
+            invoiceId,
+            timeoutMs: INVOICE_READ_TIMEOUT_MS,
+          });
+        } catch {
+          await recordFailure("invoice_fetch_failed", "invoice_fetch_failed");
+
+          return retryLater(event.id, "invoice_fetch_failed");
+        }
+      }
+
+      applied = await db.rpc(
+        "apply_invoice",
+        invoiceApplyArgs(eventId, attempt, payments),
+      );
+    } else if (route === "subscription") {
+      applied = await db.rpc(
+        "apply_subscription_state",
+        subscriptionApplyArgs(eventId, attempt),
+      );
+    } else {
+      applied = await db.rpc(
+        route === "defer" ? "defer_payment_event" : "apply_payment_outcome",
+        { p_event_id: eventId, p_attempt: attempt },
+      );
+    }
 
     if (applied.error) {
       if (applied.error.code !== "55000") {
-        await db.rpc("record_provider_event_failure", {
-          p_event_id: storedId,
-          p_attempt: attempt,
-          p_error_code: applied.error.code ?? "apply_failed",
-          p_error_message: applied.error.message,
-          p_retryable: true,
-          p_retry_delay_seconds: PAYMENT_EVENT_RETRY_DELAY_SECONDS,
-        });
+        await recordFailure(
+          applied.error.code ?? "apply_failed",
+          applied.error.message,
+        );
       }
 
       return retryLater(event.id, "apply_failed");
@@ -332,6 +454,20 @@ export function createStripePaymentEventsWebhookHandler(
         .catch(() => undefined);
     }
 
+    const disableOperation = parsedApplied.data?.disable_op_id;
+    const dispatch = deps.dispatch;
+
+    if (
+      dispatch &&
+      event.type === "invoice.payment_failed" &&
+      disableOperation &&
+      OPERATION_ID.test(disableOperation)
+    ) {
+      await Promise.resolve()
+        .then(() => dispatch.sendOperation(disableOperation))
+        .catch(() => undefined);
+    }
+
     return NextResponse.json({
       received: true,
       eventId: event.id,
@@ -340,4 +476,6 @@ export function createStripePaymentEventsWebhookHandler(
   };
 }
 
-export const POST = createStripePaymentEventsWebhookHandler();
+export const POST = createStripePaymentEventsWebhookHandler({
+  dispatch: recurringDispatch,
+});

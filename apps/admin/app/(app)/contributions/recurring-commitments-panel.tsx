@@ -1,0 +1,869 @@
+"use client";
+
+import { runDetached } from "../_lib/route-guards";
+
+import { minorUnitExponent, parseMoneyToMinorUnits } from "@asym/api/money";
+import {
+  StaffAdoption,
+  StaffCommitment,
+} from "@asym/api/donate/recurring-contract";
+import type {
+  StaffAllocation,
+  StaffCommitmentRow,
+} from "@asym/api/donate/recurring-contract";
+import { ownApiFetch } from "@asym/database/own-api";
+import {
+  formatCents,
+  moneyCurrency,
+} from "@asym/missionary/components/money-units";
+import { useAsymForm } from "@asym/ui/components/primitives/tanstack-form";
+import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
+import { Badge } from "@asym/ui/components/shadcn/badge";
+import { Button } from "@asym/ui/components/shadcn/button";
+import { Card, CardContent } from "@asym/ui/components/shadcn/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@asym/ui/components/shadcn/collapsible";
+import {
+  Field,
+  FieldError,
+  FieldLabel,
+} from "@asym/ui/components/shadcn/field";
+import { Input } from "@asym/ui/components/shadcn/input";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { Spinner } from "@asym/ui/components/shadcn/spinner";
+import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, TriangleAlert } from "lucide-react";
+import { useId, useState } from "react";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import { invalidateContributionOperationQueries } from "./contribution-detail-query";
+
+import {
+  isUnknownOutcome,
+  readRoute,
+  RefusedWrite,
+  writeRoute,
+} from "@/features/mission-control/route-answer";
+
+const RECURRING_KEY = ["admin", "recurring-commitments"] as const;
+
+const REASON_REQUIRED = "A reason of 3 to 500 characters is required.";
+
+const listAnswer = z.object({
+  commitments: z.array(StaffCommitment),
+  nextCursor: z.uuid().optional(),
+  canCancel: z.boolean(),
+  canAdopt: z.boolean(),
+});
+
+const cancelAnswer = z.object({
+  result: z.object({ outcome: z.string(), group_id: z.uuid() }),
+});
+
+const adoptAnswer = z.object({
+  result: StaffAdoption,
+});
+
+const STATUS_LABELS: Record<StaffCommitmentRow["status"], string> = {
+  pending: "Starting",
+  active: "Active",
+  past_due: "Past due",
+  stop_pending: "Stop pending",
+  cancelled: "Cancelled",
+  not_started: "Not started",
+};
+
+const AMOUNT_STATUS = {
+  failed: "The amount change failed. The monthly amount is unchanged.",
+  pending: "Amount change pending. The last confirmed amount is shown.",
+  uncertain:
+    "Amount change unconfirmed. The last confirmed amount is shown. Check the subscription with the payment provider.",
+};
+
+const CASE_LABELS: Record<StaffCommitmentRow["cases"][number]["kind"], string> =
+  {
+    amount_mismatch: "Paid amount differs from the commitment",
+    retry_fired_anyway: "Payment collected after the gift stopped",
+    unexpected_period: "Payment for an unexpected month",
+  };
+
+const CANCELLABLE = new Set(["pending", "active", "past_due"]);
+
+function shouldRefresh(error: Error) {
+  return (
+    isUnknownOutcome(error) ||
+    (error instanceof RefusedWrite && error.status === 409)
+  );
+}
+
+function formatGiftDate(value: string) {
+  return new Date(`${value}T00:00:00Z`).toLocaleDateString("en-US", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+    year: "numeric",
+  });
+}
+
+function statusVariant(status: StaffCommitmentRow["status"]) {
+  if (status === "past_due") {
+    return "destructive" as const;
+  }
+
+  return status === "active" ? ("success" as const) : ("outline" as const);
+}
+
+function loadCommitments(
+  donorId: string | undefined,
+  after: string | undefined,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams();
+
+  if (donorId) {
+    query.set("donorId", donorId);
+  }
+
+  if (after) {
+    query.set("after", after);
+  }
+
+  return readRoute(
+    () =>
+      ownApiFetch(`/api/admin/recurring${query.size ? `?${query}` : ""}`, {
+        signal,
+      }),
+    listAnswer,
+    {
+      refused: "Could not load monthly gifts.",
+      unread: "Could not read the monthly gifts.",
+    },
+  );
+}
+
+function invoiceFee(
+  commitment: StaffCommitmentRow,
+  invoice: StaffCommitmentRow["cases"][number],
+) {
+  const fees = commitment.lines.filter((line) => line.is_fee_cover);
+  const fee = invoice.fee_cover;
+
+  if (fee === null || fee === undefined) {
+    return fees.length ? "unverified" : null;
+  }
+
+  if (
+    fee === "unverified" ||
+    fees.length !== 1 ||
+    fees[0]?.line_id !== fee.line_id ||
+    commitment.lines.length === 1 ||
+    invoice.currency.toLowerCase() !== commitment.currency.toLowerCase() ||
+    fee.amount_cents >= invoice.paid_cents
+  ) {
+    return "unverified";
+  }
+
+  return fee;
+}
+
+function useReasonField() {
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const check = () => {
+    const trimmed = reason.trim();
+
+    if (trimmed.length < 3 || trimmed.length > 500) {
+      setError(REASON_REQUIRED);
+
+      return null;
+    }
+
+    setError(null);
+
+    return trimmed;
+  };
+
+  return { reason, setReason, error, setError, check };
+}
+
+function ReasonField({
+  label,
+  field,
+}: {
+  label: string;
+  field: ReturnType<typeof useReasonField>;
+}) {
+  const id = useId();
+
+  return (
+    <Field data-invalid={Boolean(field.error)}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Textarea
+        id={id}
+        aria-invalid={Boolean(field.error)}
+        aria-describedby={field.error ? `${id}-error` : undefined}
+        value={field.reason}
+        onChange={(event) => {
+          field.setReason(event.target.value);
+          field.setError(null);
+        }}
+      />
+      <FieldError
+        id={`${id}-error`}
+        errors={field.error ? [{ message: field.error }] : []}
+      />
+    </Field>
+  );
+}
+
+function SubmitButton({
+  pending,
+  idle,
+  busy,
+  describedBy,
+}: {
+  pending: boolean;
+  idle: string;
+  busy: string;
+  describedBy?: string;
+}) {
+  return (
+    <div className="flex justify-end">
+      <span role="status" className="sr-only">
+        {pending ? busy : ""}
+      </span>
+      <Button
+        type="submit"
+        aria-describedby={describedBy}
+        disabled={pending}
+        focusableWhenDisabled={pending}
+        aria-busy={pending || undefined}
+      >
+        {pending ? (
+          <>
+            <Spinner aria-hidden="true" data-icon="inline-start" />
+            {busy}
+          </>
+        ) : (
+          idle
+        )}
+      </Button>
+    </div>
+  );
+}
+
+function CancelCommitmentForm({
+  commitment,
+  titleId,
+}: {
+  commitment: StaffCommitmentRow;
+  titleId: string;
+}) {
+  const queryClient = useQueryClient();
+  const field = useReasonField();
+  const [requestKey] = useState(() => crypto.randomUUID());
+
+  const cancel = useMutation({
+    mutationFn: (reason: string) =>
+      writeRoute(
+        () =>
+          ownApiFetch(
+            `/api/admin/recurring/${encodeURIComponent(commitment.group_id)}/cancel`,
+            {
+              body: JSON.stringify({ reason, revision: commitment.revision }),
+              headers: {
+                "content-type": "application/json",
+                "idempotency-key": requestKey,
+              },
+              method: "POST",
+            },
+          ),
+        cancelAnswer,
+        { refused: "Could not cancel the monthly gift." },
+      ),
+    onError(error) {
+      if (shouldRefresh(error)) {
+        runDetached(queryClient.invalidateQueries({ queryKey: RECURRING_KEY }));
+      }
+    },
+    async onSuccess({ result }) {
+      field.setReason("");
+      toast.success(
+        result.outcome === "already_ended"
+          ? "This monthly gift has already ended."
+          : "Stop requested. Payments may continue until the provider confirms.",
+      );
+      await queryClient.invalidateQueries({ queryKey: RECURRING_KEY });
+    },
+  });
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-3 border-t pt-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+
+        const reason = field.check();
+
+        if (reason && !cancel.isPending) {
+          cancel.mutate(reason);
+        }
+      }}
+    >
+      <ReasonField label="Reason to cancel" field={field} />
+      {cancel.isError ? (
+        <Alert variant="destructive">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>{cancel.error.message}</AlertDescription>
+        </Alert>
+      ) : null}
+      <SubmitButton
+        describedBy={titleId}
+        pending={cancel.isPending}
+        idle={
+          commitment.status === "stop_pending"
+            ? "Retry stop"
+            : "Cancel monthly gift"
+        }
+        busy="Requesting stop…"
+      />
+    </form>
+  );
+}
+
+function allocationInput(cents: number, currency: string) {
+  const exponent = minorUnitExponent(currency);
+  const digits = String(cents).padStart(exponent + 1, "0");
+
+  return exponent === 0
+    ? digits
+    : `${digits.slice(0, -exponent)}.${digits.slice(-exponent)}`;
+}
+
+function allocationLabel(line: StaffCommitmentRow["lines"][number]) {
+  return line.is_fee_cover ? `${line.label} (fee cover)` : line.label;
+}
+
+const adoptionReason = z
+  .string()
+  .trim()
+  .min(3, REASON_REQUIRED)
+  .max(500, REASON_REQUIRED);
+
+function AmountField({
+  label,
+  value,
+  errorId,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  errorId?: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+
+  return (
+    <Field data-invalid={Boolean(errorId)}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input
+        id={id}
+        inputMode="decimal"
+        aria-invalid={Boolean(errorId)}
+        aria-describedby={errorId}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </Field>
+  );
+}
+
+function AdoptCaseForm({
+  caseId,
+  commitment,
+  currency,
+  fee,
+  paidCents,
+  onIssue,
+}: {
+  caseId: string;
+  commitment: StaffCommitmentRow;
+  currency: string;
+  fee: z.infer<typeof StaffAllocation> | null;
+  paidCents: number;
+  onIssue: (message: string | null) => void;
+}) {
+  const queryClient = useQueryClient();
+  const errorId = useId();
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const destinations = commitment.lines.filter((line) => !line.is_fee_cover);
+  const balance = paidCents - (fee?.amount_cents ?? 0);
+  const single = destinations.length === 1;
+
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: RECURRING_KEY }),
+      invalidateContributionOperationQueries(queryClient),
+    ]);
+
+  const showConflict = (result: z.infer<typeof StaffAdoption>) => {
+    if (result.outcome !== "allocation_conflict" || result.case_id !== caseId) {
+      return;
+    }
+
+    const amounts = result.recorded_lines.map((item) => {
+      const line = commitment.lines.find(
+        (candidate) => candidate.line_id === item.line_id,
+      );
+
+      return `${line ? allocationLabel(line) : "Original destination"} ${formatCents(item.amount_cents, currency)}`;
+    });
+
+    onIssue(
+      `This payment was already adopted. Your split was not applied. Recorded allocation — ${amounts.join(", ")}.`,
+    );
+  };
+
+  const adopt = useMutation({
+    mutationFn: (input: {
+      lines: { line_id: string; amount_cents: number }[];
+      reason: string;
+    }) =>
+      writeRoute(
+        () =>
+          ownApiFetch(
+            `/api/admin/recurring/invoice-cases/${encodeURIComponent(caseId)}/adopt`,
+            {
+              body: JSON.stringify(input),
+              headers: { "content-type": "application/json" },
+              method: "POST",
+            },
+          ),
+        adoptAnswer,
+        { refused: "Could not adopt the payment." },
+      ),
+    async onError(error) {
+      if (!shouldRefresh(error)) {
+        return;
+      }
+
+      const parsed =
+        error instanceof RefusedWrite
+          ? adoptAnswer.safeParse(error.payload)
+          : null;
+
+      if (
+        parsed?.success &&
+        parsed.data.result.outcome === "allocation_conflict"
+      ) {
+        showConflict(parsed.data.result);
+      } else {
+        onIssue(error.message);
+      }
+
+      await refresh();
+    },
+    async onSuccess({ result }) {
+      if (result.outcome === "allocation_conflict") {
+        showConflict(result);
+      } else {
+        toast.success(
+          result.outcome === "already_adopted"
+            ? "This payment was already adopted with the same allocation."
+            : "Payment adopted as a gift.",
+        );
+      }
+
+      await refresh();
+    },
+  });
+
+  const readLines = (amounts: Record<string, string>) => {
+    try {
+      const lines = destinations
+        .map((line) => {
+          const amount = amounts[line.line_id]?.trim();
+
+          return {
+            line_id: line.line_id,
+            amount_cents: amount ? parseMoneyToMinorUnits(amount, currency) : 0,
+          };
+        })
+        .filter((line) => line.amount_cents !== 0);
+
+      if (lines.some((line) => line.amount_cents < 0)) {
+        throw new Error("negative");
+      }
+
+      if (
+        !lines.length ||
+        lines.reduce((sum, line) => sum + line.amount_cents, 0) !== balance
+      ) {
+        setAmountError(
+          `The amounts must add up to ${formatCents(balance, currency)}.`,
+        );
+
+        return null;
+      }
+
+      setAmountError(null);
+
+      return fee ? [...lines, fee] : lines;
+    } catch {
+      setAmountError("Enter a positive amount or leave the destination blank.");
+
+      return null;
+    }
+  };
+
+  const form = useAsymForm({
+    defaultValues: {
+      reason: "",
+      amounts: Object.fromEntries(
+        destinations.map((line) => [
+          line.line_id,
+          allocationInput(single ? balance : line.amount_cents, currency),
+        ]),
+      ),
+    },
+    onSubmit: ({ value }) => {
+      const lines = readLines(value.amounts);
+
+      if (lines && !adopt.isPending) {
+        onIssue(null);
+        adopt.mutate({ lines, reason: value.reason.trim() });
+      }
+    },
+  });
+
+  return (
+    <form
+      noValidate
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+
+        runDetached(form.handleSubmit());
+      }}
+    >
+      {single ? null : (
+        <p className="text-sm text-muted-foreground">
+          Leave a destination blank or enter zero to exclude it.
+        </p>
+      )}
+      <form.Field name="amounts">
+        {(field) =>
+          destinations.map((line) => (
+            <AmountField
+              key={line.line_id}
+              label={`Amount for ${allocationLabel(line)}`}
+              value={field.state.value[line.line_id] ?? ""}
+              errorId={amountError ? errorId : undefined}
+              onChange={(value) => {
+                field.handleChange({
+                  ...field.state.value,
+                  [line.line_id]: value,
+                });
+                setAmountError(null);
+              }}
+            />
+          ))
+        }
+      </form.Field>
+      {amountError ? (
+        <p id={errorId} role="alert" className="text-sm text-destructive">
+          {amountError}
+        </p>
+      ) : null}
+      <form.AppField name="reason" validators={{ onSubmit: adoptionReason }}>
+        {(field) => <field.TextareaField label="Reason to adopt" />}
+      </form.AppField>
+      {adopt.isError && !shouldRefresh(adopt.error) ? (
+        <Alert variant="destructive">
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription>{adopt.error.message}</AlertDescription>
+        </Alert>
+      ) : null}
+      <SubmitButton
+        pending={adopt.isPending}
+        idle="Adopt as gift"
+        busy="Adopting…"
+      />
+    </form>
+  );
+}
+
+function CommitmentCard({
+  commitment,
+  canCancel,
+  canAdopt,
+}: {
+  commitment: StaffCommitmentRow;
+  canCancel: boolean;
+  canAdopt: boolean;
+}) {
+  const titleId = useId();
+  const [adoptionIssue, setAdoptionIssue] = useState<string | null>(null);
+  const label = commitment.lines.map((line) => line.label).join(", ");
+
+  const stopNotice =
+    commitment.ctrl_state === "managed"
+      ? "Payments may continue until the payment provider confirms the stop."
+      : "The stop request is recorded. Core cannot send it while the account is outside its control. Payments may continue. Confirm the stop with the payment provider.";
+
+  const stopFailed =
+    commitment.status === "stop_pending" && commitment.stop_failed;
+
+  const awaitingSubscription =
+    commitment.status === "pending" && !commitment.has_subscription;
+
+  return (
+    <Card role="group" aria-labelledby={titleId}>
+      <CardContent className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div id={titleId} className="min-w-0 text-sm">
+              <p className="font-medium text-foreground">
+                {commitment.donor_label ??
+                  (commitment.needs_proof
+                    ? "Unverified donor"
+                    : "Donor not shown")}
+                {" · "}
+                {formatCents(commitment.amount_cents, commitment.currency)} a
+                month · {label}
+              </p>
+              <p className="break-all text-muted-foreground">
+                Commitment {commitment.group_id}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Badge
+                variant={
+                  stopFailed ? "destructive" : statusVariant(commitment.status)
+                }
+              >
+                {stopFailed ? "Stop failed" : STATUS_LABELS[commitment.status]}
+              </Badge>
+              {commitment.invoice_status === "payment_failed" ? (
+                <Badge variant="destructive">Last payment failed</Badge>
+              ) : null}
+              {commitment.invoice_status !== "payment_failed" &&
+              commitment.has_failed_invoice ? (
+                <Badge variant="warning">Earlier payment failed</Badge>
+              ) : null}
+              {commitment.needs_proof ? (
+                <Badge variant="warning">Needs proof</Badge>
+              ) : null}
+              {commitment.ctrl_state === "managed" ? null : (
+                <Badge variant="warning">Not controlled by Core</Badge>
+              )}
+            </div>
+          </div>
+          {awaitingSubscription && commitment.ctrl_state === "managed" ? (
+            <p role="status">
+              You can cancel this gift once the payment provider finishes setup.
+            </p>
+          ) : null}
+          {commitment.status === "stop_pending" ? (
+            <p role="status">{stopNotice}</p>
+          ) : null}
+          {commitment.amount_change ? (
+            <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>
+          ) : null}
+          <p className="text-sm text-muted-foreground">
+            {commitment.next_date
+              ? `Next gift ${formatGiftDate(commitment.next_date)}`
+              : `Gift day ${formatGiftDate(commitment.anchor_date)}`}
+          </p>
+        </div>
+        {adoptionIssue ? (
+          <Alert variant="warning">
+            <TriangleAlert aria-hidden="true" />
+            <AlertDescription>{adoptionIssue}</AlertDescription>
+          </Alert>
+        ) : null}
+        {commitment.cases.map((invoiceCase) => {
+          const fee = invoiceFee(commitment, invoiceCase);
+
+          return (
+            <div key={invoiceCase.case_id} className="flex flex-col gap-3">
+              <p className="text-sm text-foreground">
+                {CASE_LABELS[invoiceCase.kind]}: paid{" "}
+                {formatCents(invoiceCase.paid_cents, invoiceCase.currency)}
+                {invoiceCase.expected_cents === null
+                  ? ""
+                  : `, expected ${formatCents(invoiceCase.expected_cents, invoiceCase.currency)}`}
+              </p>
+              {fee === "unverified" ? (
+                <p className="text-sm text-muted-foreground">
+                  Fee cover could not be verified. This payment remains in
+                  review.
+                </p>
+              ) : null}
+              {fee !== null && fee !== "unverified" ? (
+                <p className="text-sm text-muted-foreground">
+                  Fee cover is fixed at{" "}
+                  {formatCents(fee.amount_cents, invoiceCase.currency)} for this
+                  payment.
+                </p>
+              ) : null}
+              {canAdopt &&
+              fee !== "unverified" &&
+              commitment.ctrl_state !== "quarantined" &&
+              invoiceCase.kind !== "retry_fired_anyway" &&
+              invoiceCase.paid_cents > 0 &&
+              moneyCurrency(invoiceCase.currency) ? (
+                <AdoptCaseForm
+                  caseId={invoiceCase.case_id}
+                  commitment={commitment}
+                  currency={invoiceCase.currency}
+                  fee={fee}
+                  paidCents={invoiceCase.paid_cents}
+                  onIssue={setAdoptionIssue}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+        {canCancel &&
+        !awaitingSubscription &&
+        (CANCELLABLE.has(commitment.status) || stopFailed) &&
+        commitment.ctrl_state === "managed" ? (
+          <CancelCommitmentForm commitment={commitment} titleId={titleId} />
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function RecurringCommitmentsList({ donorId }: { donorId?: string }) {
+  const [cursors, setCursors] = useState<string[]>([]);
+  const after = cursors.at(-1);
+
+  const list = useQuery({
+    queryKey: [...RECURRING_KEY, donorId ?? "all", after],
+    queryFn: ({ signal }) => loadCommitments(donorId, after, signal),
+    retry: false,
+    refetchOnMount: "always",
+    refetchInterval: ({ state }) =>
+      state.status === "success" &&
+      state.data?.commitments.some(
+        (gift) =>
+          gift.ctrl_state === "managed" &&
+          ((gift.status === "stop_pending" && !gift.stop_failed) ||
+            gift.amount_change === "pending" ||
+            (gift.status === "pending" && !gift.has_subscription)),
+      )
+        ? 5000
+        : false,
+  });
+
+  if (list.isPending) {
+    return <Skeleton className="h-24 w-full" />;
+  }
+
+  const newer = after ? (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={() => setCursors((current) => current.slice(0, -1))}
+    >
+      Newer gifts
+    </Button>
+  ) : null;
+
+  if (list.isError) {
+    return (
+      <Alert variant="destructive">
+        <TriangleAlert aria-hidden="true" />
+        <AlertDescription>
+          {list.error.message}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={list.isFetching}
+              onClick={() => {
+                runDetached(list.refetch());
+              }}
+            >
+              Retry
+            </Button>
+            {newer}
+          </div>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  const { commitments, canCancel, canAdopt, nextCursor } = list.data;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {commitments.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {after ? "No older monthly gifts." : "No monthly gifts."}
+        </p>
+      ) : null}
+      {commitments.map((commitment) => (
+        <CommitmentCard
+          key={commitment.group_id}
+          commitment={commitment}
+          canCancel={canCancel}
+          canAdopt={canAdopt}
+        />
+      ))}
+      {newer || nextCursor ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          {newer}
+          {nextCursor ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCursors((current) => [...current, nextCursor])}
+            >
+              Older gifts
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function RecurringCommitmentsPanel({ donorId }: { donorId?: string }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="flex flex-col gap-3"
+      data-testid="recurring-commitments-panel"
+    >
+      <CollapsibleTrigger
+        render={
+          <Button variant="outline" className="self-start">
+            Monthly gifts
+            <ChevronRight
+              aria-hidden="true"
+              className="transition-transform in-data-panel-open:rotate-90"
+            />
+          </Button>
+        }
+      />
+      <CollapsibleContent>
+        {open ? (
+          <RecurringCommitmentsList key={donorId} donorId={donorId} />
+        ) : null}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}

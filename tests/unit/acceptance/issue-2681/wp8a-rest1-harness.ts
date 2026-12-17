@@ -460,7 +460,7 @@ export type Staff = Awaited<ReturnType<typeof staff>>;
 
 export async function asCaller(
   db: pg.Client,
-  who: Staff,
+  who: Omit<Staff, "user"> & { user: string },
   sql: string,
   params: unknown[] = [],
   suppliedHeaders?: Record<string, string> | null,

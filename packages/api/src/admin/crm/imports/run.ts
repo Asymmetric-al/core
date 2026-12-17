@@ -1,0 +1,104 @@
+import { IMPORT_ACTIVE_PHASES, IMPORT_MAX_CHUNK_BYTES } from "./contract";
+import type { Claim, WorkerImports, ImportStore } from "./contract";
+import { parseImportChunk } from "./parse";
+
+const MAX_FAILED_CLAIMS = 3;
+const WRITE_BUDGET_MS = 2000;
+export const IMPORT_READ_TIMEOUT_MS = 10_000;
+
+async function runClaim(
+  db: WorkerImports,
+  store: ImportStore,
+  claim: Claim,
+  latestReadStart: number,
+) {
+  const args = { p_batch_id: claim.batch_id, p_attempt: claim.attempt };
+
+  if (claim.phase === "validate") {
+    if (Date.now() > latestReadStart) {
+      await db.stage_import_chunk({
+        ...args,
+        p_offset: claim.byte_offset,
+        p_next: claim.byte_offset,
+        p_rows: [],
+        p_eof: false,
+      });
+
+      return false;
+    }
+
+    const input = await store.read(claim, IMPORT_MAX_CHUNK_BYTES);
+    await db.stage_import_chunk(
+      "problem" in input
+        ? {
+            ...args,
+            p_offset: claim.byte_offset,
+            p_next: claim.byte_offset,
+            p_rows: [input],
+            p_eof: true,
+          }
+        : parseImportChunk(claim, input),
+    );
+  } else if (claim.phase === "apply") {
+    await db.apply_import_chunk(args);
+  } else {
+    await db.reverse_import_chunk(args);
+  }
+
+  return true;
+}
+
+export async function runImports(db: WorkerImports, store: ImportStore) {
+  const deadline = Date.now() + 20_000;
+  const latestReadStart = deadline - WRITE_BUDGET_MS - IMPORT_READ_TIMEOUT_MS;
+  let turn = 0;
+  let chunks = 0;
+  let failed = 0;
+  let idle = 0;
+
+  try {
+    while (
+      chunks < 20 &&
+      failed < MAX_FAILED_CLAIMS &&
+      idle < IMPORT_ACTIVE_PHASES.length &&
+      Date.now() + WRITE_BUDGET_MS < deadline
+    ) {
+      const phase =
+        IMPORT_ACTIVE_PHASES[turn++ % IMPORT_ACTIVE_PHASES.length] ??
+        IMPORT_ACTIVE_PHASES[0];
+
+      if (phase === "validate" && Date.now() > latestReadStart) {
+        idle++;
+        continue;
+      }
+
+      const claim = await db.claim_import_chunk({ p_phase: phase });
+
+      if (!claim) {
+        idle++;
+        continue;
+      }
+
+      if (claim.phase !== phase) {
+        throw new Error("invalid_claim");
+      }
+
+      try {
+        if (!(await runClaim(db, store, claim, latestReadStart))) {
+          idle++;
+          continue;
+        }
+
+        chunks++;
+      } catch {
+        failed++;
+      }
+
+      idle = 0;
+    }
+
+    return { chunks, failed };
+  } catch {
+    throw new Error("import_chunk_failed");
+  }
+}

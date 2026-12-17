@@ -3473,6 +3473,72 @@ export type Database = {
           },
         ];
       };
+      donor_provider_customers: {
+        Row: {
+          binding_id: string;
+          created_at: string;
+          customer_id: string;
+          donor_id: string;
+          id: string;
+          livemode: boolean;
+          provider_account_id: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          binding_id: string;
+          created_at?: string;
+          customer_id: string;
+          donor_id: string;
+          id?: string;
+          livemode: boolean;
+          provider_account_id: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          binding_id?: string;
+          created_at?: string;
+          customer_id?: string;
+          donor_id?: string;
+          id?: string;
+          livemode?: boolean;
+          provider_account_id?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "donor_provider_customers_tenant_id_binding_id_fkey";
+            columns: ["tenant_id", "binding_id"];
+            isOneToOne: false;
+            referencedRelation: "payment_account_bindings";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "donor_provider_customers_tenant_id_donor_id_fkey";
+            columns: ["tenant_id", "donor_id"];
+            isOneToOne: false;
+            referencedRelation: "donors";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "donor_provider_customers_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "donor_provider_customers_tenant_id_provider_account_id_liv_fkey";
+            columns: ["tenant_id", "provider_account_id", "livemode"];
+            isOneToOne: false;
+            referencedRelation: "payment_provider_accounts";
+            referencedColumns: ["tenant_id", "provider_account_id", "livemode"];
+          },
+        ];
+      };
       donors: {
         Row: {
           address: Json | null;
@@ -9800,6 +9866,7 @@ export type Database = {
           display_name: string;
           do_not_publish: boolean;
           id: string;
+          import_archived_at: string | null;
           import_batch_id: string | null;
           public_alias: string | null;
           security_level: string;
@@ -9813,6 +9880,7 @@ export type Database = {
           display_name: string;
           do_not_publish?: boolean;
           id?: string;
+          import_archived_at?: string | null;
           import_batch_id?: string | null;
           public_alias?: string | null;
           security_level?: string;
@@ -9825,6 +9893,7 @@ export type Database = {
           display_name?: string;
           do_not_publish?: boolean;
           id?: string;
+          import_archived_at?: string | null;
           import_batch_id?: string | null;
           public_alias?: string | null;
           security_level?: string;
@@ -10194,6 +10263,7 @@ export type Database = {
           payments_window_from: string | null;
           provider_account_id: string;
           reconciled_at: string | null;
+          recurring_product_id: string | null;
           state_synced_at: string | null;
           sync_lease_event_id: string | null;
           sync_lease_expires_at: string | null;
@@ -10213,6 +10283,7 @@ export type Database = {
           payments_window_from?: string | null;
           provider_account_id: string;
           reconciled_at?: string | null;
+          recurring_product_id?: string | null;
           state_synced_at?: string | null;
           sync_lease_event_id?: string | null;
           sync_lease_expires_at?: string | null;
@@ -10231,6 +10302,7 @@ export type Database = {
           payments_window_from?: string | null;
           provider_account_id?: string;
           reconciled_at?: string | null;
+          recurring_product_id?: string | null;
           state_synced_at?: string | null;
           sync_lease_event_id?: string | null;
           sync_lease_expires_at?: string | null;
@@ -12111,6 +12183,1249 @@ export type Database = {
           },
           {
             foreignKeyName: "publish_intents_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      recurring_cohorts: {
+        Row: {
+          binding_id: string;
+          cohort_rev: number;
+          created_at: string;
+          ctrl_state: string;
+          customer_id: string | null;
+          default_pm_id: string | null;
+          group_id: string;
+          id: string;
+          livemode: boolean;
+          pm_brand: string | null;
+          pm_exp_month: number | null;
+          pm_exp_year: number | null;
+          pm_last4: string | null;
+          provider_account_id: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          binding_id: string;
+          cohort_rev: number;
+          created_at?: string;
+          ctrl_state: string;
+          customer_id?: string | null;
+          default_pm_id?: string | null;
+          group_id: string;
+          id?: string;
+          livemode: boolean;
+          pm_brand?: string | null;
+          pm_exp_month?: number | null;
+          pm_exp_year?: number | null;
+          pm_last4?: string | null;
+          provider_account_id: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          binding_id?: string;
+          cohort_rev?: number;
+          created_at?: string;
+          ctrl_state?: string;
+          customer_id?: string | null;
+          default_pm_id?: string | null;
+          group_id?: string;
+          id?: string;
+          livemode?: boolean;
+          pm_brand?: string | null;
+          pm_exp_month?: number | null;
+          pm_exp_year?: number | null;
+          pm_last4?: string | null;
+          provider_account_id?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_cohorts_tenant_id_binding_id_fkey";
+            columns: ["tenant_id", "binding_id"];
+            isOneToOne: false;
+            referencedRelation: "payment_account_bindings";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_cohorts_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_cohorts_tenant_id_group_id_fkey";
+            columns: ["tenant_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_groups";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_cohorts_tenant_id_provider_account_id_livemode_fkey";
+            columns: ["tenant_id", "provider_account_id", "livemode"];
+            isOneToOne: false;
+            referencedRelation: "payment_provider_accounts";
+            referencedColumns: ["tenant_id", "provider_account_id", "livemode"];
+          },
+        ];
+      };
+      recurring_execution_legs: {
+        Row: {
+          binding_epoch: number;
+          cohort_id: string;
+          created_at: string;
+          id: string;
+          is_current: boolean;
+          last_event_at: string | null;
+          leg_index: number;
+          livemode: boolean;
+          p_status: string | null;
+          period_end: string | null;
+          period_start: string | null;
+          provider_account_id: string;
+          sub_id: string | null;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          binding_epoch: number;
+          cohort_id: string;
+          created_at?: string;
+          id?: string;
+          is_current: boolean;
+          last_event_at?: string | null;
+          leg_index: number;
+          livemode: boolean;
+          p_status?: string | null;
+          period_end?: string | null;
+          period_start?: string | null;
+          provider_account_id: string;
+          sub_id?: string | null;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          binding_epoch?: number;
+          cohort_id?: string;
+          created_at?: string;
+          id?: string;
+          is_current?: boolean;
+          last_event_at?: string | null;
+          leg_index?: number;
+          livemode?: boolean;
+          p_status?: string | null;
+          period_end?: string | null;
+          period_start?: string | null;
+          provider_account_id?: string;
+          sub_id?: string | null;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_execution_legs_tenant_id_cohort_id_fkey";
+            columns: ["tenant_id", "cohort_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_cohorts";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_execution_legs_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_execution_legs_tenant_id_provider_account_id_liv_fkey";
+            columns: ["tenant_id", "provider_account_id", "livemode"];
+            isOneToOne: false;
+            referencedRelation: "payment_provider_accounts";
+            referencedColumns: ["tenant_id", "provider_account_id", "livemode"];
+          },
+        ];
+      };
+      recurring_groups: {
+        Row: {
+          binding_id: string;
+          cadence: string;
+          cancel_at: string | null;
+          cancel_kind: string | null;
+          cancel_reason: string | null;
+          cancel_user_id: string | null;
+          commitment_revision: number;
+          commitment_status: string;
+          cover_fees: boolean;
+          created_at: string;
+          currency: string;
+          donor_id: string | null;
+          ended_at: string | null;
+          ended_reason: string | null;
+          id: string;
+          is_anonymous: boolean;
+          key_digest: string;
+          legal_entity_id: string;
+          livemode: boolean;
+          needs_proof: boolean;
+          party_id: string | null;
+          pm_class: string;
+          pred_group_id: string | null;
+          provider_account_id: string;
+          req_digest: string;
+          site_id: string | null;
+          source_code_id: string | null;
+          surface: string;
+          tenant_id: string;
+          unlisted_code: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          binding_id: string;
+          cadence: string;
+          cancel_at?: string | null;
+          cancel_kind?: string | null;
+          cancel_reason?: string | null;
+          cancel_user_id?: string | null;
+          commitment_revision: number;
+          commitment_status: string;
+          cover_fees: boolean;
+          created_at?: string;
+          currency: string;
+          donor_id?: string | null;
+          ended_at?: string | null;
+          ended_reason?: string | null;
+          id?: string;
+          is_anonymous: boolean;
+          key_digest: string;
+          legal_entity_id: string;
+          livemode: boolean;
+          needs_proof: boolean;
+          party_id?: string | null;
+          pm_class: string;
+          pred_group_id?: string | null;
+          provider_account_id: string;
+          req_digest: string;
+          site_id?: string | null;
+          source_code_id?: string | null;
+          surface: string;
+          tenant_id: string;
+          unlisted_code?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          binding_id?: string;
+          cadence?: string;
+          cancel_at?: string | null;
+          cancel_kind?: string | null;
+          cancel_reason?: string | null;
+          cancel_user_id?: string | null;
+          commitment_revision?: number;
+          commitment_status?: string;
+          cover_fees?: boolean;
+          created_at?: string;
+          currency?: string;
+          donor_id?: string | null;
+          ended_at?: string | null;
+          ended_reason?: string | null;
+          id?: string;
+          is_anonymous?: boolean;
+          key_digest?: string;
+          legal_entity_id?: string;
+          livemode?: boolean;
+          needs_proof?: boolean;
+          party_id?: string | null;
+          pm_class?: string;
+          pred_group_id?: string | null;
+          provider_account_id?: string;
+          req_digest?: string;
+          site_id?: string | null;
+          source_code_id?: string | null;
+          surface?: string;
+          tenant_id?: string;
+          unlisted_code?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_groups_tenant_id_binding_id_legal_entity_id_prov_fkey";
+            columns: [
+              "tenant_id",
+              "binding_id",
+              "legal_entity_id",
+              "provider_account_id",
+              "livemode",
+            ];
+            isOneToOne: false;
+            referencedRelation: "payment_account_bindings";
+            referencedColumns: [
+              "tenant_id",
+              "id",
+              "legal_entity_id",
+              "provider_account_ref",
+              "livemode",
+            ];
+          },
+          {
+            foreignKeyName: "recurring_groups_tenant_id_donor_id_fkey";
+            columns: ["tenant_id", "donor_id"];
+            isOneToOne: false;
+            referencedRelation: "donors";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_groups_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_groups_tenant_id_legal_entity_id_fkey";
+            columns: ["tenant_id", "legal_entity_id"];
+            isOneToOne: false;
+            referencedRelation: "legal_entities";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_groups_tenant_id_party_id_fkey";
+            columns: ["tenant_id", "party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_groups_tenant_id_pred_group_id_fkey";
+            columns: ["tenant_id", "pred_group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_groups";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_groups_tenant_id_provider_account_id_livemode_fkey";
+            columns: ["tenant_id", "provider_account_id", "livemode"];
+            isOneToOne: false;
+            referencedRelation: "payment_provider_accounts";
+            referencedColumns: ["tenant_id", "provider_account_id", "livemode"];
+          },
+          {
+            foreignKeyName: "recurring_groups_tenant_id_site_id_fkey";
+            columns: ["tenant_id", "site_id"];
+            isOneToOne: false;
+            referencedRelation: "sites";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_groups_tenant_id_source_code_id_fkey";
+            columns: ["tenant_id", "source_code_id"];
+            isOneToOne: false;
+            referencedRelation: "giving_source_codes";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      recurring_intake_contacts: {
+        Row: {
+          actor_email: string | null;
+          actor_user_id: string | null;
+          address: Json | null;
+          created_at: string;
+          email: string;
+          email_confirmed: boolean;
+          first_name: string | null;
+          group_id: string;
+          last_name: string | null;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          actor_email?: string | null;
+          actor_user_id?: string | null;
+          address?: Json | null;
+          created_at?: string;
+          email: string;
+          email_confirmed: boolean;
+          first_name?: string | null;
+          group_id: string;
+          last_name?: string | null;
+          tenant_id: string;
+        };
+        Update: {
+          actor_email?: string | null;
+          actor_user_id?: string | null;
+          address?: Json | null;
+          created_at?: string;
+          email?: string;
+          email_confirmed?: boolean;
+          first_name?: string | null;
+          group_id?: string;
+          last_name?: string | null;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_intake_contacts_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_intake_contacts_tenant_id_group_id_fkey";
+            columns: ["tenant_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_groups";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      recurring_invoice_cases: {
+        Row: {
+          adopted_id: string | null;
+          created_at: string;
+          currency: string;
+          event_id: string;
+          expected_cents: number | null;
+          id: string;
+          inv_row_id: string;
+          kind: string;
+          paid_cents: number;
+          res_assignment_id: string | null;
+          res_outcome: string | null;
+          res_reason: string | null;
+          res_user_id: string | null;
+          resolved_at: string | null;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          adopted_id?: string | null;
+          created_at?: string;
+          currency: string;
+          event_id: string;
+          expected_cents?: number | null;
+          id?: string;
+          inv_row_id: string;
+          kind: string;
+          paid_cents: number;
+          res_assignment_id?: string | null;
+          res_outcome?: string | null;
+          res_reason?: string | null;
+          res_user_id?: string | null;
+          resolved_at?: string | null;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          adopted_id?: string | null;
+          created_at?: string;
+          currency?: string;
+          event_id?: string;
+          expected_cents?: number | null;
+          id?: string;
+          inv_row_id?: string;
+          kind?: string;
+          paid_cents?: number;
+          res_assignment_id?: string | null;
+          res_outcome?: string | null;
+          res_reason?: string | null;
+          res_user_id?: string | null;
+          resolved_at?: string | null;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_invoice_cases_tenant_id_adopted_id_fkey";
+            columns: ["tenant_id", "adopted_id"];
+            isOneToOne: false;
+            referencedRelation: "donations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_invoice_cases_tenant_id_event_id_fkey";
+            columns: ["tenant_id", "event_id"];
+            isOneToOne: false;
+            referencedRelation: "stripe_connect_events";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_invoice_cases_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_invoice_cases_tenant_id_inv_row_id_fkey";
+            columns: ["tenant_id", "inv_row_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_invoices";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      recurring_invoice_effects: {
+        Row: {
+          amount_cents: number;
+          created_at: string;
+          effect_kind: string;
+          event_id: string;
+          id: string;
+          inv_row_id: string;
+          invoice_id: string;
+          livemode: boolean;
+          provider_account_id: string;
+          provider_at: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_cents: number;
+          created_at?: string;
+          effect_kind: string;
+          event_id: string;
+          id?: string;
+          inv_row_id: string;
+          invoice_id: string;
+          livemode: boolean;
+          provider_account_id: string;
+          provider_at: string;
+          tenant_id: string;
+        };
+        Update: {
+          amount_cents?: number;
+          created_at?: string;
+          effect_kind?: string;
+          event_id?: string;
+          id?: string;
+          inv_row_id?: string;
+          invoice_id?: string;
+          livemode?: boolean;
+          provider_account_id?: string;
+          provider_at?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_invoice_effects_tenant_id_event_id_fkey";
+            columns: ["tenant_id", "event_id"];
+            isOneToOne: false;
+            referencedRelation: "stripe_connect_events";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_invoice_effects_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_invoice_effects_tenant_id_inv_row_id_fkey";
+            columns: ["tenant_id", "inv_row_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_invoices";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_invoice_effects_tenant_id_provider_account_id_li_fkey";
+            columns: ["tenant_id", "provider_account_id", "livemode"];
+            isOneToOne: false;
+            referencedRelation: "payment_provider_accounts";
+            referencedColumns: ["tenant_id", "provider_account_id", "livemode"];
+          },
+        ];
+      };
+      recurring_invoices: {
+        Row: {
+          created_at: string;
+          currency: string;
+          donation_id: string | null;
+          due_cents: number;
+          group_id: string;
+          id: string;
+          invoice_id: string;
+          invoice_status: string;
+          leg_id: string;
+          livemode: boolean;
+          occurrence_id: string | null;
+          paid_cents: number;
+          period_end: string | null;
+          period_start: string | null;
+          pi_id: string | null;
+          provider_account_id: string;
+          reason: string | null;
+          tenant_id: string;
+          term_rev: number | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          currency: string;
+          donation_id?: string | null;
+          due_cents: number;
+          group_id: string;
+          id?: string;
+          invoice_id: string;
+          invoice_status: string;
+          leg_id: string;
+          livemode: boolean;
+          occurrence_id?: string | null;
+          paid_cents: number;
+          period_end?: string | null;
+          period_start?: string | null;
+          pi_id?: string | null;
+          provider_account_id: string;
+          reason?: string | null;
+          tenant_id: string;
+          term_rev?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          currency?: string;
+          donation_id?: string | null;
+          due_cents?: number;
+          group_id?: string;
+          id?: string;
+          invoice_id?: string;
+          invoice_status?: string;
+          leg_id?: string;
+          livemode?: boolean;
+          occurrence_id?: string | null;
+          paid_cents?: number;
+          period_end?: string | null;
+          period_start?: string | null;
+          pi_id?: string | null;
+          provider_account_id?: string;
+          reason?: string | null;
+          tenant_id?: string;
+          term_rev?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_invoices_tenant_id_donation_id_fkey";
+            columns: ["tenant_id", "donation_id"];
+            isOneToOne: false;
+            referencedRelation: "donations";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_invoices_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_invoices_tenant_id_group_id_fkey";
+            columns: ["tenant_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_groups";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_invoices_tenant_id_leg_id_fkey";
+            columns: ["tenant_id", "leg_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_execution_legs";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_invoices_tenant_id_occurrence_id_fkey";
+            columns: ["tenant_id", "occurrence_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_occurrences";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_invoices_tenant_id_provider_account_id_livemode_fkey";
+            columns: ["tenant_id", "provider_account_id", "livemode"];
+            isOneToOne: false;
+            referencedRelation: "payment_provider_accounts";
+            referencedColumns: ["tenant_id", "provider_account_id", "livemode"];
+          },
+        ];
+      };
+      recurring_item_bindings: {
+        Row: {
+          active_cents: number;
+          created_at: string;
+          id: string;
+          is_current: boolean;
+          item_id: string;
+          leg_id: string;
+          line_id: string;
+          price_id: string | null;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          active_cents: number;
+          created_at?: string;
+          id?: string;
+          is_current: boolean;
+          item_id: string;
+          leg_id: string;
+          line_id: string;
+          price_id?: string | null;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          active_cents?: number;
+          created_at?: string;
+          id?: string;
+          is_current?: boolean;
+          item_id?: string;
+          leg_id?: string;
+          line_id?: string;
+          price_id?: string | null;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_item_bindings_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_item_bindings_tenant_id_leg_id_fkey";
+            columns: ["tenant_id", "leg_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_execution_legs";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_item_bindings_tenant_id_line_id_fkey";
+            columns: ["tenant_id", "line_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_lines";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      recurring_line_terms: {
+        Row: {
+          amount_cents: number;
+          by_kind: string;
+          by_user_id: string | null;
+          created_at: string;
+          effective_date: string;
+          fund_id: string | null;
+          group_id: string;
+          id: string;
+          is_fee_cover: boolean;
+          line_id: string;
+          missionary_id: string | null;
+          tenant_id: string;
+          term_rev: number;
+          version_num: number;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_cents: number;
+          by_kind: string;
+          by_user_id?: string | null;
+          created_at?: string;
+          effective_date: string;
+          fund_id?: string | null;
+          group_id: string;
+          id?: string;
+          is_fee_cover: boolean;
+          line_id: string;
+          missionary_id?: string | null;
+          tenant_id: string;
+          term_rev: number;
+          version_num: number;
+        };
+        Update: {
+          amount_cents?: number;
+          by_kind?: string;
+          by_user_id?: string | null;
+          created_at?: string;
+          effective_date?: string;
+          fund_id?: string | null;
+          group_id?: string;
+          id?: string;
+          is_fee_cover?: boolean;
+          line_id?: string;
+          missionary_id?: string | null;
+          tenant_id?: string;
+          term_rev?: number;
+          version_num?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_line_terms_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_line_terms_tenant_id_fund_id_fkey";
+            columns: ["tenant_id", "fund_id"];
+            isOneToOne: false;
+            referencedRelation: "funds";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_line_terms_tenant_id_group_id_fkey";
+            columns: ["tenant_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_groups";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_line_terms_tenant_id_line_id_group_id_fkey";
+            columns: ["tenant_id", "line_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_lines";
+            referencedColumns: ["tenant_id", "id", "group_id"];
+          },
+          {
+            foreignKeyName: "recurring_line_terms_tenant_id_missionary_id_fkey";
+            columns: ["tenant_id", "missionary_id"];
+            isOneToOne: false;
+            referencedRelation: "missionaries";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      recurring_lines: {
+        Row: {
+          created_at: string;
+          fund_id: string | null;
+          group_id: string;
+          id: string;
+          is_fee_cover: boolean;
+          legal_entity_id: string;
+          line_num: number;
+          missionary_id: string | null;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          fund_id?: string | null;
+          group_id: string;
+          id?: string;
+          is_fee_cover: boolean;
+          legal_entity_id: string;
+          line_num: number;
+          missionary_id?: string | null;
+          status: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          fund_id?: string | null;
+          group_id?: string;
+          id?: string;
+          is_fee_cover?: boolean;
+          legal_entity_id?: string;
+          line_num?: number;
+          missionary_id?: string | null;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_lines_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_lines_tenant_id_fund_id_legal_entity_id_fkey";
+            columns: ["tenant_id", "fund_id", "legal_entity_id"];
+            isOneToOne: false;
+            referencedRelation: "funds";
+            referencedColumns: ["tenant_id", "id", "legal_entity_id"];
+          },
+          {
+            foreignKeyName: "recurring_lines_tenant_id_group_id_fkey";
+            columns: ["tenant_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_groups";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_lines_tenant_id_legal_entity_id_fkey";
+            columns: ["tenant_id", "legal_entity_id"];
+            isOneToOne: false;
+            referencedRelation: "legal_entities";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_lines_tenant_id_missionary_id_legal_entity_id_fkey";
+            columns: ["tenant_id", "missionary_id", "legal_entity_id"];
+            isOneToOne: false;
+            referencedRelation: "missionaries";
+            referencedColumns: ["tenant_id", "id", "legal_entity_id"];
+          },
+        ];
+      };
+      recurring_occurrences: {
+        Row: {
+          cohort_id: string;
+          created_at: string;
+          epoch_id: string;
+          expected_cents: number;
+          id: string;
+          leg_id: string;
+          occ_num: number;
+          period_end: string | null;
+          period_start: string | null;
+          scheduled_date: string;
+          status: string;
+          tenant_id: string;
+          term_rev: number;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          cohort_id: string;
+          created_at?: string;
+          epoch_id: string;
+          expected_cents: number;
+          id?: string;
+          leg_id: string;
+          occ_num: number;
+          period_end?: string | null;
+          period_start?: string | null;
+          scheduled_date: string;
+          status: string;
+          tenant_id: string;
+          term_rev: number;
+          updated_at?: string;
+        };
+        Update: {
+          cohort_id?: string;
+          created_at?: string;
+          epoch_id?: string;
+          expected_cents?: number;
+          id?: string;
+          leg_id?: string;
+          occ_num?: number;
+          period_end?: string | null;
+          period_start?: string | null;
+          scheduled_date?: string;
+          status?: string;
+          tenant_id?: string;
+          term_rev?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_occurrences_tenant_id_cohort_id_fkey";
+            columns: ["tenant_id", "cohort_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_cohorts";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_occurrences_tenant_id_epoch_id_fkey";
+            columns: ["tenant_id", "epoch_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_schedule_epochs";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_occurrences_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_occurrences_tenant_id_leg_id_fkey";
+            columns: ["tenant_id", "leg_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_execution_legs";
+            referencedColumns: ["tenant_id", "id"];
+          },
+        ];
+      };
+      recurring_pm_setups: {
+        Row: {
+          binding_id: string;
+          cohort_id: string;
+          created_at: string;
+          customer_id: string;
+          id: string;
+          livemode: boolean;
+          provider_account_id: string;
+          req_user_id: string;
+          setup_intent_id: string | null;
+          status: string;
+          tenant_id: string;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          binding_id: string;
+          cohort_id: string;
+          created_at?: string;
+          customer_id: string;
+          id?: string;
+          livemode: boolean;
+          provider_account_id: string;
+          req_user_id: string;
+          setup_intent_id?: string | null;
+          status: string;
+          tenant_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          binding_id?: string;
+          cohort_id?: string;
+          created_at?: string;
+          customer_id?: string;
+          id?: string;
+          livemode?: boolean;
+          provider_account_id?: string;
+          req_user_id?: string;
+          setup_intent_id?: string | null;
+          status?: string;
+          tenant_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_pm_setups_tenant_id_binding_id_fkey";
+            columns: ["tenant_id", "binding_id"];
+            isOneToOne: false;
+            referencedRelation: "payment_account_bindings";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_pm_setups_tenant_id_cohort_id_fkey";
+            columns: ["tenant_id", "cohort_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_cohorts";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_pm_setups_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_pm_setups_tenant_id_provider_account_id_livemode_fkey";
+            columns: ["tenant_id", "provider_account_id", "livemode"];
+            isOneToOne: false;
+            referencedRelation: "payment_provider_accounts";
+            referencedColumns: ["tenant_id", "provider_account_id", "livemode"];
+          },
+        ];
+      };
+      recurring_provider_ops: {
+        Row: {
+          attempts: number;
+          binding_id: string;
+          cohort_id: string;
+          cohort_seq: number;
+          created_at: string;
+          group_id: string;
+          id: string;
+          idem_key: string;
+          key_digest: string | null;
+          last_error: string | null;
+          lease_at: string | null;
+          livemode: boolean;
+          max_attempts: number;
+          next_at: string;
+          obj_id: string | null;
+          park_reason: string | null;
+          parked_at: string | null;
+          provider_account_id: string;
+          req_digest: string;
+          req_params: NonNullable<Json>;
+          request_kind: string;
+          res_payload: Json | null;
+          send_deadline: string | null;
+          sent_at: string | null;
+          status: string;
+          tenant_id: string;
+          unknown_out: boolean;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          attempts: number;
+          binding_id: string;
+          cohort_id: string;
+          cohort_seq: number;
+          created_at?: string;
+          group_id: string;
+          id?: string;
+          idem_key: string;
+          key_digest?: string | null;
+          last_error?: string | null;
+          lease_at?: string | null;
+          livemode: boolean;
+          max_attempts: number;
+          next_at: string;
+          obj_id?: string | null;
+          park_reason?: string | null;
+          parked_at?: string | null;
+          provider_account_id: string;
+          req_digest: string;
+          req_params: NonNullable<Json>;
+          request_kind: string;
+          res_payload?: Json | null;
+          send_deadline?: string | null;
+          sent_at?: string | null;
+          status: string;
+          tenant_id: string;
+          unknown_out: boolean;
+          updated_at?: string;
+        };
+        Update: {
+          attempts?: number;
+          binding_id?: string;
+          cohort_id?: string;
+          cohort_seq?: number;
+          created_at?: string;
+          group_id?: string;
+          id?: string;
+          idem_key?: string;
+          key_digest?: string | null;
+          last_error?: string | null;
+          lease_at?: string | null;
+          livemode?: boolean;
+          max_attempts?: number;
+          next_at?: string;
+          obj_id?: string | null;
+          park_reason?: string | null;
+          parked_at?: string | null;
+          provider_account_id?: string;
+          req_digest?: string;
+          req_params?: NonNullable<Json>;
+          request_kind?: string;
+          res_payload?: Json | null;
+          send_deadline?: string | null;
+          sent_at?: string | null;
+          status?: string;
+          tenant_id?: string;
+          unknown_out?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_provider_ops_tenant_id_binding_id_fkey";
+            columns: ["tenant_id", "binding_id"];
+            isOneToOne: false;
+            referencedRelation: "payment_account_bindings";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_provider_ops_tenant_id_cohort_id_group_id_fkey";
+            columns: ["tenant_id", "cohort_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_cohorts";
+            referencedColumns: ["tenant_id", "id", "group_id"];
+          },
+          {
+            foreignKeyName: "recurring_provider_ops_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "recurring_provider_ops_tenant_id_group_id_fkey";
+            columns: ["tenant_id", "group_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_groups";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_provider_ops_tenant_id_provider_account_id_livem_fkey";
+            columns: ["tenant_id", "provider_account_id", "livemode"];
+            isOneToOne: false;
+            referencedRelation: "payment_provider_accounts";
+            referencedColumns: ["tenant_id", "provider_account_id", "livemode"];
+          },
+        ];
+      };
+      recurring_schedule_epochs: {
+        Row: {
+          anchor_date: string;
+          anchor_day: number;
+          cadence: string;
+          cohort_id: string;
+          created_at: string;
+          effective_date: string;
+          epoch_num: number;
+          final_date: string | null;
+          giving_tz: string;
+          id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          anchor_date: string;
+          anchor_day: number;
+          cadence: string;
+          cohort_id: string;
+          created_at?: string;
+          effective_date: string;
+          epoch_num: number;
+          final_date?: string | null;
+          giving_tz: string;
+          id?: string;
+          tenant_id: string;
+        };
+        Update: {
+          anchor_date?: string;
+          anchor_day?: number;
+          cadence?: string;
+          cohort_id?: string;
+          created_at?: string;
+          effective_date?: string;
+          epoch_num?: number;
+          final_date?: string | null;
+          giving_tz?: string;
+          id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "recurring_schedule_epochs_tenant_id_cohort_id_fkey";
+            columns: ["tenant_id", "cohort_id"];
+            isOneToOne: false;
+            referencedRelation: "recurring_cohorts";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "recurring_schedule_epochs_tenant_id_fkey";
             columns: ["tenant_id"];
             isOneToOne: false;
             referencedRelation: "tenants";
@@ -15262,6 +16577,15 @@ export type Database = {
         };
         Returns: boolean;
       };
+      adopt_recurring_invoice_case: {
+        Args: {
+          p_case: string;
+          p_lines: Json;
+          p_reason: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       advance_contribution_refund_attempt: {
         Args: {
           p_attempt_id: string;
@@ -15480,6 +16804,14 @@ export type Database = {
         };
         Returns: string;
       };
+      apply_import_chunk: {
+        Args: { p_attempt: number; p_batch_id: string };
+        Returns: Json;
+      };
+      apply_invoice: {
+        Args: { p_attempt: number; p_event: string; p_payments: Json };
+        Returns: Json;
+      };
       apply_payment_outcome: {
         Args: { p_attempt: number; p_event_id: string };
         Returns: Json;
@@ -15494,6 +16826,10 @@ export type Database = {
           p_reason: string;
           p_revision: number;
         };
+        Returns: Json;
+      };
+      apply_subscription_state: {
+        Args: { p_attempt: number; p_event: string };
         Returns: Json;
       };
       approve_and_post_staged_gift: {
@@ -15677,6 +17013,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      attach_recurring_setup: {
+        Args: { p_setup: string; p_setup_intent_id: string; p_tenant: string };
+        Returns: Json;
+      };
       attest_eve_launch_runtime: {
         Args: {
           p_manifest_id: string;
@@ -15725,6 +17065,23 @@ export type Database = {
         };
         Returns: Json;
       };
+      begin_recurring_gift: {
+        Args: {
+          p_actor: Json;
+          p_anon: boolean;
+          p_cadence: string;
+          p_contact: Json;
+          p_fee: number;
+          p_host: string;
+          p_key: string;
+          p_lines: Json;
+          p_pm: string;
+          p_site_id: string;
+          p_source: string;
+          p_surface: string;
+        };
+        Returns: Json;
+      };
       caller_has_donor_history: {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
@@ -15737,6 +17094,25 @@ export type Database = {
         Args: { p_attempt_id: string; p_tenant_id: string };
         Returns: Json;
       };
+      cancel_recurring: {
+        Args: {
+          p_group: string;
+          p_key: string;
+          p_rev: number;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
+      cancel_recurring_staff: {
+        Args: {
+          p_group: string;
+          p_key: string;
+          p_reason: string;
+          p_rev: number;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       change_membership_role: {
         Args: {
           p_expected_updated_at?: string;
@@ -15746,6 +17122,18 @@ export type Database = {
           p_role: string;
           p_staff_role: string;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      change_recurring_amount: {
+        Args: {
+          p_cents: number;
+          p_fee: number;
+          p_group: string;
+          p_key: string;
+          p_line: string;
+          p_rev: number;
+          p_tenant: string;
         };
         Returns: Json;
       };
@@ -15897,6 +17285,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      claim_import_chunk: { Args: { p_phase: string }; Returns: Json };
       claim_media_generation_purges: {
         Args: {
           p_disposable_tenant_id?: string;
@@ -15919,6 +17308,10 @@ export type Database = {
       };
       claim_provider_operation: {
         Args: { p_lease_seconds: number; p_operation_id: string };
+        Returns: Json;
+      };
+      claim_recurring_op: {
+        Args: { p_lease: number; p_op: string };
         Returns: Json;
       };
       claim_verified_domain: {
@@ -15952,6 +17345,15 @@ export type Database = {
       };
       close_returned_staged_gift: {
         Args: { p_staged_gift_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      commit_import: {
+        Args: {
+          p_batch_id: string;
+          p_digest: string;
+          p_expected: Json;
+          p_reason: string;
+        };
         Returns: Json;
       };
       compare_provider_payments: {
@@ -16839,6 +18241,10 @@ export type Database = {
           given_cents: number;
         }[];
       };
+      donor_recurring_commitments: {
+        Args: { p_limit?: number; p_tenant: string };
+        Returns: Json;
+      };
       donor_worker_label: {
         Args: {
           m: Omit<
@@ -17299,6 +18705,10 @@ export type Database = {
       issue_domain_check_start: {
         Args: Record<PropertyKey, never>;
         Returns: string;
+      };
+      issue_import_upload: {
+        Args: { p_request_id: string; p_source: string };
+        Returns: Json;
       };
       issue_invitation_link: {
         Args: {
@@ -18035,6 +19445,10 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      missionary_recurring_support: {
+        Args: { p_donor_ids?: string[]; p_limit?: number; p_tenant: string };
+        Returns: Json;
+      };
       missionary_task_write: {
         Args: {
           p_assignment_id: string;
@@ -18626,6 +20040,10 @@ export type Database = {
         Args: { p_asset_id: string; p_tenant_id: string };
         Returns: Json;
       };
+      prepare_recurring_pm_setup: {
+        Args: { p_group: string; p_rev: number; p_tenant: string };
+        Returns: Json;
+      };
       press_protected_link: {
         Args: {
           p_existing_landing_digest: string;
@@ -18709,6 +20127,10 @@ export type Database = {
       };
       read_eve_retention_categories_for_session: {
         Args: { p_tenant_id: string };
+        Returns: Json;
+      };
+      read_import_batch: {
+        Args: { p_after: number; p_batch_id: string };
         Returns: Json;
       };
       read_member_invitation_dispatch: {
@@ -18938,6 +20360,10 @@ export type Database = {
         Args: { p_attempt: number; p_operation_id: string; p_result: Json };
         Returns: Json;
       };
+      record_recurring_op_result: {
+        Args: { p_attempt: number; p_op: string; p_res: Json };
+        Returns: Json;
+      };
       record_staff_proof: {
         Args: {
           p_method: string;
@@ -18990,6 +20416,19 @@ export type Database = {
           p_retry_backoff_seconds: number;
         };
         Returns: Json;
+      };
+      recurring_due_work: {
+        Args: { p_limit: number };
+        Returns: {
+          detail: Json;
+          id: string;
+          kind: string;
+          tenant_id: string;
+        }[];
+      };
+      recurring_event_types: {
+        Args: Record<PropertyKey, never>;
+        Returns: string[];
       };
       redeem_account_claim: {
         Args: { p_tenant_id: string; p_token: string };
@@ -19307,12 +20746,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      resume_import: {
+        Args: { p_batch_id: string; p_phase: string; p_reason: string };
+        Returns: Json;
+      };
       reveal_site_release: {
         Args: { p_reason: string; p_release_id: string; p_tenant_id: string };
         Returns: Json;
       };
       reveal_worker_identity: {
         Args: { p_party_id: string; p_reason: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      reverse_import: {
+        Args: { p_action: string; p_batch_id: string; p_reason: string };
+        Returns: Json;
+      };
+      reverse_import_chunk: {
+        Args: { p_attempt: number; p_batch_id: string };
         Returns: Json;
       };
       review_eve_launch_manifest: {
@@ -19681,6 +21132,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_recurring_pm: {
+        Args: {
+          p_card: Json;
+          p_group: string;
+          p_key: string;
+          p_pm_id: string;
+          p_rev: number;
+          p_setup: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       set_site_identity: {
         Args: {
           p_footer_credit?: boolean;
@@ -19727,6 +21190,14 @@ export type Database = {
       };
       signed_in_gift_for_worker: {
         Args: { p_missionary_id: string; p_request: Json; p_step: string };
+        Returns: Json;
+      };
+      signed_in_recurring_gift_for_fund: {
+        Args: { p_fund_id: string; p_req: Json };
+        Returns: Json;
+      };
+      signed_in_recurring_gift_for_worker: {
+        Args: { p_missionary_id: string; p_req: Json };
         Returns: Json;
       };
       sole_recovery_membership: {
@@ -19916,6 +21387,15 @@ export type Database = {
           storage_key: string;
         }[];
       };
+      staff_recurring_commitments: {
+        Args: {
+          p_donor?: string;
+          p_limit?: number;
+          p_status?: string;
+          p_tenant: string;
+        };
+        Returns: Json;
+      };
       staff_resolve_metrics_worker: {
         Args: { p_identifier: string };
         Returns: {
@@ -19932,6 +21412,17 @@ export type Database = {
           resolution_reason: string;
           resolved_at: string;
         }[];
+      };
+      stage_import_chunk: {
+        Args: {
+          p_attempt: number;
+          p_batch_id: string;
+          p_eof: boolean;
+          p_next: number;
+          p_offset: number;
+          p_rows: Json;
+        };
+        Returns: Json;
       };
       start_account_claim: { Args: { p_tenant_id: string }; Returns: Json };
       start_backfill_donor_avatar: {
@@ -19989,6 +21480,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      start_import_dry_run: { Args: { p_batch_id: string }; Returns: Json };
       start_media_upload: {
         Args: { p_byte_size: number; p_mime_type: string; p_tenant_id: string };
         Returns: Json;

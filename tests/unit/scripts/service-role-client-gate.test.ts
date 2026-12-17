@@ -16,6 +16,7 @@ import { z } from "zod";
 import {
   CALLER_MAIL_HUB_ALLOWED_EXPORTS,
   CALLER_MEDIA_STORE_ALLOWED_EXPORTS,
+  CALLER_PRIVILEGED_ALLOWED_EXPORTS,
   CALLER_PRIVILEGED_IMPORT_EXCEPTIONS,
   CEILING,
   CEILING_ROWS,
@@ -178,6 +179,34 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
     }
   });
 });
+
+const N9_OP = (file: string) =>
+  `import { withOperation } from "${path.posix.relative(path.posix.dirname(file), "packages/api/src/shared/with-operation")}";\n`;
+
+function callerImportFailures(files: Record<string, string>) {
+  const root = mkdtempSync(path.join(tmpdir(), "caller-reach-"));
+
+  try {
+    for (const [file, content] of Object.entries({
+      ...files,
+      "docs/security/service-role-client-allowlist.json": JSON.stringify({
+        version: 1,
+        entries: [],
+      }),
+    })) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), content);
+    }
+
+    spawnSync("git", ["init", "-q"], { cwd: root });
+
+    return runServiceRoleClientGate({ root }).failures.filter(
+      (failure: string) => failure.startsWith("CALLER_PRIVILEGED_IMPORT"),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
 describe("frozen ceiling", () => {
   it("counts withPlatformOperation as operation_admin_context and has retired both portal route-helpers adapters", () => {
@@ -376,6 +405,32 @@ describe("frozen ceiling", () => {
     ]);
     expect(Object.isFrozen(CALLER_MEDIA_STORE_ALLOWED_EXPORTS)).toBe(true);
   });
+
+  it("limits caller access to the import signer", () => {
+    expect(
+      CALLER_PRIVILEGED_ALLOWED_EXPORTS[
+        "packages/api/src/storage/import-store"
+      ],
+    ).toEqual(["signImportUpload"]);
+  });
+
+  it.each([
+    ["imports", "signImportUpload", 0],
+    ["imports", "importStore", 1],
+    ["other", "signImportUpload", 1],
+  ] as const)(
+    "checks the caller and binding for %s/%s",
+    (directory, binding, count) => {
+      const file = `packages/api/src/admin/crm/${directory}/index.ts`;
+
+      const failures = callerImportFailures({
+        "packages/api/src/storage/import-store.ts": `import { getAdminClient } from "${FACTORY}"; export const signImportUpload = () => getAdminClient(); export const importStore = {};`,
+        [file]: `${N9_OP(file)}import { ${binding} } from "../../../storage/import-store"; export const POST = withOperation(async () => ${binding});`,
+      });
+
+      expect(failures).toHaveLength(count);
+    },
+  );
 
   it("AL-2680 WP7 4f part 1: keeps readPublicMediaVariant off the caller exports, and only the media serving route imports it", () => {
     expect(CALLER_MEDIA_STORE_ALLOWED_EXPORTS).not.toContain(
@@ -1459,34 +1514,6 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
     expect(room).toEqual([]);
   });
 });
-
-const N9_OP = (file: string) =>
-  `import { withOperation } from "${path.posix.relative(path.posix.dirname(file), "packages/api/src/shared/with-operation")}";\n`;
-
-function callerImportFailures(files: Record<string, string>) {
-  const root = mkdtempSync(path.join(tmpdir(), "caller-reach-"));
-
-  try {
-    for (const [file, content] of Object.entries({
-      ...files,
-      "docs/security/service-role-client-allowlist.json": JSON.stringify({
-        version: 1,
-        entries: [],
-      }),
-    })) {
-      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      writeFileSync(path.join(root, file), content);
-    }
-
-    spawnSync("git", ["init", "-q"], { cwd: root });
-
-    return runServiceRoleClientGate({ root }).failures.filter(
-      (failure: string) => failure.startsWith("CALLER_PRIVILEGED_IMPORT"),
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
 
 describe("AL-2671 lane A3 (N9): transitive reach counts a forwarder of any privileged module", () => {
   const WITH_OPERATION = {
