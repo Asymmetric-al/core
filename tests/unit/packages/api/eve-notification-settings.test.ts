@@ -1,5 +1,7 @@
+import { eveCookie, eveRequest, stubEveSession } from "./eve-route-fixture";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { beforeEach, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
 import { eveRpcClient } from "./eve-rpc-client";
@@ -17,8 +19,9 @@ import { fakeServiceClient } from "../../../fixtures/fake-service-client";
 import type { CommandClient } from "../../../../packages/api/src/posts/command-client";
 import type { AuthContext } from "@asym/auth/context";
 import {
-  GET,
-  PATCH,
+  GET as readSettings,
+  PATCH as saveSettings,
+  createEveNotificationPatch,
 } from "../../../../packages/api/src/eve/notifications/route";
 
 type SessionState = {
@@ -85,52 +88,105 @@ const state = vi.hoisted((): SessionState => ({
   replies: {},
 }));
 
-vi.hoisted(() => {
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "notification-fixture");
-});
+function GET(req: NextRequest) {
+  return eveRequest(req, readSettings);
+}
 
-const unexpected = vi.fn<typeof fetch>(async () => {
-  throw new Error("Notification commands must use the caller's session");
-});
+function PATCH(req: NextRequest) {
+  const auth = defined(state.auth);
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (scope: unknown) => {
-    state.scopes.push(scope);
-    const serviceClient = state.service;
+  return eveRequest(
+    req,
+    auth.assignment
+      ? saveSettings
+      : createEveNotificationPatch(async () => auth),
+  );
+}
 
-    return {
-      from: (table: string) => {
-        if (!serviceClient) {
-          throw new Error(`unexpected from(${table})`);
-        }
+async function answer(url: URL, req: Request) {
+  state.scopes.push({
+    tenantId: req.headers.get("x-asym-tenant"),
+    assignmentId: req.headers.get("x-asym-assignment"),
+  });
+  const params = url.searchParams;
 
-        return serviceClient.from(table);
-      },
-      rpc: (name: string, args: Parameters<CommandClient["rpc"]>[1] = {}) => {
-        state.sessionCalls.push({ name, args });
+  if (req.method === "GET") {
+    const name = url.pathname.slice("/rest/v1/".length);
 
-        const reply =
-          name in state.replies
-            ? defined(state.replies[name])
-            : {
-                data: null,
-                error: { message: `unexpected ${name}` },
-              };
+    if (
+      !url.pathname.startsWith("/rest/v1/") ||
+      ![
+        "eve_notification_channel_configs",
+        "eve_notification_recipient_configs",
+        "eve_notification_records",
+      ].includes(name) ||
+      params.get("tenant_id") !== `eq.${TENANT}`
+    ) {
+      throw new Error(`Unexpected notification table ${name}`);
+    }
 
-        if (name !== "tenant_member_directory") {
-          return Promise.resolve(reply);
-        }
+    const query = defined(state.service).from(name);
+    query
+      .select(z.string().parse(params.get("select")))
+      .eq("tenant_id", TENANT);
+    const [key, direction] = z.string().parse(params.get("order")).split(".");
+    query.order(defined(key), { ascending: direction !== "desc" });
 
-        return directoryQuery(reply);
-      },
-    };
-  },
-}));
+    if (params.has("offset")) {
+      const offset = Number(params.get("offset"));
+      query.range(offset, offset + Number(params.get("limit")) - 1);
+    } else if (params.has("limit")) {
+      query.limit(Number(params.get("limit")));
+    }
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => state.auth,
-}));
+    const { data, error } = await query;
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  }
+
+  const name = url.pathname.slice("/rest/v1/rpc/".length);
+  const args = jsonObjectSchema.parse(await req.json());
+  state.sessionCalls.push({ name, args });
+  const reply = defined(state.replies[name]);
+
+  if (name === "tenant_member_directory") {
+    z.strictObject({ p_tenant_id: z.literal(TENANT) }).parse(args);
+
+    const offset = z.coerce
+      .number()
+      .int()
+      .nonnegative()
+      .parse(params.get("offset"));
+
+    const limit = z.coerce.number().int().positive().parse(params.get("limit"));
+
+    if (
+      params.get("role") !== "eq.staff" ||
+      params.get("is_tenant_admin") !== "eq.true" ||
+      params.get("order") !== "membership_id.asc"
+    ) {
+      throw new Error("Unexpected directory filters");
+    }
+
+    const { data, error } = await directoryQuery(reply)
+      .eq("role", "staff")
+      .eq("is_tenant_admin", true)
+      .order()
+      .range(offset, offset + limit - 1);
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  }
+
+  if (name === "platform_operator_session") {
+    z.strictObject({}).parse(args);
+  } else if (name === "read_eve_governance_snapshot_for_session") {
+    z.strictObject({ p_tenant_id: z.literal(TENANT) }).parse(args);
+  }
+
+  return Response.json(reply.error ?? reply.data, {
+    status: reply.error ? 400 : 200,
+  });
+}
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const ASSIGNMENT = "33333333-3333-4333-8333-333333333333";
@@ -256,10 +312,32 @@ function serviceKey() {
 }
 
 function request(method: "GET" | "PATCH", body?: unknown, cookie = true) {
-  const headers = new Headers({ "content-type": "application/json" });
+  const headers = new Headers({
+    "content-type": "application/json",
+    host: "localhost",
+    "x-forwarded-proto": "http",
+  });
+
+  const auth = defined(state.auth);
+  headers.set("x-asym-role-class", "staff");
+  stubEveSession(
+    {
+      userId: USER,
+      email: scopedOperator.email,
+      profileId: PROFILE,
+      tenantId: TENANT,
+      assignmentId: ASSIGNMENT,
+      role: "staff",
+      staffRole: "finance",
+      revision: "1",
+      isTenantAdmin: auth.assignment?.isTenantAdmin ?? true,
+    },
+    answer,
+    () => Boolean(auth.assignment),
+  );
 
   if (cookie) {
-    headers.set("cookie", "sb-127-auth-token=session");
+    headers.set("cookie", eveCookie(USER, false));
   }
 
   return new NextRequest("http://localhost/api/admin/eve/notifications", {
@@ -280,7 +358,6 @@ const commandCalls = () =>
 let service: ReturnType<typeof serviceKey>;
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", unexpected);
   service = serviceKey();
   state.service = service;
   state.auth = scopedOperator;
@@ -325,15 +402,6 @@ beforeEach(() => {
       error: null,
     },
   };
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-
-  if (unexpected.mock.calls.length > 0) {
-    throw new Error("Unexpected request outside the notification session");
-  }
 });
 
 describe("Eve notification settings run as the caller's own command (AL-2681, B)", () => {

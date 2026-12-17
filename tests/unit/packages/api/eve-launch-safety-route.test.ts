@@ -1,6 +1,15 @@
+import {
+  emptyAdminClient,
+  offlineEveFetch,
+  stubEveSession,
+} from "./eve-route-fixture";
+import { administrator } from "./admin/organization-funds-fixture";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { z } from "zod";
 import { NextRequest } from "next/server";
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
 import {
@@ -18,14 +27,22 @@ import type {
   EveLaunchManifestDocument,
   EveLaunchTarget,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
-import { POST } from "../../../../packages/api/src/eve/launch-readiness/route";
+import {
+  applyEveLaunchChange,
+  POST,
+} from "../../../../packages/api/src/eve/launch-readiness/route";
 
 const { confirmed, governance, loadManifest, rpc, sessionRpc } = vi.hoisted(
   () => ({
-    confirmed: vi.fn(),
+    confirmed: vi.fn<() => Promise<boolean>>(),
     governance: vi.fn(),
     loadManifest: vi.fn(),
-    rpc: vi.fn(),
+    rpc: vi.fn<
+      (
+        name: string,
+        params: LaunchFields,
+      ) => Promise<{ data: unknown; error: unknown }>
+    >(),
     sessionRpc:
       vi.fn<
         (
@@ -68,30 +85,32 @@ const READY = {
   ready: true,
 };
 
-vi.mock("../../../../packages/api/src/shared/with-operation", () => {
-  const base = (request: Request) => ({
-    auth: {
-      role: "admin",
-      userId: "login",
-      profileId: "profile",
+const auth = {
+  role: "admin",
+  email: "operator@example.test",
+  userId: "login",
+  profileId: "profile",
+  tenantId: "tenant",
+  isAuthenticated: true,
+  memberships: [
+    {
       tenantId: "tenant",
-      isAuthenticated: true,
-      assignment: { tenantId: "tenant", assignmentId: "row" },
+      role: "staff",
+      staffRole: "development",
+      isActive: true,
+      isTenantAdmin: true,
     },
-    request,
-    requestId: "request",
-    isPlatformOperator: confirmed,
-  });
-
-  return {
-    withOperation:
-      (handle: (context: unknown) => Promise<Response>) => (request: Request) =>
-        handle({ ...base(request), sessionClient: { rpc: sessionRpc } }),
-    withPlatformOperation:
-      (handle: (context: unknown) => Promise<Response>) => (request: Request) =>
-        handle({ ...base(request), supabaseAdmin: { rpc } }),
-  };
-});
+  ],
+  assignment: {
+    tenantId: "tenant",
+    assignmentId: "row",
+    userId: "login",
+    membershipRole: "staff",
+    staffRole: "development",
+    isTenantAdmin: true,
+    revision: "1",
+  },
+} satisfies import("@asym/auth/context").AuthenticatedContext;
 
 const MANIFEST_ID = "43700000-0000-4000-8000-000000000006";
 const LAUNCH_ID = "43700000-0000-4000-8000-000000000007";
@@ -194,10 +213,35 @@ function rpcResult(fn: string, params: LaunchFields) {
 }
 
 function post(body: LaunchFields) {
-  return POST(
+  const supabaseAdmin = createFakeSupabaseClient(
+    offlineEveFetch(async (input, init) => {
+      const call = new Request(input, init);
+
+      if (
+        call.method !== "POST" ||
+        call.url !==
+          "https://example.supabase.co/rest/v1/rpc/attest_eve_launch_runtime"
+      ) {
+        throw new Error("Unexpected privileged launch request");
+      }
+
+      const params = z.record(z.string(), z.json()).parse(await call.json());
+      const { data, error } = await rpc("attest_eve_launch_runtime", params);
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
+    }),
+  );
+
+  return applyEveLaunchChange({
+    auth,
+    requestId: "request",
+    isPlatformOperator: confirmed,
+    supabaseAdmin,
     // Typed as the browser sends it: the shared JSON reader refuses an
     // untyped or text/plain body (AL-2677, fix check G1).
-    new NextRequest("https://example.test/launch", {
+    request: new NextRequest("https://example.test/launch", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -205,7 +249,7 @@ function post(body: LaunchFields) {
       },
       body: JSON.stringify(body),
     }),
-  );
+  });
 }
 
 beforeEach(() => {
@@ -357,7 +401,7 @@ beforeEach(() => {
     vi.useRealTimers();
 
     for (const result of transport.mock.settledResults) {
-      if (result.type === "rejected") {
+      if (result.type !== "fulfilled") {
         throw new Error("Unexpected launch RPC", { cause: result.value });
       }
     }
@@ -673,4 +717,48 @@ describe("the launch steps of the platform need the shared operator check", () =
     expect(rpc).not.toHaveBeenCalled();
     expect(confirmed).toHaveBeenCalledTimes(2);
   });
+});
+
+test("gates the deployed launch POST before opening the attestation client", async () => {
+  const getAdminClient = vi.fn(() => ({
+    client: emptyAdminClient(),
+    error: null,
+  }));
+
+  const run = () =>
+    runWithOperationResources({ createAuditLogger, getAdminClient }, () =>
+      POST(
+        new NextRequest("https://example.test/api/admin/eve/launch-readiness", {
+          method: "POST",
+          headers: {
+            authorization: "Bearer session",
+            "x-asym-role-class": "staff",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({}),
+        }),
+      ),
+    );
+
+  let allowed = false;
+
+  const check = vi.fn(async (url: URL, request: Request) => {
+    if (url.pathname !== "/rest/v1/rpc/platform_operator_session") {
+      throw new Error("Unexpected launch gate request");
+    }
+
+    z.strictObject({}).parse(await request.json());
+
+    return allowed
+      ? Response.json({ operator_id: administrator.userId })
+      : Response.json({ code: "42501", message: "refused" }, { status: 403 });
+  });
+
+  stubEveSession(administrator, check);
+  expect((await run()).status).toBe(403);
+  expect(getAdminClient).not.toHaveBeenCalled();
+  allowed = true;
+  expect((await run()).status).toBe(400);
+  expect(getAdminClient).toHaveBeenCalledOnce();
+  expect(check).toHaveBeenCalledTimes(2);
 });

@@ -162,6 +162,7 @@ describe("Eve GitHub operator guardrails", () => {
   it("fails closed without an app-owned product-direction classification", () => {
     expect(() =>
       prepareEveGithubOperation(
+        // @ts-expect-error AL-2728: A pull request missing productDirection must also be rejected at runtime.
         input({
           operation: "open_pull_request",
           issueNumber: 431,
@@ -169,7 +170,7 @@ describe("Eve GitHub operator guardrails", () => {
           baseBranch: "develop",
           title: "fix: safe improvement",
           body: "Explains the bounded engineering change.",
-        } as EveGithubOperatorInput["request"]),
+        }),
       ),
     ).toThrow(/product-direction classification/u);
   });

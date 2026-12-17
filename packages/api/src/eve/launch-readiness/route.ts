@@ -29,6 +29,7 @@ import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
 } from "../../shared/request-session-client";
+import type { PlatformOperationContext } from "../../shared/with-operation";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import {
   withOperation,
@@ -136,121 +137,132 @@ export const GET = withOperation(
   { tenantAdministrator: true, platformOperator: true },
 );
 
-export const POST = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin, isPlatformOperator }) => {
-    const parsed = mutationSchema.safeParse(await readJsonBodyOrNull(request));
+export async function applyEveLaunchChange({
+  auth,
+  request,
+  requestId,
+  supabaseAdmin,
+  isPlatformOperator,
+}: Pick<
+  PlatformOperationContext,
+  "auth" | "request" | "requestId" | "supabaseAdmin" | "isPlatformOperator"
+>) {
+  const parsed = mutationSchema.safeParse(await readJsonBodyOrNull(request));
 
-    if (!parsed.success) {
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid Eve launch request.", requestId },
+      { status: 400 },
+    );
+  }
+
+  const scope = requestScopeOf(auth);
+
+  if (!scope) {
+    return NextResponse.json(
+      { error: "Active assignment required", requestId },
+      { status: 403 },
+    );
+  }
+
+  if (!requestCarriesSupabaseSession(request)) {
+    return NextResponse.json(
+      {
+        error: "A Supabase session is required.",
+        code: "SESSION_REQUIRED",
+        requestId,
+      },
+      { status: 401 },
+    );
+  }
+
+  try {
+    const data = parsed.data;
+
+    if (!(await isPlatformOperator())) {
       return NextResponse.json(
-        { error: "Invalid Eve launch request.", requestId },
-        { status: 400 },
-      );
-    }
-
-    const scope = requestScopeOf(auth);
-
-    if (!scope) {
-      return NextResponse.json(
-        { error: "Active assignment required", requestId },
+        { error: "A confirmed platform operator is required.", requestId },
         { status: 403 },
       );
     }
 
-    if (!requestCarriesSupabaseSession(request)) {
-      return NextResponse.json(
-        {
-          error: "A Supabase session is required.",
-          code: "SESSION_REQUIRED",
-          requestId,
-        },
-        { status: 401 },
-      );
+    const sessionClient = await createRequestSessionClient(request, scope);
+
+    if (data.kind === "manifest") {
+      await createEveLaunchManifest({
+        document: data.document,
+        sessionClient,
+      });
+    } else if (data.kind === "review") {
+      await reviewEveLaunchManifest({
+        auth,
+        decision: data.decision,
+        manifestId: data.manifestId,
+        reviewerRole: data.reviewerRole,
+        sessionClient,
+        summary: data.summary,
+      });
+    } else if (data.kind === "permission") {
+      await grantEveLaunchPermission({
+        auth,
+        enabled: data.enabled,
+        permission: data.permission,
+        platformOperator: true,
+        profileId: data.profileId,
+        reason: data.reason,
+        sessionClient,
+      });
+    } else if (data.kind === "activate") {
+      await activateEveLaunchManifest({
+        attestationClient: supabaseAdmin,
+        auth,
+        expectedStateVersion: data.expectedStateVersion,
+        justification: data.justification,
+        manifestId: data.manifestId,
+        sessionClient,
+      });
+    } else if (data.kind === "safety_control") {
+      await (data.mode === "emergency_off"
+        ? engageEveEmergencyOff({
+            expectedStateVersion: data.expectedStateVersion,
+            reason: data.reason,
+            sessionClient,
+          })
+        : setEveReleaseControl({
+            expectedStateVersion: data.expectedStateVersion,
+            mode: data.mode,
+            reason: data.reason,
+            sessionClient,
+          }));
+    } else {
+      await closeEveLaunchCanary({
+        auth,
+        launchId: data.launchId,
+        reason: data.reason,
+        results: data.results,
+        sessionClient,
+        status: data.status,
+      });
     }
 
-    try {
-      const data = parsed.data;
+    return NextResponse.json({
+      ...(await adminView({
+        profileId: auth.profileId,
+        sessionClient,
+        tenantId: auth.tenantId,
+      })),
+      requestId,
+    } satisfies EveLaunchReadinessAnswer);
+  } catch (error) {
+    return toErrorResponse(
+      error,
+      "Failed to update Eve launch readiness.",
+      requestId,
+    );
+  }
+}
 
-      if (!(await isPlatformOperator())) {
-        return NextResponse.json(
-          { error: "A confirmed platform operator is required.", requestId },
-          { status: 403 },
-        );
-      }
-
-      const sessionClient = await createRequestSessionClient(request, scope);
-
-      if (data.kind === "manifest") {
-        await createEveLaunchManifest({
-          document: data.document,
-          sessionClient,
-        });
-      } else if (data.kind === "review") {
-        await reviewEveLaunchManifest({
-          auth,
-          decision: data.decision,
-          manifestId: data.manifestId,
-          reviewerRole: data.reviewerRole,
-          sessionClient,
-          summary: data.summary,
-        });
-      } else if (data.kind === "permission") {
-        await grantEveLaunchPermission({
-          auth,
-          enabled: data.enabled,
-          permission: data.permission,
-          platformOperator: true,
-          profileId: data.profileId,
-          reason: data.reason,
-          sessionClient,
-        });
-      } else if (data.kind === "activate") {
-        await activateEveLaunchManifest({
-          attestationClient: supabaseAdmin,
-          auth,
-          expectedStateVersion: data.expectedStateVersion,
-          justification: data.justification,
-          manifestId: data.manifestId,
-          sessionClient,
-        });
-      } else if (data.kind === "safety_control") {
-        await (data.mode === "emergency_off"
-          ? engageEveEmergencyOff({
-              expectedStateVersion: data.expectedStateVersion,
-              reason: data.reason,
-              sessionClient,
-            })
-          : setEveReleaseControl({
-              expectedStateVersion: data.expectedStateVersion,
-              mode: data.mode,
-              reason: data.reason,
-              sessionClient,
-            }));
-      } else {
-        await closeEveLaunchCanary({
-          auth,
-          launchId: data.launchId,
-          reason: data.reason,
-          results: data.results,
-          sessionClient,
-          status: data.status,
-        });
-      }
-
-      return NextResponse.json({
-        ...(await adminView({
-          profileId: auth.profileId,
-          sessionClient,
-          tenantId: auth.tenantId,
-        })),
-        requestId,
-      } satisfies EveLaunchReadinessAnswer);
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to update Eve launch readiness.",
-        requestId,
-      );
-    }
-  },
-  { tenantAdministrator: true, platformOperator: true },
-);
+export const POST = withPlatformOperation(applyEveLaunchChange, {
+  tenantAdministrator: true,
+  platformOperator: true,
+});

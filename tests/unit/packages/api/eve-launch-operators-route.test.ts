@@ -1,10 +1,12 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
 import { z } from "zod";
 import { callerFetch } from "./admin/organization-funds-fixture";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GET } from "../../../../packages/api/src/eve/launch-readiness/operators";
+import { GET as listOperators } from "../../../../packages/api/src/eve/launch-readiness/operators";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -18,12 +20,18 @@ const h = vi.hoisted(() => ({
   scopes: [] as unknown[],
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    h.serviceKeyUsed();
-    throw new Error("service-key client used");
-  },
-}));
+function GET(req: NextRequest) {
+  return runWithOperationResources(
+    {
+      createAuditLogger,
+      getAdminClient: () => {
+        h.serviceKeyUsed();
+        throw new Error("service-key client used");
+      },
+    },
+    () => listOperators(req),
+  );
+}
 
 const transport = vi.fn<typeof fetch>();
 
@@ -274,6 +282,10 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+
+  if (h.serviceKeyUsed.mock.calls.length > 0) {
+    throw new Error("Unexpected service-key client");
+  }
 
   for (const result of transport.mock.settledResults) {
     if (result.type !== "fulfilled") {
