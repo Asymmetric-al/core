@@ -230,21 +230,22 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
-13. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
-14. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
-15. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
-16. `verify:data-boundary`
-17. `verify:cms-public-sole-entry`
-18. `verify:cms-override-inventory`
-19. `verify:workspace-contract`
-20. `verify:bun-lock-drift`
-21. `verify:eslint`
-22. `verify:shadcn-config`
-23. `typecheck`
-24. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
-25. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
-26. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
-27. `test:oracles` (the oracle laws with the fixed seed), as its own stage
+13. `verify:module-mocks` (no unit test mocks a Core-owned module, a target the check cannot read, or a module namespace; read from the tree)
+14. `lint` (typed Oxlint with unused directive errors, then `lint:residual`, `lint:query` and `lint:ui`)
+15. `verify:comments` (the comment ratchet: no source file gains a comment, and `tooling/eslint-config/comment-baseline.json` matches the tree)
+16. `verify:service-role-clients` (the service-role client gate, with its ceiling compared to `origin/develop` when that ref is present)
+17. `verify:data-boundary`
+18. `verify:cms-public-sole-entry`
+19. `verify:cms-override-inventory`
+20. `verify:workspace-contract`
+21. `verify:bun-lock-drift`
+22. `verify:eslint`
+23. `verify:shadcn-config`
+24. `typecheck`
+25. Conditional `build` / `build:<app>` (full in `--full` or production mode; CI-compatible env defaults)
+26. `test:unit` (excludes `tests/unit/acceptance/` in the full profile)
+27. `test:acceptance` (`node scripts/verify/acceptance-tests.mjs`), as its own stage
+28. `test:oracles` (the oracle laws with the fixed seed), as its own stage
 
 The shadcn upstream review (`bun run verify:shadcn-diff`) is not a preflight
 stage or a GitHub check. It compares every installed component with the public
@@ -449,13 +450,16 @@ bun run openspec:validate
   `bun run verify:oracles` (each oracle law still cites accepted text that
   holds its quoted clause, each oracle has its companion file, and each gap
   ledger is well formed; it runs no law), `bun run verify:down-sql-ownership`,
-  `bun run verify:migration-expand-only -- --require-base` and
+  `bun run verify:migration-expand-only -- --require-base`,
   `bun run verify:supabase-client-inventory` (every Supabase client factory,
   wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
   matches
   `openspec/changes/adopt-ultracite-quality-toolchain/records/supabase-client-inventory.json`;
   regenerate it with `node scripts/verify/supabase-client-inventory.mts --write`
-  and review the diff). On a pull request and in the merge
+  and review the diff) and `bun run verify:module-mocks` (no unit test mocks a
+  Core-owned module, a target the check cannot read, or a module namespace;
+  only a real external boundary may be mocked, with its reason on the
+  directive). On a pull request and in the merge
   queue the step sets `ORACLE_REVIEW_BASE`, and the check prints a notice on
   the run for each law whose cited file the change edits, so the reviewer
   reads that law again. A notice is not a failure. Locally,
