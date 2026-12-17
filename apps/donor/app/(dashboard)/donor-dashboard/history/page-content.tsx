@@ -562,7 +562,8 @@ function renderHistoryTransactionCard(row: Row<Transaction>) {
             </dd>
           </div>
         </dl>
-        {row.original.status === "Paid" ? (
+        {row.original.status !== "Processing" &&
+        row.original.status !== "Failed" ? (
           <div className="border-t border-border pt-3 md:col-start-5 md:row-start-1 md:justify-self-end md:border-0 md:pt-0">
             <ReceiptLink tx={row.original} />
           </div>

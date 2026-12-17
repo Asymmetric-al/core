@@ -1,7 +1,10 @@
-import { getContributionReceiptSendBlock } from "@asym/api/admin/contribution-operations/catalog";
+import {
+  getContributionReceiptSendBlock,
+  receiptStatusForAction,
+} from "@asym/api/admin/contribution-operations/catalog";
 import {
   formatSharedContributionAmount,
-  isSharedReceiptSuppressed,
+  receiptDeliveryAction,
 } from "@asym/api/admin/contribution-shared";
 
 import { isString } from "../_lib/route-guards";
@@ -281,6 +284,33 @@ export interface BulkReceiptPlan {
   skippedCount: number;
 }
 
+function bulkReceiptSkipReason(row: Contribution): string | null {
+  if (!row.stagedGiftId) {
+    return NO_STAGED_GIFT_RECEIPT_REASON;
+  }
+
+  const block = getContributionReceiptSendBlock({
+    receiptStatus: receiptStatusForAction(row.shared, row.receiptState),
+    paymentStatus: row.status,
+    isLineBasedGift: row.isLineBasedGift,
+    stagedGiftStatus: row.stagedGiftStatus,
+  });
+
+  if (block || !row.receiptState) {
+    return block?.blockedReason ?? null;
+  }
+
+  const action = receiptDeliveryAction(row.receiptState);
+
+  if (!action.blocked) {
+    return null;
+  }
+
+  return row.receiptState.state === "unknown"
+    ? "Delivery unknown. Open the gift to review the earlier attempt before sending again."
+    : action.description;
+}
+
 /**
  * Splits a bulk receipt selection with the server's `resend_receipt` rule
  * (`getContributionReceiptSendBlock`), so neither "Ready to send" nor
@@ -299,16 +329,7 @@ export function planBulkReceipt(
   const reasonCounts = new Map<string, number>();
 
   for (const row of rows) {
-    const reason = row.stagedGiftId
-      ? (getContributionReceiptSendBlock({
-          receiptStatus: isSharedReceiptSuppressed(row.shared)
-            ? "suppressed"
-            : row.receiptStatus,
-          paymentStatus: row.status,
-          isLineBasedGift: row.isLineBasedGift,
-          stagedGiftStatus: row.stagedGiftStatus,
-        })?.blockedReason ?? null)
-      : NO_STAGED_GIFT_RECEIPT_REASON;
+    const reason = bulkReceiptSkipReason(row);
 
     if (reason !== null) {
       reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);

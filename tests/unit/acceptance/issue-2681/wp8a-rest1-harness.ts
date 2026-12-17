@@ -429,7 +429,7 @@ export async function worker(
 export async function staff(
   db: pg.Client,
   side: Pick<Side, "tenant">,
-  kind: "finance" | "development" | "admin",
+  kind: "finance" | "development" | "member_care" | "admin",
 ) {
   await role(db, null);
   const user = randomUUID();

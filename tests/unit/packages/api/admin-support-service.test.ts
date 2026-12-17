@@ -232,7 +232,7 @@ describe("admin support service tenant isolation", () => {
     ).resolves.toBeNull();
   });
 
-  it("filters ticket lists by tenant before other filters and matches tags safely", async () => {
+  it("filters ticket lists by tenant before other filters and matches tags as quoted PostgREST data (D-18: support search now uses shared LIKE escaping and quoted array literals)", async () => {
     const { client, requests } = supportReads({ data: [], error: null });
 
     await listSupportTickets(client, TENANT_A, {
@@ -252,11 +252,11 @@ describe("admin support service tenant isolation", () => {
     ]);
     const orExpr = params?.get("or");
     expect(orExpr).toBeTypeOf("string");
-    expect(orExpr).toContain("subject.ilike.%receipt%");
-    expect(orExpr).toContain("tags.cs.{receipt}");
+    expect(orExpr).toContain('subject.ilike."%receipt%"');
+    expect(orExpr).toContain(String.raw`tags.cs."{\"receipt\"}"`);
   });
 
-  it("matches a tenant-scoped ticket by tag even when the tag does not appear in subject, summary, or contact", async () => {
+  it("matches a tenant-scoped ticket by tag even when the tag does not appear in subject, summary, or contact (D-18: parser reads quoted LIKE patterns and quoted text-array literals)", async () => {
     const rows = [
       {
         id: "db-1",
@@ -320,7 +320,7 @@ describe("admin support service tenant isolation", () => {
         const terms = expression.slice(1, -1).split(",");
         filters.push((row) =>
           terms.some((term) => {
-            const ilikeMatch = /^([a-z_]+)\.ilike\.%(.*)%$/.exec(term);
+            const ilikeMatch = /^([a-z_]+)\.ilike\."%(.*)%"$/.exec(term);
 
             const column = ilikeMatch?.[1];
             const pattern = ilikeMatch?.[2];
@@ -335,7 +335,7 @@ describe("admin support service tenant isolation", () => {
               return value.toLowerCase().includes(pattern.toLowerCase());
             }
 
-            const tag = /^tags\.cs\.\{([^}]+)\}$/.exec(term)?.[1];
+            const tag = /^tags\.cs\."\{\\"([^"]+)\\"\}"$/.exec(term)?.[1];
 
             if (tag !== undefined) {
               return row.tags.includes(tag);
@@ -359,7 +359,7 @@ describe("admin support service tenant isolation", () => {
     expect(tickets[0]?.tags).toEqual(["year-end-audit", "vip"]);
   });
 
-  it("sanitizes PostgREST control characters in tag search terms", async () => {
+  it("quotes PostgREST control characters, LIKE wildcards and literal null as data without stripping (D-18: replaces lossy punctuation stripping with quoting and LIKE escaping)", async () => {
     const { client, requests } = supportReads({ data: [], error: null });
 
     await listSupportTickets(client, TENANT_A, {
@@ -369,7 +369,58 @@ describe("admin support service tenant isolation", () => {
     const orExpr = requests[0]?.searchParams.get("or");
     expect(orExpr).toBeTypeOf("string");
     expect(orExpr).not.toContain('subject.eq."pwn');
+    expect(orExpr).toContain(
+      String.raw`subject.ilike."%vip},subject.eq.\"pwn%"`,
+    );
+    expect(orExpr).toContain(
+      String.raw`tags.cs."{\"vip},subject.eq.\\\"pwn\"}"`,
+    );
     expect(orExpr).not.toContain("tags.cs.{vip}");
+  });
+
+  it.each([
+    ["_", String.raw`"%a\\_b%"`, String.raw`"{\"a_b\"}"`],
+    ["%", String.raw`"%a\\%b%"`, String.raw`"{\"a%b\"}"`],
+    ["\\", String.raw`"%a\\\\b%"`, String.raw`"{\"a\\\\b\"}"`],
+    ['"', String.raw`"%a\"b%"`, String.raw`"{\"a\\\"b\"}"`],
+    [",", String.raw`"%a,b%"`, String.raw`"{\"a,b\"}"`],
+    ["(", String.raw`"%a(b%"`, String.raw`"{\"a(b\"}"`],
+    [")", String.raw`"%a)b%"`, String.raw`"{\"a)b\"}"`],
+    ["{", String.raw`"%a{b%"`, String.raw`"{\"a{b\"}"`],
+    ["}", String.raw`"%a}b%"`, String.raw`"{\"a}b\"}"`],
+  ])(
+    "carries %s literally in all four ilike filters and quoted tags.cs filters while keeping tenant_id scope",
+    async (character, expectedIlike, expectedArray) => {
+      const { client, requests } = supportReads({ data: [], error: null });
+
+      await listSupportTickets(client, TENANT_A, {
+        search: `a${character}b`,
+      });
+
+      expect(
+        [...(requests[0]?.searchParams ?? [])].find(([, value]) =>
+          value.startsWith("eq."),
+        ),
+      ).toEqual(["tenant_id", `eq.${TENANT_A}`]);
+      const orExpr = requests[0]?.searchParams.get("or");
+      expect(orExpr).toContain(`subject.ilike.${expectedIlike}`);
+      expect(orExpr).toContain(`summary.ilike.${expectedIlike}`);
+      expect(orExpr).toContain(`contact_name_snapshot.ilike.${expectedIlike}`);
+      expect(orExpr).toContain(`contact_email_snapshot.ilike.${expectedIlike}`);
+      expect(orExpr).toContain(`tags.cs.${expectedArray}`);
+    },
+  );
+
+  it('quotes literal "null" safely as a text array element instead of dropping tag search', async () => {
+    const { client, requests } = supportReads({ data: [], error: null });
+
+    await listSupportTickets(client, TENANT_A, {
+      search: "null",
+    });
+
+    const orExpr = requests[0]?.searchParams.get("or");
+    expect(orExpr).toContain(String.raw`tags.cs."{\"null\"}"`);
+    expect(orExpr).toContain(String.raw`tags.cs."{\"NULL\"}"`);
   });
 
   // AL-2675 (WP2a sweep; NR-68): the assignee belongs to the tenant by

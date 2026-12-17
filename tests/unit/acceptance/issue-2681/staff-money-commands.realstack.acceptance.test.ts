@@ -1082,6 +1082,122 @@ describe.skipIf(!ADMIN_URL)(
         expect(finalCount).toBe(1);
       }));
 
+    it("skips foreign, missing and swapped gift pairs alike and binds receipt replay to the tenant and ordered selection", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const finance = await staff(db, A, "finance");
+        const other = await staff(db, B, "finance");
+        const first = await createPostedGift(A, finance);
+        const second = await createPostedGift(A, finance);
+        const foreign = await createPostedGift(B, other);
+
+        const key = randomUUID();
+        const firstId = first.intake.donationId;
+        const secondId = second.intake.donationId;
+        const foreignId = foreign.intake.donationId;
+        const missing = randomUUID();
+
+        const pairs = [
+          { donation_id: foreignId, staged_gift_id: first.gift.id },
+          { donation_id: missing, staged_gift_id: first.gift.id },
+          { donation_id: firstId, staged_gift_id: foreign.gift.id },
+          { donation_id: firstId, staged_gift_id: randomUUID() },
+          { donation_id: firstId, staged_gift_id: second.gift.id },
+          { donation_id: secondId, staged_gift_id: first.gift.id },
+          { donation_id: foreignId, staged_gift_id: foreign.gift.id },
+        ];
+
+        const submit = (
+          actor: Staff,
+          items: readonly { donation_id: string; staged_gift_id: string }[],
+        ) =>
+          asCaller(
+            db,
+            actor,
+            "SELECT public.request_receipt_resends($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb) AS r",
+            [
+              actor.tenant,
+              key,
+              JSON.stringify(items),
+              "Verify receipt selection",
+              "bulk_action",
+              "{}",
+              "{}",
+              "{}",
+            ],
+          );
+
+        const result = outcomeOf(await submit(finance, pairs));
+        const batch = readRow(result.batch);
+
+        expect(result.outcome).toBe("completed");
+        expect(batch.summary).toEqual({
+          processed: pairs.length,
+          succeeded: 0,
+          skipped: pairs.length,
+          failed: 0,
+          followUpTasksCreated: 0,
+        });
+        expect(batch.results).toMatchObject(
+          pairs.map((item) => ({
+            contributionId: item.donation_id,
+            status: "skipped",
+            skipReason: "contribution_not_found",
+            dispatchRequestId: null,
+            taskId: null,
+          })),
+        );
+
+        const normalized = pairs.map((item) => ({
+          staged_gift_id: item.staged_gift_id.toUpperCase(),
+          donation_id: item.donation_id.toUpperCase(),
+        }));
+
+        const retry = outcomeOf(await submit(finance, normalized));
+        expect(retry.outcome).toBe("replay");
+        expect(retry.batch).toEqual(batch);
+
+        const changed = pairs.map((item) =>
+          item.donation_id === missing
+            ? { ...item, staged_gift_id: second.gift.id }
+            : item,
+        );
+
+        for (const mismatch of [changed, pairs.toReversed()]) {
+          const conflict = await submit(finance, mismatch);
+          expect(conflict.ok).toBe(false);
+          expect(conflict.code).toBe("23505");
+        }
+
+        const separate = outcomeOf(
+          await submit(other, [
+            { donation_id: firstId, staged_gift_id: first.gift.id },
+          ]),
+        );
+
+        expect(separate.outcome).toBe("completed");
+        expect(readRowId(separate.batch)).not.toBe(readRowId(batch));
+        expect(readRow(separate.batch).results).toMatchObject([
+          {
+            contributionId: firstId,
+            status: "skipped",
+            skipReason: "contribution_not_found",
+          },
+        ]);
+
+        await role(db, null);
+
+        const counts = await db.query(
+          `SELECT
+            (SELECT count(*)::int FROM public.contribution_operation_batches WHERE tenant_id = ANY($1)) AS batches,
+            (SELECT count(*)::int FROM public.workflow_dispatch_requests WHERE tenant_id = ANY($1)) AS dispatches,
+            (SELECT count(*)::int FROM public.mission_control_tasks WHERE tenant_id = ANY($1)) AS tasks`,
+          [[A.tenant, B.tenant]],
+        );
+
+        expect(counts.rows).toEqual([{ batches: 2, dispatches: 0, tasks: 0 }]);
+      }));
+
     it("bulk receipt resend enforces two-org isolation, mobilizer 42501 refusal, creator rule on running batches, replay/23505, and per-item atomicity with follow-up tasks", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
@@ -1303,6 +1419,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(conflictBulk.ok).toBe(false);
         expect(conflictBulk.code).toBe("23505");
 
+        const separateGift = await createPostedGift(fx.A, financeA);
+
         const singleSlashZero = outcomeOf(
           await asCaller(
             db,
@@ -1310,8 +1428,8 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.request_receipt_resend($1, $2, $3, $4, $5, $6, $7) AS r",
             [
               fx.A.tenant,
-              postedA1.intake.donationId,
-              postedA1.gift.id,
+              separateGift.intake.donationId,
+              separateGift.gift.id,
               null,
               `${batchKey}/0`,
               "contribution_hub",

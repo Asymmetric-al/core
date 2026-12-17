@@ -837,7 +837,9 @@ test.describe("published pages on touch screens", () => {
   }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(at("/about-us"));
-    await expect(page.getByText(WORDS.quote)).toBeVisible();
+    await expect(
+      page.getByRole("blockquote").filter({ hasText: WORDS.quote }),
+    ).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     expect
       .soft(await page.evaluate(() => document.documentElement.scrollWidth))

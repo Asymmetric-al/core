@@ -153,6 +153,27 @@ test("keeps the receipt link bound to its paid gift and offers none for a proces
   expect(screen.queryByRole("button", { name: "Open actions" })).toBeNull();
 });
 
+test("shows the receipt state on a phone for gifts awaiting review and reversed gifts", async () => {
+  installMobileMedia();
+  const [first, second] = transactions;
+  assert.isDefined(first);
+  assert.isDefined(second);
+  render(
+    <HistoryTransactionsCard
+      filteredTransactions={[
+        { ...first, status: "Received" },
+        { ...second, status: "Reversed" },
+      ]}
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Giving history" })).toBeNull(),
+  );
+  expect(screen.getByText("Received · awaiting review")).toBeTruthy();
+  expect(screen.getByText("No receipt due")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Download/ })).toBeNull();
+});
+
 test("says a year has no gifts yet instead of blaming filters that aren't set", () => {
   installMobileMedia();
 

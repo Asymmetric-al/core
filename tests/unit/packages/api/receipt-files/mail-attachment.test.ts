@@ -1,19 +1,17 @@
-import { receiptRequests } from "./receipt-requests";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictReadFetch } from "../admin/organization-funds-fixture";
 import { createHash } from "node:crypto";
 
-import { afterEach, describe, expect, it, test, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  receiptMailPayload,
-  readCurrentReceiptFacts,
-} from "../../../../../packages/api/src/receipt-files/mail-attachment";
-import { strictReadFetch } from "../admin/organization-funds-fixture";
-import {
-  createFakeSupabaseClient,
-  FAKE_SUPABASE_URL,
-} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { receiptMailPayload } from "../../../../../packages/api/src/receipt-files/mail-attachment";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import type { MailSubmission } from "../../../../../packages/api/src/email/gateway";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 class OffsetCalendarDate extends Date {
   private readonly calendarYear: number;
@@ -45,21 +43,7 @@ class OffsetCalendarDate extends Date {
   }
 }
 
-receiptRequests();
-
-const transport = vi.fn<typeof fetch>();
-
-afterEach(() => {
-  const failures = transport.mock.settledResults.filter(
-    (result) => result.type !== "fulfilled",
-  );
-
-  if (failures.length) {
-    throw new AggregateError(failures, "Unexpected receipt mail transport");
-  }
-});
-
-function buildMailPayloadClient(giftDate: string) {
+function buildMailPayloadClient(giftDate: Date) {
   const tenantId = "11111111-1111-4111-8111-111111111111";
   const otherTenantId = "22222222-2222-4222-8222-222222222222";
   const pdf = new TextEncoder().encode("%PDF-1.7 stored fixture");
@@ -67,7 +51,7 @@ function buildMailPayloadClient(giftDate: string) {
   const key = `${tenantId}/file-1.pdf`;
   const foreignKey = `${otherTenantId}/file-foreign.pdf`;
 
-  const read = strictReadFetch({
+  const rows = {
     email_send_logs: [
       {
         tenant_id: otherTenantId,
@@ -145,41 +129,107 @@ function buildMailPayloadClient(giftDate: string) {
         byte_size: pdf.length,
       },
     ],
-  });
+  };
 
-  transport.mockImplementation(async (input, init) => {
+  const { gift_receipt_facts: facts, ...tables } = rows;
+  const read = strictReadFetch(tables);
+
+  const client = createFakeSupabaseClient(async (input, init) => {
     const request = new Request(input, init);
-    const { origin, pathname, search } = new URL(request.url);
+    const { pathname } = new URL(request.url);
 
-    if (origin !== FAKE_SUPABASE_URL || request.method !== "GET") {
-      throw new Error("Unexpected receipt read");
+    if (request.method !== "GET") {
+      throw new Error("Unexpected receipt write");
     }
 
-    if (pathname.startsWith("/rest/v1/")) {
-      return await read(input, init);
-    }
-
-    if (!search && pathname === `/storage/v1/object/info/gift-files/${key}`) {
+    if (pathname === `/storage/v1/object/info/gift-files/${key}`) {
       return Response.json({ metadata: {} });
     }
 
-    if (!search && pathname === `/storage/v1/object/gift-files/${key}`) {
+    if (pathname === `/storage/v1/object/gift-files/${key}`) {
       return new Response(pdf);
     }
 
-    throw new Error("Unexpected receipt storage read");
+    return await read(input, init);
   });
 
-  return createFakeSupabaseClient(transport);
+  const from = client.from.bind(client);
+
+  const queries: {
+    table: string;
+    columns: string | undefined;
+    eq: unknown[];
+    order: unknown[];
+    limit: unknown[];
+  }[] = [];
+
+  vi.spyOn(client, "from").mockImplementation((table) => {
+    const query = from(table);
+
+    const select = query.select.bind(query);
+
+    vi.spyOn(query, "select").mockImplementation((...args) => {
+      const filters = select<string, unknown>(...args);
+
+      if (
+        args[0]?.split(",").some((column) => column.trim() === "gift_date") !==
+        true
+      ) {
+        return filters;
+      }
+
+      const equal = vi.spyOn(filters, "eq");
+      const order = vi.spyOn(filters, "order");
+      const limit = vi.spyOn(filters, "limit");
+      queries.push({
+        table,
+        columns: args[0],
+        eq: equal.mock.calls,
+        order: order.mock.calls,
+        limit: limit.mock.calls,
+      });
+
+      vi.spyOn(filters, "maybeSingle").mockResolvedValue({
+        get data() {
+          return defined(
+            facts.find((row) =>
+              equal.mock.calls.every(([field, value]) =>
+                Object.entries(row).some(
+                  ([name, cell]) => name === field && cell === value,
+                ),
+              ),
+            ),
+          );
+        },
+        success: true,
+        error: null,
+        count: null,
+        status: 200,
+        statusText: "OK",
+      });
+
+      return filters;
+    });
+
+    return query;
+  });
+
+  return { client, queries };
 }
 
-function pgFacts(giftDate: Date) {
-  return async (...args: Parameters<typeof readCurrentReceiptFacts>) => {
-    const row = await readCurrentReceiptFacts(...args);
-
-    return row ? { ...row, gift_date: giftDate } : null;
-  };
-}
+const expectedFactsQuery = [
+  {
+    table: "gift_receipt_facts",
+    columns:
+      "id, donor_id, receipt_number, facts_version, fact_reason, donor_legal_name, currency, gift_date, total_amount_cents, lines_snapshot",
+    eq: [
+      ["tenant_id", "11111111-1111-4111-8111-111111111111"],
+      ["posted_gift_id", "posted-1"],
+    ],
+    order: [["facts_version", { ascending: false }]],
+    limit: [[1]],
+  },
+];
 
 const gift = {
   tenantId: "11111111-1111-4111-8111-111111111111",
@@ -236,13 +286,10 @@ describe("receiptMailPayload gift_date Date handling", () => {
     ];
 
     for (const testCase of cases) {
-      const result = await receiptMailPayload(
-        buildMailPayloadClient("2021-03-04"),
-        gift,
-        submission,
-        pgFacts(testCase.value),
-      );
+      const { client, queries } = buildMailPayloadClient(testCase.value);
+      const result = await receiptMailPayload(client, gift, submission);
 
+      expect(queries).toEqual(expectedFactsQuery);
       expect("facts" in result, testCase.label).toBe(true);
 
       expect(result, testCase.label).toHaveProperty(
@@ -253,37 +300,129 @@ describe("receiptMailPayload gift_date Date handling", () => {
   });
 
   it("rejects invalid Date instances as receipt_file_not_ready", async () => {
+    const { client, queries } = buildMailPayloadClient(new Date(Number.NaN));
     await expect(
-      receiptMailPayload(
-        buildMailPayloadClient("2021-03-04"),
-        gift,
-        submission,
-        pgFacts(new Date(Number.NaN)),
-      ),
+      receiptMailPayload(client, gift, submission),
     ).rejects.toMatchObject({
       status: 409,
       code: "receipt_file_not_ready",
     });
+    expect(queries).toEqual(expectedFactsQuery);
   });
 });
 
-test("reads the calendar date and amount through the default receipt wire path", async () => {
-  const result = await receiptMailPayload(
-    buildMailPayloadClient("2026-04-17"),
-    gift,
-    submission,
-  );
+function refundedGiftClient(prior: string | null, headReason = "refund") {
+  const tenantId = gift.tenantId;
+  const pdf = new TextEncoder().encode("%PDF-1.7 net receipt");
+  const key = `${tenantId}/file-2.pdf`;
 
-  expect(result).toMatchObject({
-    facts: {
-      giftDate: "2026-04-17",
-      amountCents: 2500,
-      receiptNumber: 42,
-      donorName: "Ada Lovelace",
-    },
-    attachment: {
-      filename: "receipt-42.pdf",
-      content: new TextEncoder().encode("%PDF-1.7 stored fixture"),
-    },
+  const fact = {
+    tenant_id: tenantId,
+    posted_gift_id: "posted-1",
+    donor_id: "donor-1",
+    receipt_number: 42,
+    donor_legal_name: "Ada Lovelace",
+    currency: "usd",
+    gift_date: "2026-06-01",
+    lines_snapshot: [{ line_number: 1 }],
+  };
+
+  const tables = strictReadFetch({
+    email_send_logs: [],
+    posted_gifts: [
+      {
+        tenant_id: tenantId,
+        id: "posted-1",
+        donation_id: "donation-1",
+        staged_gift_id: "staged-1",
+      },
+    ],
+    gift_receipt_facts: [
+      {
+        ...fact,
+        id: "facts-1",
+        facts_version: 1,
+        fact_reason: "initial",
+        total_amount_cents: 2500,
+      },
+      {
+        ...fact,
+        id: "facts-2",
+        facts_version: 2,
+        fact_reason: headReason,
+        total_amount_cents: 1500,
+      },
+    ],
+    gift_receipt_files: [
+      {
+        tenant_id: tenantId,
+        id: "file-2",
+        facts_id: "facts-2",
+        status: "ready",
+        storage_key: key,
+        template_version: 2,
+        sha256: createHash("sha256").update(pdf).digest("hex"),
+        byte_size: pdf.length,
+        prior_delivery_event_id: prior,
+        prior_delivery_checked_at: "2026-06-02T00:00:00.000Z",
+      },
+    ],
+  });
+
+  return createFakeSupabaseClient(async (input, init) => {
+    const request = new Request(input, init);
+    const { pathname } = new URL(request.url);
+
+    if (request.method !== "GET") {
+      throw new Error("Unexpected receipt write");
+    }
+
+    if (pathname === `/storage/v1/object/info/gift-files/${key}`) {
+      return Response.json({ metadata: {} });
+    }
+
+    if (pathname === `/storage/v1/object/gift-files/${key}`) {
+      return new Response(pdf);
+    }
+
+    return await tables(input, init);
+  });
+}
+
+describe("AL-2681 RC1-9: a receipt after money goes back", () => {
+  it("attaches the current net version's file instead of answering superseded, and marks it a replacement only with the file's frozen proof of an earlier delivery", async () => {
+    const proven = await receiptMailPayload(
+      refundedGiftClient("evt-1"),
+      gift,
+      submission,
+    );
+
+    expect(proven).not.toHaveProperty("superseded");
+    expect(proven).toMatchObject({
+      factsId: "facts-2",
+      facts: {
+        factsId: "facts-2",
+        factsVersion: 2,
+        amountCents: 1500,
+        replacesPrior: true,
+      },
+      attachment: { filename: "receipt-42-v2.pdf" },
+    });
+
+    const unproven = await receiptMailPayload(
+      refundedGiftClient(null),
+      gift,
+      submission,
+    );
+
+    expect(unproven).toMatchObject({
+      facts: { factsVersion: 2, replacesPrior: false },
+    });
+  });
+
+  it("answers superseded for a fresh send when the current version is a void, which owes no receipt", async () => {
+    await expect(
+      receiptMailPayload(refundedGiftClient("evt-1", "void"), gift, submission),
+    ).resolves.toEqual({ superseded: true });
   });
 });

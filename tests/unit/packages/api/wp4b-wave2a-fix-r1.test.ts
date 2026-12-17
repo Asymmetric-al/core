@@ -436,7 +436,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           };
         }
 
-        if (fn === "donor_own_receipt_file_states") {
+        if (
+          fn === "donor_own_receipt_file_states" ||
+          fn === "donor_own_receipt_file_projections"
+        ) {
           return { data: [], error: null };
         }
 

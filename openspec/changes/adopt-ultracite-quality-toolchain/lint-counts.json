@@ -1,18 +1,18 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "5150dec028a509db36b91a20faa08f0ca3c93ad6",
+  "revision": "2210c1653cf30ecb6810a6fff0ebdfa0359e824a",
   "counts": [
     {
       "rule": "anti-slop/no-chained-type-assertions",
       "workspace": "tests",
       "scope": "tests",
-      "count": 20
+      "count": 17
     },
     {
       "rule": "anti-slop/no-module-mocking",
       "workspace": "tests",
       "scope": "tests",
-      "count": 490
+      "count": 481
     },
     {
       "rule": "anti-slop/no-reflect-apply",
@@ -144,7 +144,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 110
+      "count": 99
     },
     {
       "rule": "unicorn/custom-error-definition",

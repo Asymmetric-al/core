@@ -149,11 +149,11 @@ const CLEAN = {
   "packages/api/src/workflows/admin-client.ts": `${call(1)}export function requireWorkflowAdminClient() {}`,
   "packages/api/src/shared/with-operation.ts": `${call(1)}export function withPlatformOperation(h) { return h; }`,
   "packages/api/src/health/db.ts": call(1),
-  "packages/api/src/admin/contribution-batches/route.ts": `${OP.replace("../", "../../")}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);\nexport const b = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
+  "packages/database/scripts/seed-demo-users.ts": `process.env.${K};\nprocess.env.${K};`,
   "scripts/verify-money-units.ts": `process.env.${K};`,
   "packages/api/src/workflows/functions/inbound-email-processing.ts":
     'import { requireWorkflowAdminClient } from "../admin-client";\nrequireWorkflowAdminClient("x");',
-  "packages/api/src/admin/contribution-operations/route.ts": `${OP.replace("../", "../../")}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
+  "packages/api/src/eve/launch-readiness/route.ts": `${OP.replace("../", "../../")}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
   "packages/api/src/admin/fx-neg.ts": `${OP.replaceAll("withPlatformOperation", "withOperation")}\nexport const g = withOperation(async ({ auth, request }) => auth);\nfunction getAdminClient() {}\ngetAdminClient();\nimport type { AdminSupabaseClient } from "${FACTORY}";`,
   ...Object.fromEntries(
     [
@@ -176,11 +176,7 @@ const CLEAN_LIST: Entry[] = [
   e("packages/api/src/workflows/admin-client.ts", "admin_client", 1),
   e("packages/api/src/shared/with-operation.ts", "admin_client", 1),
   e("packages/api/src/health/db.ts", "admin_client", 1),
-  e(
-    "packages/api/src/admin/contribution-batches/route.ts",
-    "operation_admin_context",
-    2,
-  ),
+  e("packages/database/scripts/seed-demo-users.ts", "service_role_key", 2),
   e("scripts/verify-money-units.ts", "service_role_key", 1),
   e(
     "packages/api/src/workflows/functions/inbound-email-processing.ts",
@@ -188,7 +184,7 @@ const CLEAN_LIST: Entry[] = [
     1,
   ),
   e(
-    "packages/api/src/admin/contribution-operations/route.ts",
+    "packages/api/src/eve/launch-readiness/route.ts",
     "operation_admin_context",
     1,
   ),
@@ -203,7 +199,7 @@ const posts = (calls: number, entries: Entry[]) =>
   ]);
 
 describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
-  it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass (AL-2681 part C-2b: stripe-event-processing left the ceiling, so the workflow wrapper entry is inbound-email-processing at its ceiling of one) (D-18, AL-2910 ruling D-16: the identity directory is no longer exempt, so its fixture moved to the sites of 8, 10) (D-18, AL-2677 WP4b PR 9: the GraphQL handler left the ceiling with the endpoint, so the file holding two sites at its ceiling of two is the contribution-batches route)", () => {
+  it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass (AL-2681 part C-2b: stripe-event-processing left the ceiling, so the workflow wrapper entry is inbound-email-processing at its ceiling of one) (D-18, AL-2910 ruling D-16: the identity directory is no longer exempt, so its fixture moved to the sites of 8, 10) (D-18, AL-2677 WP4b PR 9: the GraphQL handler left the ceiling with the endpoint, so the file holding two sites at its ceiling of two is the contribution-batches route) (D-18, AL-2681: the contribution operations route left the ceiling when its single actions moved to the caller's session, so the one-site operation entry is the launch-readiness route) (AL-2681: the contribution-batches route moved to the caller's session and left the ceiling, and the receipt-files staff route came down to one site, so the file holding two sites at its ceiling of two is the demo-user seed script)", () => {
     const r = gate(CLEAN, CLEAN_LIST);
     expect(r.status, r.out).toBe(0);
   });

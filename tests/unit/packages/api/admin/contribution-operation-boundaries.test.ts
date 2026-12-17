@@ -79,15 +79,28 @@ describe("contribution operation boundaries", () => {
     ).rejects.toMatchObject({ status: 400, message: "donorId is required." });
   });
 
-  it("requires the full evidence link but leaves an ordinary resend without a key or staged id alone", () => {
+  it("requires the source and request key for every resend and the staged gift for evidence", () => {
     const ordinary = {
       contributionId: "10000000-0000-0000-0000-000000000001",
       actionType: "resend_receipt",
+      sourceSurface: "contribution_hub",
+      idempotencyKey: "receipt-send-001",
       payload: {
         resendOf: " 10000000-0000-0000-0000-00000000ABCD ",
         note: false,
       },
     };
+
+    for (const field of ["sourceSurface", "idempotencyKey"]) {
+      const result = actionRequestSchema.safeParse({
+        ...ordinary,
+        [field]: undefined,
+      });
+
+      expect(result.error?.issues.map((issue) => issue.path)).toEqual([
+        [field],
+      ]);
+    }
 
     const parsed = actionRequestSchema.parse(ordinary);
     expect(parsed.payload).toEqual({
@@ -98,6 +111,7 @@ describe("contribution operation boundaries", () => {
       "contributionId",
       "actionType",
       "sourceSurface",
+      "idempotencyKey",
       "payload",
     ]);
 
@@ -127,6 +141,7 @@ describe("contribution operation boundaries", () => {
 
     for (const missing of [
       { stagedGiftId: null },
+      { idempotencyKey: ordinary.idempotencyKey },
       { idempotencyKey: undefined },
       { payload: { resendOf: 3 } },
     ]) {

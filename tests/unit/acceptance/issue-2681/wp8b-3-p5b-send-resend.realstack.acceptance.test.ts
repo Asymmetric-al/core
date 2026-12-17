@@ -1,7 +1,18 @@
+import { FAKE_SUPABASE_URL } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import { Client } from "pg";
 import type { QueryResult } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -15,14 +26,15 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
 import { sendLegacySnapshotReceiptFixture } from "./wp8b-3-legacy-receipt-fixture";
-import { receiptFiles, sha } from "./wp8b-3-mail-file-fixture";
+import {
+  receiptFiles,
+  sha,
+  receiptSessionRequest,
+  receiptTransport,
+} from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import {
   accepted,
-  receiptClient,
-  registerMailGuard,
-  staffMailSession,
-  staffMailRequest,
   refused,
   mailDeps,
   mailGift,
@@ -30,6 +42,7 @@ import {
   provider,
   serviceClient,
 } from "./wp8b-3-p3-harness";
+import { createAuditLogger } from "@asym/lib/audit/logger";
 import { deliverMail } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import {
@@ -37,8 +50,6 @@ import {
   sendStagedGiftReceipt,
 } from "../../../../packages/api/src/giving/receipts";
 import { GET_RECEIPT_FILE_PDF } from "../../../../packages/api/src/receipt-files/staff-route";
-import { NextRequest } from "next/server";
-import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
 import {
   readBlockingPids,
@@ -59,7 +70,10 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
-registerMailGuard();
+const { receiptClient, transportFailures, verifyTransport } =
+  receiptTransport();
+
+afterEach(verifyTransport);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the receipt delivery database",
@@ -72,7 +86,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   let world: Awaited<ReturnType<typeof seedTwoTenants>>;
   let files: ReturnType<typeof receiptFiles>;
   beforeAll(async () => {
-    staffMailSession();
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", FAKE_SUPABASE_URL);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "staff-receipt-public");
+    vi.stubGlobal("fetch", () => {
+      const error = new Error("Unexpected external request");
+
+      transportFailures.push(error);
+      throw error;
+    });
     replay = await openMailReplay(ADMIN_URL);
     db = new Client({ connectionString: replay.url });
     await db.connect();
@@ -93,9 +114,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   }, 120_000);
 
   afterAll(async () => {
-    vi.unstubAllEnvs();
     await db?.end();
     await replay?.close();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   const client = () => ({
@@ -103,39 +125,110 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     storage: files.storage,
   });
 
-  const posted = (side: Side) => files.posted(side);
+  const posted = (side: Side) => files.posted(side, { holdFirstReceipt: true });
+
+  async function registerStoredPdf(key: string) {
+    const bytes = must(files.objects.get(`gift-files/${key}`));
+
+    const projection =
+      files.projections.get(key) ?? sha(new TextEncoder().encode("[]"));
+
+    await db.query(
+      `INSERT INTO storage.objects(bucket_id, name, metadata)
+       VALUES ('gift-files', $1, jsonb_build_object('size', $2::bigint, 'receiptProjection', $3::text))`,
+      [key, bytes.byteLength, projection],
+    );
+  }
+
+  const staffByTenant = new Map<
+    string,
+    { user: string; tenant: string; assignment: string }
+  >();
+
+  async function financeActorFor(tenantId: string) {
+    const existing = staffByTenant.get(tenantId);
+
+    if (existing) {
+      return existing;
+    }
+
+    const raw = readRow(
+      (
+        await db.query(
+          `SELECT user_id AS user, tenant_id AS tenant, id AS assignment
+           FROM authz.memberships
+          WHERE tenant_id = $1 AND role = 'staff' AND staff_role = 'finance'
+            AND is_active AND revoked_at IS NULL
+          LIMIT 1`,
+          [tenantId],
+        )
+      ).rows[0],
+    );
+
+    const row = {
+      user: readText(raw.user),
+      tenant: readText(raw.tenant),
+      assignment: readText(raw.assignment),
+    };
+
+    staffByTenant.set(tenantId, row);
+
+    return row;
+  }
 
   async function downloadResponse(gift: {
     tenantId: string;
     donationId: string;
   }) {
-    const admin = receiptClient(client());
+    const actor = await financeActorFor(gift.tenantId);
 
-    const request = new NextRequest(
-      `https://admin.asymmetric.al/api/admin/contributions/${gift.donationId}/receipt-file/pdf`,
-    );
+    const rejectExternal = globalThis.fetch;
 
-    return await staffMailRequest(
-      request,
-      {
-        userId: randomUUID(),
-        tenantId: gift.tenantId,
-        assignmentId: randomUUID(),
-        staffRole: "development",
-        isTenantAdmin: true,
-      },
-      (req) =>
-        runWithOperationResources(
-          {
-            createAuditLogger,
-            getAdminClient: () => ({ client: admin, error: null }),
-          },
-          () =>
-            GET_RECEIPT_FILE_PDF(req, {
-              params: Promise.resolve({ contributionId: gift.donationId }),
-            }),
-        ),
-    );
+    const session: typeof fetch = async (input, init) => {
+      try {
+        return await receiptSessionRequest(
+          replay.url,
+          actor,
+          "staff",
+          input,
+          init,
+        );
+      } catch (error) {
+        transportFailures.push(error);
+        throw error;
+      }
+    };
+
+    vi.stubGlobal("fetch", session);
+
+    try {
+      return await runWithOperationResources(
+        {
+          createAuditLogger,
+          getAdminClient: () => ({
+            client: receiptClient(client()),
+            error: null,
+          }),
+        },
+        () =>
+          GET_RECEIPT_FILE_PDF(
+            new NextRequest(
+              `https://admin.example.test/api/admin/contributions/${gift.donationId}/receipt-file/pdf`,
+              {
+                headers: {
+                  authorization: "Bearer caller-jwt",
+                  "x-asym-role-class": "staff",
+                  "x-asym-tenant": actor.tenant,
+                  "x-asym-assignment": actor.assignment,
+                },
+              },
+            ),
+            { params: Promise.resolve({ contributionId: gift.donationId }) },
+          ),
+      );
+    } finally {
+      vi.stubGlobal("fetch", rejectExternal);
+    }
   }
 
   async function currentDownload(gift: {
@@ -152,6 +245,8 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   it("two simultaneous sends attach the exact current download bytes once; the other organization's distinct file never leaves", async () => {
     const a = await posted(world.A);
     const b = await posted(world.B);
+    await registerStoredPdf(a.key);
+    await registerStoredPdf(b.key);
     const store = client();
     const sink = provider();
 
@@ -479,17 +574,14 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
   it("keeps a publishable worker’s frozen PDF available after a public rename, without a reissue", async () => {
     const { side, fund, party } = await workerFundForDelivery();
-    const gift = await files.posted({ ...side, fund });
+    const gift = await posted({ ...side, fund });
 
     const projection = sha(
       new TextEncoder().encode('[[1,"Current public worker"]]'),
     );
 
     files.projections.set(gift.key, projection);
-    await db.query(
-      "INSERT INTO storage.objects(bucket_id,name,metadata) VALUES ('gift-files',$1,jsonb_build_object('receiptProjection',$2::text))",
-      [gift.key, projection],
-    );
+    await registerStoredPdf(gift.key);
     expect((await downloadResponse(gift)).status).toBe(200);
     expect(
       (
@@ -515,7 +607,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     "restriction and the first PDF claim, restriction first %s",
     async (restrictionFirst) => {
       const { side, fund, party } = await workerFundForDelivery();
-      const gift = await files.posted({ ...side, fund });
+      const gift = await posted({ ...side, fund });
       files.projections.set(
         gift.key,
         sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
@@ -620,7 +712,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         await applyCorrection();
       }
 
-      const delivered = await files.posted({ ...side, fund });
+      const delivered = await posted({ ...side, fund });
       files.projections.set(
         delivered.key,
         sha(new TextEncoder().encode('[[1,"Current public worker"]]')),
@@ -666,6 +758,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           storageKey,
           sha(new TextEncoder().encode('[[1,"Project"]]')),
         );
+        await registerStoredPdf(storageKey);
         await db.query(
           "UPDATE public.gift_receipt_files SET status='ready',claim_token=NULL,claimed_at=NULL,pending_reason=NULL,rendered_at=now(),sha256=$2,byte_size=$3,prior_delivery_checked_at=coalesce(prior_delivery_checked_at,clock_timestamp()) WHERE id=$1",
           [fileId, sha(bytes), bytes.length],
@@ -1660,6 +1753,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
   it("links an explicit resend to the reviewed attempt, reads the current address and consent, and refuses unresolved or foreign attempts", async () => {
     const gift = await posted(world.A);
     const other = await posted(world.B);
+    await registerStoredPdf(gift.key);
     const store = client();
     const sink = provider();
     const mail = mailDeps(replay.url, sink.send);

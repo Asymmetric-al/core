@@ -1287,5 +1287,169 @@ describe.skipIf(!ready)(
         },
       );
     });
+
+    describe("filtering by fundId, missionaryId and receiptStatus on line-based gifts and posted adjustments (AL-2681)", () => {
+      let fundOld = "";
+      let fundNew = "";
+      let workerNew = "";
+      let adjustedGift = "";
+      let sentGift = "";
+      let foreignSentGift = "";
+
+      beforeAll(async () => {
+        await commit(async () => {
+          fundOld = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+               VALUES ($1, $2, 'Filter Old Fund', 'direct_link_only') RETURNING id`,
+                [fx.A.tenant, fx.A.entity],
+              )
+            ).rows[0],
+          );
+
+          const workerParty = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.parties (tenant_id, display_name, public_alias, security_level, security_level_source)
+               VALUES ($1, 'Filter Worker', 'Filter Worker', 'standard', 'manual') RETURNING id`,
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          );
+
+          workerNew = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+               VALUES ($1, $2, $3) RETURNING id`,
+                [fx.A.tenant, fx.A.entity, workerParty],
+              )
+            ).rows[0],
+          );
+
+          fundNew = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+               VALUES ($1, $2, 'Filter Worker Fund', $3, 'direct_link_only') RETURNING id`,
+                [fx.A.tenant, fx.A.entity, workerNew],
+              )
+            ).rows[0],
+          );
+
+          const sentIntake = await giftIntake(db, fx.A, {
+            lines: [{ fund: fundOld, amount: 2350 }],
+          });
+
+          await pay(db, sentIntake);
+          sentGift = sentIntake.donationId;
+
+          await db.query(
+            "UPDATE public.staged_gifts SET receipt_status = 'sent' WHERE tenant_id = $1 AND donation_id = $2",
+            [fx.A.tenant, sentGift],
+          );
+
+          const adjGift = randomUUID();
+          await db.query(
+            `INSERT INTO public.donations (id, tenant_id, fund_id, amount, currency, status, gift_date)
+             VALUES ($1, $2, $3, 3450, 'usd', 'completed', current_date)`,
+            [adjGift, fx.A.tenant, fundOld],
+          );
+          await db.query(
+            `INSERT INTO public.contribution_adjustments (
+               tenant_id, donation_id, adjustment_type, status, effective_values,
+               reason, source_surface
+             )
+             VALUES ($1, $2, 'fund_reclassification', 'applied', $3::jsonb,
+                     'Reclassified for filter proof', 'contribution_hub')`,
+            [fx.A.tenant, adjGift, JSON.stringify({ fundId: fundNew })],
+          );
+          await db.query(
+            `INSERT INTO public.staged_gifts (
+               tenant_id, donation_id, intake_format, amount, currency,
+               status, donor_match_status, allocation_status, receipt_status
+             )
+             VALUES ($1, $2, 'legacy_header', 3450, 'usd', 'posted', 'matched', 'single_allocation', 'failed')`,
+            [fx.A.tenant, adjGift],
+          );
+          adjustedGift = adjGift;
+
+          const foreignIntake = await giftIntake(db, fx.B, {
+            lines: [{ fund: fx.B.fund, amount: 4150 }],
+          });
+
+          await pay(db, foreignIntake);
+          foreignSentGift = foreignIntake.donationId;
+          await db.query(
+            "UPDATE public.staged_gifts SET receipt_status = 'sent' WHERE tenant_id = $1 AND donation_id = $2",
+            [fx.B.tenant, foreignSentGift],
+          );
+        });
+      });
+
+      it("returns line-based gifts and posted fund_correction targets over real PostgREST without leaking organization B", async () => {
+        const oldFundRes = await list(
+          callers.financeA,
+          `limit=100&fundId=${fundOld}`,
+        );
+
+        expect(oldFundRes.status).toBe(200);
+        expect(
+          contributionRows(oldFundRes.body.rows).map((row) => readRowId(row)),
+        ).toEqual([sentGift]);
+
+        const newFundRes = await list(
+          callers.financeA,
+          `limit=100&fundId=${fundNew}`,
+        );
+
+        expect(newFundRes.status).toBe(200);
+        expect(
+          contributionRows(newFundRes.body.rows).map((row) => readRowId(row)),
+        ).toEqual([adjustedGift]);
+
+        const workerRes = await list(
+          callers.financeA,
+          `limit=100&missionaryId=${workerNew}`,
+        );
+
+        expect(workerRes.status).toBe(200);
+        expect(
+          contributionRows(workerRes.body.rows).map((row) => readRowId(row)),
+        ).toEqual([adjustedGift]);
+
+        const sentRes = await list(
+          callers.financeA,
+          "limit=100&receiptStatus=sent",
+        );
+
+        expect(sentRes.status).toBe(200);
+        expect(
+          contributionRows(sentRes.body.rows).map((row) => readRowId(row)),
+        ).toContain(sentGift);
+        expect(
+          contributionRows(sentRes.body.rows).map((row) => readRowId(row)),
+        ).not.toContain(foreignSentGift);
+
+        const failedRes = await list(
+          callers.financeA,
+          "limit=100&receiptStatus=failed",
+        );
+
+        expect(failedRes.status).toBe(200);
+        expect(
+          contributionRows(failedRes.body.rows).map((row) => readRowId(row)),
+        ).toContain(adjustedGift);
+
+        const foreignRes = await list(
+          callers.financeA,
+          `limit=100&fundId=${fx.B.fund}`,
+        );
+
+        expect(foreignRes.status).toBe(200);
+        expect(foreignRes.body.rows).toEqual([]);
+      });
+    });
   },
 );

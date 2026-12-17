@@ -4,7 +4,11 @@ import { z } from "zod";
 
 import { defaultMailDependencies } from "../../email/gateway";
 import type { MailDependencies } from "../../email/gateway";
-import { runMailPart } from "../../email/mail-part";
+import {
+  deliverReceiptRequest,
+  receiptRequestWork,
+  runMailPart,
+} from "../../email/mail-part";
 import { sendStagedGiftReceipt } from "../../giving/receipts";
 import { ApiHttpError } from "../../shared/http-errors";
 import { asString, isRecord } from "../../shared/json-coerce";
@@ -60,9 +64,10 @@ export const mailSchedule = inngest.createFunction(
   async () => await mailScheduleHandler(),
 );
 
-function resendRef(data: JsonObject, eventId: string | undefined) {
-  const envelope = receiptResendEvent.safeParse(data);
-
+function resendRef(
+  envelope: z.ZodSafeParseResult<z.infer<typeof receiptResendEvent>>,
+  eventId: string | undefined,
+) {
   if (
     !envelope.success ||
     eventId !==
@@ -84,7 +89,7 @@ export async function processReceiptResend(
   eventId: string | undefined,
   deps: { client?: MailScheduleClient; mail?: MailDependencies } = {},
 ) {
-  const ref = resendRef(data, eventId);
+  const ref = resendRef(receiptResendEvent.safeParse(data), eventId);
   const client = deps.client ?? mailScheduleClient();
 
   const ledger = await client
@@ -119,13 +124,30 @@ export async function processReceiptResend(
   }
 
   const context = isRecord(ledger.data.context) ? ledger.data.context : {};
+
+  if ("factsId" in context) {
+    const outcome = await deliverReceiptRequest(
+      client,
+      ref,
+      deps.mail ?? defaultMailDependencies(client),
+    );
+
+    return outcome.status;
+  }
+
   const resendOf = asString(context.resendOf);
+  const donationId = asString(context.donationId);
+
+  if (!donationId) {
+    return "inactive";
+  }
 
   try {
     const input: Parameters<typeof sendStagedGiftReceipt>[0] = {
       supabaseAdmin: client,
       tenantId: ref.tenantId,
       stagedGiftId: ref.stagedGiftId,
+      dispatchDonationId: donationId,
     };
 
     if (resendOf) {
@@ -157,6 +179,22 @@ export const receiptResendDispatch = inngest.createFunction(
     id: "receipt-resend-dispatch",
     triggers: [{ event: CONTRIBUTION_RECEIPT_RESEND_EVENT }],
     retries: 4,
+    onFailure: async ({ event }) => {
+      const original = event.data.event;
+
+      if (original.name === CONTRIBUTION_RECEIPT_RESEND_EVENT) {
+        const ref = resendRef(
+          receiptResendEvent.safeParse(original.data),
+          original.id,
+        );
+
+        await receiptRequestWork(
+          mailScheduleClient(),
+          ref,
+          "receipt_preparation_failed",
+        );
+      }
+    },
     concurrency: [{ key: "event.data.dispatchRequestId", limit: 1 }],
   },
   async ({ event }) => await processReceiptResend(event.data, event.id),

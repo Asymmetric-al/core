@@ -4,6 +4,7 @@ import {
   assert,
   beforeAll,
   afterAll,
+  afterEach,
   describe,
   it,
   test,
@@ -38,8 +39,7 @@ import {
   mailDeps,
   serviceClient,
 } from "./wp8b-3-p3-harness";
-import { receiptClient } from "./wp8c2-receipt-client";
-import { receiptFiles } from "./wp8b-3-mail-file-fixture";
+import { receiptFiles, receiptTransport } from "./wp8b-3-mail-file-fixture";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
 import {
   readCommand,
@@ -58,6 +58,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   const db = new Client({ connectionString: ADMIN_URL });
   const files = receiptFiles(db);
+  const { receiptClient, verifyTransport } = receiptTransport();
 
   const mailClient = () => ({
     ...serviceClient(ADMIN_URL),
@@ -65,6 +66,8 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   });
 
   beforeAll(() => db.connect());
+
+  afterEach(verifyTransport);
 
   afterAll(() => db.end());
 
@@ -118,6 +121,18 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       : undefined;
 
     expect(posted?.outcome).toBe(post ? "posted" : undefined);
+
+    const held = post
+      ? await db.query(
+          "update private.receipt_reissues set mail_disposition='held' where tenant_id=$1 and previous_facts_id is null and mail_disposition is null",
+          [A.tenant],
+        )
+      : undefined;
+
+    expect(
+      held?.rowCount,
+      "D-18, AL-2681 RC1-9: the posted gift's first target is held as one posted before the hold lifted, so a staff send still owns it",
+    ).toBe(post ? 1 : undefined);
 
     return {
       A,
@@ -396,7 +411,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   }
 
   it.each(["sent", "accepted after refund", "lost response"])(
-    "links one correction when a receipt has a %s outcome",
+    "links one correction when a receipt has a %s outcome (D-18, AL-2681 RC1-9: a later money target is released, and a fresh send of a head whose file is not ready waits)",
     async (variant) => {
       const f = await commit(() => fixture([10_000], true));
       await files.readyFile(f.A.tenant, f.stage);
@@ -469,7 +484,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
               facts_version: 2,
               cents: 6000,
               mail_reason: "money",
-              mail_disposition: "held",
+              mail_disposition: null,
             },
           ],
         };
@@ -654,7 +669,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   );
 
   it.each(["pending", "fresh partial", "fresh void"])(
-    "withholds an initial receipt (%s) without submitting it",
+    "withholds an initial receipt (%s) without submitting it (D-18, AL-2681 RC1-9: a later money target is released, and a fresh send of a head whose file is not ready waits)",
     async (variant) => {
       const f = await commit(() => fixture([10_000], true));
 
@@ -762,12 +777,27 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         gate.resolve(undefined);
       }
 
-      expect.soft(await sending).toMatch(/corrected receipt/i);
       expect.soft(fake.calls).toHaveLength(0);
-      expect((await recordsOf(db, f.A.tenant))[0]).toMatchObject({
-        status: "not_sent",
-        error_code: "receipt_superseded",
-      });
+      const freshPartial = variant === "fresh partial";
+      expect
+        .soft(await sending)
+        .toMatch(
+          freshPartial ? /receipt PDF is not ready/i : /corrected receipt/i,
+        );
+      expect.soft(fake.calls).toHaveLength(0);
+      const recorded = await recordsOf(db, f.A.tenant);
+
+      const first = freshPartial ? undefined : readRow(recorded[0]);
+
+      expect(
+        first
+          ? { status: first.status, error_code: first.error_code }
+          : recorded,
+      ).toEqual(
+        freshPartial
+          ? []
+          : { status: "not_sent", error_code: "receipt_superseded" },
+      );
     },
   );
 

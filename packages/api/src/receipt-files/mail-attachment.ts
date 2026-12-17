@@ -3,7 +3,7 @@ import { z } from "zod";
 import { receiptFilePublication } from "./publication";
 import { readReceiptAttempt } from "../giving/receipt-attempt";
 import { ApiHttpError } from "../shared/http-errors";
-import { isRecord } from "../shared/json-coerce";
+import { isRecord, isText } from "../shared/json-coerce";
 import {
   readReceiptFile,
   receiptFileSha256,
@@ -17,6 +17,7 @@ import type {
   PostedReceiptFacts,
 } from "../email/gateway";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Tables } from "@asym/database/types";
 
 function receiptFileUnavailable() {
   return new ApiHttpError(
@@ -86,105 +87,52 @@ function formatDateColumn(value: string | Date | null | undefined): string {
   return "";
 }
 
-export async function readCurrentReceiptFacts(
-  client: AdminSupabaseClient,
-  tenantId: string,
-  postedId: string,
-) {
-  const facts = await client
-    .from("gift_receipt_facts")
-    .select(
-      "id, donor_id, receipt_number, facts_version, fact_reason, donor_legal_name, currency, gift_date, total_amount_cents, lines_snapshot",
-    )
-    .eq("tenant_id", tenantId)
-    .eq("posted_gift_id", postedId)
-    .order("facts_version", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+const FACTS_COLUMNS =
+  "id, donor_id, receipt_number, facts_version, fact_reason, donor_legal_name, currency, gift_date, total_amount_cents, lines_snapshot";
 
-  if (facts.error) {
-    throw new Error("Failed to read the current receipt facts.");
-  }
+const FILE_COLUMNS =
+  "id, facts_id, template_version, status, storage_key, sha256, byte_size, receipt_file_reissue_pending, prior_delivery_event_id, prior_delivery_checked_at";
 
-  return facts.data;
+export interface ReceiptTargetPins {
+  factsId: string;
+  factsVersion: number;
+  fileId: string;
+  templateVersion: number;
+  sha256: string;
 }
 
-type ReceiptFactsRow = NonNullable<
-  Awaited<ReturnType<typeof readCurrentReceiptFacts>>
+type FactsRow = Pick<
+  Tables<"gift_receipt_facts">,
+  | "id"
+  | "donor_id"
+  | "receipt_number"
+  | "facts_version"
+  | "fact_reason"
+  | "donor_legal_name"
+  | "currency"
+  | "gift_date"
+  | "total_amount_cents"
+  | "lines_snapshot"
 >;
 
-type ReceiptFactsReader = (
-  ...args: Parameters<typeof readCurrentReceiptFacts>
-) => Promise<
-  | (Omit<ReceiptFactsRow, "gift_date"> & {
-      gift_date: ReceiptFactsRow["gift_date"] | Date;
-    })
-  | null
+type FileRow = Pick<
+  Tables<"gift_receipt_files">,
+  | "id"
+  | "status"
+  | "storage_key"
+  | "sha256"
+  | "byte_size"
+  | "receipt_file_reissue_pending"
+  | "prior_delivery_event_id"
+  | "prior_delivery_checked_at"
 >;
 
-async function currentReceiptPayload(
+async function verifiedReceiptPayload(
   client: AdminSupabaseClient,
   gift: ReceiptSource,
-  readFacts: ReceiptFactsReader,
+  facts: FactsRow,
+  row: FileRow | null,
 ) {
-  const posted = await client
-    .from("posted_gifts")
-    .select("id")
-    .eq("tenant_id", gift.tenantId)
-    .eq("donation_id", gift.donationId)
-    .eq("staged_gift_id", gift.id)
-    .maybeSingle();
-
-  if (posted.error) {
-    throw new Error("Failed to read the posted gift.");
-  }
-
-  if (!posted.data?.id) {
-    throw receiptFileUnavailable();
-  }
-
-  const facts = await readFacts(client, gift.tenantId, posted.data.id);
-
-  if (!facts?.id || facts.donor_id !== gift.donorId) {
-    throw receiptFileUnavailable();
-  }
-
-  if (facts.facts_version > 1) {
-    const successor = await client
-      .from("gift_receipt_facts")
-      .select("id")
-      .eq("tenant_id", gift.tenantId)
-      .eq("posted_gift_id", posted.data.id)
-      .in("fact_reason", ["refund", "dispute", "void"])
-      .limit(1)
-      .maybeSingle();
-
-    if (successor.error) {
-      throw new Error("Could not verify receipt supersession.");
-    }
-
-    if (successor.data) {
-      return { superseded: true } as const;
-    }
-  }
-
-  const file = await client
-    .from("gift_receipt_files")
-    .select(
-      "id, status, storage_key, sha256, byte_size, receipt_file_reissue_pending",
-    )
-    .eq("tenant_id", gift.tenantId)
-    .eq("facts_id", facts.id)
-    .order("template_version", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (file.error) {
-    throw new Error("Failed to read the current receipt file.");
-  }
-
-  const row = file.data;
-
   if (row?.receipt_file_reissue_pending === true) {
     throw new ApiHttpError(
       409,
@@ -286,6 +234,9 @@ async function currentReceiptPayload(
     amountCents,
     currency: currencyResult.data,
     giftDate,
+    replacesPrior:
+      row.prior_delivery_checked_at !== null &&
+      row.prior_delivery_event_id !== null,
   };
 
   const reissueAmount =
@@ -299,11 +250,146 @@ async function currentReceiptPayload(
   };
 }
 
+async function currentReceiptPayload(
+  client: AdminSupabaseClient,
+  gift: ReceiptSource,
+  attempt?: { factsId: string | null },
+) {
+  const posted = await client
+    .from("posted_gifts")
+    .select("id")
+    .eq("tenant_id", gift.tenantId)
+    .eq("donation_id", gift.donationId)
+    .eq("staged_gift_id", gift.id)
+    .maybeSingle();
+
+  if (posted.error) {
+    throw new Error("Failed to read the posted gift.");
+  }
+
+  if (!posted.data?.id) {
+    throw receiptFileUnavailable();
+  }
+
+  const facts = await client
+    .from("gift_receipt_facts")
+    .select(FACTS_COLUMNS)
+    .eq("tenant_id", gift.tenantId)
+    .eq("posted_gift_id", posted.data.id)
+    .order("facts_version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (facts.error) {
+    throw new Error("Failed to read the current receipt facts.");
+  }
+
+  if (!facts.data?.id || facts.data.donor_id !== gift.donorId) {
+    throw receiptFileUnavailable();
+  }
+
+  if (
+    facts.data.fact_reason === "void" ||
+    (attempt?.factsId && attempt.factsId !== facts.data.id)
+  ) {
+    return { superseded: true } as const;
+  }
+
+  if (attempt && !attempt.factsId && facts.data.facts_version > 1) {
+    const successor = await client
+      .from("gift_receipt_facts")
+      .select("id")
+      .eq("tenant_id", gift.tenantId)
+      .eq("posted_gift_id", posted.data.id)
+      .in("fact_reason", ["refund", "dispute", "void"])
+      .limit(1)
+      .maybeSingle();
+
+    if (successor.error) {
+      throw new Error("Could not verify receipt supersession.");
+    }
+
+    if (successor.data) {
+      return { superseded: true } as const;
+    }
+  }
+
+  const file = await client
+    .from("gift_receipt_files")
+    .select(FILE_COLUMNS)
+    .eq("tenant_id", gift.tenantId)
+    .eq("facts_id", facts.data.id)
+    .order("template_version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (file.error) {
+    throw new Error("Failed to read the current receipt file.");
+  }
+
+  return await verifiedReceiptPayload(client, gift, facts.data, file.data);
+}
+
+function matchesPinnedVersion(stored: number | string, pinned: number) {
+  return Number(stored) === pinned;
+}
+
+export async function pinnedReceiptPayload(
+  client: AdminSupabaseClient,
+  gift: ReceiptSource,
+  pins: ReceiptTargetPins,
+) {
+  const facts = await client
+    .from("gift_receipt_facts")
+    .select(FACTS_COLUMNS)
+    .eq("tenant_id", gift.tenantId)
+    .eq("id", pins.factsId)
+    .maybeSingle();
+
+  if (facts.error) {
+    throw new Error("Failed to read the pinned receipt facts.");
+  }
+
+  if (
+    !facts.data?.id ||
+    facts.data.donor_id !== gift.donorId ||
+    !matchesPinnedVersion(facts.data.facts_version, pins.factsVersion)
+  ) {
+    throw receiptFileUnavailable();
+  }
+
+  const file = await client
+    .from("gift_receipt_files")
+    .select(FILE_COLUMNS)
+    .eq("tenant_id", gift.tenantId)
+    .eq("id", pins.fileId)
+    .maybeSingle();
+
+  if (file.error) {
+    throw new Error("Failed to read the pinned receipt file.");
+  }
+
+  if (
+    file.data?.facts_id !== pins.factsId ||
+    !matchesPinnedVersion(file.data.template_version, pins.templateVersion) ||
+    file.data.sha256 !== pins.sha256
+  ) {
+    throw receiptFileUnavailable();
+  }
+
+  return await verifiedReceiptPayload(client, gift, facts.data, file.data);
+}
+
+function pinnedFactsId(metadata: Tables<"email_send_logs">["metadata"]) {
+  const value = isRecord(metadata) ? metadata.receipt_facts_id : null;
+
+  return isText(value) && value.length > 0 ? value : null;
+}
+
 export async function receiptMailPayload(
   client: AdminSupabaseClient,
   gift: ReceiptSource,
   submission: MailSubmission,
-  readFacts: ReceiptFactsReader = readCurrentReceiptFacts,
 ) {
   let attemptLookupKey: string | undefined;
 
@@ -334,13 +420,17 @@ export async function receiptMailPayload(
       isRecord(existing.metadata) &&
       "receipt_attachment_version" in existing.metadata;
 
+    const attempt = active
+      ? { factsId: pinnedFactsId(existing.metadata) }
+      : undefined;
+
     if (active && fileRequired && needsCorrectedReceiptFile(gift.corrections)) {
       return {
         existingKey: existing.idempotency_key,
         loadClaimedAttachment: async () => {
-          const current = await currentReceiptPayload(client, gift, readFacts);
+          const current = await currentReceiptPayload(client, gift, attempt);
 
-          if (current.superseded) {
+          if ("superseded" in current) {
             throw correctedReceiptFileUnavailable();
           }
 
@@ -373,6 +463,10 @@ export async function receiptMailPayload(
     if ((!submission.followUp || !nextAttempt) && !(active && fileRequired)) {
       return { existingKey: existing.idempotency_key };
     }
+
+    if (active && fileRequired) {
+      return await currentReceiptPayload(client, gift, attempt);
+    }
   }
 
   if (needsCorrectedReceiptFile(gift.corrections)) {
@@ -385,7 +479,7 @@ export async function receiptMailPayload(
 
   if (isRestrictionReissue) {
     try {
-      return await currentReceiptPayload(client, gift, readFacts);
+      return await currentReceiptPayload(client, gift);
     } catch (error) {
       if (
         error instanceof ApiHttpError &&
@@ -398,5 +492,5 @@ export async function receiptMailPayload(
     }
   }
 
-  return await currentReceiptPayload(client, gift, readFacts);
+  return await currentReceiptPayload(client, gift);
 }

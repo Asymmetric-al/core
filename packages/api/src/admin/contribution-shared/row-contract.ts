@@ -13,6 +13,7 @@ import {
   normalizeSharedCurrencyCode,
   resolveSharedFundDisplayName,
 } from "./fund-display";
+import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import { SETTLED_DONATION_STATUS_SET } from "../../reads/settled-donation-statuses";
 
 import type {
@@ -119,8 +120,43 @@ export interface SharedContributionRowContract extends SharedContributionRowFiel
 /** True when the gift's receipts are suppressed (the server will not send one). */
 export function isSharedReceiptSuppressed(
   shared: SharedContributionRowFields,
+  delivery?: ReceiptDeliveryState | null,
 ): boolean {
+  if (delivery?.state === "withheld" && delivery.reason === "contact_blocked") {
+    return !(
+      delivery.canRetrySuppressed &&
+      delivery.attemptId &&
+      delivery.factsVersion !== null &&
+      shared.receiptStatus === "not_sent"
+    );
+  }
+
+  if (
+    delivery &&
+    (delivery.factsVersion ?? 0) > 1 &&
+    delivery.reason !== "contact_blocked" &&
+    delivery.reason !== "needs_review"
+  ) {
+    return false;
+  }
+
   return "receiptSuppressed" in shared && shared.receiptSuppressed === true;
+}
+
+export function projectCurrentReceiptFields(
+  shared: SharedContributionRowFields,
+  receiptStatus: SharedContributionReceiptStatus,
+  delivery: ReceiptDeliveryState | null,
+): SharedContributionRowFields {
+  const projected = { ...shared, receiptStatus };
+
+  if (isSharedReceiptSuppressed(projected, delivery)) {
+    projected.receiptSuppressed = true;
+  } else {
+    delete projected.receiptSuppressed;
+  }
+
+  return projected;
 }
 
 export {

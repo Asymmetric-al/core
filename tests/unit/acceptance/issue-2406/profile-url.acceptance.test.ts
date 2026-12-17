@@ -157,7 +157,10 @@ function profileRpc(
     return { data: [], error: null };
   }
 
-  if (name === "donor_own_receipt_file_states") {
+  if (
+    name === "donor_own_receipt_file_states" ||
+    name === "donor_own_receipt_file_projections"
+  ) {
     return { data: [], error: null };
   }
 

@@ -4,19 +4,32 @@ import type { DonorPortalReceiptFile } from "../donor-portal/model";
 import type { RequestSessionClient } from "../shared/request-session-client";
 
 const IDS_PER_READ = 100;
-const CLAIM_LEASE_MS = 10 * 60_000;
 
-const stateRowSchema = z.object({
+const projectionRowSchema = z.object({
   posted_gift_id: z.guid(),
-  facts_id: z.guid(),
-  facts_version: z.number().int().positive(),
-  template_version: z.number().int().positive(),
-  status: z.enum(["ready", "pending", "rendering"]),
+  file_state: z.enum([
+    "ready",
+    "pending",
+    "reissuing",
+    "unavailable",
+    "not_due",
+  ]),
+  pending_reason: z.string().nullable().optional(),
+  facts_id: z.guid().nullable(),
+  facts_version: z.number().int().positive().nullable(),
+  template_version: z.number().int().positive().nullable(),
+  file_status: z.enum(["ready", "pending", "rendering"]).nullable(),
   claimed_at: z.string().nullable(),
   receipt_file_reissue_pending: z.boolean(),
 });
 
-type StateRow = z.infer<typeof stateRowSchema>;
+type ProjectionRow = z.infer<typeof projectionRowSchema>;
+
+export function donorReceiptFileProjectionsArgs(
+  postedGiftIds: readonly string[],
+) {
+  return { p_posted_gift_ids: [...postedGiftIds] };
+}
 
 function inGroups<T>(values: readonly T[]): T[][] {
   const groups: T[][] = [];
@@ -28,26 +41,15 @@ function inGroups<T>(values: readonly T[]): T[][] {
   return groups;
 }
 
-function claimIsLive(file: StateRow | undefined, now: number) {
-  if (file?.status !== "rendering") {
-    return false;
+function toPortalReceiptFile(row: ProjectionRow): DonorPortalReceiptFile {
+  if (row.file_state === "ready") {
+    return {
+      state: "ready",
+      url: `/api/donor/receipt-files/${row.posted_gift_id}`,
+    };
   }
 
-  if (file.claimed_at === null) {
-    return false;
-  }
-
-  const claimedAt = Date.parse(file.claimed_at);
-
-  return Number.isFinite(claimedAt) && claimedAt >= now - CLAIM_LEASE_MS;
-}
-
-function isNewerState(candidate: StateRow, current: StateRow) {
-  if (candidate.facts_version !== current.facts_version) {
-    return candidate.facts_version > current.facts_version;
-  }
-
-  return candidate.template_version > current.template_version;
+  return { state: row.file_state };
 }
 
 export async function loadDonorReceiptFiles(
@@ -66,12 +68,11 @@ export async function loadDonorReceiptFiles(
     return files;
   }
 
-  const latestByGift = new Map<string, StateRow>();
-
   for (const group of inGroups(giftIds)) {
-    const result = await sessionClient.rpc("donor_own_receipt_file_states", {
-      p_posted_gift_ids: group,
-    });
+    const result = await sessionClient.rpc(
+      "donor_own_receipt_file_projections",
+      donorReceiptFileProjectionsArgs(group),
+    );
 
     if (result.error) {
       throw new Error(
@@ -79,29 +80,10 @@ export async function loadDonorReceiptFiles(
       );
     }
 
-    const rows = z.array(stateRowSchema).parse(result.data ?? []);
+    const rows = z.array(projectionRowSchema).parse(result.data ?? []);
 
     for (const row of rows) {
-      const seen = latestByGift.get(row.posted_gift_id);
-
-      if (!seen || isNewerState(row, seen)) {
-        latestByGift.set(row.posted_gift_id, row);
-      }
-    }
-  }
-
-  const now = (input.now ?? new Date()).getTime();
-
-  for (const [giftId, file] of latestByGift) {
-    if (file.receipt_file_reissue_pending) {
-      files.set(giftId, { state: "reissuing" });
-    } else if (file.status === "ready") {
-      files.set(giftId, {
-        state: "ready",
-        url: `/api/donor/receipt-files/${giftId}`,
-      });
-    } else if (claimIsLive(file, now)) {
-      files.set(giftId, { state: "pending" });
+      files.set(row.posted_gift_id, toPortalReceiptFile(row));
     }
   }
 

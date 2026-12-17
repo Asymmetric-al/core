@@ -24,6 +24,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { readActionBody } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import {
   flushContributionTestDomEffects,
@@ -93,6 +94,9 @@ function detailFieldValue(
 
   return term.nextElementSibling?.textContent ?? "";
 }
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 describe("ContributionDetailSheet a11y", () => {
   it("exposes an accessible name on the close button and calls onClose", () => {
@@ -783,7 +787,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     riskLevel: "high" as const,
   };
 
-  it("keeps only the receipt initiator focusable and blocks repeat or peer activation", () => {
+  it("keeps only the receipt initiator focusable and blocks repeat or peer activation (D-18, AL-2681: a send now also carries no parent and the request key made for the click)", () => {
     const contribution = {
       ...firstContribution,
       stagedGiftId: "staged-receipt",
@@ -809,6 +813,8 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(onSendReceipt).toHaveBeenCalledExactlyOnceWith(
       "staged-receipt",
       contribution.id,
+      undefined,
+      expect.stringMatching(UUID_PATTERN),
     );
 
     view.rerender(
@@ -911,7 +917,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("disables resend for a completed legacy gift with an applied correction and ordinary sent receipt while keeping resend enabled for uncorrected gifts", async () => {
+  it("disables resend for a completed legacy gift with an applied correction and ordinary sent receipt while keeping resend enabled for uncorrected gifts (D-18, AL-2681: the confirmed resend also carries the request key made when its confirmation opened)", async () => {
     const correctedSend = vi.fn<() => void>();
 
     const contribution = {
@@ -974,6 +980,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       "staged-sent-legacy",
       contribution.id,
       "sent-1",
+      expect.stringMatching(UUID_PATTERN),
     );
   });
 
@@ -1066,7 +1073,45 @@ describe("ContributionDetailSheet pending action focus", () => {
     }
   });
 
-  it("requires non-delivery evidence and explicit confirmation for one linked send, and retains its key after a lost response", async () => {
+  it("hides both send actions when the server refuses receipts for an older gift", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={{
+          ...firstContribution,
+          stagedGiftId: "80000000-0000-4000-8000-000000000003",
+        }}
+        actionAvailability={[
+          {
+            actionType: "resend_receipt",
+            available: false,
+            blockedReason:
+              "Receipts cannot be sent for gifts in the older format.",
+            nextStep:
+              "Check the gift's receipt history before contacting the donor.",
+            riskLevel: "low",
+          },
+        ]}
+        receiptAttempt={{
+          id: "80000000-0000-4000-8000-000000000001",
+          status: "unknown",
+          reconciliation: { kind: "ordinary" },
+        }}
+        linkedResend={{
+          sourceSurface: "contribution_hub",
+          onQueued: vi.fn<() => void>(),
+        }}
+        onSendReceipt={vi.fn<() => void>()}
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+
+    expect(view.queryByRole("button", { name: /send receipt/i })).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Review linked resend" }),
+    ).toBeNull();
+  });
+
+  it("requires non-delivery evidence and explicit confirmation for one linked send, and retains its key after a lost response (D-18, AL-2681: the host now hands the sheet its source surface, which the linked send names)", async () => {
     const contribution = {
       ...firstContribution,
       stagedGiftId: "80000000-0000-4000-8000-000000000003",
@@ -1114,6 +1159,10 @@ describe("ContributionDetailSheet pending action focus", () => {
             status: "unknown",
             reconciliation: { kind: "ordinary" },
           }}
+          linkedResend={{
+            sourceSurface: "contribution_hub",
+            onQueued: vi.fn<() => void>(),
+          }}
         />,
       );
 
@@ -1147,6 +1196,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       expect(calls).toHaveLength(2);
       expect(calls[0]).toMatchObject({
         actionType: "resend_receipt",
+        sourceSurface: "contribution_hub",
         stagedGiftId: contribution.stagedGiftId,
         payload: {
           resendOf: parent,
@@ -1190,7 +1240,7 @@ describe("ContributionDetailSheet pending action focus", () => {
     ).toBeTruthy();
   });
 
-  it("names a repeat send Resend receipt and confirms before resending", async () => {
+  it("names a repeat send Resend receipt and confirms before resending (D-18, AL-2681: each opened confirmation makes its own request key, which the resend carries)", async () => {
     const contribution = {
       ...firstContribution,
       stagedGiftId: "staged-sent",
@@ -1228,6 +1278,7 @@ describe("ContributionDetailSheet pending action focus", () => {
       "staged-sent",
       contribution.id,
       "reviewed",
+      expect.stringMatching(UUID_PATTERN),
     );
   });
 
@@ -2212,7 +2263,7 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
     const donationId = "10000000-0000-4000-8000-000000000502";
     const base = fullContributionDetail(donationId);
 
-    const fetchMock = vi.fn(async () =>
+    const fetchMock = vi.fn<typeof fetch>(async () =>
       Response.json({
         requestId: "req-legacy-only",
         contribution: {
@@ -2255,12 +2306,234 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
       expect(view.queryByRole("button", { name: /^reject$/i })).toBeNull();
       expect(
         fetchMock.mock.calls.filter(
-          ([, init]) =>
-            ((init as RequestInit | undefined)?.method ?? "GET") !== "GET",
+          ([, init]) => (init?.method ?? "GET") !== "GET",
         ),
       ).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("ContributionDetailSheet current receipt state after money went back (AL-2681)", () => {
+  const receiptEntry = {
+    actionType: "resend_receipt" as const,
+    available: true,
+    blockedReason: null,
+    nextStep: null,
+    riskLevel: "low" as const,
+  };
+
+  type ReceiptState = NonNullable<typeof firstContribution.receiptState>;
+
+  function returnedGift(
+    receiptState: Pick<
+      ReceiptState,
+      "state" | "attemptId" | "previouslyAccepted"
+    > & { reason?: string },
+  ) {
+    return {
+      ...firstContribution,
+      stagedGiftId: "staged-returned",
+      receiptSent: true,
+      receiptState: {
+        factsVersion: 2,
+        receiptNumber: 41,
+        reason: null,
+        attemptedAt: null,
+        nextAttemptAt: null,
+        ...receiptState,
+      },
+    };
+  }
+
+  it("requires explicit approval for another copy when the last copy is unknown and preserves it on retry", async () => {
+    const parent = "80000000-0000-4000-8000-000000000001";
+    const requests: ReturnType<typeof readActionBody>[] = [];
+    vi.stubGlobal("fetch", async (_url: unknown, init?: RequestInit) => {
+      if (init?.body !== undefined && init.body !== null && init.body !== "") {
+        requests.push(readActionBody(init));
+        throw new Error("Lost response");
+      }
+
+      return Response.json({});
+    });
+
+    try {
+      const view = render(
+        <ContributionDetailSheet
+          contribution={returnedGift({
+            state: "unknown",
+            attemptId: parent,
+            previouslyAccepted: true,
+          })}
+          onClose={vi.fn<() => void>()}
+          receiptAttempt={{
+            id: parent,
+            status: "unknown",
+            reconciliation: { kind: "ordinary" },
+          }}
+          linkedResend={{
+            sourceSurface: "contribution_hub",
+            onQueued: vi.fn<() => void>(),
+          }}
+        />,
+      );
+
+      fireEvent.click(
+        view.getByRole("button", { name: "Review linked resend" }),
+      );
+
+      const dialog = within(
+        view.getByRole("dialog", { name: /authorize one linked resend/i }),
+      );
+
+      const submit = dialog.getByRole("button", {
+        name: "Authorize one resend",
+      });
+
+      fireEvent.change(
+        dialog.getByLabelText("Provider message ID or submission key"),
+        {
+          target: { value: "copy-submission" },
+        },
+      );
+      fireEvent.change(dialog.getByLabelText("Evidence reference"), {
+        target: { value: "CASE-729" },
+      });
+      expect(submit).toHaveProperty("disabled", true);
+
+      const confirm = dialog.getByRole("checkbox", {
+        name: /another copy of (?:receipt )?version 2/i,
+      });
+
+      expect(confirm.getAttribute("aria-checked")).toBe("false");
+      const form = submit.closest("form");
+      assert.isNotNull(form);
+      fireEvent.submit(form);
+      expect(requests).toEqual([]);
+      fireEvent.click(confirm);
+      expect(submit).toHaveProperty("disabled", false);
+      fireEvent.click(submit);
+      await dialog.findByRole("alert");
+      fireEvent.click(submit);
+      await waitFor(() => expect(requests).toHaveLength(2));
+      expect(requests[0]?.idempotencyKey).toEqual(
+        expect.stringMatching(UUID_PATTERN),
+      );
+      expect(requests[0]).toMatchObject({
+        payload: { resendOf: parent, expectedFactsVersion: 2, copy: true },
+        receiptEvidence: {
+          kind: "provider_case",
+          identifier: "copy-submission",
+          reference: "CASE-729",
+        },
+      });
+      expect(requests[1]).toEqual(requests[0]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("shows a held replacement receipt with its version, says nothing is emailed yet, and sends that version only after the staff member reads what will happen", async () => {
+    const send = vi.fn<() => void>();
+
+    const view = render(
+      <ContributionDetailSheet
+        contribution={returnedGift({ state: "held" })}
+        onClose={vi.fn<() => void>()}
+        actionAvailability={[receiptEntry]}
+        onSendReceipt={send}
+        receiptAttempt={{ id: "first-sent", status: "sent" }}
+      />,
+    );
+
+    expect(detailFieldValue(view, "Receipt")).toContain("Held · v2");
+    expect(detailFieldValue(view, "Receipt")).toContain(
+      "Receipt #41 version 2 is owed and held. Automatic receipt email is not switched on yet, so nothing is emailed until it is or until you send it.",
+    );
+    expect(view.queryByRole("button", { name: "Resend receipt" })).toBeNull();
+
+    fireEvent.click(view.getByRole("button", { name: "Send receipt v2" }));
+
+    const dialog = within(await view.findByRole("alertdialog"));
+
+    expect(
+      dialog.getByText(
+        "Asks the mail service to email version 2 of the receipt to the donor now. If its PDF cannot be attached or the donor’s email is blocked, nothing is sent and the reason shows here.",
+      ),
+    ).toBeTruthy();
+    expect(send).not.toHaveBeenCalled();
+
+    fireEvent.click(dialog.getByRole("button", { name: "Send receipt v2" }));
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      "staged-returned",
+      firstContribution.id,
+      "first-sent",
+      expect.stringMatching(UUID_PATTERN),
+    );
+  });
+
+  it.each([
+    ["queued", "Queued · v2"],
+    ["sending", "Sending · v2"],
+    ["not_due", "Not due"],
+  ] as const)(
+    "shows a %s receipt as %s and offers no send while nothing more can be asked for",
+    (state, label) => {
+      const send = vi.fn<() => void>();
+
+      const view = render(
+        <ContributionDetailSheet
+          contribution={returnedGift({ state })}
+          onClose={vi.fn<() => void>()}
+          actionAvailability={[receiptEntry]}
+          onSendReceipt={send}
+          receiptAttempt={{ id: "first-sent", status: "sent" }}
+        />,
+      );
+
+      expect(detailFieldValue(view, "Receipt")).toContain(label);
+
+      const action = view.getByRole("button", { name: /send receipt/i });
+
+      expect(action).toHaveProperty("disabled", true);
+      fireEvent.click(action);
+      expect(view.queryByRole("alertdialog")).toBeNull();
+      expect(send).not.toHaveBeenCalled();
+    },
+  );
+
+  it("says why a replacement receipt was withheld and names the version that failed", () => {
+    const withheld = render(
+      <ContributionDetailSheet
+        contribution={returnedGift({
+          state: "withheld",
+          reason: "contact_blocked",
+        })}
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+
+    expect(detailFieldValue(withheld, "Receipt")).toContain(
+      "Receipt #41 version 2 was not sent because the donor’s email is blocked by their contact preferences or a suppression.",
+    );
+    withheld.unmount();
+
+    const failed = render(
+      <ContributionDetailSheet
+        contribution={returnedGift({
+          state: "failed",
+          reason: "provider_rejected",
+        })}
+        onClose={vi.fn<() => void>()}
+      />,
+    );
+
+    expect(detailFieldValue(failed, "Receipt")).toContain("Failed · v2");
+    expect(detailFieldValue(failed, "Receipt")).toContain(
+      "The email of receipt #41 version 2 failed. Fix the cause, then send it again.",
+    );
   });
 });

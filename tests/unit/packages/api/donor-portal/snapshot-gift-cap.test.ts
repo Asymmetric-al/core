@@ -48,7 +48,10 @@ function fakeAdmin(
         });
       }
 
-      if (fn === "donor_own_receipt_file_states") {
+      if (
+        fn === "donor_own_receipt_file_states" ||
+        fn === "donor_own_receipt_file_projections"
+      ) {
         return Promise.resolve({ data: [], error: null });
       }
 
@@ -302,7 +305,10 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A4: gift held for attribution review is 
             });
           }
 
-          if (fn === "donor_own_receipt_file_states") {
+          if (
+            fn === "donor_own_receipt_file_states" ||
+            fn === "donor_own_receipt_file_projections"
+          ) {
             return Promise.resolve({ data: [], error: null });
           }
 

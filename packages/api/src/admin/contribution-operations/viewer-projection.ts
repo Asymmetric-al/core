@@ -21,6 +21,7 @@ import type {
   ContributionActionType,
   ContributionProviderOutcome,
 } from "./types";
+import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
 
 /**
  * Role-gated provider proof (ADR-CD-014 / ADR-CD-015).
@@ -72,6 +73,7 @@ export type ViewerProjectedContributionDetail = ContributionDetail & {
   receiptFileVisible?: boolean;
   correctedReceiptPending?: boolean;
   receiptAttempt?: { id: string; status: string } | null;
+  receiptState?: ReceiptDeliveryState | null;
 };
 
 export interface ContributionViewerProjectionOptions {

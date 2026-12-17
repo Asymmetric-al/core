@@ -288,25 +288,14 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:if-true:if ( Object . keys ( request . context ) . length > 0 ) { envelopeCandidate . context = request . context ; }",
-      "operator": "if-true",
-      "original": "Object.keys(request.context).length > 0",
-      "replacement": "true",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.sends-recorded-envelope",
-      "class": "allowed-alternative",
-      "reason": "An explicitly empty routing object and an absent routing context both carry no routing fields. The accepted schema requirement permits either, and the envelope law's limits say empty and omitted context denote the same envelope. The probe always sets the context, so an empty routing object is sent.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
-    },
-    {
-      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:binary-swap:if ( Object . keys ( request . context ) . length > 0 ) { envelopeCandidate . context = request . context ; }",
+      "key": "src/workflows/ledger.ts#dispatchLedgerRequest:binary-swap:if ( request . workflowName !== CONTRIBUTION_RECEIPT_RESEND_EVENT && Object . keys ( request . context ) . length > 0 ) { envelopeCandidate . context = request . context ; }~3",
       "operator": "binary-swap",
       "original": ">",
       "replacement": ">=",
       "outcome": "not-judged",
       "law": "workflow.ledger.sends-recorded-envelope",
       "class": "allowed-alternative",
-      "reason": "An explicitly empty routing object and an absent routing context both carry no routing fields. The accepted schema requirement permits either, and the envelope law's limits say empty and omitted context denote the same envelope. The probe changes `>` to `>=`.",
+      "reason": "The receipt decision stays out of the handoff in both cases. For every other workflow the only difference is sending an empty routing object instead of omitting it. Both carry no routing fields, as the envelope law permits.",
       "reference": "openspec/specs/workflow-orchestration/spec.md § Workflow Events Are Identifier-Only Envelopes"
     },
     {

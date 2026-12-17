@@ -1,3 +1,5 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
@@ -75,6 +77,8 @@ function stubContributionSession(options: {
   approvalMode?: "no_approval_required" | "separation_of_duties";
   receiptStatus?: string;
 }) {
+  const resendCalls: Payload[] = [];
+  const adminCalls: string[] = [];
   const adjustmentInserts: Payload[] = [];
   const requestInserts: Payload[] = [];
   const refundAttemptInserts: Payload[] = [];
@@ -135,6 +139,21 @@ function stubContributionSession(options: {
   }
 
   function rpc(name: string, args: Payload) {
+    if (name === "staff_staged_gift_holds") {
+      expect(args).toEqual({ p_staged_gift_id: STAGED_GIFT_ID });
+
+      return { data: [], error: null };
+    }
+
+    if (name === "request_receipt_resend") {
+      resendCalls.push(args);
+
+      return {
+        data: null,
+        error: { code: "P0001", message: "unposted_line_based_receipt" },
+      };
+    }
+
     if (name === "line_based_gift_lines") {
       expectLineQuery(args);
 
@@ -432,15 +451,16 @@ function stubContributionSession(options: {
     staff,
     async (url, request) => {
       if (
-        url.pathname !== "/rest/v1/rpc/check_staff_session" ||
-        request.method !== "POST"
+        !url.pathname.startsWith("/rest/v1/") ||
+        !["GET", "POST"].includes(request.method)
       ) {
         throw new Error(`Unexpected session call ${url.pathname}`);
       }
 
       return await transport(request.url, {
+        headers: request.headers,
         method: request.method,
-        body: await request.text(),
+        body: request.method === "POST" ? await request.text() : undefined,
       });
     },
     "contribution-fixture",
@@ -459,6 +479,8 @@ function stubContributionSession(options: {
     }
 
     if (request.headers.get("authorization") === "Bearer offline-admin") {
+      adminCalls.push(url.pathname);
+
       if (
         !url.pathname.startsWith("/rest/v1/") ||
         !["GET", "POST"].includes(request.method)
@@ -473,7 +495,13 @@ function stubContributionSession(options: {
   });
   vi.stubGlobal("fetch", offline);
 
-  return { adjustmentInserts, requestInserts, refundAttemptInserts };
+  return {
+    adjustmentInserts,
+    requestInserts,
+    refundAttemptInserts,
+    adminCalls,
+    resendCalls,
+  };
 }
 
 function buildTestDetail(options: {
@@ -855,7 +883,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     }
   });
 
-  it("A6: blocks resend_receipt in availability and refuses POST resend_receipt for an unposted line-based gift while allowing it once posted", async () => {
+  it("A6: blocks resend_receipt in availability and refuses POST resend_receipt for an unposted line-based gift while allowing it once posted; the POST now runs on the caller's session with a request key, and the unposted gift is refused before request_receipt_resend runs", async () => {
     const unpostedDetail = buildTestDetail({
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
@@ -889,34 +917,46 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
 
     expect(postedReceipt?.available).toBe(true);
 
-    stubContributionSession({
+    const { resendCalls, adminCalls } = stubContributionSession({
       intakeFormat: "line_based",
       stagedStatus: "needs_review",
       hasPostedGiftRow: false,
     });
 
-    const resp = await POST(
-      new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            ...callerHeaders(staff, "contribution-fixture"),
-          },
-          body: JSON.stringify({
-            actionType: "resend_receipt",
-            contributionId: DONATION_ID,
-            stagedGiftId: STAGED_GIFT_ID,
-            sourceSurface: "contribution_hub",
-            payload: { stagedGiftId: STAGED_GIFT_ID },
-          }),
-        },
-      ),
+    const getAdminClient = vi.fn(() => {
+      throw new Error("Unexpected service-role client");
+    });
+
+    const resp = await runWithOperationResources(
+      { createAuditLogger, getAdminClient },
+      () =>
+        POST(
+          new NextRequest(
+            "http://localhost/api/admin/contribution-operations/actions",
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...callerHeaders(staff, "contribution-fixture"),
+              },
+              body: JSON.stringify({
+                actionType: "resend_receipt",
+                contributionId: DONATION_ID,
+                stagedGiftId: STAGED_GIFT_ID,
+                sourceSurface: "contribution_hub",
+                idempotencyKey: "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b",
+                payload: { stagedGiftId: STAGED_GIFT_ID },
+              }),
+            },
+          ),
+        ),
     );
 
     const body = errorBody.parse(await resp.json());
     expect(resp.status, JSON.stringify(body)).toBe(409);
     expect(body.error).toMatch(/approved and posted/i);
+    expect(resendCalls).toHaveLength(0);
+    expect(adminCalls).toEqual([]);
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 });

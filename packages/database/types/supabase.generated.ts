@@ -16763,6 +16763,35 @@ export type Database = {
         }[];
       };
       donor_own_pledges: { Args: { p_limit?: number }; Returns: Json };
+      donor_own_receipt_file_download: {
+        Args: { p_posted_gift_id: string };
+        Returns: {
+          byte_size: number;
+          expected_projection_digests: string[];
+          facts_id: string;
+          facts_version: number;
+          file_state: string;
+          pending_reason: string;
+          receipt_number: number;
+          requires_projection_check: boolean;
+          sha256: string;
+          storage_key: string;
+        }[];
+      };
+      donor_own_receipt_file_projections: {
+        Args: { p_posted_gift_ids: string[] };
+        Returns: {
+          claimed_at: string;
+          facts_id: string;
+          facts_version: number;
+          file_state: string;
+          file_status: string;
+          pending_reason: string;
+          posted_gift_id: string;
+          receipt_file_reissue_pending: boolean;
+          template_version: number;
+        }[];
+      };
       donor_own_receipt_file_states: {
         Args: { p_posted_gift_ids: string[] };
         Returns: {
@@ -17403,6 +17432,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      mail_delivery_defer_target_anchored: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_facts_id: string;
+          p_reason: string;
+          p_source_id: string;
+        };
+        Returns: Json;
+      };
       mail_delivery_open: {
         Args: { p_request: Json; p_tenant_id: string };
         Returns: Json;
@@ -17411,6 +17449,15 @@ export type Database = {
         Args: {
           p_expected_tenant_id: string;
           p_request: Json;
+          p_source_id: string;
+        };
+        Returns: Json;
+      };
+      mail_delivery_receipt_request_anchored: {
+        Args: {
+          p_dispatch_id: string;
+          p_expected_tenant_id: string;
+          p_failure_code: string;
           p_source_id: string;
         };
         Returns: Json;
@@ -19707,6 +19754,44 @@ export type Database = {
           is_anonymous_to_recipient: boolean;
         }[];
       };
+      staff_filtered_contributions: {
+        Args: {
+          p_fund_ids?: string[];
+          p_missionary_ids?: string[];
+          p_receipt_statuses?: string[];
+        };
+        Returns: {
+          amount: number;
+          campaign_id: string;
+          completed_at: string;
+          created_at: string;
+          currency: string;
+          donation_type: string;
+          donor_id: string;
+          error_code: string;
+          error_message: string;
+          failed_at: string;
+          fund_id: string;
+          gift_date: string;
+          id: string;
+          intake_format: string;
+          is_recurring: boolean;
+          missionary_id: string;
+          notes: string;
+          payment_method: string;
+          pledge_id: string;
+          processed_at: string;
+          recurring_interval: string;
+          refund_amount: number;
+          refunded_at: string;
+          source: string;
+          status: string;
+          stripe_charge_id: string;
+          stripe_payment_intent_id: string;
+          tenant_id: string;
+          updated_at: string;
+        }[];
+      };
       staff_giving_report: {
         Args: {
           p_after_key?: string;
@@ -19784,6 +19869,51 @@ export type Database = {
           posted_gift_line_id: string;
           recorded_outside_asym: boolean;
           tenant_id: string;
+        }[];
+      };
+      staff_receipt_delivery_states:
+        | {
+            Args: { p_contribution_ids: string[] };
+            Returns: {
+              attempted_at: string;
+              contribution_id: string;
+              facts_version: number;
+              next_attempt_at: string;
+              reason: string;
+              receipt_number: number;
+              receipt_status: string;
+              state: string;
+            }[];
+          }
+        | {
+            Args: { p_contribution_ids: string[]; p_include_attempts: boolean };
+            Returns: {
+              attempt_id: string;
+              attempted_at: string;
+              can_retry_suppressed: boolean;
+              contribution_id: string;
+              facts_version: number;
+              next_attempt_at: string;
+              reason: string;
+              receipt_number: number;
+              receipt_status: string;
+              state: string;
+            }[];
+          };
+      staff_receipt_file_projection: {
+        Args: { p_contribution_id: string };
+        Returns: {
+          byte_size: number;
+          expected_projection_digests: string[];
+          facts_id: string;
+          facts_version: number;
+          file_state: string;
+          file_status: string;
+          pending_reason: string;
+          receipt_number: number;
+          requires_projection_check: boolean;
+          sha256: string;
+          storage_key: string;
         }[];
       };
       staff_resolve_metrics_worker: {
