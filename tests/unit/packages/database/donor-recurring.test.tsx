@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
-import { useMonthlyChange } from "../../../../packages/database/hooks/donor-recurring";
+import {
+  useDonorRecurring,
+  useMonthlyChange,
+} from "../../../../packages/database/hooks/donor-recurring";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
@@ -29,6 +39,7 @@ function monthlyChange() {
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -55,6 +66,75 @@ test("refreshes the monthly list only after reading the response for a recorded 
   );
   expect(invalidated()).toBe(true);
 });
+
+test("keeps a parked cancellation pending and refreshes the donor list", async () => {
+  const recorded = { outcome: "parked", status: "stop_pending", revision: 5 };
+
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(recorded, { status: 202 }));
+
+  vi.stubGlobal("fetch", send);
+  const { submit, invalidated } = monthlyChange();
+
+  await act(async () => {
+    await expect(
+      submit({ action: "cancel", body: { key, revision: 4 } }),
+    ).resolves.toEqual(recorded);
+  });
+
+  expect(send).toHaveBeenCalledOnce();
+  expect(invalidated()).toBe(true);
+});
+
+const monthlyStops = z.array(
+  z.object({
+    group_id: z.uuid(),
+    status: z.string(),
+    ctrl_state: z.string(),
+    stop_failed: z.boolean(),
+  }),
+);
+
+function PendingStop() {
+  const query = useDonorRecurring("current", (rows) =>
+    monthlyStops.parse(rows),
+  );
+
+  return <p>{query.data?.[0]?.status}</p>;
+}
+
+test.each([
+  { control: "control_lost", requests: 1 },
+  { control: "quarantined", requests: 1 },
+  { control: "managed", requests: 2 },
+])(
+  "polls a pending stop only while managed ($control)",
+  async ({ control, requests }) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    const gift = {
+      group_id: group,
+      status: "stop_pending",
+      ctrl_state: control,
+      stop_failed: false,
+    };
+
+    const send = vi.fn(async () =>
+      Response.json({ commitments: [gift], nextCursor: null }),
+    );
+
+    vi.stubGlobal("fetch", send);
+
+    render(<PendingStop />, { wrapper: QueryProvider });
+    await expect(screen.findByText("stop_pending")).resolves.toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(send).toHaveBeenCalledTimes(requests);
+  },
+);
 
 test("reads the card setup separately and refreshes the list only after confirmation", async () => {
   const setup = {

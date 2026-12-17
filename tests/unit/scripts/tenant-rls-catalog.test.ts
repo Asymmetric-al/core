@@ -37,7 +37,10 @@ import {
   ownMinistryCommandRows,
   ownMinistryHelperRows,
 } from "../../fixtures/own-ministry-commands";
-import { preMembershipCommandRows } from "../../fixtures/pre-membership-commands";
+import {
+  latestBody,
+  preMembershipCommandRows,
+} from "../../fixtures/pre-membership-commands";
 
 const catalogFailures = z.array(
   z.looseObject({
@@ -3506,6 +3509,68 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
       "the qualifier is the relation's alias, or its name when it has none",
     );
   });
+});
+
+describe("AL-2685 recurring commands for the signed-in donor", () => {
+  const signatures = [
+    "tenant_guard.donor_recurring_commitments(p_tenant uuid, p_limit integer)",
+    "tenant_guard.change_recurring_amount(p_tenant uuid, p_group uuid, p_line uuid, p_cents bigint, p_fee bigint, p_rev integer, p_key text)",
+    "tenant_guard.prepare_recurring_pm_setup(p_tenant uuid, p_group uuid, p_rev integer)",
+    "tenant_guard.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)",
+    "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)",
+    "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)",
+  ];
+
+  const judge = (signature: string, body: string) =>
+    codes(evaluate([], listed(), [], [human(signature, { body })]));
+
+  it.each(signatures)(
+    "keeps the disabled schema and rollback stub of %s closed to active use",
+    (signature) => {
+      const disabled = `BEGIN
+  PERFORM tenant_guard.begin_human_command(p_tenant, 'contributions.view_detail');
+  RAISE EXCEPTION 'not built yet' USING ERRCODE = '0A000';
+END;`;
+
+      expect(judge(signature, disabled)).toEqual([]);
+
+      const active = disabled.replace(
+        "RAISE EXCEPTION 'not built yet' USING ERRCODE = '0A000';",
+        "RETURN NULL;",
+      );
+
+      expect(judge(signature, active)).toContain(
+        `COMMAND_CAPABILITY ${signature}`,
+      );
+    },
+  );
+
+  it.each(signatures)(
+    "admits only the reviewed body of %s and leaves its public wrapper outside the definer inventory",
+    (signature) => {
+      const body = latestBody(signature.slice(0, signature.indexOf("(")));
+      expect(judge(signature, body)).toEqual([]);
+      expect(tenantRlsCatalog.AUTHENTICATED_DEFINERS).not.toContain(
+        signature.replace("tenant_guard.", "public."),
+      );
+
+      for (const changed of [
+        body.replace("v_ctx.role IS DISTINCT FROM 'donor'", "false"),
+        body.replace("v_ctx.actor_id", "p_tenant"),
+        body.replace("v_ctx.assignment_id", "p_tenant"),
+        body.replace("v_donor IS NULL", "false"),
+        body.replace("END;", "PERFORM 1; END;"),
+      ]) {
+        expect(changed).not.toBe(body);
+        expect(judge(signature, changed)).toContain(
+          `COMMAND_CAPABILITY ${signature}`,
+        );
+      }
+
+      const other = signature.replace("tenant_guard.", "tenant_guard.other_");
+      expect(judge(other, body)).toContain(`COMMAND_CAPABILITY ${other}`);
+    },
+  );
 });
 
 describe("WP7 (AL-2680) PR 1: the own-ministry lane admits only reviewed commands opening with begin_human_command(<tenant>, NULL)", () => {

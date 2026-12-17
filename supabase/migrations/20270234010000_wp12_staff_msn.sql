@@ -214,7 +214,9 @@ BEGIN
            'stop_failed', p.commitment_status = 'stop_pending' AND EXISTS (
              SELECT FROM public.recurring_provider_ops AS o
               WHERE o.tenant_id = v_ctx.tenant_id AND o.cohort_id = c.id AND o.request_kind = 'cancel_subscription'
-                AND o.status IN ('dead_letter','refused','abandoned','parked')),
+                AND o.status IN ('dead_letter','refused','abandoned','parked')
+                AND NOT (o.status='parked' AND o.park_reason IS NOT DISTINCT FROM 'binding_disconnected'
+                         AND c.ctrl_state<>'managed')),
            'amount_change', (SELECT CASE
              WHEN o.unknown_out OR o.status = 'parked' THEN 'uncertain'
              WHEN o.status IN ('dead_letter','refused','abandoned') THEN 'failed'

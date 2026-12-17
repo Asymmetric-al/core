@@ -613,6 +613,11 @@ function CommitmentCard({
   const [adoptionIssue, setAdoptionIssue] = useState<string | null>(null);
   const label = commitment.lines.map((line) => line.label).join(", ");
 
+  const stopNotice =
+    commitment.ctrl_state === "managed"
+      ? "Payments may continue until the payment provider confirms the stop."
+      : "The stop request is recorded. Core cannot send it while the account is outside its control. Payments may continue. Confirm the stop with the payment provider.";
+
   const stopFailed =
     commitment.status === "stop_pending" && commitment.stop_failed;
 
@@ -667,10 +672,7 @@ function CommitmentCard({
             </p>
           ) : null}
           {commitment.status === "stop_pending" ? (
-            <p role="status">
-              Payments may continue until the payment provider confirms the
-              stop.
-            </p>
+            <p role="status">{stopNotice}</p>
           ) : null}
           {commitment.amount_change ? (
             <p role="status">{AMOUNT_STATUS[commitment.amount_change]}</p>

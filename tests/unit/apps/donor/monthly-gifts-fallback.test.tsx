@@ -63,7 +63,8 @@ const gift = {
 
 function show(hasLegacy: boolean, wallet = false) {
   state.recurring.mockReturnValue(state.query);
-  render(
+
+  return render(
     <MonthlyGifts donorId="donor" hasLegacy={hasLegacy} wallet={wallet}>
       <p>Earlier page</p>
     </MonthlyGifts>,
@@ -85,6 +86,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   state.fetch.mockReset();
+  state.change.mockReset();
   state.query = {};
 });
 
@@ -342,6 +344,126 @@ test.each([false, true])(
   },
 );
 
+const disconnected = {
+  ...gift,
+  ctrl_state: "control_lost",
+  can_request_stop: true,
+  can_edit: false,
+};
+
+const parked = { revision: 2, status: "stop_pending", outcome: "parked" };
+
+async function expectRecordedStop() {
+  const notice = await screen.findByText(/stop request.*recorded.*pending/i);
+  expect(notice.textContent).toMatch(/payments may continue/i);
+  expect(notice.textContent).toMatch(/contact the organization/i);
+  expect(screen.queryByText(/provider.*confirm|will stop/i)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /stop|change amount|card/i }),
+  ).toBeNull();
+}
+
+test.each(["active", "past_due"])(
+  "records a stop for an eligible disconnected %s gift without offering edits",
+  async (status) => {
+    state.fetch.mockResolvedValueOnce(
+      Response.json({
+        commitments: [{ ...disconnected, status }],
+        nextCursor: null,
+      }),
+    );
+    showFromApi();
+
+    const stop = await screen.findByRole("button", {
+      name: "Stop monthly gift",
+    });
+
+    expect(screen.queryByRole("button", { name: /amount|card/i })).toBeNull();
+    fireEvent.click(stop);
+    expect(screen.getByText(/payments may continue/i)).toBeTruthy();
+    expect(screen.getByText(/contact the organization/i)).toBeTruthy();
+    expect(screen.queryByText(/no charge today|provider.*confirm/i)).toBeNull();
+    expect(state.change).not.toHaveBeenCalled();
+    state.change.mockResolvedValueOnce(parked);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Record stop request" }),
+    );
+    await expectRecordedStop();
+    expect(state.change).toHaveBeenCalledExactlyOnceWith({
+      action: "cancel",
+      body: { revision: 1, key: expect.any(String) },
+    });
+  },
+);
+
+test("reports a parked stop when the gift disconnects during confirmation", async () => {
+  state.query = { data: [gift] };
+  show(false);
+  fireEvent.click(screen.getByRole("button", { name: "Stop monthly gift" }));
+  state.change.mockResolvedValueOnce(parked);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
+  await expectRecordedStop();
+});
+
+test("uses a later managed stop result after a disconnected request was recorded", async () => {
+  state.query = { data: [disconnected] };
+
+  const view = show(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Stop monthly gift" }));
+  state.change.mockResolvedValueOnce(parked);
+  fireEvent.click(screen.getByRole("button", { name: "Record stop request" }));
+  await expectRecordedStop();
+  state.recurring.mockReturnValue({ data: [{ ...failedStop, revision: 2 }] });
+  view.rerender(
+    <MonthlyGifts donorId="donor" hasLegacy={false} wallet={false}>
+      <p>Earlier page</p>
+    </MonthlyGifts>,
+  );
+  expect(screen.getByText("Stop failed")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retry stop" })).toBeTruthy();
+  expect(screen.queryByText(/stop request.*recorded/i)).toBeNull();
+});
+
+test("keeps a disconnected stop pending after reload without inviting a retry", async () => {
+  state.query = {
+    data: [{ ...failedStop, ctrl_state: "control_lost", stop_failed: false }],
+  };
+  show(false);
+  expect(screen.getByText("Stop pending")).toBeTruthy();
+  await expectRecordedStop();
+  expect(state.change).not.toHaveBeenCalled();
+});
+
+test.each([
+  { ...gift, ctrl_state: "control_lost" },
+  { ...disconnected, can_request_stop: false },
+  { ...disconnected, ctrl_state: "quarantined" },
+  { ...disconnected, status: "pending" },
+  { ...disconnected, status: "not_started" },
+  { ...disconnected, status: "cancelled" },
+])("withholds changes for $ctrl_state / $status / $can_request_stop", (row) => {
+  state.query = { data: [row] };
+  show(false);
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("keeps the disconnected wallet read-only even when a stop is available in the gift list", () => {
+  state.query = { data: [disconnected] };
+  show(false, true);
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+test("does not say a disconnected stop was recorded after a refused request", async () => {
+  state.query = { data: [disconnected] };
+  show(false);
+  fireEvent.click(screen.getByRole("button", { name: "Stop monthly gift" }));
+  state.change.mockRejectedValueOnce(new Error("Refused"));
+  fireEvent.click(screen.getByRole("button", { name: "Record stop request" }));
+  await expect(screen.findByRole("alert")).resolves.toBeTruthy();
+  expect(screen.queryByText(/stop request.*recorded/i)).toBeNull();
+});
+
 test.each(["Stop failed", "Cancelled", "Access denied"])(
   "refreshes a pending stop only until it reports %s",
   async (outcome) => {
@@ -428,6 +550,7 @@ test("lets the donor confirm another stop request without promising the gift has
   show(false);
   expect(screen.getByText(/payments may continue/i)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Retry stop" }));
+  state.change.mockResolvedValueOnce({ revision: 2, status: "stop_pending" });
   fireEvent.click(screen.getByRole("button", { name: "Confirm stop" }));
   await waitFor(() =>
     expect(state.change).toHaveBeenCalledWith({

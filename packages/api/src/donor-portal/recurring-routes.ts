@@ -113,6 +113,12 @@ function route(action: "list" | "amount" | "cancel" | "setup" | "confirm") {
         {
           revision: result.revision,
           status: result.status,
+          outcome:
+            action === "cancel" &&
+            result.outcome === "parked" &&
+            result.status === "stop_pending"
+              ? result.outcome
+              : undefined,
           effectiveDate: result.effective_date,
         },
         { status: 202, headers: SESSION_CACHE_HEADERS },

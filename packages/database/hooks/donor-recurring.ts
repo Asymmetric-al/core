@@ -28,6 +28,7 @@ type MonthlyPage = z.infer<typeof pageSchema>;
 type MonthlyGift = {
   group_id: string;
   status: string;
+  ctrl_state: string;
   stop_failed?: boolean;
   amount_change?: string | null;
   card_change?: string | null;
@@ -47,7 +48,7 @@ function currentGifts<T extends MonthlyGift>(pages: { gifts: T[] }[]) {
 
 function awaitingProvider(gift: MonthlyGift) {
   if (gift.status === "stop_pending") {
-    return !gift.stop_failed;
+    return gift.ctrl_state === "managed" && !gift.stop_failed;
   }
 
   return (
@@ -110,6 +111,10 @@ const changeAnswer = z.object({
   effectiveDate: z.iso.date().optional(),
 });
 
+const cancelAnswer = changeAnswer.extend({
+  outcome: z.literal("parked").optional(),
+});
+
 interface ChangeIdentity {
   revision: number;
   key: string;
@@ -143,6 +148,10 @@ export function useMonthlyChange(donorId: string, groupId: string) {
 
       if (action === "payment-method/setup") {
         return await parseJsonResponse(response, setupSchema);
+      }
+
+      if (action === "cancel") {
+        return await parseJsonResponse(response, cancelAnswer);
       }
 
       return await parseJsonResponse(response, changeAnswer);
