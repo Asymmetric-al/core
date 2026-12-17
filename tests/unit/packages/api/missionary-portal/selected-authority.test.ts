@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { getAuthContext, requireAuth } from "@asym/auth/context";
 import { createServerClient } from "@supabase/ssr";
 import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
@@ -11,6 +12,10 @@ import {
   it,
   vi,
 } from "vitest";
+import {
+  callerFetch,
+  callerHeaders,
+} from "../admin/organization-funds-fixture";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import * as portal from "../../../../../packages/api/src/missionary-portal";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
@@ -23,19 +28,20 @@ import * as follower from "../../../../../packages/api/src/follower-requests/req
 import * as profile from "../../../../../packages/api/src/profile";
 import * as directory from "../../../../../packages/api/src/missionaries";
 import {
+  createDonorPatch,
+  createDonorActivityPost,
   POST_ACTIVITY,
   PATCH as patchDonor,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 
-const fake = vi.hoisted(() => ({
+const fake = {
   rpcReply: vi.fn<(name: string, args?: unknown) => ReturnType<typeof query>>(),
   tableReply:
     vi.fn<
       (table: string, params: URLSearchParams) => ReturnType<typeof query>
     >(),
   role: "missionary",
-  assigned: true,
-}));
+};
 
 const tenant = "00000000-0000-4000-8000-000000000001";
 const id = "00000000-0000-4000-8000-000000000002";
@@ -43,34 +49,31 @@ const assignment = "00000000-0000-4000-8000-000000000003";
 
 let expectedToken: string;
 
+function caller() {
+  const [membership] = membershipsForRole(fake.role, tenant);
+
+  if (!membership) {
+    throw new Error("Missing test membership");
+  }
+
+  return {
+    ...membership,
+    isTenantAdmin: false,
+    userId: id,
+    profileId: id,
+    email: null,
+    assignmentId: assignment,
+    revision: "1",
+  };
+}
+
 function crmRequest(record: string) {
   expectedToken = "staff-fixture";
 
   return new NextRequest(`https://app.test/api/admin/crm/records/${record}`, {
-    headers: { authorization: "Bearer staff-fixture" },
+    headers: callerHeaders(caller(), "staff-fixture"),
   });
 }
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => ({
-    userId: id,
-    profileId: id,
-    tenantId: tenant,
-    isAuthenticated: true,
-    role: fake.role,
-    memberships: membershipsForRole(fake.role, tenant),
-    assignment: fake.assigned
-      ? {
-          assignmentId: assignment,
-          membershipRole: fake.role,
-          tenantId: tenant,
-          userId: id,
-          revision: "1",
-        }
-      : null,
-  }),
-}));
 
 function query(data: unknown, error: unknown = null) {
   return { data, error };
@@ -213,6 +216,7 @@ let observed: ReturnType<typeof observeSession>;
 const dispatched: string[] = [];
 
 const transport = vi.fn<typeof fetch>();
+const authReads: string[] = [];
 
 const tables = new Set([
   "ministry_profile_revisions",
@@ -270,6 +274,16 @@ afterEach(() => {
   if (failed.length > 0) {
     throw new Error("Unexpected offline request", { cause: failed });
   }
+
+  if (
+    !isDeepStrictEqual(authReads, [
+      "/auth/v1/user",
+      "/rest/v1/profiles",
+      "/rest/v1/rpc/current_user_assignments",
+    ])
+  ) {
+    throw new Error(`Unexpected authority reads: ${authReads.join(", ")}`);
+  }
 });
 
 function request(method: string, body?: unknown) {
@@ -278,7 +292,7 @@ function request(method: string, body?: unknown) {
   return new NextRequest("https://app.test/api/resource", {
     method,
     headers: {
-      authorization: "Bearer test-token",
+      ...callerHeaders(caller(), "test-token"),
       ...(Boolean(body) && { "content-type": "application/json" }),
     },
     ...(Boolean(body) && { body: JSON.stringify(body) }),
@@ -287,16 +301,47 @@ function request(method: string, body?: unknown) {
 
 const args = { params: Promise.resolve({ taskId: id, requestId: id }) };
 
+async function withoutAssignment(req?: Request) {
+  const auth = await getAuthContext(req);
+  requireAuth(auth);
+
+  return { ...auth, assignment: null };
+}
+
+const mounted = {
+  portal: portal.GET,
+  donors: donors.GET,
+  taskList: tasks.GET,
+  taskUpdate: task.PATCH,
+  profile: profile.GET,
+  profileUpdate: profile.PATCH,
+};
+
+const unassigned = {
+  portal: portal.createPortalGet(withoutAssignment),
+  donors: donors.createDonorsGet(withoutAssignment),
+  taskList: tasks.createMissionaryTasksGetHandler({
+    readAuth: withoutAssignment,
+  }),
+  taskUpdate: task.createTaskPatch(withoutAssignment),
+  profile: profile.createProfileGet(withoutAssignment),
+  profileUpdate: profile.createProfilePatch(withoutAssignment),
+  createTask: tasks.createTaskPost(withoutAssignment),
+  decideFollower: follower.createDecisionHandler("update", withoutAssignment),
+  updateDonor: createDonorPatch(withoutAssignment),
+  logActivity: createDonorActivityPost(withoutAssignment),
+};
+
 const routes = [
   [
     "portal",
     "missionary_own_workspace_record",
-    () => portal.GET(request("GET")),
+    (handlers = mounted) => handlers.portal(request("GET")),
   ],
   [
     "donors",
     "missionary_own_donor_activities",
-    () => donors.GET(request("GET")),
+    (handlers = mounted) => handlers.donors(request("GET")),
   ],
   [
     "directory",
@@ -311,7 +356,11 @@ const routes = [
         params: Promise.resolve({ donorId: id }),
       }),
   ],
-  ["task list", "missionary_own_tasks", () => tasks.GET(request("GET"))],
+  [
+    "task list",
+    "missionary_own_tasks",
+    (handlers = mounted) => handlers.taskList(request("GET")),
+  ],
   [
     "task create",
     "write_missionary_task",
@@ -320,7 +369,8 @@ const routes = [
   [
     "task update",
     "write_missionary_task",
-    () => task.PATCH(request("PATCH", { title: "call" }), args),
+    (handlers = mounted) =>
+      handlers.taskUpdate(request("PATCH", { title: "call" }), args),
   ],
   [
     "task delete",
@@ -345,12 +395,13 @@ const routes = [
   [
     "missionary profile",
     "missionary_own_workspace_record",
-    () => profile.GET(request("GET")),
+    (handlers = mounted) => handlers.profile(request("GET")),
   ],
   [
     "missionary profile update",
     "update_own_profile",
-    () => profile.PATCH(request("PATCH", { missionField: "Training" })),
+    (handlers = mounted) =>
+      handlers.profileUpdate(request("PATCH", { missionField: "Training" })),
   ],
 ] as const;
 
@@ -434,57 +485,69 @@ function expectProjectedProfile(
   }
 }
 
+async function serveSession({ pathname, searchParams }: URL, req: Request) {
+  const name = pathname.slice(pathname.lastIndexOf("/") + 1);
+
+  const rpc =
+    req.method === "POST" &&
+    pathname === `/rest/v1/rpc/${name}` &&
+    functions.has(name);
+
+  const table =
+    req.method === "GET" && pathname === `/rest/v1/${name}` && tables.has(name);
+
+  if (
+    req.headers.get("x-asym-tenant") !== tenant ||
+    req.headers.get("x-asym-assignment") !== assignment ||
+    (!rpc && !table)
+  ) {
+    throw new Error(`Unexpected authority request ${req.method} ${pathname}`);
+  }
+
+  dispatched.push(pathname);
+
+  const { data, error } = rpc
+    ? fake.rpcReply(name, await req.json())
+    : fake.tableReply(name, searchParams);
+
+  const single =
+    req.headers.get("accept") === "application/vnd.pgrst.object+json";
+
+  const body =
+    single ||
+    name === "update_own_profile" ||
+    data === null ||
+    Array.isArray(data)
+      ? data
+      : [data];
+
+  return Response.json(error ?? body, { status: error === null ? 200 : 400 });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   dispatched.length = 0;
+  authReads.length = 0;
   observed = observeSession();
   fake.role = "missionary";
-  fake.assigned = true;
   expectedToken = "test-token";
   transport.mockImplementation(async (input, init) => {
     const req = new Request(input, init);
-    const { origin, pathname, searchParams } = new URL(req.url);
-    const name = pathname.slice(pathname.lastIndexOf("/") + 1);
-
-    const rpc =
-      req.method === "POST" &&
-      pathname === `/rest/v1/rpc/${name}` &&
-      functions.has(name);
-
-    const table =
-      req.method === "GET" &&
-      pathname === `/rest/v1/${name}` &&
-      tables.has(name);
+    const { origin, pathname } = new URL(req.url);
 
     if (
       origin !== "http://127.0.0.1:54321" ||
       req.headers.get("apikey") !== "test-anon-key" ||
-      req.headers.get("authorization") !== `Bearer ${expectedToken}` ||
-      req.headers.get("x-asym-tenant") !== tenant ||
-      req.headers.get("x-asym-assignment") !== assignment ||
-      (!rpc && !table)
+      req.headers.get("authorization") !== `Bearer ${expectedToken}`
     ) {
       throw new Error(`Unexpected authority request ${req.method} ${pathname}`);
     }
 
-    dispatched.push(pathname);
+    if (!req.headers.has("x-asym-tenant")) {
+      authReads.push(pathname);
+    }
 
-    const { data, error } = rpc
-      ? fake.rpcReply(name, await req.json())
-      : fake.tableReply(name, searchParams);
-
-    const single =
-      req.headers.get("accept") === "application/vnd.pgrst.object+json";
-
-    const body =
-      single ||
-      name === "update_own_profile" ||
-      data === null ||
-      Array.isArray(data)
-        ? data
-        : [data];
-
-    return Response.json(error ?? body, { status: error === null ? 200 : 400 });
+    return await callerFetch(caller(), serveSession, expectedToken)(req);
   });
   vi.stubGlobal("fetch", transport);
   fake.tableReply.mockImplementation(
@@ -753,7 +816,7 @@ describe("missionary handler delegation", () => {
         table === "missionaries"
           ? await adminDirectory.GET(
               new NextRequest("https://app.test/api/admin/missionaries", {
-                headers: { authorization: "Bearer staff-fixture" },
+                headers: callerHeaders(caller(), "staff-fixture"),
               }),
             )
           : await crm.GET(crmRequest(id));
@@ -803,41 +866,48 @@ describe("missionary handler delegation", () => {
   )(
     "%s refuses missing assignment before accessing data",
     async (_name, _fn, invoke) => {
-      fake.assigned = false;
-      expect((await invoke()).status).toBe(403);
+      const response = await invoke(unassigned);
+      expect(response.status).toBe(403);
       expect(observed.rpc).not.toHaveBeenCalled();
       expect(observed.from).not.toHaveBeenCalled();
+      await expect(response.json()).resolves.toMatchObject({
+        error: "Active assignment required",
+      });
     },
   );
 
   it.each([
-    ["task create", () => tasks.POST(request("POST", {}))],
+    ["task create", () => unassigned.createTask(request("POST", {}))],
     [
       "task update",
-      () => task.PATCH(request("PATCH", { priority: "invalid" }), args),
+      () =>
+        unassigned.taskUpdate(request("PATCH", { priority: "invalid" }), args),
     ],
     [
       "follower decision",
-      () => follower.PATCH(request("PATCH", { status: "invalid" }), args),
+      () =>
+        unassigned.decideFollower(
+          request("PATCH", { status: "invalid" }),
+          args,
+        ),
     ],
     [
       "donor edit",
       () =>
-        patchDonor(request("PATCH", {}), {
+        unassigned.updateDonor(request("PATCH", {}), {
           params: Promise.resolve({ donorId: "invalid" }),
         }),
     ],
     [
       "donor activity",
       () =>
-        POST_ACTIVITY(request("POST", {}), {
+        unassigned.logActivity(request("POST", {}), {
           params: Promise.resolve({ donorId: "invalid" }),
         }),
     ],
   ] as const)(
     "requires an assignment before validating %s",
     async (_name, invoke) => {
-      fake.assigned = false;
       const response = await invoke();
       expect(response.status).toBe(403);
       await expect(response.json()).resolves.toMatchObject({
@@ -1020,15 +1090,19 @@ describe("missionary handler delegation", () => {
   });
 
   it("refuses a donor update without a selected missionary row", async () => {
-    fake.assigned = false;
-    expect(
-      (
-        await patchDonor(request("PATCH", { tags: [] }), {
-          params: Promise.resolve({ donorId: id }),
-        })
-      ).status,
-    ).toBe(403);
+    const response = await unassigned.updateDonor(
+      request("PATCH", { tags: [] }),
+      {
+        params: Promise.resolve({ donorId: id }),
+      },
+    );
+
+    expect(response.status).toBe(403);
     expect(observed.from).not.toHaveBeenCalled();
+    expect(observed.rpc).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Active assignment required",
+    });
   });
 
   it.each([
@@ -1037,7 +1111,7 @@ describe("missionary handler delegation", () => {
       tasks.GET(
         new NextRequest(
           "https://app.test/api/missionary/tasks?donorId=invalid",
-          { headers: { authorization: "Bearer test-token" } },
+          { headers: callerHeaders(caller(), "test-token") },
         ),
       ),
     () => task.PATCH(request("PATCH", { title: "task" }), invalid),

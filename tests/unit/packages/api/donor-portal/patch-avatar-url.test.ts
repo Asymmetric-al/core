@@ -1,4 +1,7 @@
 import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { z } from "zod";
 import {
   administrator,
@@ -191,6 +194,27 @@ async function patch(body: Row) {
   return { status: res.status, body: payload };
 }
 
+function reachesLegacyValidator(route: "donor-portal" | "profile") {
+  const source = fileURLToPath(
+    new URL("../../../../../packages/api/src/", import.meta.url),
+  );
+
+  const entry = path.join(source, route, "index.ts");
+
+  const program = ts.createProgram([entry], {
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    noLib: true,
+    types: [],
+  });
+
+  expect(program.getSourceFile(entry)).toBeDefined();
+
+  return (
+    program.getSourceFile(path.join(source, "profile/image-url.ts")) !==
+    undefined
+  );
+}
+
 const avatarWrites = () =>
   m.writes.filter((w) => "avatar_url" in w.values).map((w) => w.table);
 
@@ -274,6 +298,8 @@ describe("PATCH /api/donor/portal avatarUrl (#2406)", () => {
     ).toThrow("Image URL must be an uploaded avatar");
     expect(urls).toHaveBeenCalledWith(CUSTODY);
     expect(avatarWrites()).toEqual([]);
+    expect(reachesLegacyValidator("profile")).toBe(true);
+    expect(reachesLegacyValidator("donor-portal")).toBe(false);
   });
 
   it.each([

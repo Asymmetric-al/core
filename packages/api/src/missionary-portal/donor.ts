@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { toJsonObject } from "@asym/database/types";
 import type { JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
@@ -189,49 +190,59 @@ export function updateMissionaryDonor(
   );
 }
 
-const patchDonorHandler = withOperation<DonorParams>(
-  async ({ sessionClient, auth, request }, routeContext) => {
-    const params = await routeContext?.params;
-    const donorId = params?.donorId ?? "";
-    const scope = missionaryScope(auth);
-    requireRouteUuid(donorId);
-    const input = donorUpdateSchema.parse(await ensureJsonBody(request));
+export function createDonorPatch(readAuth = getAuthContext) {
+  return withOperation<DonorParams>(
+    async ({ sessionClient, auth, request }, routeContext) => {
+      const params = await routeContext?.params;
+      const donorId = params?.donorId ?? "";
+      const scope = missionaryScope(auth);
+      requireRouteUuid(donorId);
+      const input = donorUpdateSchema.parse(await ensureJsonBody(request));
 
-    const target = {
-      sessionClient,
-      tenantId: scope.tenantId,
-      assignmentId: scope.assignmentId,
-      donorId,
-    };
+      const target = {
+        sessionClient,
+        tenantId: scope.tenantId,
+        assignmentId: scope.assignmentId,
+        donorId,
+      };
 
-    await updateMissionaryDonor({ ...target, patch: input });
+      await updateMissionaryDonor({ ...target, patch: input });
 
-    return NextResponse.json({ ok: true });
-  },
-  { roleClasses: ["missionary"] },
-);
+      return NextResponse.json({ ok: true });
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
 
-const postActivityHandler = withOperation<DonorParams>(
-  async ({ sessionClient, auth, request }, routeContext) => {
-    const params = await routeContext?.params;
-    const donorId = params?.donorId ?? "";
-    const scope = missionaryScope(auth);
-    requireRouteUuid(donorId);
-    const input = donorActivitySchema.parse(await ensureJsonBody(request));
+const patchDonorHandler = createDonorPatch();
 
-    await recordMissionaryDonorActivity({
-      sessionClient,
-      donorId,
-      tenantId: scope.tenantId,
-      assignmentId: scope.assignmentId,
-      activityType: input.activityType,
-      note: input.note,
-    });
+export function createDonorActivityPost(readAuth = getAuthContext) {
+  return withOperation<DonorParams>(
+    async ({ sessionClient, auth, request }, routeContext) => {
+      const params = await routeContext?.params;
+      const donorId = params?.donorId ?? "";
+      const scope = missionaryScope(auth);
+      requireRouteUuid(donorId);
+      const input = donorActivitySchema.parse(await ensureJsonBody(request));
 
-    return NextResponse.json({ ok: true }, { status: 201 });
-  },
-  { roleClasses: ["missionary"] },
-);
+      await recordMissionaryDonorActivity({
+        sessionClient,
+        donorId,
+        tenantId: scope.tenantId,
+        assignmentId: scope.assignmentId,
+        activityType: input.activityType,
+        note: input.note,
+      });
+
+      return NextResponse.json({ ok: true }, { status: 201 });
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
+
+const postActivityHandler = createDonorActivityPost();
 
 export function PATCH(request: NextRequest, context: DonorParams) {
   return patchDonorHandler(request, context);

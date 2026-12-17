@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -869,19 +870,24 @@ export async function getMissionaryDonorRows(input: {
   };
 }
 
-export const GET = withOperation(
-  async ({ sessionClient, auth, request }) => {
-    const ctx = auth;
-    const pagination = readDonorRowsPagination(request.nextUrl.searchParams);
+export function createDonorsGet(readAuth = getAuthContext) {
+  return withOperation(
+    async ({ sessionClient, auth, request }) => {
+      const ctx = auth;
+      const pagination = readDonorRowsPagination(request.nextUrl.searchParams);
 
-    const page = await getMissionaryDonorRows({
-      sessionClient,
-      ...missionaryScope(ctx),
-      assignment: ctx.assignment,
-      ...pagination,
-    });
+      const page = await getMissionaryDonorRows({
+        sessionClient,
+        ...missionaryScope(ctx),
+        assignment: ctx.assignment,
+        ...pagination,
+      });
 
-    return NextResponse.json(page);
-  },
-  { roleClasses: ["missionary"] },
-);
+      return NextResponse.json(page);
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
+
+export const GET = createDonorsGet();

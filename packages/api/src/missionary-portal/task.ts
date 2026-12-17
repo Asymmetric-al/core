@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import type { JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -86,24 +87,29 @@ function taskUpdateFromInput(
   return update;
 }
 
-const patchTaskHandler = withOperation<TaskParams>(
-  async ({ sessionClient, auth, request }, routeContext) => {
-    const params = await routeContext?.params;
-    const taskId = params?.taskId ?? "";
-    const scope = missionaryScope(auth);
-    const input = updateTaskSchema.parse(await ensureJsonBody(request));
+export function createTaskPatch(readAuth = getAuthContext) {
+  return withOperation<TaskParams>(
+    async ({ sessionClient, auth, request }, routeContext) => {
+      const params = await routeContext?.params;
+      const taskId = params?.taskId ?? "";
+      const scope = missionaryScope(auth);
+      const input = updateTaskSchema.parse(await ensureJsonBody(request));
 
-    const task = await writeMissionaryTask(
-      { sessionClient, ...scope },
-      "update",
-      requireRouteUuid(taskId),
-      taskUpdateFromInput(input),
-    );
+      const task = await writeMissionaryTask(
+        { sessionClient, ...scope },
+        "update",
+        requireRouteUuid(taskId),
+        taskUpdateFromInput(input),
+      );
 
-    return NextResponse.json({ task });
-  },
-  { roleClasses: ["missionary"] },
-);
+      return NextResponse.json({ task });
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
+
+const patchTaskHandler = createTaskPatch();
 
 const deleteTaskHandler = withOperation<TaskParams>(
   async ({ sessionClient, auth }, routeContext) => {
