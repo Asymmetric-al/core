@@ -8,7 +8,6 @@ import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
-  applyImportChunkRpc,
   commitImportRpc,
   connectImportSuite,
   deactivateTestBatches,
@@ -20,7 +19,7 @@ import {
   stageImportChunkRpc,
   startImportDryRunRpc,
 } from "./wp13-0-harness";
-import { claimFor, ok } from "./wp13-3-harness";
+import { applyUntilSettled, claimFor, ok } from "./wp13-3-harness";
 import {
   existingDonor,
   giftIntake,
@@ -167,14 +166,8 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       }),
     );
 
-    const applied = ok(
-      await applyImportChunkRpc(db, {
-        p_batch_id: id,
-        p_attempt: (await claimFor(db, "apply", id)).attempt,
-      }),
-    );
-
-    expect(applied.state).toBe("committed");
+    const { ticks } = await applyUntilSettled(db, id, people.length + 1);
+    expect(ticks.map(ok).at(-1)?.state).toBe("committed");
     await resetRole(db);
     await bindMonthlyGift();
     ok(
@@ -185,14 +178,22 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       }),
     );
 
-    const reversed = ok(
-      await reverseImportChunkRpc(db, {
-        p_batch_id: id,
-        p_attempt: (await claimFor(db, "reverse", id)).attempt,
-      }),
-    );
+    for (let i = 0; i <= people.length; i += 1) {
+      const reversed = ok(
+        await reverseImportChunkRpc(db, {
+          p_batch_id: id,
+          p_attempt: (await claimFor(db, "reverse", id)).attempt,
+        }),
+      );
 
-    expect(reversed.state).toBe("reversed");
+      if (reversed.state !== "reversing") {
+        expect(reversed.state).toBe("reversed");
+
+        return;
+      }
+    }
+
+    throw new Error("The import did not finish reversing");
   });
 
   afterAll(async () => {
