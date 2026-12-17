@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   adoptInvoiceCase,
@@ -195,8 +196,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
     const line = (
       await db.query(
-        "SELECT id FROM public.recurring_lines WHERE group_id=$1",
-        [group],
+        "SELECT id FROM public.recurring_lines WHERE tenant_id=$1 AND group_id=$2",
+        [side.tenant, group],
       )
     ).rows[0].id as string;
 
@@ -452,11 +453,16 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         error: null,
         data: [{ group_id: gift.group, status: "active", amount_cents: 2500 }],
       });
+
+      const [{ revision }] = z
+        .tuple([z.object({ revision: z.int().nonnegative() })])
+        .parse(list.data);
+
       expect(
         await caller.rpc("cancel_recurring", {
           p_tenant: A.tenant,
           p_group: gift.group,
-          p_rev: list.data[0].revision,
+          p_rev: revision,
           p_key: randomUUID(),
         }),
       ).toMatchObject({
@@ -482,7 +488,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         user: donor.user,
         tenant: A.tenant,
         assignment: login,
-      } as Staff;
+      };
 
       const msnPerson = await person(db, A, { link: true, worker: true });
 
@@ -495,7 +501,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
             [msnPerson.user, A.tenant],
           )
         ).rows[0].id as string,
-      } as Staff;
+      };
 
       expect(workerA).toBeTruthy();
 
@@ -669,8 +675,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       });
 
       const claimed = await claimEvent(db, ended.id);
-      assert.isNumber(claimed.attempt);
-      const cancelArgs = subscriptionApplyArgs(ended.id, claimed.attempt);
+      const claimAttempt = z.number().parse(claimed.attempt);
+      const cancelArgs = subscriptionApplyArgs(ended.id, claimAttempt);
 
       const confirmed = await asService(
         "SELECT public.apply_subscription_state(p_event => $1::uuid, p_attempt => $2::integer) AS r",

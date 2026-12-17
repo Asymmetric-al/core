@@ -1,27 +1,23 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, renderHook } from "@testing-library/react";
-import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useMonthlyChange } from "../../../../packages/database/hooks/donor-recurring";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
 const group = "20000000-0000-4000-8000-000000000001";
 const key = "20000000-0000-4000-8000-000000000002";
 const setupId = "20000000-0000-4000-8000-000000000003";
 
 function monthlyChange() {
-  const client = new QueryClient();
+  const client = getQueryClient();
+  client.clear();
   const list = ["donor", "recurring", "current"];
   client.setQueryData(list, []);
 
   const { result } = renderHook(() => useMonthlyChange("current", group), {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
+    wrapper: QueryProvider,
   });
 
   return {
@@ -32,6 +28,7 @@ function monthlyChange() {
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
   vi.unstubAllGlobals();
 });
 

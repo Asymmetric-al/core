@@ -95,7 +95,7 @@ describe.skipIf(!ADMIN_URL)(
         [fund, A.tenant, A.entity],
       );
 
-      const close = (client: pg.Client, id = fund) =>
+      const close = (client: pg.Client, id: string = fund) =>
         asCaller(
           client,
           admin,
