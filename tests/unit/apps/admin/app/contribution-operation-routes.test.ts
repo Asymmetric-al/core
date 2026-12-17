@@ -4,7 +4,10 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 function routeSource(...segments: string[]): string {
-  return readFileSync(path.resolve(__dirname, ...segments), "utf-8").trim();
+  return readFileSync(
+    path.resolve(import.meta.dirname, ...segments),
+    "utf-8",
+  ).trim();
 }
 
 describe("admin app contribution operation route exports", () => {
@@ -32,7 +35,7 @@ describe("admin app contribution operation route exports", () => {
     expect(
       existsSync(
         path.resolve(
-          __dirname,
+          import.meta.dirname,
           "../../../../../apps/admin/app/api/admin/contribution-operations/correction-requests/[requestId]/decision/route.ts",
         ),
       ),

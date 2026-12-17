@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const REPO_ROOT = join(import.meta.dirname, "../../..");
+const REPO_ROOT = path.join(import.meta.dirname, "../../..");
 
 /** The route folder of the reset step in each product app. */
 const RESET_ROUTES = [
@@ -23,7 +23,7 @@ describe("the reset-password route streams behind its own boundary", () => {
   it.each(RESET_ROUTES)(
     "%s reads the recovery session in the page",
     (_app, dir) => {
-      const page = readFileSync(join(REPO_ROOT, dir, "page.tsx"), "utf-8");
+      const page = readFileSync(path.join(REPO_ROOT, dir, "page.tsx"), "utf-8");
       expect(page).toContain("await readPasswordRecovery()");
     },
   );
@@ -31,7 +31,7 @@ describe("the reset-password route streams behind its own boundary", () => {
   it.each(RESET_ROUTES)(
     "%s has a loading boundary in the route's own folder",
     (_app, dir) => {
-      const file = join(REPO_ROOT, dir, "loading.tsx");
+      const file = path.join(REPO_ROOT, dir, "loading.tsx");
       expect(existsSync(file), `${dir}/loading.tsx`).toBe(true);
       const loading = readFileSync(file, "utf-8");
       expect(loading).toMatch(/export default function \w+\(\)/);

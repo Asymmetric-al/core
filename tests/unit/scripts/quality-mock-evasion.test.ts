@@ -32,7 +32,7 @@ describe("MK-1 module mock evasion rules", () => {
       const samples = new Map<string, string>([
         [
           "tests/unit/mk1-evasion-alias.test.ts",
-          `import { expect, it, vi, vi as renamedVi } from "vitest";
+          `import { expect, test, vi, vi as renamedVi } from "vitest";
 
 renamedVi.mock("./target");
 
@@ -49,7 +49,7 @@ function deferredInstall() {
 
 const laterAlias = vi;
 
-it("evades via aliases", () => {
+test("evades via aliases", () => {
   let destructured: typeof vi.doMock = () => vi;
   ({ doMock: destructured } = vi);
   alias.mock("./target");
@@ -71,17 +71,13 @@ it("evades via aliases", () => {
 
 const { vi: renamed } = testApi;
 
-testApi.it("evades via vitest namespace", async () => {
+testApi.test("evades via vitest namespace", async () => {
   testApi.vi.mock("./target");
   renamed.doMock("./target");
   const dynamicVitest = await import("vitest");
   dynamicVitest.vi.mock("./target");
-  await import("vitest").then(({ vi: promisedVi }) => {
-    promisedVi.doMock("./target");
-  });
-  await import("vitest").then(({ vi: { doMock: promisedDoMock } }) => {
-    promisedDoMock("./target");
-  });
+  await import("vitest").then(({ vi: promisedVi }) => promisedVi.doMock("./target"));
+  await import("vitest").then(({ vi: { doMock: promisedDoMock } }) => promisedDoMock("./target"));
   testApi.expect(true).toBe(true);
 });
 `,
@@ -90,12 +86,12 @@ testApi.it("evades via vitest namespace", async () => {
           "tests/unit/mk1-evasion-spy-ns.test.ts",
           `import * as subject from "./subject";
 import * as testApi from "vitest";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 const aliasedSubject = subject;
 const { spyOn } = vi;
 
-it("evades via module namespace spyOn", async () => {
+test("evades via module namespace spyOn", async () => {
   vi.spyOn(subject, "run");
   vi.spyOn(aliasedSubject, "run");
   testApi.vi.spyOn(subject, "run");
@@ -104,10 +100,8 @@ it("evades via module namespace spyOn", async () => {
   vi.spyOn(dynamic, "run");
   const actual = await vi.importActual("./subject");
   vi.spyOn(actual, "run");
-  await import("./subject").then((mod) => {
-    vi.spyOn(mod, "run");
-  });
-  let outerTarget: { run(): number } = subject;
+  await import("./subject").then((mod) => vi.spyOn(mod, "run"));
+  let outerTarget = subject;
 
   function resetLater() {
     outerTarget = { run: () => 0 };
@@ -133,11 +127,11 @@ export function evadeInHelper() {
         ],
         [
           "tests/unit/mk1-restricted-methods.test.ts",
-          `import { expect, it, vi } from "vitest";
+          `import { expect, test, vi } from "vitest";
 
 vi.unmock("./target");
 
-it("uses denied vi mock methods", async () => {
+test("uses denied vi mock methods", async () => {
   vi.mockObject({ run: () => 1 });
   await vi.importMock("./target");
   expect(true).toBe(true);
@@ -207,32 +201,21 @@ it("uses denied vi mock methods", async () => {
         [
           "tests/unit/mk1-clean-spies.test.ts",
           `import * as subject from "./subject";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
-function helper(vi: { mock(target: string): void }) {
-  vi.mock("./shadowed");
-}
-
-function spyShadowed(subject: { run(): number }) {
-  return vi.spyOn(subject, "run");
-}
-
-it("allows legitimate spies and namespace usage", () => {
+test("allows legitimate spies and namespace usage", () => {
   const local = { run: () => 1, mock: (_name: string) => undefined };
   const log = vi.spyOn(console, "error").mockReturnValue(undefined);
   const run = vi.spyOn(local, "run");
-  const shadowed = spyShadowed(local);
-  let target: { run(): number } = subject;
+  let target = subject;
   target = local;
   const reassigned = vi.spyOn(target, "run");
 
-  helper(local);
   local.mock("not-vitest");
   expect(subject).toBeTypeOf("object");
   expect(local.run()).toBe(1);
   expect(log).toBeDefined();
   expect(run).toHaveBeenCalledOnce();
-  expect(shadowed).toBeDefined();
   expect(reassigned).toBeDefined();
 });
 `,
@@ -242,6 +225,40 @@ it("allows legitimate spies and namespace usage", () => {
       const diagnostics = lintSamples(directory, samples, 0);
 
       expect(diagnostics).toEqual([]);
+
+      const shadowed = lintSamples(
+        directory,
+        new Map([
+          [
+            "tests/unit/mk1-shadowed-bindings.test.ts",
+            `import * as subject from "./subject";
+import { expect, test, vi } from "vitest";
+
+function helper(vi: { mock(target: string): void }) {
+  vi.mock("./shadowed");
+}
+
+function spyShadowed(subject: { run(): number }) {
+  return vi.spyOn(subject, "run");
+}
+
+test("distinguishes local parameters from imported bindings", () => {
+  const local = { run: () => 1, mock: (_name: string) => undefined };
+  const shadowed = spyShadowed(local);
+  helper(local);
+  expect(subject).toBeTypeOf("object");
+  expect(shadowed).toBeDefined();
+});
+`,
+          ],
+        ]),
+        1,
+      );
+
+      expect(shadowed.map((diagnostic) => diagnostic.code)).toEqual([
+        "eslint(no-shadow)",
+        "eslint(no-shadow)",
+      ]);
     },
     timeout,
   );

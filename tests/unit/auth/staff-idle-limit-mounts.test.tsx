@@ -1,8 +1,25 @@
 // @vitest-environment node
 
-import { Suspense } from "react";
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { NextRequest } from "next/server";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import { isValidElement, Suspense } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { resolveAsyncElement } from "../helpers/resolve-async-element";
 
@@ -21,69 +38,8 @@ const DEADLINES = {
   checkedAt: "2026-12-06T10:00:00.000Z",
 };
 
-const state = vi.hoisted(() => ({ headers: new Headers() }));
-
-vi.mock("@asym/api/auth/donor-portal-admission", () => ({
-  donorPortalLinkRedirect: async () => null,
-}));
-
-vi.mock("next/headers", () => ({ headers: async () => state.headers }));
-
-vi.mock("next/server", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/server")>()),
-  connection: async () => undefined,
-}));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect: (to: string) => {
-    throw new Error(`redirect:${to}`);
-  },
-}));
-
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => ({
-    isAuthenticated: true,
-    userId: SCOPE.userId,
-    tenantId: TENANT,
-    role: "missionary",
-  }),
-  hasAnyContextRole: () => true,
-}));
-
-vi.mock("@asym/auth/tenant-server", () => ({
-  readDocumentScope: async () => SCOPE,
-  readPortalDocumentScope: async () => ({ ...SCOPE, addressPrefix: "" }),
-  redirectInTenant: async (to: string) => {
-    throw new Error(`redirect:${to}`);
-  },
-}));
-
-vi.mock("@asym/auth/tenant-navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/tenant-navigation")>()),
-  useRoutePathname: () => "/tasks",
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
-}));
-
-vi.mock("../../../apps/admin/lib/admin-access", () => ({
-  getTenantShell: async () => ({ scope: SCOPE, shellState: {} }),
-}));
-
-vi.mock("../../../apps/admin/app/mc-shell", () => ({
-  MCShell: function MCShell(props: { children: ReactNode }) {
-    return props.children;
-  },
-}));
-
-vi.mock("../../../apps/admin/app/staff-proof-prompt", () => ({
-  StaffProofPrompt: () => null,
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The missionary root imports shared font variables whose local font calls require a Next build transform absent during this layout test.
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "" }) }));
 
 vi.mock("@payload-config", () => ({ default: {} }));
 
@@ -91,11 +47,13 @@ vi.mock("../../../apps/admin/app/(payload)/web-studio/importMap", () => ({
   importMap: {},
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The server function bundle imports Payload CSS that Node cannot load while resolving the Web Studio reporter mount.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/next/dist/exports/layouts.js",
   () => ({ handleServerFunctions: async () => undefined }),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The embedded shell imports the Payload client barrel including document tab CSS unsupported by this Node layout runner.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
@@ -105,16 +63,13 @@ vi.mock(
   }),
 );
 
-vi.mock(
-  "../../../apps/admin/node_modules/@payloadcms/ui/dist/elements/RenderServerComponent/index.js",
-  () => ({ RenderServerComponent: () => null }),
-);
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Reading Payload root data requires an initialized CMS request and collections, outside the forwarded deadline check.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/ui/dist/layouts/Root/getRootLayoutData.js",
   () => ({ getRootLayoutData: async () => ({}) }),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The embedded layout calls getPayload and executes CMS authentication before rendering its staff reporter, which must be checked without a database.
 vi.mock("../../../apps/admin/node_modules/payload/dist/index.js", () => ({
   parseCookies: () => new Map(),
   getPayload: async () => ({ config: {} }),
@@ -132,69 +87,16 @@ vi.mock("../../../apps/admin/node_modules/payload/dist/index.js", () => ({
   getAccessResults: async () => ({}),
 }));
 
-vi.mock("../../../apps/admin/src/cms/payload-database-config", () => ({
-  assertPayloadDatabaseConfiguration: () => undefined,
-  PayloadDatabaseConfigurationError: class extends Error {},
-}));
-
-vi.mock("../../../apps/admin/src/cms/payload-next-router-adapter", () => ({
-  NextRouterAdapter: () => null,
-}));
-
-vi.mock("../../../apps/admin/src/cms/web-studio-access", () => ({
-  requireWebStudioAccess: async () => ({
-    scope: { ...SCOPE, addressPrefix: "" },
-    organization: { name: "Alpha Mission", canSwitch: false },
-  }),
-}));
-
-vi.mock("../../../apps/admin/src/cms/web-studio-server-function", () => ({
-  runForWebStudioDocument: async (run: () => unknown) => run(),
-}));
-
-vi.mock("../../../apps/admin/src/cms/web-studio-server-functions", () => ({
-  webStudioServerFunctions: {},
-}));
-
-vi.mock(
-  "../../../apps/admin/src/cms-ui/web-studio/shell/mission-control-link",
-  () => ({ MissionControlLink: () => null }),
-);
-
-vi.mock(
-  "../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document",
-  () => ({
-    WebStudioDocument: function WebStudioDocument(props: {
-      children: ReactNode;
-    }) {
-      return props.children;
-    },
-  }),
-);
-
-vi.mock("@asym/ui/components/primitives/agent-bridge", () => ({
-  AgentBridge: () => null,
-}));
-
-vi.mock(
-  "../../../apps/donor/features/donor/components/donor-portal-header",
-  () => ({ DonorPortalHeader: () => null }),
-);
-
 const { StaffIdleLimit } =
   await import("../../../packages/ui/components/staff-idle-limit");
 
 const { StaffIdleLimitFromRequest } =
   await import("../../../packages/ui/components/staff-idle-limit-from-request");
 
-function findElement(
+function findElement<Props extends object>(
   node: unknown,
-  type: unknown,
-): ReactElement<Record<string, unknown>> | null {
-  if (!node || typeof node !== "object") {
-    return null;
-  }
-
+  type: React.JSXElementConstructor<Props>,
+): ReactElement<Props> | null {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
@@ -207,13 +109,17 @@ function findElement(
     return null;
   }
 
-  const element = node as ReactElement<Record<string, unknown>>;
+  if (!isValidElement<Props>(node)) {
+    return null;
+  }
+
+  const element = node;
 
   if (element.type === type) {
     return element;
   }
 
-  for (const value of Object.values(element.props ?? {})) {
+  for (const value of Object.values(element.props)) {
     const found = findElement(value, type);
 
     if (found) {
@@ -262,12 +168,20 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
         MissionaryLayoutShell,
       );
 
-      return await resolveAsyncElement(
-        shell &&
-          MissionaryLayoutShell(
-            shell.props as Parameters<typeof MissionaryLayoutShell>[0],
-          ),
+      assert.isNotNull(shell);
+
+      const rendered = renderToStaticMarkup(
+        <PathnameContext.Provider value="/tasks">
+          <MissionaryLayoutShell
+            {...shell.props}
+            workspace={<span>Workspace</span>}
+          />
+        </PathnameContext.Provider>,
       );
+
+      expect(rendered).toBe("<span>Workspace</span>");
+
+      return await resolveAsyncElement(shell.props.workspace);
     },
   ],
   [
@@ -282,31 +196,213 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
         Suspense,
       );
 
-      return await resolveAsyncElement(boundary?.props.children as ReactNode);
+      return await resolveAsyncElement(boundary?.props.children);
     },
   ],
 ];
 
-beforeEach(() => {
-  state.headers = new Headers({
-    host: "localhost",
-    "x-asym-pathname": `/${TENANT}/tasks`,
+const session = Buffer.from(
+  JSON.stringify({
+    access_token: "unit-session",
+    refresh_token: "unit-refresh",
+    expires_at: 4_102_444_800,
+  }),
+).toString("base64url");
+
+const unexpected: string[] = [];
+const PARTY = "00000000-0000-4000-8000-0000000000a1";
+const ROOT = "https://example.supabase.co";
+const headers = new Headers();
+
+function sendFor(surface: string) {
+  const donor = surface === "the donor portal";
+
+  const workspaceRole =
+    surface === "the missionary workspace" ? "missionary" : "staff";
+
+  const role = donor ? "donor" : workspaceRole;
+
+  return async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const endpoint = `${request.method} ${request.url}`;
+
+    if (
+      request.headers.get("apikey") === "anon-key" &&
+      request.headers.get("authorization") === "Bearer unit-session"
+    ) {
+      if (endpoint === `GET ${ROOT}/auth/v1/user`) {
+        return Response.json({ id: SCOPE.userId, email: "user@example.test" });
+      }
+
+      if (
+        endpoint ===
+        `GET ${ROOT}/rest/v1/profiles?select=id&user_id=eq.${SCOPE.userId}`
+      ) {
+        return Response.json({ id: SCOPE.userId });
+      }
+
+      if (
+        endpoint === `POST ${ROOT}/rest/v1/rpc/current_user_assignments` &&
+        (await request.text()) === "{}"
+      ) {
+        return Response.json([
+          {
+            id: SCOPE.assignmentId,
+            user_id: SCOPE.userId,
+            tenant_id: TENANT,
+            role,
+            staff_role: role === "staff" ? "development" : null,
+            is_tenant_admin: role === "staff",
+            updated_at: "2026-12-06T10:00:00.000Z",
+          },
+        ]);
+      }
+
+      if (
+        surface === "Web Studio" &&
+        endpoint === `POST ${ROOT}/rest/v1/rpc/current_user_organizations` &&
+        (await request.text()) === "{}"
+      ) {
+        return Response.json([{ tenant_id: TENANT, name: "Alpha Mission" }]);
+      }
+
+      if (
+        request.headers.get("x-asym-tenant") === TENANT &&
+        request.headers.get("x-asym-assignment") === SCOPE.assignmentId
+      ) {
+        if (
+          surface === "Mission Control" &&
+          endpoint ===
+            `GET ${ROOT}/rest/v1/profiles?select=email%2Cfirst_name%2Clast_name%2Cavatar_url&user_id=eq.${SCOPE.userId}`
+        ) {
+          return Response.json([
+            {
+              email: "user@example.test",
+              first_name: "Test",
+              last_name: "Staff",
+              avatar_url: null,
+            },
+          ]);
+        }
+
+        if (
+          surface === "Mission Control" &&
+          endpoint === `POST ${ROOT}/rest/v1/rpc/current_tenant_shell` &&
+          (await request.text()) === "{}"
+        ) {
+          return Response.json([
+            { id: TENANT, name: "Alpha Mission", slug: "alpha" },
+          ]);
+        }
+
+        if (
+          donor &&
+          endpoint ===
+            `GET ${ROOT}/rest/v1/account_links?select=party_id&tenant_id=eq.${TENANT}&user_id=eq.${SCOPE.userId}`
+        ) {
+          return Response.json([{ party_id: PARTY }]);
+        }
+
+        if (
+          donor &&
+          endpoint ===
+            `GET ${ROOT}/rest/v1/donors?select=id&tenant_id=eq.${TENANT}&party_id=eq.${PARTY}&limit=2`
+        ) {
+          return Response.json([{ id: PARTY }]);
+        }
+      }
+    }
+
+    unexpected.push(endpoint);
+    throw new Error(`Unexpected layout request: ${endpoint}`);
+  };
+}
+
+function inRequest<T>(render: () => Promise<T>) {
+  const request = new NextRequest("http://localhost/", { headers });
+  request.cookies.set("sb-example-auth-token", `base64-${session}`);
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: "/page",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: {
+        default: { stale: 300, revalidate: 900, expire: 3600 },
+      },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 50,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: () => {},
+      onAfterTaskError: undefined,
+    },
   });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, render),
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
-describe.each(surfaces)("%s", (_surface, appName, render) => {
+describe.each(surfaces)("%s", (surface, appName, render) => {
+  beforeEach(() => {
+    stubSupabasePublicEnv();
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    vi.stubGlobal("fetch", sendFor(surface));
+    headers.set("host", "localhost");
+    headers.set("x-asym-pathname", `/${TENANT}/tasks`);
+    headers.set("x-asym-address-prefix", SCOPE.addressPrefix);
+    headers.delete("x-asym-staff-deadlines");
+  });
+
   it(`renders the staff reporter, naming ${appName}, from the deadlines Proxy forwarded`, async () => {
-    const mount = findElement(await render(), StaffIdleLimitFromRequest);
+    const mount = findElement(
+      await inRequest(render),
+      StaffIdleLimitFromRequest,
+    );
+
     expect(mount?.props).toEqual({ appName });
-    state.headers.set("x-asym-staff-deadlines", JSON.stringify(DEADLINES));
-    const reporter = (await resolveAsyncElement(mount)) as ReactElement;
+    headers.set("x-asym-staff-deadlines", JSON.stringify(DEADLINES));
+    const reporter = await inRequest(() => resolveAsyncElement(mount));
+
+    if (!isValidElement(reporter)) {
+      throw new Error("Expected the staff idle limit reporter");
+    }
+
     expect(reporter.type).toBe(StaffIdleLimit);
     expect(reporter.props).toEqual({ deadlines: DEADLINES, appName });
   });
 
   it("renders no reporter for a session with no limit", async () => {
-    const mount = findElement(await render(), StaffIdleLimitFromRequest);
+    const mount = findElement(
+      await inRequest(render),
+      StaffIdleLimitFromRequest,
+    );
+
     expect(mount).not.toBeNull();
-    await expect(resolveAsyncElement(mount)).resolves.toBeNull();
+    await expect(
+      inRequest(() => resolveAsyncElement(mount)),
+    ).resolves.toBeNull();
   });
 });

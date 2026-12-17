@@ -11,7 +11,9 @@ function isAsyncComponent(type: unknown): type is AsyncComponent {
 
 export async function resolveAsyncElement(node: ReactNode): Promise<ReactNode> {
   if (Array.isArray(node)) {
-    return await Promise.all(node.map((child) => resolveAsyncElement(child)));
+    return await Promise.all(
+      node.map((child: ReactNode) => resolveAsyncElement(child)),
+    );
   }
 
   if (!isValidElement<{ children?: ReactNode }>(node)) {

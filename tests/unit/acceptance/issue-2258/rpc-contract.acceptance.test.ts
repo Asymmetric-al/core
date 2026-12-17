@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 import { expectRealstackStep } from "../shared/realstack-step";
@@ -33,15 +34,18 @@ const sql = () => {
   return H.read(H.MIGRATION);
 };
 
-const load = async <T>(m: keyof typeof H.MOD): Promise<T> => {
-  const spec: string = H.MOD[m];
+async function load(m: keyof typeof H.MOD, name: string) {
+  const mod: unknown =
+    m === "assignment"
+      ? await H.MOD.assignment()
+      : await import(/* @vite-ignore */ H.MOD[m]);
 
-  return (await import(/* @vite-ignore */ spec)) as T;
-};
+  const fn = z.looseObject({}).parse(mod)[name];
 
-const resolver = async () =>
-  (await load<{ resolveActiveAssignment: H.Resolve }>("assignment"))
-    .resolveActiveAssignment;
+  return z.function({ input: z.array(z.unknown()) }).parse(fn);
+}
+
+const resolver = () => load("assignment", "resolveActiveAssignment");
 
 const STEP = "Verify tenant isolation (real stack)";
 
@@ -65,7 +69,12 @@ const row = (
   updated_at: "2026-10-26T15:00:00.000000+00:00",
 });
 
-function fake(...pages: H.Row[][]) {
+type FixtureRow = Omit<H.Row, "updated_at" | "is_tenant_admin"> & {
+  updated_at?: string;
+  is_tenant_admin: boolean | string;
+};
+
+function fake<T extends FixtureRow>(...pages: T[][]) {
   const f = {
     calls: 0,
     async listActiveAssignments() {
@@ -177,7 +186,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     expect(f.calls).toBe(0);
   });
 
-  const MALFORMED: [string, (r: H.Row) => Record<string, unknown>][] = [
+  const MALFORMED: [string, (r: H.Row) => FixtureRow][] = [
     ["non-UUID id", (r) => ({ ...r, id: "x" })],
     ["non-UUID tenant", (r) => ({ ...r, tenant_id: "x" })],
     [
@@ -194,13 +203,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       "staff_role on a non-staff row",
       (r) => ({ ...r, role: "donor", staff_role: "finance" }),
     ],
-    [
-      "missing updated_at",
-      (r) =>
-        Object.fromEntries(
-          Object.entries(r).filter(([k]) => k !== "updated_at"),
-        ),
-    ],
+    ["missing updated_at", ({ updated_at: _missing, ...rest }) => rest],
     ["a non-boolean flag", (r) => ({ ...r, is_tenant_admin: "yes" })],
     ["the flag on a donor row", (r) => ({ ...r, is_tenant_admin: true })],
   ];
@@ -209,7 +212,8 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     "3: a malformed row (%s) beside a valid one gives reader_error, with and without a proposal",
     async (_n, bad) => {
       const r = await resolver();
-      const rows = [STAFF, bad(row(TA, "donor")) as H.Row];
+
+      const rows = [STAFF, bad(row(TA, "donor"))];
       await expect(
         r(
           { userId: U1, roleClass: "staff", proposedAssignmentId: STAFF.id },
@@ -235,7 +239,9 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
       proposedAssignmentId: STAFF.id,
     };
 
-    expect((await r(input, f)).ok).toBe(true);
+    expect(z.object({ ok: z.boolean() }).parse(await r(input, f)).ok).toBe(
+      true,
+    );
     await expect(r(input, f)).resolves.toEqual({
       ok: false,
       reason: "not_owned_or_inactive",
@@ -244,12 +250,19 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
   });
 
   it("9 (Gate 2): U1 proposing the TA row gets tenantId TA and exactly one assignment, never a tenant array", async () => {
-    const res = await (
-      await resolver()
-    )(
-      { userId: U1, roleClass: "staff", proposedAssignmentId: STAFF.id },
-      fake([DONOR_TB, STAFF]),
-    );
+    const res = z
+      .looseObject({
+        ok: z.boolean(),
+        assignment: z.looseObject({ tenantId: z.string() }),
+      })
+      .parse(
+        await (
+          await resolver()
+        )(
+          { userId: U1, roleClass: "staff", proposedAssignmentId: STAFF.id },
+          fake([DONOR_TB, STAFF]),
+        ),
+      );
 
     expect(res.ok && res.assignment.tenantId).toBe(TA);
     expect(Object.values(res).some(Array.isArray)).toBe(false);
@@ -267,7 +280,7 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
   // donor surface refuses a person with donor rows in two organizations
   // before any narrowing, by plan 12's interim rule until WP3. So the
   // narrowing is shown on missionary rows, and the donor refusal beside it.
-  const R: Record<string, H.Row> = {
+  const R = {
     D: row(TA, "donor"),
     M: row(TA, "missionary"),
     S1: row(TA, "staff", "finance"),
@@ -275,6 +288,9 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     DB: row(TB, "donor"),
     MB: row(TB, "missionary"),
   };
+
+  const rowKey = z.enum(["D", "M", "S1", "S2", "DB", "MB"]);
+  const fixtureRow = (key: string | undefined) => R[rowKey.parse(key)];
 
   const CASES = `3/17: one row of the class → sole | staff | S1 | - | S1 sole
 3/17: expectedTenantId TA, rows in TA and TB → the TA row, sole | missionary | M MB | TA | M sole
@@ -291,15 +307,30 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
 17i: staff + donor, proposing the donor id on the staff surface → role_class_mismatch | staff | S1 D | propose:D | role_class_mismatch
 17j: staff + donor, proposing the donor id on the donor portal → proposed | donor | S1 D | propose:D | D proposed`
     .split("\n")
-    .map((l) => l.split(" | ") as [string, string, string, string, string]);
+    .map((l) =>
+      z
+        .tuple([
+          z.string(),
+          z.enum(["donor", "missionary", "staff"]),
+          z.string(),
+          z.string(),
+          z.string(),
+        ])
+        .parse(l.split(" | ")),
+    );
 
   it.each(CASES)("%s", async (_n, roleClass, rows, input, want) => {
-    const extra =
-      input === "-"
-        ? {}
-        : input.startsWith("propose:")
-          ? { proposedAssignmentId: R[input.slice(8)]!.id }
-          : { expectedTenantId: input === "TA" ? TA : TB };
+    function selection() {
+      if (input === "-") {
+        return {};
+      }
+
+      if (input.startsWith("propose:")) {
+        return { proposedAssignmentId: fixtureRow(input.slice(8)).id };
+      }
+
+      return { expectedTenantId: input === "TA" ? TA : TB };
+    }
 
     const [k, sel] = want.split(" ");
 
@@ -308,23 +339,27 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     )(
       {
         userId: U1,
-        roleClass: roleClass as "donor" | "missionary" | "staff",
-        ...extra,
+        roleClass,
+        ...selection(),
       },
-      fake(rows.split(" ").map((x) => R[x]!)),
+      fake(rows.split(" ").map(fixtureRow)),
     );
 
-    expect(res).toEqual(sel ? ok(R[k!]!, sel) : { ok: false, reason: k });
+    expect(res).toEqual(
+      sel ? ok(fixtureRow(k), sel) : { ok: false, reason: k },
+    );
   });
 });
 
 describe("#2258 mapper and reader (criteria 2, 7 S)", () => {
   it("2: toHumanProjectionAssignment maps exactly (revision = currentRevision = a.revision)", async () => {
-    const { toHumanProjectionAssignment } = await load<{
-      toHumanProjectionAssignment: (a: unknown) => unknown;
-    }>("projection");
+    const toHumanProjectionAssignment = await load(
+      "projection",
+      "toHumanProjectionAssignment",
+    );
 
     const a = H.asAssignment(row(TA, "staff", "finance"));
+
     expect(toHumanProjectionAssignment(a)).toEqual({
       id: a.assignmentId,
       revision: a.revision,
@@ -334,22 +369,38 @@ describe("#2258 mapper and reader (criteria 2, 7 S)", () => {
     });
   });
 
-  type MkReader = { createRpcAssignmentReader: (c: unknown) => H.Reader };
-
   const client = (res: { data: unknown; error: unknown }) => {
     const calls: unknown[][] = [];
 
-    return { calls, rpc: async (...a: unknown[]) => (calls.push(a), res) };
+    return {
+      calls,
+      rpc: async (...a: unknown[]) => {
+        calls.push(a);
+
+        return res;
+      },
+    };
   };
 
+  const reader = z.looseObject({
+    listActiveAssignments: z.function({ input: [] }),
+  });
+
   it("7 (Reader): calls rpc('current_user_assignments') with no args and returns rows unchanged", async () => {
-    const { createRpcAssignmentReader } = await load<MkReader>("reader");
+    const createRpcAssignmentReader = await load(
+      "reader",
+      "createRpcAssignmentReader",
+    );
+
     const rows = [row(TA, "donor"), row(TB, "staff", "hr")];
     const c = client({ data: rows, error: null });
-    const out = await createRpcAssignmentReader(c).listActiveAssignments();
+    const assignmentReader = reader.parse(createRpcAssignmentReader(c));
+    const out = await assignmentReader.listActiveAssignments();
     expect(c.calls).toEqual([["current_user_assignments"]]);
     expect(out).toEqual(rows);
-    out.forEach((r, i) => expect(r).toBe(rows[i]));
+    z.array(z.unknown())
+      .parse(out)
+      .forEach((r, i) => expect(r).toBe(rows[i]));
   });
 
   it.each([
@@ -357,10 +408,16 @@ describe("#2258 mapper and reader (criteria 2, 7 S)", () => {
     ["non-array data (object)", { data: { id: "x" }, error: null }],
     ["non-array data (null)", { data: null, error: null }],
   ])("7 (Reader): throws on %s", async (_n, res) => {
-    const { createRpcAssignmentReader } = await load<MkReader>("reader");
+    const createRpcAssignmentReader = await load(
+      "reader",
+      "createRpcAssignmentReader",
+    );
+
     await expect(
-      createRpcAssignmentReader(client(res)).listActiveAssignments(),
-    ).rejects.toThrow();
+      reader
+        .parse(createRpcAssignmentReader(client(res)))
+        .listActiveAssignments(),
+    ).rejects.toThrow(/current_user_assignments/);
   });
 
   it("7 (Reader): reader.ts imports no admin module and reads no service-role key", () => {
@@ -380,7 +437,9 @@ describe("#2258 migration and rollback text (criteria 6, 7 S, 12, 16)", () => {
       all.filter((f) => f.endsWith("_current_user_assignments_rpc.sql")),
     ).toEqual([H.MIGRATION_NAME]);
     expect(all.filter((f) => ver(f) === ver(H.MIGRATION_NAME))).toHaveLength(1);
-    expect(ver(H.MIGRATION_NAME) > H.DEVELOP_LATEST).toBe(true);
+    expect(ver(H.MIGRATION_NAME)).toSatisfy(
+      (version: string) => version > H.DEVELOP_LATEST,
+    );
   });
 
   it.each([
@@ -468,7 +527,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
   const src = () => {
     const files = H.principalSources();
     expect(
-      files.map((f) => f.split("/").pop()).sort(),
+      files.map((f) => z.string().parse(f.split("/").pop())).sort(),
       "In 1-4 (AL-2675): the resolver's principal/{types,reader,assignment,index}.ts",
     ).toEqual(
       expect.arrayContaining([
@@ -634,25 +693,24 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
 describe("#2258 pins (criteria 12, 13)", () => {
   it('In 8/addendum 1 item 4: packages/api/package.json exports "./principal" right after "./projection"', () => {
     const keys = Object.keys(
-      (
-        JSON.parse(H.read("packages/api/package.json")) as {
-          exports: Record<string, string>;
-        }
-      ).exports,
+      z
+        .object({ exports: z.record(z.string(), z.unknown()) })
+        .parse(JSON.parse(H.read("packages/api/package.json"))).exports,
     );
 
     expect(keys[keys.indexOf("./projection") + 1]).toBe("./principal");
     expect(
-      (
-        JSON.parse(H.read("packages/api/package.json")) as {
-          exports: Record<string, string>;
-        }
-      ).exports["./principal"],
+      z
+        .object({ exports: z.record(z.string(), z.unknown()) })
+        .parse(JSON.parse(H.read("packages/api/package.json"))).exports[
+        "./principal"
+      ],
     ).toBe("./src/principal/index.ts");
   });
 
   it(`addendum 1 item 4: '${STEP}' runs ${H.REALSTACK}`, () => {
     // The path must be a vitest argument, not just a word on the line.
+    expect.hasAssertions();
     expectRealstackStep(STEP, [H.REALSTACK]);
   });
 

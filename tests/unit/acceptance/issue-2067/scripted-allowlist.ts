@@ -17,59 +17,93 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
-export const scriptedAllowlist = {
-  suffix: "docs/ops/document-cutover/allowlist.json",
-  text: null as string | null,
-};
+import { isString } from "../../helpers/workflow-values";
 
-function isScripted(target: unknown): boolean {
-  if (scriptedAllowlist.text === null) {
-    return false;
-  }
-
-  const value = target instanceof URL ? target.pathname : String(target ?? "");
-
-  return value.replaceAll("\\", "/").endsWith(scriptedAllowlist.suffix);
+interface AllowlistFixture {
+  suffix: string;
+  text: string | null;
 }
 
-function encodeAs(text: string, options: unknown): string | Buffer {
-  const encoding =
-    typeof options === "string"
-      ? options
-      : (options as { encoding?: string } | undefined)?.encoding;
+export const scriptedAllowlist: AllowlistFixture = {
+  suffix: "docs/ops/document-cutover/allowlist.json",
+  text: null,
+};
+
+function allowlistContents(
+  target:
+    | Parameters<typeof import("node:fs").readFileSync>[0]
+    | Parameters<typeof import("node:fs/promises").readFile>[0],
+): string | null {
+  if (scriptedAllowlist.text === null) {
+    return null;
+  }
+
+  if (
+    !isString(target) &&
+    !Buffer.isBuffer(target) &&
+    !(target instanceof URL)
+  ) {
+    return null;
+  }
+
+  const value = target instanceof URL ? target.pathname : target.toString();
+
+  return value.replaceAll("\\", "/").endsWith(scriptedAllowlist.suffix)
+    ? scriptedAllowlist.text
+    : null;
+}
+
+function encodeAs(
+  text: string,
+  options:
+    | BufferEncoding
+    | { encoding?: BufferEncoding | null }
+    | null
+    | undefined,
+): string | Buffer {
+  const encoding = isString(options) ? options : options?.encoding;
 
   return encoding ? text : Buffer.from(text, "utf-8");
 }
 
-export function mockFs(
-  actual: Record<string, unknown>,
-): Record<string, unknown> {
-  const existsSync = actual.existsSync as (target: unknown) => boolean;
-  const readFileSync = actual.readFileSync as (...args: unknown[]) => unknown;
+export function mockFs(actual: typeof import("node:fs")) {
+  const existsSync = actual.existsSync;
+  const readFileSync = actual.readFileSync;
 
-  const wrapped: Record<string, unknown> = {
+  const wrapped = {
     ...actual,
-    existsSync: (target: unknown) => isScripted(target) || existsSync(target),
-    readFileSync: (target: unknown, options?: unknown) =>
-      isScripted(target)
-        ? encodeAs(scriptedAllowlist.text as string, options)
-        : readFileSync(target, options),
+    existsSync: (target: Parameters<typeof actual.existsSync>[0]) =>
+      allowlistContents(target) !== null || existsSync(target),
+    readFileSync: (
+      target: Parameters<typeof actual.readFileSync>[0],
+      options: Parameters<typeof actual.readFileSync>[1],
+    ) => {
+      const contents = allowlistContents(target);
+
+      return contents === null
+        ? readFileSync(target, options)
+        : encodeAs(contents, options);
+    },
   };
 
   return { ...wrapped, default: wrapped };
 }
 
-export function mockFsPromises(
-  actual: Record<string, unknown>,
-): Record<string, unknown> {
-  const readFile = actual.readFile as (...args: unknown[]) => Promise<unknown>;
+export function mockFsPromises(actual: typeof import("node:fs/promises")) {
+  const readFile = actual.readFile;
 
-  const wrapped: Record<string, unknown> = {
+  const wrapped = {
     ...actual,
-    readFile: async (target: unknown, options?: unknown) =>
-      isScripted(target)
-        ? encodeAs(scriptedAllowlist.text as string, options)
-        : await readFile(target, options),
+    readFile: async (
+      target: Parameters<typeof actual.readFile>[0],
+      options: Parameters<typeof actual.readFile>[1],
+    ) => {
+      const contents = allowlistContents(target);
+
+      return contents === null
+        ? await readFile(target, options)
+        : encodeAs(contents, options);
+    },
   };
 
   return { ...wrapped, default: wrapped };

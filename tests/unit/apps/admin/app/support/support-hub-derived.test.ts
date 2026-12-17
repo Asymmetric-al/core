@@ -1,34 +1,14 @@
-import { beforeAll, describe, expect, it } from "vitest";
-
-const root = new URL("../../../../../../", import.meta.url);
-
-type DerivedHelpers = {
-  deriveSupportQueueSummaries: (model: unknown, now?: string | Date) => unknown;
-  filterSupportTickets: (
-    tickets: readonly unknown[],
-    filter: Record<string, unknown>,
-    contacts?: readonly unknown[],
-  ) => unknown[];
-  formatSupportRelativeTime: (input: string, now?: string | Date) => string;
-};
-
-let deriveSupportQueueSummaries: DerivedHelpers["deriveSupportQueueSummaries"];
-let filterSupportTickets: DerivedHelpers["filterSupportTickets"];
-let formatSupportRelativeTime: DerivedHelpers["formatSupportRelativeTime"];
-
-beforeAll(async () => {
-  const mod = (await import(
-    new URL("apps/admin/app/(app)/support/support-hub.derived.ts", root).href
-  )) as DerivedHelpers;
-
-  deriveSupportQueueSummaries = mod.deriveSupportQueueSummaries;
-  filterSupportTickets = mod.filterSupportTickets;
-  formatSupportRelativeTime = mod.formatSupportRelativeTime;
-});
+import { describe, expect, it } from "vitest";
+import {
+  deriveSupportQueueSummaries,
+  filterSupportTickets,
+  formatSupportRelativeTime,
+} from "../../../../../../apps/admin/app/(app)/support/support-hub.derived";
+import type { SupportHubReadModel } from "../../../../../../apps/admin/app/(app)/support/support-hub.types";
 
 const NOW = "2026-04-30T15:00:00.000Z";
 
-const model = {
+const model: SupportHubReadModel = {
   generatedAt: NOW,
   queues: [
     { id: "donor_care", label: "Donor Care", description: "Giving support" },
@@ -103,7 +83,7 @@ const model = {
   contacts: [],
   macros: [],
   knowledge: [],
-} as const;
+};
 
 describe("support hub derived model", () => {
   it.each([

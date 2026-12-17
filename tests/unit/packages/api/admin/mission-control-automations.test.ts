@@ -1,4 +1,10 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   assertAutomationPermission,
@@ -23,7 +29,7 @@ import {
 import { evaluateAutomationRule } from "../../../../../packages/api/src/admin/mission-control-automations/evaluator";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { Json } from "@asym/database/types";
 
 type QueryResult = {
   data?: unknown;
@@ -34,106 +40,7 @@ type QueryCall = {
   table: string;
   selected?: string;
   filters: [string, string, unknown][];
-  mutation?: { kind: "insert" | "update"; payload: unknown };
-  orderBy?: { column: string; ascending?: boolean };
-  limitCount?: number;
 };
-
-class MissionControlAutomationsQueryStub {
-  readonly filters: [string, string, unknown][] = [];
-  selected?: string;
-  mutation?: QueryCall["mutation"];
-  orderBy?: { column: string; ascending?: boolean };
-  limitCount?: number;
-  rangeWindow?: { from: number; to: number };
-
-  constructor(
-    readonly table: string,
-    private readonly result: QueryResult,
-    private readonly calls: QueryCall[],
-  ) {
-    this.calls.push(this);
-  }
-
-  select(columns: string): this {
-    this.selected = columns;
-
-    return this;
-  }
-
-  eq(column: string, value: unknown): this {
-    this.filters.push(["eq", column, value]);
-
-    return this;
-  }
-
-  insert(payload: unknown): this {
-    this.mutation = { kind: "insert", payload };
-
-    return this;
-  }
-
-  update(payload: unknown): this {
-    this.mutation = { kind: "update", payload };
-
-    return this;
-  }
-
-  gte(column: string, value: unknown): this {
-    this.filters.push(["gte", column, value]);
-
-    return this;
-  }
-
-  in(column: string, values: unknown): this {
-    this.filters.push(["in", column, values]);
-
-    return this;
-  }
-
-  order(
-    column: string,
-    options?: {
-      ascending?: boolean;
-    },
-  ): this {
-    this.orderBy = { column, ascending: options?.ascending };
-
-    return this;
-  }
-
-  limit(count: number): Promise<QueryResult> {
-    this.limitCount = count;
-
-    // Like PostgREST: never more rows than asked for.
-    const rows = Array.isArray(this.result.data)
-      ? this.result.data.slice(0, count)
-      : (this.result.data ?? null);
-
-    return Promise.resolve({
-      data: rows,
-      error: this.result.error ?? null,
-    });
-  }
-
-  /** Pages like PostgREST: the slice of the rows, at most 1,000. */
-  range(from: number, to: number): Promise<QueryResult> {
-    this.rangeWindow = { from, to };
-    const rows = Array.isArray(this.result.data) ? this.result.data : null;
-
-    return Promise.resolve({
-      data: rows ? rows.slice(from, Math.min(to + 1, from + 1000)) : null,
-      error: this.result.error ?? null,
-    });
-  }
-
-  single(): Promise<QueryResult> {
-    return Promise.resolve({
-      data: this.result.data ?? null,
-      error: this.result.error ?? null,
-    });
-  }
-}
 
 /**
  * One result per table, or a list answered in call order (the last one
@@ -143,37 +50,83 @@ function createMissionControlAutomationsSupabaseStub(
   resultsByTable: Record<string, QueryResult | QueryResult[]>,
 ) {
   const calls: QueryCall[] = [];
-  const commands: { name: string; args: Record<string, unknown> }[] = [];
+  const commands: { name: string; args: Record<string, Json> }[] = [];
   const callsByTable = new Map<string, number>();
 
-  const supabaseAdmin = {
-    rpc(name: string, args: Record<string, unknown>) {
+  const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+
+    if (table.startsWith("rpc/")) {
+      const name = table.slice(4);
+
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.record(z.string(), z.json()),
+      );
+
       commands.push({ name, args });
       const configured = resultsByTable[name] ?? { data: null };
       const result = Array.isArray(configured) ? configured[0] : configured;
 
-      return Promise.resolve({
-        data: result?.data ?? null,
-        error: result?.error ?? null,
-      });
-    },
-    from(table: string) {
-      const configured = resultsByTable[table] ?? { data: [] };
-      const index = callsByTable.get(table) ?? 0;
-      callsByTable.set(table, index + 1);
+      return result?.error
+        ? Response.json(result.error, { status: 400 })
+        : Response.json(result?.data ?? null);
+    }
 
-      const result = Array.isArray(configured)
-        ? (configured[Math.min(index, configured.length - 1)] ?? { data: [] })
-        : configured;
+    const configured = resultsByTable[table] ?? { data: [] };
+    const index = callsByTable.get(table) ?? 0;
+    callsByTable.set(table, index + 1);
 
-      return new MissionControlAutomationsQueryStub(table, result, calls);
-    },
-  } as unknown as AdminSupabaseClient;
+    const result = Array.isArray(configured)
+      ? (configured[Math.min(index, configured.length - 1)] ?? { data: [] })
+      : configured;
+
+    const filters: QueryCall["filters"] = [];
+
+    for (const [column, filter] of searchParams) {
+      if (filter.startsWith("in.(")) {
+        filters.push(["in", column, filter.slice(4, -1).split(",")]);
+      }
+
+      if (filter.startsWith("eq.")) {
+        filters.push(["eq", column, filter.slice(3)]);
+      }
+
+      if (filter.startsWith("gte.")) {
+        filters.push(["gte", column, filter.slice(4)]);
+      }
+    }
+
+    calls.push({
+      table,
+      filters,
+      selected: searchParams.get("select") ?? undefined,
+    });
+
+    if (result.error) {
+      return Response.json(result.error, { status: 400 });
+    }
+
+    const offset = searchParams.get("offset");
+    const limit = searchParams.get("limit");
+
+    if (Array.isArray(result.data) && limit !== null) {
+      const start = offset === null ? 0 : Number(offset);
+
+      const count =
+        offset === null ? Number(limit) : Math.min(Number(limit), 1000);
+
+      return Response.json(result.data.slice(start, start + count));
+    }
+
+    return Response.json(result.data ?? null);
+  });
 
   return { calls, commands, supabaseAdmin };
 }
 
-function automationRuleRow(overrides: Record<string, unknown> = {}) {
+function automationRuleRow(overrides: Record<string, Json> = {}) {
   return {
     id: "rule_1",
     name: "Receipt follow-up",
@@ -259,6 +212,11 @@ describe("mission control automation permissions", () => {
   });
 });
 
+const taskOnFailedReceipt = {
+  when: "receipt_failed",
+  then: "create_task",
+} satisfies Omit<Parameters<typeof compileSimpleAutomation>[0], "name">;
+
 describe("mission control automation schemas", () => {
   it("rejects arbitrary code action definitions", () => {
     expect(() =>
@@ -271,15 +229,14 @@ describe("mission control automation schemas", () => {
         runMode: "automatic",
         enabled: false,
       }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("compiles simple mode into the same declarative rule shape", () => {
     expect(
       compileSimpleAutomation({
         name: "Create task on failed receipt",
-        when: "receipt_failed",
-        then: "create_task",
+        ...taskOnFailedReceipt,
       }),
     ).toEqual(
       expect.objectContaining({
@@ -303,7 +260,7 @@ describe("mission control automation schemas", () => {
           runMode: "review_first",
           enabled: false,
         }),
-      ).toThrow();
+      ).toThrow(z.ZodError);
     },
   );
 
@@ -340,8 +297,7 @@ describe("mission control automation preview and evaluation", () => {
     const preview = await createAutomationPreview({
       rule: compileSimpleAutomation({
         name: "Receipt follow-up",
-        when: "receipt_failed",
-        then: "create_task",
+        ...taskOnFailedReceipt,
       }),
       fetchCandidates,
     });
@@ -353,7 +309,7 @@ describe("mission control automation preview and evaluation", () => {
         action: "create_task",
       }),
     );
-    expect(fetchCandidates).toHaveBeenCalled();
+    expect(fetchCandidates).toHaveBeenCalledExactlyOnceWith();
   });
 
   it("does not match records from the wrong trigger kind", () => {
@@ -423,7 +379,9 @@ describe("mission control automation preview and evaluation", () => {
           runMode: "automatic",
           enabled: true,
         },
-        client: {} as never,
+        client: createFakeSupabaseClient(async () => {
+          throw new Error("Invalid rules must fail before database access");
+        }),
       }),
     ).rejects.toMatchObject({
       status: 400,
@@ -446,7 +404,9 @@ describe("mission control automation preview and evaluation", () => {
           enabled: false,
           activationStatus: "active",
         },
-        client: {} as never,
+        client: createFakeSupabaseClient(async () => {
+          throw new Error("Invalid rules must fail before database access");
+        }),
       }),
     ).rejects.toMatchObject({
       status: 400,
@@ -481,16 +441,15 @@ describe("mission control automation preview and evaluation", () => {
       client: supabaseAdmin,
     });
 
+    const args: unknown = expect.objectContaining({
+      p_tenant_id: "tenant_1",
+      p_rule_id: "rule_ready",
+      p_enabled: false,
+      p_activation_status: "ready",
+    });
+
     expect(commands).toEqual([
-      {
-        name: "save_mission_control_automation_rule",
-        args: expect.objectContaining({
-          p_tenant_id: "tenant_1",
-          p_rule_id: "rule_ready",
-          p_enabled: false,
-          p_activation_status: "ready",
-        }),
-      },
+      { name: "save_mission_control_automation_rule", args },
     ]);
     expect(savedRule.activationStatus).toBe("ready");
   });
@@ -521,14 +480,13 @@ describe("mission control automation preview and evaluation", () => {
       client: supabaseAdmin,
     });
 
+    const args: unknown = expect.objectContaining({
+      p_rule_id: "rule_paused",
+      p_activation_status: null,
+    });
+
     expect(commands).toEqual([
-      {
-        name: "save_mission_control_automation_rule",
-        args: expect.objectContaining({
-          p_rule_id: "rule_paused",
-          p_activation_status: null,
-        }),
-      },
+      { name: "save_mission_control_automation_rule", args },
     ]);
     expect(savedRule.activationStatus).toBe("paused");
   });
@@ -916,21 +874,21 @@ describe("mission control automation dashboard summary", () => {
 
     expect(activityCall?.selected).toContain("rule_id");
 
-    const byId = Object.fromEntries(
+    const byId = new Map(
       dashboard.automationRules.map((rule) => [rule.id, rule]),
     );
 
-    expect(byId.rule_failing).toMatchObject({
+    expect(byId.get("rule_failing")).toMatchObject({
       runs24h: 3,
       failedRuns24h: 2,
       lastFailureAt: "2026-11-10T09:30:00.000Z",
     });
-    expect(byId.rule_clean).toMatchObject({
+    expect(byId.get("rule_clean")).toMatchObject({
       runs24h: 1,
       failedRuns24h: 0,
       lastFailureAt: null,
     });
-    expect(byId.rule_idle).toMatchObject({
+    expect(byId.get("rule_idle")).toMatchObject({
       runs24h: 0,
       failedRuns24h: 0,
       lastFailureAt: null,
@@ -1158,7 +1116,7 @@ describe("mission control automation dashboard summary", () => {
       ([operator, column]) => operator === "gte" && column === "created_at",
     );
 
-    const cutoff = Date.parse(String(cutoffFilter?.[2] ?? ""));
+    const cutoff = Date.parse(z.string().parse(cutoffFilter?.[2]));
 
     expect(Number.isNaN(cutoff)).toBe(false);
     expect(cutoff).toBeGreaterThanOrEqual(earliestExpectedCutoff);
@@ -1233,12 +1191,18 @@ describe("automation activity beyond one page", () => {
       tenantId: "tenant_1",
     });
 
-    const byId = Object.fromEntries(
+    const byId = new Map(
       dashboard.automationRules.map((rule) => [rule.id, rule]),
     );
 
-    expect(byId.rule_quiet).toMatchObject({ runs24h: 1300, failedRuns24h: 1 });
-    expect(byId.rule_busy).toMatchObject({ runs24h: 1200, failedRuns24h: 0 });
+    expect(byId.get("rule_quiet")).toMatchObject({
+      runs24h: 1300,
+      failedRuns24h: 1,
+    });
+    expect(byId.get("rule_busy")).toMatchObject({
+      runs24h: 1200,
+      failedRuns24h: 0,
+    });
     expect(dashboard.summary).toMatchObject({
       executions24h: 2500,
       failedRuns24h: 1,

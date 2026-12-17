@@ -25,8 +25,23 @@ const budgets = { pageMs: 400, imageMs: 300, thumbnails: 24 };
 describe("public release load report", () => {
   it("uses the nearest rank for small samples, ties and an outlier", () => {
     expect(p95([11, 1, 1])).toBe(11);
-    expect(p95([...Array<number>(19).fill(7), 999])).toBe(7);
+    expect(p95([...Array.from({ length: 19 }, () => 7), 999])).toBe(7);
     expect(p95([])).toBeNull();
+  });
+
+  it("fails both latency budgets when the percentile samples are missing", () => {
+    const missing: number[] = [];
+    missing.length = 1;
+
+    const report = makeReport(
+      { ...sample(), pageMs: missing, imageMs: missing },
+      budgets,
+    );
+
+    expect(report.passed).toBe(false);
+    expect(report.breaches).toEqual(["page TTFB", "image TTFB"]);
+    expect(report.page.p95TtfbMs).toBeNull();
+    expect(report.image.p95TtfbMs).toBeNull();
   });
 
   it("counts unexpected statuses, timeout and refusal exactly once each", () => {

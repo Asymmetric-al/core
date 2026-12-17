@@ -1,26 +1,9 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
 
-vi.mock("next/image", () => ({
-  default: ({
-    src,
-    alt,
-    fill: _fill,
-    unoptimized: _unoptimized,
-    ...props
-  }: {
-    src: string;
-    alt: string;
-    fill?: boolean;
-    unoptimized?: boolean;
-  }) => <img src={src} alt={alt} {...props} />,
-}));
-
+import { assert, afterEach, expect, test } from "vitest";
 import { FeaturedUpdateHero } from "../../../../apps/donor/features/donor/components/featured-update-hero";
-
 import type { DonorFeedPost } from "../../../../packages/database/hooks/donor-feed-posts";
 
 afterEach(cleanup);
@@ -52,11 +35,12 @@ function classes(element: Element | null) {
   return element ? [...element.classList] : [];
 }
 
-it("keeps the same story and focused action when a decorative image fails", () => {
+test("keeps the same story and focused action when a decorative image fails", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
   const article = screen.getByRole("article");
   const action = screen.getByRole("link", { name: "Read the full update" });
-  const image = view.container.querySelector("img")!;
+  const image = view.container.querySelector("img");
+  assert.isNotNull(image);
   action.focus();
 
   fireEvent.error(image);
@@ -69,9 +53,10 @@ it("keeps the same story and focused action when a decorative image fails", () =
   expect(view.container.querySelector("img")).toBeNull();
 });
 
-it("lays every line of overlaid text on its own scrim, whatever the photo", () => {
+test("lays every line of overlaid text on its own scrim, whatever the photo", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
-  const article = view.container.querySelector("article")!;
+  const article = view.container.querySelector("article");
+  assert.isNotNull(article);
   expect(article).not.toBeNull();
 
   const heading = screen.getByRole("heading", {
@@ -79,7 +64,8 @@ it("lays every line of overlaid text on its own scrim, whatever the photo", () =
   });
 
   const meta = screen.getByText(/Jordan Hale/);
-  const textBlock = heading.parentElement!;
+  const textBlock = heading.parentElement;
+  assert.isNotNull(textBlock);
   // The meta line, title, excerpt and button share one block...
   expect(textBlock.contains(meta)).toBe(true);
   expect(
@@ -102,7 +88,7 @@ it("lays every line of overlaid text on its own scrim, whatever the photo", () =
   );
 });
 
-it("grows with a long story instead of clipping the metadata off the top", () => {
+test("grows with a long story instead of clipping the metadata off the top", () => {
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
   const article = classes(view.container.querySelector("article"));
 

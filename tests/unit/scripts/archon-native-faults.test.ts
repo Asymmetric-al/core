@@ -11,9 +11,29 @@ const RUN_ID = "native-run-5";
 const NOW = "2026-11-12T02:00:00.000Z";
 const RESET = "2026-11-12T04:00:00.000Z";
 
+type FaultData = {
+  error?: string;
+  failure_kind?: string;
+  lifecycle?: unknown;
+  provider_failure?: unknown;
+  invocation?: unknown;
+  runId?: string;
+  path?: string;
+};
+
+type RunOverrides = { id?: string; status?: string; metadata?: unknown };
+
 function failedEvent(
-  data: Record<string, unknown> = {},
-  overrides: Record<string, unknown> = {},
+  data: FaultData = {},
+  overrides: {
+    event_type?: string;
+    step_name?: string;
+    data?: FaultData;
+    id?: string;
+    event_order?: number | null;
+    created_at?: string;
+    workflow_run_id?: string;
+  } = {},
 ) {
   return {
     id: "event-1",
@@ -29,22 +49,26 @@ function failedEvent(
 }
 
 function outcomes(
-  nodes: Record<string, unknown>[] = [{ node_id: "build", state: "failed" }],
+  nodes: {
+    node_id: string;
+    state: string;
+    failure_kind?: string;
+    provider_failure?: { class: string; evidence: string };
+    error?: string;
+    invocation?: unknown;
+  }[] = [{ node_id: "build", state: "failed" }],
 ) {
   return { run_id: RUN_ID, first_failed_node: "build", nodes };
 }
 
 function detail(
   events: ReturnType<typeof failedEvent>[],
-  overrides: Record<string, unknown> = {},
+  overrides: RunOverrides = {},
 ) {
   return { id: RUN_ID, status: "running", metadata: {}, events, ...overrides };
 }
 
-function failure(
-  data: Record<string, unknown>,
-  overrides: Record<string, unknown> = {},
-) {
+function failure(data: FaultData, overrides: RunOverrides = {}) {
   return classifyNativeFaults({
     runId: RUN_ID,
     outcomes: outcomes(),

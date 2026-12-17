@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const REPO = fileURLToPath(new URL("../../../../", import.meta.url));
 const VITEST_CLI = path.join(REPO, "node_modules", "vitest", "vitest.mjs");
@@ -175,11 +176,13 @@ function childVitest(file: string, env: NodeJS.ProcessEnv, dir: string): Child {
   );
 
   const json = existsSync(report)
-    ? (JSON.parse(readFileSync(report, "utf-8")) as {
-        success?: boolean;
-        numPassedTests?: number;
-        numFailedTests?: number;
-      })
+    ? z
+        .object({
+          success: z.boolean().optional(),
+          numPassedTests: z.number().optional(),
+          numFailedTests: z.number().optional(),
+        })
+        .parse(JSON.parse(readFileSync(report, "utf-8")))
     : {};
 
   return {
@@ -194,16 +197,12 @@ function childVitest(file: string, env: NodeJS.ProcessEnv, dir: string): Child {
   };
 }
 
-const childPassed = (child: Child, tests: number) =>
-  expect(
-    {
-      status: child.status,
-      success: child.success,
-      passed: child.passed,
-      failed: child.failed,
-    },
-    child.output,
-  ).toEqual({ status: 0, success: true, passed: tests, failed: 0 });
+const childResult = (child: Child) => ({
+  status: child.status,
+  success: child.success,
+  passed: child.passed,
+  failed: child.failed,
+});
 
 /** Hook environments, as Git exports them from a linked worktree. */
 const SCENARIOS: [string, (o: Outer) => Record<string, string>][] = [
@@ -225,7 +224,7 @@ const SCENARIOS: [string, (o: Outer) => Record<string, string>][] = [
 describe.each(SCENARIOS)(
   "#2526 unit suite launched with %s",
   (_name, hostile) => {
-    let o: Outer;
+    let o: Outer | undefined;
     let before: Snapshot;
     let after: Snapshot;
     let child: Child;
@@ -256,13 +255,18 @@ describe.each(SCENARIOS)(
     }, SETUP_TIMEOUT);
 
     afterAll(() => {
-      if (o) {
+      if (o !== undefined) {
         rmSync(o.base, { recursive: true, force: true });
       }
     });
 
     it("the child Vitest exits 0 and the harness probe passes", () => {
-      childPassed(child, 1);
+      expect(childResult(child), child.output).toEqual({
+        status: 0,
+        success: true,
+        passed: 1,
+        failed: 0,
+      });
     });
 
     it("the shared config still has core.bare = false", () => {
@@ -334,6 +338,11 @@ describe("#2526 unit suite launched with every checkout-local Git variable set",
   });
 
   it("tests see none of them, while other GIT_* variables pass through", () => {
-    childPassed(child, 2);
+    expect(childResult(child), child.output).toEqual({
+      status: 0,
+      success: true,
+      passed: 2,
+      failed: 0,
+    });
   });
 });

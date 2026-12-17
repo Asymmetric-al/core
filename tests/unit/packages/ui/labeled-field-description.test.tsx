@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { assert, afterEach, expect, test } from "vitest";
 
 import { LabeledField } from "../../../../packages/ui/components/primitives/labeled-field";
 
@@ -9,7 +9,7 @@ afterEach(cleanup);
 
 // Descriptions often hold their own paragraphs or a counter row, so the
 // description must be a block that may contain them (a <p> may not).
-it("lets a field description hold paragraphs and describe the control", () => {
+test("lets a field description hold paragraphs and describe the control", () => {
   render(
     <LabeledField
       label="About you"
@@ -25,9 +25,9 @@ it("lets a field description hold paragraphs and describe the control", () => {
   );
   const textbox = screen.getByRole("textbox", { name: "About you" });
 
-  const description = document.getElementById(
-    textbox.getAttribute("aria-describedby") ?? "",
-  );
+  const id = textbox.getAttribute("aria-describedby");
+  assert.isNotNull(id);
+  const description = document.querySelector(`[id="${CSS.escape(id)}"]`);
 
   expect(description?.tagName).toBe("DIV");
   expect(description?.querySelectorAll("p")).toHaveLength(2);

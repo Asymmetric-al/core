@@ -1,37 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    className,
-  }: {
-    href: string;
-    children: React.ReactNode;
-    className?: string;
-  }) => (
-    <a href={href} className={className}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("next/image", () => ({
-  default: ({
-    src,
-    alt,
-    unoptimized,
-  }: {
-    src: string;
-    alt: string;
-    unoptimized?: boolean;
-  }) => (
-    <img src={src} alt={alt} data-unoptimized={String(Boolean(unoptimized))} />
-  ),
-}));
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const { LatestUpdatesCard } =
   await import("../../../packages/missionary/components/home/home-cards");
@@ -64,7 +33,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it("WP7 2a: shows an update's custody picture at the missionary app's own address, unoptimized", () => {
+test("WP7 2a: shows an update's custody picture at the missionary app's own address, unoptimized", () => {
   const { container } = render(
     <LatestUpdatesCard
       updates={[update({ imageUrl: `/api/media/${PHOTO}` })]}
@@ -74,10 +43,11 @@ it("WP7 2a: shows an update's custody picture at the missionary app's own addres
 
   const image = container.querySelector("img");
   expect(image?.getAttribute("src")).toBe(`/missionary/api/media/${PHOTO}`);
-  expect(image?.getAttribute("data-unoptimized")).toBe("true");
+  expect(image?.hasAttribute("srcset")).toBe(false);
+  expect(image?.hasAttribute("sizes")).toBe(false);
 });
 
-it("WP7 2a: shows the update's opening lines, not an old web address", () => {
+test("WP7 2a: shows the update's opening lines, not an old web address", () => {
   const { container } = render(
     <LatestUpdatesCard
       updates={[update({ imageUrl: "https://images.unsplash.com/photo-1" })]}

@@ -1,12 +1,22 @@
+import { z } from "zod";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
+  compareText,
+  requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
   feeFund,
@@ -34,7 +44,7 @@ const MIGRATION_PATH = path.resolve(
 const READER_SQL =
   "SELECT id FROM public.staff_filtered_contributions($1::uuid[], $2::uuid[], $3::text[]) ORDER BY id";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -42,7 +52,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: staff_filtered_contributions filters line-based gifts, posted adjustments, legacy adjustments and receipt statuses under tenant isolation (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -68,13 +78,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail(membershipRole)],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
            VALUES ($1, $2, $3, true) RETURNING id`,
-          [user, side.tenant, membershipRole],
-        )
-      ).rows[0]!.id as string;
+            [user, side.tenant, membershipRole],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -86,24 +98,30 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, $3, $4, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, name, missionaryId],
-        )
-      ).rows[0]!.id as string;
+            [side.tenant, side.entity, name, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     async function postStagedGift(who: Staff, stagedGiftId: string) {
       await role(db, null);
 
-      const updatedAt = (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [stagedGiftId],
-        )
-      ).rows[0]!.updated_at as string;
+      const updatedAt = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [stagedGiftId],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
       const result = await asCaller(
         db,
@@ -114,13 +132,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(result.ok, result.message).toBe(true);
 
-      const outcome = result.rows[0]!.r as {
-        posted_gift_id?: string;
-      };
+      const outcome = readCommand(result.rows[0]);
 
       expect(outcome.posted_gift_id, JSON.stringify(outcome)).toBeTruthy();
 
-      return outcome.posted_gift_id!;
+      return readText(outcome.posted_gift_id);
     }
 
     async function runFilter(
@@ -138,7 +154,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const args =
-        built && built !== "empty"
+        built !== null && built !== "empty"
           ? built
           : {
               p_fund_ids: null,
@@ -161,9 +177,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        const fn = (
-          await db.query(
-            `SELECT p.prosecdef, p.provolatile, p.proparallel, p.proconfig,
+        const fn = readRow(
+          (
+            await db.query(
+              `SELECT p.prosecdef, p.provolatile, p.proparallel, p.proconfig,
                     pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                     l.lanname,
                     COALESCE(
@@ -178,9 +195,10 @@ describe.skipIf(!ADMIN_URL)(
                FROM pg_catalog.pg_proc AS p
                JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
               WHERE p.oid = $1::regprocedure`,
-            [READER_SIG],
-          )
-        ).rows[0]!;
+              [READER_SIG],
+            )
+          ).rows[0],
+        );
 
         expect(fn).toMatchObject({
           prosecdef: true,
@@ -190,10 +208,9 @@ describe.skipIf(!ADMIN_URL)(
           owner: "postgres",
           lanname: "plpgsql",
         });
-        expect([...fn.executors].toSorted()).toEqual([
-          "authenticated",
-          "postgres",
-        ]);
+        expect(
+          z.array(z.string()).parse(fn.executors).toSorted(compareText),
+        ).toEqual(["authenticated", "postgres"]);
       }));
 
     it("filters line-based gifts (posted, adjusted, staged, intake-only, split), legacy adjustments and receipt statuses, and isolates organizations", () =>
@@ -220,12 +237,11 @@ describe.skipIf(!ADMIN_URL)(
 
         await pay(db, postedLineIntake);
 
-        const stagedPostedLine = (await giftOf(
-          db,
-          postedLineIntake.donationId,
-        ))!;
+        const stagedPostedLine = readStagedGift(
+          await giftOf(db, postedLineIntake.donationId),
+        );
 
-        await postStagedGift(financeA, String(stagedPostedLine.id));
+        await postStagedGift(financeA, stagedPostedLine.id);
         await role(db, null);
         await db.query(
           "UPDATE public.staged_gifts SET receipt_status = 'sent' WHERE id = $1",
@@ -237,21 +253,26 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, adjustedIntake);
-        const stagedAdjusted = (await giftOf(db, adjustedIntake.donationId))!;
+
+        const stagedAdjusted = readStagedGift(
+          await giftOf(db, adjustedIntake.donationId),
+        );
 
         const postedAdjustedId = await postStagedGift(
           financeA,
-          String(stagedAdjusted.id),
+          stagedAdjusted.id,
         );
 
         await role(db, null);
 
-        const adjustedLineId = (
-          await db.query(
-            "SELECT id FROM public.posted_gift_lines WHERE tenant_id = $1 AND posted_gift_id = $2 AND line_number = 1",
-            [fx.A.tenant, postedAdjustedId],
-          )
-        ).rows[0]!.id as string;
+        const adjustedLineId = readRowId(
+          (
+            await db.query(
+              "SELECT id FROM public.posted_gift_lines WHERE tenant_id = $1 AND posted_gift_id = $2 AND line_number = 1",
+              [fx.A.tenant, postedAdjustedId],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           `INSERT INTO public.posted_gift_successors (
@@ -284,10 +305,9 @@ describe.skipIf(!ADMIN_URL)(
 
         await pay(db, unpostedStagedIntake);
 
-        const stagedUnposted = (await giftOf(
-          db,
-          unpostedStagedIntake.donationId,
-        ))!;
+        const stagedUnposted = readStagedGift(
+          await giftOf(db, unpostedStagedIntake.donationId),
+        );
 
         await role(db, null);
         await db.query(
@@ -308,8 +328,12 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, splitIntake);
-        const stagedSplit = (await giftOf(db, splitIntake.donationId))!;
-        await postStagedGift(financeA, String(stagedSplit.id));
+
+        const stagedSplit = readStagedGift(
+          await giftOf(db, splitIntake.donationId),
+        );
+
+        await postStagedGift(financeA, stagedSplit.id);
         await role(db, null);
         await db.query(
           "UPDATE public.staged_gifts SET receipt_status = 'not_required' WHERE id = $1",
@@ -343,8 +367,12 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, foreignIntake);
-        const stagedForeign = (await giftOf(db, foreignIntake.donationId))!;
-        await postStagedGift(financeB, String(stagedForeign.id));
+
+        const stagedForeign = readStagedGift(
+          await giftOf(db, foreignIntake.donationId),
+        );
+
+        await postStagedGift(financeB, stagedForeign.id);
         await role(db, null);
         await db.query(
           "UPDATE public.staged_gifts SET receipt_status = 'sent' WHERE id = $1",
@@ -367,64 +395,68 @@ describe.skipIf(!ADMIN_URL)(
           ].toSorted(),
         );
 
-        expect(await runFilter(financeA, { fundIds: [workerFundA2] })).toEqual([
-          adjustedIntake.donationId,
-        ]);
+        await expect(
+          runFilter(financeA, { fundIds: [workerFundA2] }),
+        ).resolves.toEqual([adjustedIntake.donationId]);
 
-        expect(await runFilter(financeA, { fundIds: [workerFundA1] })).toEqual([
-          intakeOnly.donationId,
-        ]);
+        await expect(
+          runFilter(financeA, { fundIds: [workerFundA1] }),
+        ).resolves.toEqual([intakeOnly.donationId]);
 
-        expect(await runFilter(financeA, { fundIds: [feeFundA] })).toEqual([]);
+        await expect(
+          runFilter(financeA, { fundIds: [feeFundA] }),
+        ).resolves.toEqual([]);
 
-        expect(
-          await runFilter(financeA, { missionaryIds: [workerA2] }),
-        ).toEqual([adjustedIntake.donationId]);
+        await expect(
+          runFilter(financeA, { missionaryIds: [workerA2] }),
+        ).resolves.toEqual([adjustedIntake.donationId]);
 
-        expect(
-          await runFilter(financeA, { missionaryIds: [workerA1] }),
-        ).toEqual([intakeOnly.donationId]);
+        await expect(
+          runFilter(financeA, { missionaryIds: [workerA1] }),
+        ).resolves.toEqual([intakeOnly.donationId]);
 
-        expect(
-          await runFilter(financeA, { receiptStatuses: ["sent"] }),
-        ).toEqual([postedLineIntake.donationId]);
+        await expect(
+          runFilter(financeA, { receiptStatuses: ["sent"] }),
+        ).resolves.toEqual([postedLineIntake.donationId]);
 
-        expect(
-          await runFilter(financeA, { receiptStatuses: ["failed"] }),
-        ).toEqual([adjustedIntake.donationId]);
+        await expect(
+          runFilter(financeA, { receiptStatuses: ["failed"] }),
+        ).resolves.toEqual([adjustedIntake.donationId]);
 
-        expect(
-          await runFilter(financeA, { receiptStatuses: ["not_sent"] }),
-        ).toEqual(
+        await expect(
+          runFilter(financeA, { receiptStatuses: ["not_sent"] }),
+        ).resolves.toEqual(
           [unpostedStagedIntake.donationId, splitIntake.donationId].toSorted(),
         );
 
-        expect(
-          await runFilter(financeA, { receiptStatuses: ["pending"] }),
-        ).toEqual([intakeOnly.donationId, legacyAdjustedId].toSorted());
+        await expect(
+          runFilter(financeA, { receiptStatuses: ["pending"] }),
+        ).resolves.toEqual(
+          [intakeOnly.donationId, legacyAdjustedId].toSorted(),
+        );
 
-        expect(
-          await runFilter(financeA, {
+        await expect(
+          runFilter(financeA, {
             fundIds: [fundA1],
             receiptStatuses: ["sent"],
           }),
-        ).toEqual([postedLineIntake.donationId]);
+        ).resolves.toEqual([postedLineIntake.donationId]);
 
-        expect(await runFilter(financeA, { fundIds: [workerFundB1] })).toEqual(
-          [],
-        );
+        await expect(
+          runFilter(financeA, { fundIds: [workerFundB1] }),
+        ).resolves.toEqual([]);
 
-        expect(
-          await runFilter(financeA, { missionaryIds: [workerB1] }),
-        ).toEqual([]);
+        await expect(
+          runFilter(financeA, { missionaryIds: [workerB1] }),
+        ).resolves.toEqual([]);
 
-        expect(
-          await runFilter(financeB, { receiptStatuses: ["sent"] }),
-        ).toEqual([foreignIntake.donationId]);
+        await expect(
+          runFilter(financeB, { receiptStatuses: ["sent"] }),
+        ).resolves.toEqual([foreignIntake.donationId]);
 
-        expect(
-          await runFilter(financeB, { fundIds: [fundA1, fundA2] }),
-        ).toEqual([]);
+        await expect(
+          runFilter(financeB, { fundIds: [fundA1, fundA2] }),
+        ).resolves.toEqual([]);
       }));
 
     it("lists a legacy gift whose single initial allocation was corrected to another fund or worker under its corrected target, as the giving report does", () =>
@@ -452,17 +484,19 @@ describe.skipIf(!ADMIN_URL)(
             [donationId, fx.A.tenant, fundId, missionaryId, amount],
           );
 
-          const stagedId = (
-            await db.query(
-              `INSERT INTO public.staged_gifts (
+          const stagedId = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.staged_gifts (
                  tenant_id, donation_id, intake_format, fund_id, amount, currency,
                  status, donor_match_status, allocation_status, receipt_status
                )
                VALUES ($1, $2, 'legacy_header', $3, $4, 'usd', 'posted', 'matched', 'single_allocation', 'pending')
                RETURNING id`,
-              [fx.A.tenant, donationId, fundId, amount],
-            )
-          ).rows[0]!.id as string;
+                [fx.A.tenant, donationId, fundId, amount],
+              )
+            ).rows[0],
+          );
 
           await db.query(
             `INSERT INTO public.staged_gift_allocations (tenant_id, staged_gift_id, fund_id, missionary_id, amount, is_initial)
@@ -518,21 +552,21 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(await runFilter(financeA, { fundIds: [fundA2] })).toEqual([
-          fundCorrected,
-        ]);
-        expect(await runFilter(financeA, { fundIds: [fundA1] })).not.toContain(
-          fundCorrected,
-        );
-        expect(
-          await runFilter(financeA, { missionaryIds: [workerA2] }),
-        ).toEqual([workerCorrected]);
-        expect(
-          await runFilter(financeA, { missionaryIds: [workerA1] }),
-        ).toEqual([]);
-        expect(await runFilter(financeA, { fundIds: [workerFundA1] })).toEqual([
-          workerCorrected,
-        ]);
+        await expect(
+          runFilter(financeA, { fundIds: [fundA2] }),
+        ).resolves.toEqual([fundCorrected]);
+        await expect(
+          runFilter(financeA, { fundIds: [fundA1] }),
+        ).resolves.not.toContain(fundCorrected);
+        await expect(
+          runFilter(financeA, { missionaryIds: [workerA2] }),
+        ).resolves.toEqual([workerCorrected]);
+        await expect(
+          runFilter(financeA, { missionaryIds: [workerA1] }),
+        ).resolves.toEqual([]);
+        await expect(
+          runFilter(financeA, { fundIds: [workerFundA1] }),
+        ).resolves.toEqual([workerCorrected]);
       }));
 
     it("refuses donor, missionary, missing tenant and cross-tenant callers with 42501", () =>
@@ -586,19 +620,20 @@ describe.skipIf(!ADMIN_URL)(
           "\n",
         );
 
-        const down = text
-          .match(
-            /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-          )?.[1]
-          ?.replaceAll(/^-- ?/gm, "");
+        const down =
+          /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+            .exec(text)?.[1]
+            ?.replaceAll(/^-- ?/gm, "");
 
         expect(down).toBeTruthy();
         await role(db, null);
-        await db.query(down!);
+        await db.query(requiredFixture(down));
 
         expect(
-          (await db.query("SELECT to_regprocedure($1) AS fn", [READER_SIG]))
-            .rows[0]!.fn,
+          readRow(
+            (await db.query("SELECT to_regprocedure($1) AS fn", [READER_SIG]))
+              .rows[0],
+          ).fn,
         ).toBeNull();
       }));
   },

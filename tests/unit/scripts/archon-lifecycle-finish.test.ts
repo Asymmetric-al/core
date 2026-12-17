@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   Refusal,
@@ -8,24 +8,19 @@ import {
   planFinish,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
+import type {
+  ClaimPlan,
+  ControlPlan,
+  Lease,
+  SettlementPlan,
+  WorkItem,
+  WorkItemDocument as Doc,
+} from "./archon-workitem-fixtures";
+
 // How a round's finish settles the work item: external merges (I3), parked
 // rounds (I4), round budgets (lease-control#5), stops that land after context
 // (lease-control#9), consecutive no-progress (lease-control#10) and the route a
 // retry or reopen resumes (wiring-bugs#9).
-
-type Lease = { runId: string; live: boolean } | null;
-
-type WorkItemValue = Record<string, unknown> & {
-  blocker: { code: string } | null;
-  history: { route?: string }[];
-};
-
-type Doc = {
-  name: string;
-  revision: number;
-  value: WorkItemValue;
-  lease: Lease;
-};
 
 type Args = Record<string, unknown>;
 
@@ -51,14 +46,15 @@ function assign(overrides: Args = {}) {
   });
 }
 
-const observed = (
-  value: WorkItemValue,
-  revision = 1,
-  lease: Lease = null,
-): Doc => ({ name: "core/issues/12", revision, value, lease });
+const observed = (value: WorkItem, revision = 1, lease: Lease = null): Doc => ({
+  name: "core/issues/12",
+  revision,
+  value,
+  lease,
+});
 
 function claimed(document: Doc, runId: string): Doc {
-  const plan = planClaim(document, {
+  const plan: ClaimPlan = planClaim(document, {
     runId,
     assignmentId: ASSIGNMENT,
     policyRevision: POLICY,
@@ -68,7 +64,7 @@ function claimed(document: Doc, runId: string): Doc {
   return observed(plan.value, document.revision + 1, { runId, live: true });
 }
 
-function finish(document: Doc, runId: string, args: Args) {
+function finish(document: Doc, runId: string, args: Args): SettlementPlan {
   return planFinish(document, { runId, now: T1, ...args });
 }
 
@@ -85,7 +81,7 @@ function control(
   requestId: string,
   extra: Args = {},
 ) {
-  const plan = planControl(document, {
+  const plan: ControlPlan = planControl(document, {
     action,
     requestId,
     by: "ops",
@@ -97,12 +93,15 @@ function control(
   return observed(plan.value, document.revision + 1, document.lease);
 }
 
-function code(action: () => unknown) {
+function code(action: () => SettlementPlan) {
   try {
     action();
   } catch (error) {
     if (error instanceof Refusal) {
-      return (error as Refusal & { code: string }).code;
+      const refusalCode: unknown = error.code;
+      assert.isString(refusalCode);
+
+      return refusalCode;
     }
 
     throw error;
@@ -165,10 +164,12 @@ describe("external merges (I3)", () => {
       summary: "Merged",
     });
 
+    const last = plan.value.history.at(-1);
+    assert.isDefined(last);
     expect({
       status: plan.value.status,
-      external: plan.value.history.at(-1).external,
-      summary: plan.value.history.at(-1).summary,
+      external: last.external,
+      summary: last.summary,
     }).toEqual({ status: "MERGED", external: undefined, summary: "Merged" });
   });
 });
@@ -189,13 +190,15 @@ describe("parked rounds (I4)", () => {
       limits: LIMITS,
     });
 
+    const last = plan.value.history.at(-1);
+    assert.isDefined(last);
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
       route: plan.value.route,
       parked: plan.value.parked,
       lease: plan.lease,
-      history: plan.value.history.at(-1).outcome,
+      history: last.outcome,
     }).toEqual({
       outcome: "parked",
       status: "waiting",
@@ -578,6 +581,7 @@ describe("the route a retry or reopen resumes (wiring-bugs#9)", () => {
       blocker: { code: "acceptance-strays", detail: "x" },
     });
 
+    assert.isNotNull(plan.value.blocker);
     expect(plan.value.blocker.route).toBe("repair");
   });
 
@@ -597,6 +601,7 @@ describe("the route a retry or reopen resumes (wiring-bugs#9)", () => {
     document = cycle(document, "run-3", repeat);
     const active = claimed(document, "run-4");
     const plan = finish(active, "run-4", repeat);
+    assert.isNotNull(plan.value.blocker);
     expect({ outcome: plan.outcome, route: plan.value.blocker.route }).toEqual({
       outcome: "BLOCKED",
       route: "repair",

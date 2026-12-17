@@ -43,8 +43,12 @@ async function run(root: string, ...args: string[]) {
   const status = await runDeleteComments({
     root,
     args,
-    log: (line: string) => output.push(line),
-    error: (line: string) => output.push(line),
+    log: (line: string) => {
+      output.push(line);
+    },
+    error: (line: string) => {
+      output.push(line);
+    },
   });
 
   return { status, output: output.join("\n") };

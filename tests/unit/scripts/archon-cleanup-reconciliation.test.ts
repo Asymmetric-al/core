@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { createCleanupReconciler } from "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs";
 import { confirmedCleanup } from "../../../scripts/archon-factory/pack/.shared/cleanup-state.mjs";
@@ -117,7 +117,7 @@ function dockerTransport(steps: DockerStep[]) {
     (executable: string, args: string[], options: unknown) => {
       calls.push({ executable, args, options });
 
-      const child = Object.assign(new EventEmitter(), {
+      const child = Object.assign(new ChildProcess(), {
         stdout: new PassThrough(),
         stderr: new PassThrough(),
         kill: vi.fn(() => true),
@@ -158,7 +158,7 @@ function dockerTransport(steps: DockerStep[]) {
   return { spawn: spawn as unknown as typeof nodeSpawn, calls };
 }
 
-it("confirms exact inline ownership only after the executor proves an empty workload", async () => {
+test("confirms exact inline ownership only after the executor proves an empty workload", async () => {
   const { trusted, request } = fixture();
   const original = structuredClone(request.cleanup);
   const docker = dockerTransport([{ operation: "ps" }]);
@@ -200,7 +200,7 @@ it("confirms exact inline ownership only after the executor proves an empty work
   ]);
 });
 
-it("confirms a byte-exact referenced receipt under the trusted artifacts root without rewriting it", async () => {
+test("confirms a byte-exact referenced receipt under the trusted artifacts root without rewriting it", async () => {
   const { trusted, request, content, file } = artifactFixture();
   const original = structuredClone(request.cleanup);
   const docker = dockerTransport([{ operation: "ps" }]);
@@ -226,7 +226,7 @@ it("confirms a byte-exact referenced receipt under the trusted artifacts root wi
   expect(docker.calls).toHaveLength(1);
 });
 
-it.each([
+test.each([
   { code: 1, signal: null },
   { code: null, signal: null },
   { code: 0, signal: "SIGTERM" },
@@ -258,7 +258,7 @@ it.each([
   },
 );
 
-it("confirms successful removal only after the exact-label executor relists no survivors", async () => {
+test("confirms successful removal only after the exact-label executor relists no survivors", async () => {
   const { trusted, request } = fixture();
   const containerId = "d".repeat(64);
 
@@ -292,7 +292,7 @@ it("confirms successful removal only after the exact-label executor relists no s
   );
 });
 
-it.each(
+test.each(
   (
     [
       [],
@@ -340,7 +340,7 @@ it.each(
   },
 );
 
-it.each([
+test.each([
   { runId: "run-another-12345678" },
   { assignment: "other-assignment" },
   { issue: 13 },
@@ -367,7 +367,7 @@ it.each([
   },
 );
 
-it.each([
+test.each([
   null,
   {},
   { "core.archon.run": runId },
@@ -404,7 +404,7 @@ it.each([
   },
 );
 
-it("does not substitute independently supplied labels for the receipt labels", async () => {
+test("does not substitute independently supplied labels for the receipt labels", async () => {
   const { trusted, request } = fixture();
   const docker = dockerTransport([{ operation: "ps" }]);
 
@@ -422,7 +422,7 @@ it("does not substitute independently supplied labels for the receipt labels", a
   expect(docker.calls).toHaveLength(0);
 });
 
-it.each([
+test.each([
   { sha256: "f".repeat(64) },
   { sha256: "not-a-sha256" },
   { bytes: 1 },
@@ -455,29 +455,38 @@ it.each([
   },
 );
 
-it.each(["outside", "sibling-prefix", "other-run", "other-file"])(
+test.each<"outside" | "sibling-prefix" | "other-run" | "other-file">([
+  "outside",
+  "sibling-prefix",
+  "other-run",
+  "other-file",
+])(
   "rejects a correctly hashed receipt at an untrusted artifact path: %s",
   async (location) => {
     const { root, trusted, request, content } = artifactFixture();
 
-    const file =
-      location === "outside"
-        ? path.join(root, "cleanup-state.json")
-        : location === "sibling-prefix"
-          ? path.join(
-              `${trusted.artifactsDir}-other`,
-              "round",
-              "cleanup-state.json",
-            )
-          : location === "other-run"
-            ? path.join(
-                root,
-                "artifacts",
-                "run-other-12345678",
-                "round",
-                "cleanup-state.json",
-              )
-            : path.join(trusted.artifactsDir, "round", "other-receipt.json");
+    const paths = {
+      outside: path.join(root, "cleanup-state.json"),
+      "sibling-prefix": path.join(
+        `${trusted.artifactsDir}-other`,
+        "round",
+        "cleanup-state.json",
+      ),
+      "other-run": path.join(
+        root,
+        "artifacts",
+        "run-other-12345678",
+        "round",
+        "cleanup-state.json",
+      ),
+      "other-file": path.join(
+        trusted.artifactsDir,
+        "round",
+        "other-receipt.json",
+      ),
+    };
+
+    const file = paths[location];
 
     mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, content);
@@ -499,7 +508,7 @@ it.each(["outside", "sibling-prefix", "other-run", "other-file"])(
   },
 );
 
-it.each(["missing", "directory", "symlink", "round-symlink", "root-symlink"])(
+test.each(["missing", "directory", "symlink", "round-symlink", "root-symlink"])(
   "requires a no-follow regular artifact through real trusted directories: %s",
   async (kind) => {
     const { root, trusted, request, content, file } = artifactFixture();
@@ -540,7 +549,7 @@ it.each(["missing", "directory", "symlink", "round-symlink", "root-symlink"])(
   },
 );
 
-it.each([
+test.each([
   { labels: { ...labels, "core.archon.issue": "13" } },
   { labels: { "core.archon.run": runId } },
   { labels: { ...labels, extra: "label" } },
@@ -574,7 +583,7 @@ it.each([
   },
 );
 
-it("refuses ambiguous inline and referenced evidence", async () => {
+test("refuses ambiguous inline and referenced evidence", async () => {
   const { trusted, request } = artifactFixture();
   const docker = dockerTransport([{ operation: "ps" }]);
 
@@ -586,7 +595,7 @@ it("refuses ambiguous inline and referenced evidence", async () => {
   expect(docker.calls).toHaveLength(0);
 });
 
-it.each([undefined, "relative/artifacts"])(
+test.each([undefined, "relative/artifacts"])(
   "fails closed when the trusted run artifact root is unavailable: %s",
   async (artifactsDir) => {
     const { trusted, request } = artifactFixture();
@@ -602,7 +611,7 @@ it.each([undefined, "relative/artifacts"])(
   },
 );
 
-it("rejects hash-correct malformed JSON without losing the original artifact", async () => {
+test("rejects hash-correct malformed JSON without losing the original artifact", async () => {
   const { trusted, request, file } = artifactFixture();
   const content = Buffer.from("{ malformed receipt");
   writeFileSync(file, content);
@@ -624,7 +633,7 @@ it("rejects hash-correct malformed JSON without losing the original artifact", a
   expect(docker.calls).toHaveLength(0);
 });
 
-it("does not accept request-controlled executable or artifact roots in place of trusted bindings", async () => {
+test("does not accept request-controlled executable or artifact roots in place of trusted bindings", async () => {
   const { trusted, request } = artifactFixture();
   const docker = dockerTransport([{ operation: "ps" }]);
   const originalExecutable = trusted.dockerExecutable;
@@ -645,7 +654,7 @@ it("does not accept request-controlled executable or artifact roots in place of 
   expect(docker.calls[0].executable).toBe(originalExecutable);
 });
 
-it("fails closed when the Docker transport throws", async () => {
+test("fails closed when the Docker transport throws", async () => {
   const { trusted, request } = fixture();
 
   const spawn = vi.fn(() => {

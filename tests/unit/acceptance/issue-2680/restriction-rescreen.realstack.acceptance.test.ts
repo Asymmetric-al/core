@@ -1,5 +1,5 @@
-import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { Client, DatabaseError } from "pg";
+import { describe, expect, it, test } from "vitest";
 
 import {
   createGivingWorld,
@@ -14,8 +14,9 @@ import {
 } from "../../../e2e/helpers/public-release";
 import { insertRelease } from "./public-admission-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import { readColumn, readText } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job provides its database",
   () => {
     expect(ADMIN_URL).toBeTruthy();
@@ -25,7 +26,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const SAMPLE_DEADLINE_MS = 12_000;
 
 async function measure(headCount: number) {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   await db.connect();
   const giving = await createGivingWorld(db, journeyAccounts());
   const world = await seedReleaseWorld(db, giving, headCount - 4);
@@ -48,7 +49,7 @@ async function measure(headCount: number) {
         elapsed = await restrictWorker(db, world);
       } catch (error) {
         if (
-          error instanceof pg.DatabaseError &&
+          error instanceof DatabaseError &&
           error.code === "57014" &&
           error.message === "canceling statement due to statement timeout"
         ) {
@@ -91,21 +92,35 @@ async function restrictionTimings(run = measure) {
     large.push(await run(108));
   }
 
-  const median = (samples: number[]) => samples.sort((a, b) => a - b)[1]!;
+  const median = (samples: number[]) => {
+    const middle = samples.sort((a, b) => a - b)[1];
+
+    if (middle === undefined) {
+      throw new Error("A median needs the second of three samples");
+    }
+
+    return middle;
+  };
 
   return { small: median(small), large: median(large) };
 }
 
-it("discards the warmup and tolerates one scheduler stall per size while distinguishing quadratic growth", async () => {
+test("discards the warmup and tolerates one scheduler stall per size while distinguishing quadratic growth", async () => {
   for (const large of [400, 1600]) {
     const samples = new Map([
       [27, [900, 100, 9000, 100]],
       [108, [12_000, 8000, large, large]],
     ]);
 
-    const result = await restrictionTimings(async (size) =>
-      samples.get(size)!.shift()!,
-    );
+    const result = await restrictionTimings(async (size) => {
+      const sample = samples.get(size)?.shift();
+
+      if (sample === undefined) {
+        throw new Error(`No sample left for ${size} heads`);
+      }
+
+      return sample;
+    });
 
     expect(result).toEqual({ small: 100, large });
     expect(result.large <= 6 * result.small).toBe(large === 400);
@@ -116,7 +131,7 @@ describe.skipIf(!ADMIN_URL)(
   "a worker restriction re-screens live Site heads",
   () => {
     it("reserves the exact index page and preserves its children", async () => {
-      const db = new pg.Client({ connectionString: ADMIN_URL });
+      const db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
 
       try {
@@ -133,18 +148,23 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("screens a literal index link against the home head's worker in publication and restriction", async () => {
-      const db = new pg.Client({ connectionString: ADMIN_URL });
+      const db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       const giving = await createGivingWorld(db, journeyAccounts());
       const world = await seedReleaseWorld(db, giving, 0);
 
       try {
-        const worker = (
-          await db.query(
-            "select ministry_assignment_id from public.site_releases where id = $1",
-            [world.releases.restrict],
-          )
-        ).rows[0].ministry_assignment_id;
+        const worker = readText(
+          readColumn(
+            (
+              await db.query(
+                "select ministry_assignment_id from public.site_releases where id = $1",
+                [world.releases.restrict],
+              )
+            ).rows[0],
+            "ministry_assignment_id",
+          ),
+        );
 
         await withdrawPath(db, world, "/");
         await insertRelease(db, world, {

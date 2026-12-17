@@ -1,44 +1,76 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAuthRequests } from "./next-auth-request";
+import { z } from "zod";
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { mailedLinkBody } from "../../../packages/api/src/auth/link-request";
+import {
+  openWithVerifier,
+  verifierDigest,
+} from "../../../packages/api/src/auth/link-seal";
+import {
+  POST,
+  RECOVERY_SENT,
+} from "../../../packages/api/src/auth/recovery-request";
+
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  authMailConsent,
+  deliverAuthMail as DeliverAuthMail,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
+
+const unexpected: string[] = [];
+
+const { inRequest, scheduled, settle } = createAuthRequests();
 
 const h = vi.hoisted(() => ({
-  after: [] as (() => Promise<void> | void)[],
-  sender: vi.fn(),
-  send: vi.fn(),
-  token: vi.fn(),
-  issue: vi.fn(),
+  sender:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+    >(),
+  send: vi.fn<(request: AuthMailRequest, mail: AuthMail) => Promise<boolean>>(),
+  token:
+    vi.fn<
+      typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
+    >(),
+  issue: vi.fn<typeof issueProtectedLink>(),
   take: vi.fn(),
-  suppressed: vi.fn(),
-  consent: vi.fn(),
-  deliver: vi.fn(),
+  suppressed: vi.fn<(tenantId: string, email: string) => Promise<boolean>>(),
+  consent:
+    vi.fn<
+      (
+        input: Parameters<typeof authMailConsent>[0],
+      ) => Promise<{ allowed: boolean }>
+    >(),
+  deliver:
+    vi.fn<
+      (
+        ...args: Parameters<typeof DeliverAuthMail>
+      ) => Promise<{ status: string }>
+    >(),
   admit: vi.fn(),
   lease: vi.fn(),
   extend: vi.fn(),
   release: vi.fn(),
-  entry: vi.fn(),
   sole: vi.fn(),
   end: vi.fn(),
-}));
-
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  after: (task: () => Promise<void>) => {
-    h.after.push(task);
-  },
-}));
-
-vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
-  readEntrySite: h.entry,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  readAuthSender: h.sender,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  generateProviderToken: h.token,
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -57,15 +89,6 @@ vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   deliverAuthMail: h.deliver,
 }));
 
-import {
-  openWithVerifier,
-  verifierDigest,
-} from "../../../packages/api/src/auth/link-seal";
-import {
-  POST,
-  RECOVERY_SENT,
-} from "../../../packages/api/src/auth/recovery-request";
-
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
 
@@ -80,8 +103,42 @@ const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const MEMBERSHIP = "b0b0b0b0-0000-4000-8000-0000000000b1";
 
+function mailLookupClient(
+  lookup: (
+    name: string,
+  ) => Promise<{ data: null; error: { message: string } | null }>,
+) {
+  return createClient<Database>("https://lookup.example.test", "fixture", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async (input, init) => {
+        const request = new Request(input, init);
+
+        if (
+          request.method !== "POST" ||
+          request.url !==
+            "https://lookup.example.test/rest/v1/rpc/mail_link_source_id"
+        ) {
+          unexpected.push(request.url);
+          throw new Error("Unexpected mail lookup");
+        }
+
+        const result = await lookup("mail_link_source_id");
+
+        return result.error
+          ? Response.json(result.error, { status: 400 })
+          : Response.json(result.data);
+      },
+    },
+  });
+}
+
+function submit(request: Request) {
+  return inRequest(request, POST);
+}
+
 function ask(email: unknown, headers: Record<string, string> = {}) {
-  return POST(
+  return submit(
     new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
       method: "POST",
       headers: {
@@ -96,18 +153,87 @@ function ask(email: unknown, headers: Record<string, string> = {}) {
   );
 }
 
-async function settle() {
-  while (h.after.length) {
-    await h.after.shift()!();
-  }
-}
-
 const logs: string[] = [];
 
 beforeEach(() => {
+  vi.stubEnv("SUPABASE_SECRET_KEY", "recovery-provider-fixture");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://recovery.example.test");
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const senderRequest = new Request(input, init);
+
+      if (
+        senderRequest.method === "POST" &&
+        senderRequest.url ===
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+        senderRequest.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        const { p_tenant_id: tenantId } = z
+          .strictObject({ p_tenant_id: z.string() })
+          .parse(await senderRequest.json());
+
+        const sender = await h.sender(tenantId);
+
+        if (!sender) {
+          return Response.json(null);
+        }
+
+        return Response.json({
+          id: "sender",
+          tenant_id: tenantId,
+          is_connected: true,
+          domain_authenticated: true,
+          default_from_email: sender.fromEmail,
+          default_from_name: sender.fromName,
+          reply_to_email: sender.replyTo,
+          resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+        });
+      }
+
+      if (
+        senderRequest.method === "POST" &&
+        senderRequest.url ===
+          "https://recovery.example.test/auth/v1/admin/generate_link" &&
+        senderRequest.headers.get("apikey") === "recovery-provider-fixture" &&
+        senderRequest.headers.get("authorization") ===
+          "Bearer recovery-provider-fixture"
+      ) {
+        const body = z
+          .strictObject({ type: z.literal("recovery"), email: z.string() })
+          .safeParse(await senderRequest.json());
+
+        if (body.success) {
+          const result = await h.token(
+            body.data.type,
+            body.data.email,
+            senderRequest.headers.get("sb-forwarded-for"),
+          );
+
+          if (result === null) {
+            return Response.json({}, { status: 422 });
+          }
+
+          if (result === "unavailable") {
+            return Response.json({}, { status: 503 });
+          }
+
+          return Response.json({
+            id: result.userId,
+            email: result.email,
+            hashed_token: result.tokenHash,
+          });
+        }
+      }
+
+      unexpected.push(senderRequest.url);
+      throw new Error("Unexpected sender request");
+    },
+  );
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  h.after.length = 0;
   logs.length = 0;
 
   for (const fn of [
@@ -121,7 +247,6 @@ beforeEach(() => {
     h.lease,
     h.release,
     h.extend,
-    h.entry,
     h.sole,
     h.end,
   ]) {
@@ -129,7 +254,6 @@ beforeEach(() => {
   }
 
   h.end.mockResolvedValue(true);
-  h.entry.mockResolvedValue(null);
   h.sole.mockResolvedValue({ membershipId: MEMBERSHIP, tenantId: TENANT });
   h.extend.mockResolvedValue(true);
   h.admit.mockResolvedValue(true);
@@ -146,7 +270,7 @@ beforeEach(() => {
     }),
   );
   h.deliver.mockReset();
-  h.deliver.mockImplementation(async (request: unknown, mail: unknown) => ({
+  h.deliver.mockImplementation(async (request, mail) => ({
     status: (await h.send(request, mail)) ? "sent" : "failed",
   }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
@@ -158,9 +282,15 @@ beforeEach(() => {
   }
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.restoreAllMocks();
+afterEach(async () => {
+  try {
+    await settle();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    assert.deepEqual(unexpected.splice(0), []);
+  }
 });
 
 describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Core's name, for the one organization of the address's live assignment", () => {
@@ -194,7 +324,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     }
 
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
-    expect(JSON.parse(answers[0]!.body)).toEqual(RECOVERY_SENT);
+    const answer = answers[0];
+    assert.isDefined(answer);
+    expect(JSON.parse(answer.body)).toEqual(RECOVERY_SENT);
     await settle();
     expect(h.token).toHaveBeenCalledTimes(3);
   });
@@ -218,7 +350,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     });
     await ask("Known@Example.test");
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall = h.issue.mock.calls[0];
+    assert.isDefined(firstCall);
+    const issued = firstCall[0];
     expect(issued).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       anchor: { membership: MEMBERSHIP },
@@ -228,21 +362,26 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       recipientEmail: "known@example.test",
       lifetimeSeconds: 1800,
     });
-    const [request, mail] = h.send.mock.calls[0]!;
-    expect(request).toEqual({
+    const firstCall1 = h.send.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const [request, mail] = firstCall1;
+    const { requestId, ...envelope } = request;
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(envelope).toEqual({
       tenantId: TENANT,
       purpose: "auth_recovery",
-      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       recipient: { kind: "login", id: USER, email: "known@example.test" },
     });
     expect(JSON.stringify(request)).not.toContain(issued.selector);
     expect(mail.subject).toBe("Reset your password");
-    const url = /https:\/\/[^\s"<]+/.exec(mail.text)![0];
+    const url = /https:\/\/[^\s"<]+/.exec(mail.text)?.[0];
+    assert.isDefined(url);
     const parsed = new URL(url);
     expect(parsed.origin).toBe("https://a.example.test");
     expect(parsed.pathname).toBe(`/admin/auth/link/${issued.selector}`);
     expect(parsed.search).toBe("");
-    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)![1]!;
+    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)?.[1];
+    assert.isDefined(verifier);
     expect(
       issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
     ).toBe(true);
@@ -290,7 +429,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       email: "known@example.test",
       tokenHash: HASH,
     });
-    await POST(
+    await submit(
       new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
         method: "POST",
         headers: {
@@ -309,8 +448,12 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       }),
     );
     await settle();
-    expect(h.consent.mock.calls[0]![0].tenantId).toBe(TENANT);
-    expect(h.deliver.mock.calls[0]![0].tenantId).toBe(TENANT);
+    const firstCall2 = h.consent.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[0].tenantId).toBe(TENANT);
+    const firstCall3 = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall3);
+    expect(firstCall3[0].tenantId).toBe(TENANT);
     expect(JSON.stringify(h.deliver.mock.calls)).not.toContain(other);
   });
 
@@ -377,12 +520,16 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     await settle();
     expect(h.lease).toHaveBeenCalledWith("known@example.test");
     expect(h.release).toHaveBeenCalledWith("known@example.test", LEASE);
-    expect(h.lease.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.token.mock.invocationCallOrder[0]!,
-    );
-    expect(h.send.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.release.mock.invocationCallOrder[0]!,
-    );
+    const callOrder = h.lease.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    const callOrder1 = h.token.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder1);
+    expect(callOrder).toBeLessThan(callOrder1);
+    const callOrder2 = h.send.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder2);
+    const callOrder3 = h.release.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder3);
+    expect(callOrder2).toBeLessThan(callOrder3);
 
     h.token.mockReset();
     h.release.mockReset();
@@ -408,12 +555,16 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     await ask("known@example.test");
     await settle();
     expect(h.extend).toHaveBeenCalledWith("known@example.test", LEASE, 300);
-    expect(h.issue.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.extend.mock.invocationCallOrder[0]!,
-    );
-    expect(h.extend.mock.invocationCallOrder[0]!).toBeLessThan(
-      h.send.mock.invocationCallOrder[0]!,
-    );
+    const callOrder4 = h.issue.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder4);
+    const callOrder5 = h.extend.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder5);
+    expect(callOrder4).toBeLessThan(callOrder5);
+    const callOrder6 = h.extend.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder6);
+    const callOrder7 = h.send.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder7);
+    expect(callOrder6).toBeLessThan(callOrder7);
 
     h.send.mockClear();
     h.release.mockClear();
@@ -425,7 +576,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
   });
 
   it("answers that it cannot send a link right now, before scheduling anything, when the request carries no client address (fix round F6)", async () => {
-    const response = await POST(
+    const response = await submit(
       new Request("https://app.asymmetric.al/admin/api/auth/recovery", {
         method: "POST",
         headers: {
@@ -442,7 +593,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       ok: false,
       code: "RECOVERY_UNAVAILABLE",
     });
-    expect(h.after).toHaveLength(0);
+    expect(scheduled()).toHaveLength(0);
   });
 
   it("is not served on an organization's name, in either routing mode", async () => {
@@ -456,7 +607,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       expect(response.status).toBe(404);
     }
 
-    expect(h.after).toHaveLength(0);
+    expect(scheduled()).toHaveLength(0);
   });
 
   describe("a recovery link whose mail certainly did not go is ended in the same request (review of pull request 2993)", () => {
@@ -469,7 +620,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     });
 
     const issuedLink = () => {
-      const issued = h.issue.mock.calls.at(-1)![0];
+      const lastIssue = h.issue.mock.calls.at(-1);
+      assert.isDefined(lastIssue);
+      const issued = lastIssue[0];
 
       return [issued.selector, issued.verifierDigest];
     };
@@ -487,9 +640,13 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
 
       h.deliver.mockImplementationOnce(
         (...args: Parameters<typeof deliverAuthMail>) =>
-          deliverAuthMail(args[0], args[1], args[2], args[3], {
-            rpc: lookup,
-          } as never),
+          deliverAuthMail(
+            args[0],
+            args[1],
+            args[2],
+            args[3],
+            mailLookupClient(lookup),
+          ),
       );
       await ask("known@example.test");
       await settle();
@@ -534,7 +691,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
           mail,
           { selector: "missing-or-other-org" },
           undefined,
-          { rpc: lookup } as never,
+          mailLookupClient(lookup),
         ),
       ).rejects.toMatchObject({
         code: "42501",
@@ -546,7 +703,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
           mail,
           { selector: "transient-failure" },
           undefined,
-          { rpc: lookup } as never,
+          mailLookupClient(lookup),
         ),
       ).resolves.toMatchObject({
         status: "not_sent",
@@ -562,9 +719,11 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
         await settle();
         await expect(response.json()).resolves.toEqual(RECOVERY_SENT);
         expect(h.end.mock.calls).toEqual([issuedLink()]);
-        expect(h.end.mock.invocationCallOrder[0]!).toBeGreaterThan(
-          h.deliver.mock.invocationCallOrder[0]!,
-        );
+        const callOrder8 = h.end.mock.invocationCallOrder[0];
+        assert.isDefined(callOrder8);
+        const callOrder9 = h.deliver.mock.invocationCallOrder[0];
+        assert.isDefined(callOrder9);
+        expect(callOrder8).toBeGreaterThan(callOrder9);
       },
     );
 

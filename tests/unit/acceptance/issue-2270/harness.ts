@@ -11,7 +11,7 @@ export const read = (f: string) =>
   existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** Spec §1.2: exact EXECUTE grantees per function (regprocedure text). */
-export const GRANTS: Record<string, string[]> = {
+export const GRANTS = {
   "current_user_memberships(uuid)": ["authenticated", "postgres"],
   "authz.is_super_admin()": ["authenticated", "postgres", "service_role"],
   "authz.has_membership(uuid,authz.membership_role[])": [

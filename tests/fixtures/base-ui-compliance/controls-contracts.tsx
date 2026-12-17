@@ -78,7 +78,9 @@ export function ControlsContracts() {
             getAriaValueText: (_formatted, value) => `${value} percent`,
           }}
           className={(state) =>
-            state.values[0]! > 20 ? "slider-changed" : "slider-original"
+            state.values[0] !== undefined && state.values[0] > 20
+              ? "slider-changed"
+              : "slider-original"
           }
         />
         <Slider

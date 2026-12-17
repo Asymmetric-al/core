@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const coreRoot = process.cwd();
 const turboCli = path.join(coreRoot, "node_modules/turbo/bin/turbo");
@@ -52,21 +53,25 @@ const sharedInputs = [
   "tooling/typescript-config/base.json",
 ];
 
-type Manifest = {
-  name: string;
-  packageManager?: string;
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-};
+const manifestSchema = z.object({
+  name: z.string(),
+  packageManager: z.string().optional(),
+  dependencies: z.record(z.string(), z.string()).optional(),
+  devDependencies: z.record(z.string(), z.string()).optional(),
+});
 
-type DryRun = {
-  tasks: {
-    taskId: string;
-    hash: string;
-    cache: { status: string };
-    inputs: Record<string, string>;
-  }[];
-};
+const dryRunSchema = z.object({
+  tasks: z.array(
+    z.looseObject({
+      taskId: z.string(),
+      hash: z.string(),
+      cache: z.object({ status: z.string() }),
+      inputs: z.record(z.string(), z.string()),
+    }),
+  ),
+});
+
+type DryRun = z.infer<typeof dryRunSchema>;
 
 function write(root: string, relative: string, source: string) {
   const file = path.join(root, relative);
@@ -129,9 +134,9 @@ function fixture() {
   const root = mkdtempSync(path.join(tmpdir(), "core-lint-cache-"));
   fixtures.push(root);
 
-  const manifest = JSON.parse(
-    readFileSync(path.join(coreRoot, "package.json"), "utf-8"),
-  ) as Manifest;
+  const manifest = manifestSchema.parse(
+    JSON.parse(readFileSync(path.join(coreRoot, "package.json"), "utf-8")),
+  );
 
   write(
     root,
@@ -161,9 +166,9 @@ function fixture() {
         continue;
       }
 
-      const source = JSON.parse(
-        readFileSync(manifestPath, "utf-8"),
-      ) as Manifest;
+      const source = manifestSchema.parse(
+        JSON.parse(readFileSync(manifestPath, "utf-8")),
+      );
 
       const dependencies = Object.fromEntries(
         Object.entries({
@@ -213,23 +218,27 @@ function fixture() {
 }
 
 function dry(root: string, args: string[] = []): DryRun {
-  return JSON.parse(
-    run(root, process.execPath, [
-      turboCli,
-      "run",
-      "lint",
-      "--dry=json",
-      "--cache=local:rw",
-      ...args,
-    ]),
-  ) as DryRun;
+  return dryRunSchema.parse(
+    JSON.parse(
+      run(root, process.execPath, [
+        turboCli,
+        "run",
+        "lint",
+        "--dry=json",
+        "--cache=local:rw",
+        ...args,
+      ]),
+    ),
+  );
 }
 
 function webTaskIds(root: string) {
   return webWorkspaces.map((relative) => {
-    const manifest = JSON.parse(
-      readFileSync(path.join(root, relative, "package.json"), "utf-8"),
-    ) as Manifest;
+    const manifest = manifestSchema.parse(
+      JSON.parse(
+        readFileSync(path.join(root, relative, "package.json"), "utf-8"),
+      ),
+    );
 
     return `${manifest.name}#lint`;
   });
@@ -239,7 +248,9 @@ function hash(result: DryRun, taskId: string) {
   const task = result.tasks.find((entry) => entry.taskId === taskId);
   expect(task, `Task ${taskId} must be selected`).toBeDefined();
 
-  return task!.hash;
+  assert.isDefined(task);
+
+  return task.hash;
 }
 
 afterEach(() => {

@@ -1,4 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import type { InboundEmailRow } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 import {
@@ -34,34 +39,25 @@ function inboundRow(overrides: Partial<InboundEmailRow> = {}): InboundEmailRow {
     body_retrieval_attempts: 1,
     attachment_retrieval_status: "available",
     attachment_retrieval_attempts: 1,
+    attachments_retrieved_at: null,
     conversation_id: null,
     support_message_id: null,
     ...overrides,
   };
 }
 
-/** Awaitable + chainable supabase query stub resolving to `result`. */
-function chain(result: { data: unknown; error: unknown }) {
-  const target: Record<string, unknown> = {};
-
-  const proxy: Record<string, unknown> = new Proxy(target, {
-    get(_t, prop) {
-      if (prop === "then") {
-        return (resolve: (value: unknown) => unknown) => resolve(result);
-      }
-
-      if (prop === "maybeSingle" || prop === "single") {
-        return () => Promise.resolve(result);
-      }
-
-      return () => proxy;
-    },
-  });
-
-  return proxy;
-}
+const transport = vi.fn<typeof fetch>();
 
 interface RoutingTables {
+  routeInsertError?: { code: string; message: string };
+  pendingReviews?: {
+    id: string;
+    inbound_email_id: string;
+    email_inbound_messages: Pick<
+      InboundEmailRow,
+      "to_recipients" | "cc_recipients" | "bcc_recipients"
+    >;
+  }[];
   threadParent?: { conversation_id: string } | null;
   conversationInbox?: { inbox_id: string } | null;
   inboxes?: { id: string; inbound_address: string }[];
@@ -78,100 +74,158 @@ interface RoutingTables {
 function createRoutingClientMock(tables: RoutingTables) {
   const writes: { table: string; op: string; values?: unknown }[] = [];
 
-  const from = vi.fn((table: string) => {
-    if (table === "email_inbound_messages") {
-      return {
-        select: () => chain({ data: tables.threadParent ?? null, error: null }),
-      };
+  const rpc = vi.fn(
+    (
+      fn: string,
+      args: {
+        p_expected_tenant_id?: string;
+        p_inbound_email_id?: string;
+        p_reason?: string;
+        p_candidate_inbox_ids?: string[];
+      } = {},
+    ): Promise<{
+      data: { id: string; created: boolean } | null;
+      error: { code: string; message: string } | null;
+    }> => {
+      if (fn === "inbound_email_ensure_routing_review") {
+        writes.push({
+          table: "support_inbound_routing_reviews",
+          op: "insert",
+          values: {
+            tenant_id: args.p_expected_tenant_id,
+            inbound_email_id: args.p_inbound_email_id,
+            status: "pending",
+            reason: args.p_reason,
+            candidate_inbox_ids: args.p_candidate_inbox_ids,
+          },
+        });
+
+        return Promise.resolve({
+          data: { id: "review-1", created: true },
+          error: null,
+        });
+      }
+
+      return Promise.resolve({ data: null, error: null });
+    },
+  );
+
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const { pathname, searchParams: params } = url;
+
+    if (url.origin !== FAKE_SUPABASE_URL || !pathname.startsWith("/rest/v1/")) {
+      throw new Error(`Unexpected routing destination ${url}`);
     }
 
-    if (table === "support_conversations") {
-      return {
-        select: () =>
-          chain({ data: tables.conversationInbox ?? null, error: null }),
-      };
+    const table = pathname.slice("/rest/v1/".length);
+    const own = params.get("tenant_id") === `eq.${TENANT_ID}`;
+
+    if (request.method === "GET" && own) {
+      switch (table) {
+        case "email_inbound_messages": {
+          return Response.json(
+            tables.threadParent ? [tables.threadParent] : [],
+          );
+        }
+
+        case "support_conversations": {
+          return Response.json(
+            tables.conversationInbox ? [tables.conversationInbox] : [],
+          );
+        }
+
+        case "support_inboxes": {
+          return Response.json(tables.inboxes ?? []);
+        }
+
+        case "support_inbound_routes": {
+          return Response.json(tables.routes ?? []);
+        }
+
+        case "support_inbound_routing_reviews": {
+          return Response.json(tables.pendingReviews ?? []);
+        }
+
+        default: {
+          throw new Error(`Unexpected routing read ${url}`);
+        }
+      }
     }
 
-    if (table === "support_inboxes") {
-      return {
-        select: () => chain({ data: tables.inboxes ?? [], error: null }),
-      };
+    if (
+      request.method === "POST" &&
+      table === "rpc/inbound_email_ensure_routing_review"
+    ) {
+      const args = z
+        .strictObject({
+          p_expected_tenant_id: z.literal(TENANT_ID),
+          p_inbound_email_id: z.literal(ROW_ID),
+          p_reason: z.string(),
+          p_candidate_inbox_ids: z.array(z.string()),
+        })
+        .parse(await request.json());
+
+      const { data, error } = await rpc(table.slice(4), args);
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
     }
 
     if (table === "support_inbound_routes") {
-      return {
-        select: () => chain({ data: tables.routes ?? [], error: null }),
-        insert: (values: unknown) => {
-          writes.push({ table, op: "insert", values });
+      if (
+        request.method === "DELETE" &&
+        own &&
+        params.get("id") === `eq.${ROUTE_ID}`
+      ) {
+        writes.push({ table, op: "delete" });
 
-          return chain({ data: { id: ROUTE_ID }, error: null });
-        },
-        update: (values: unknown) => {
-          writes.push({ table, op: "update", values });
+        return new Response(null, { status: 204 });
+      }
 
-          return chain({ data: { id: ROUTE_ID }, error: null });
-        },
-        delete: () => {
-          writes.push({ table, op: "delete" });
+      if (request.method === "POST" || (request.method === "PATCH" && own)) {
+        const insert = request.method === "POST";
+        writes.push({
+          table,
+          op: insert ? "insert" : "update",
+          values: await request.json(),
+        });
 
-          return chain({ data: null, error: null });
-        },
-      };
+        if (insert && tables.routeInsertError) {
+          return Response.json(tables.routeInsertError, { status: 409 });
+        }
+
+        return Response.json({ id: ROUTE_ID });
+      }
     }
 
-    if (table === "support_inbound_routing_reviews") {
-      return {
-        insert: (values: unknown) => {
-          writes.push({ table, op: "insert", values });
+    if (
+      table === "support_inbound_routing_reviews" &&
+      request.method === "PATCH" &&
+      (own || params.has("id"))
+    ) {
+      writes.push({ table, op: "update", values: await request.json() });
 
-          return Promise.resolve({ data: null, error: null });
-        },
-        update: (values: unknown) => {
-          writes.push({ table, op: "update", values });
-
-          return chain({ data: null, error: null });
-        },
-        select: () => chain({ data: [], error: null }),
-      };
+      return new Response(null, { status: 204 });
     }
 
-    if (table === "support_audit_log") {
-      return {
-        insert: (values: unknown) => {
-          writes.push({ table, op: "insert", values });
+    if (
+      (table === "support_audit_log" ||
+        table === "support_inbound_routing_reviews") &&
+      request.method === "POST"
+    ) {
+      writes.push({ table, op: "insert", values: await request.json() });
 
-          return Promise.resolve({ data: null, error: null });
-        },
-      };
+      return new Response(null, { status: 201 });
     }
 
-    return { select: () => chain({ data: null, error: null }) };
+    throw new Error(`Unexpected routing call ${request.method} ${url}`);
   });
+  const client = createFakeSupabaseClient(transport);
 
-  const rpc = vi.fn((fn: string, args: Record<string, unknown> = {}) => {
-    if (fn === "inbound_email_ensure_routing_review") {
-      writes.push({
-        table: "support_inbound_routing_reviews",
-        op: "insert",
-        values: {
-          tenant_id: args.p_expected_tenant_id,
-          inbound_email_id: args.p_inbound_email_id,
-          status: "pending",
-          reason: args.p_reason,
-          candidate_inbox_ids: args.p_candidate_inbox_ids,
-        },
-      });
-
-      return Promise.resolve({
-        data: { id: "review-1", created: true },
-        error: null,
-      });
-    }
-
-    return Promise.resolve({ data: null, error: null });
-  });
-
-  return { client: { from, rpc } as never, writes, from, rpc };
+  return { client, writes, rpc };
 }
 
 describe("inbound route decision (#295)", () => {
@@ -277,11 +331,8 @@ describe("inbound route decision (#295)", () => {
       candidateInboxIds: [],
     });
 
-    await ensureRoutingReview(
-      mock.client,
-      row,
-      decision as Extract<typeof decision, { kind: "review" }>,
-    );
+    assert(decision.kind === "review");
+    await ensureRoutingReview(mock.client, row, decision);
 
     const reviewWrite = mock.writes.find(
       (write) => write.table === "support_inbound_routing_reviews",
@@ -363,9 +414,9 @@ describe("route save and continue (#295)", () => {
 
     expect(audit?.values).toMatchObject({
       verb: "inbound_route_confirmation_required",
-      metadata: expect.objectContaining({
+      metadata: {
         domainDefaultConfirmationAccepted: false,
-      }),
+      },
     });
   });
 
@@ -401,10 +452,10 @@ describe("route save and continue (#295)", () => {
 
     expect(audit?.values).toMatchObject({
       verb: "inbound_route_saved",
-      metadata: expect.objectContaining({
+      metadata: {
         savedScope: "domain_default",
         domainDefaultConfirmationAccepted: true,
-      }),
+      },
     });
     expect(requestDispatch).toHaveBeenCalledWith(
       expect.anything(),
@@ -476,31 +527,8 @@ describe("route save and continue (#295)", () => {
   });
 
   it("redirects an existing active route instead of failing on conflict", async () => {
-    const mock = createRoutingClientMock({});
-    const originalFrom = mock.from.getMockImplementation()!;
-    mock.from.mockImplementation((table: string) => {
-      if (table === "support_inbound_routes") {
-        const base = originalFrom(table) as Record<string, unknown>;
-
-        return {
-          ...base,
-          insert: (values: unknown) => {
-            mock.writes.push({ table, op: "insert", values });
-
-            return chain({
-              data: null,
-              error: { code: "23505", message: "duplicate key value" },
-            });
-          },
-          update: (values: unknown) => {
-            mock.writes.push({ table, op: "update", values });
-
-            return chain({ data: { id: ROUTE_ID }, error: null });
-          },
-        };
-      }
-
-      return originalFrom(table);
+    const mock = createRoutingClientMock({
+      routeInsertError: { code: "23505", message: "duplicate key value" },
     });
 
     const requestDispatch = vi.fn().mockResolvedValue({
@@ -560,34 +588,19 @@ describe("route save and continue (#295)", () => {
 describe("pending email resume (#295)", () => {
   it("resumes other pending reviews that the new route resolves", async () => {
     const secondReviewEmailId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-    const mock = createRoutingClientMock({});
-    // Override the reviews select to return one matching pending review.
-    const originalFrom = mock.from.getMockImplementation()!;
-    mock.from.mockImplementation((table: string) => {
-      if (table === "support_inbound_routing_reviews") {
-        const base = originalFrom(table) as Record<string, unknown>;
 
-        return {
-          ...base,
-          select: () =>
-            chain({
-              data: [
-                {
-                  id: "review-2",
-                  inbound_email_id: secondReviewEmailId,
-                  email_inbound_messages: {
-                    to_recipients: ["help@one.org"],
-                    cc_recipients: [],
-                    bcc_recipients: [],
-                  },
-                },
-              ],
-              error: null,
-            }),
-        };
-      }
-
-      return originalFrom(table);
+    const mock = createRoutingClientMock({
+      pendingReviews: [
+        {
+          id: "review-2",
+          inbound_email_id: secondReviewEmailId,
+          email_inbound_messages: {
+            to_recipients: ["help@one.org"],
+            cc_recipients: [],
+            bcc_recipients: [],
+          },
+        },
+      ],
     });
 
     const requestDispatch = vi.fn().mockResolvedValue({
@@ -612,10 +625,20 @@ describe("pending email resume (#295)", () => {
     expect(result.resumedPendingReviews).toBe(1);
 
     const dispatchedSubjects = requestDispatch.mock.calls.map(
-      ([, input]) => (input as { subject: { id: string } }).subject.id,
+      ([, input]) =>
+        z.object({ subject: z.object({ id: z.string() }) }).parse(input).subject
+          .id,
     );
 
     expect(dispatchedSubjects).toContain(ROW_ID);
     expect(dispatchedSubjects).toContain(secondReviewEmailId);
   });
+});
+
+afterEach(() => {
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

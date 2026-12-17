@@ -1,5 +1,6 @@
-import pg from "pg";
-import { expect, it } from "vitest";
+import type { JsonObject } from "@asym/database/types";
+import { Client } from "pg";
+import { expect, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -11,18 +12,19 @@ import {
 } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { sendPriorBuildReceipt } from "./wp8b-3-legacy-receipt-fixture";
+import { readRow, readRows, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "upgrades historical corrections using dated receipt evidence, leaving unknown decisions unresolved",
   async () => {
     const migration = "20261227010000_receipt_claim_decision.sql";
     const replay = await openMailReplay(ADMIN_URL, migration);
-    const db = new pg.Client({ connectionString: replay.url });
+    const db = new Client({ connectionString: replay.url });
 
     try {
       await db.connect();
@@ -34,15 +36,19 @@ it.runIf(ADMIN_URL)(
 
       const correct = async (
         gift: typeof late,
-        values: Record<string, unknown>,
+        values: JsonObject,
         type: string,
       ) =>
-        (
-          await db.query(
-            `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked($1,$2,$3,$4::jsonb,'Adjusted',NULL,'api','rev','historic-key')`,
-            [gift.tenant, gift.donation, type, JSON.stringify(values)],
-          )
-        ).rows[0].adjustment_id;
+        readText(
+          readRow(
+            (
+              await db.query(
+                `SELECT adjustment_id FROM public.apply_contribution_adjustment_locked($1,$2,$3,$4::jsonb,'Adjusted',NULL,'api','rev','historic-key')`,
+                [gift.tenant, gift.donation, type, JSON.stringify(values)],
+              )
+            ).rows[0],
+          ).adjustment_id,
+        );
 
       const recorder = provider([accepted(), accepted()]);
 
@@ -108,7 +114,10 @@ it.runIf(ADMIN_URL)(
 
       expect(
         Object.fromEntries(
-          decisions.rows.map((row) => [row.id, row.receipt_decision]),
+          readRows(decisions.rows).map((row) => [
+            readText(row.id),
+            row.receipt_decision,
+          ]),
         ),
       ).toEqual({
         [first]: "not_due",

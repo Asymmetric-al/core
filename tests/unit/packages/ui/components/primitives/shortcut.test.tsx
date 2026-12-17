@@ -26,9 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "../../../../../../packages/ui/components/shadcn/dropdown-menu";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 beforeEach(() => {
   setPlatform("other");
@@ -102,7 +100,7 @@ function ScopedShortcut({
 
 describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   it("runs the platform's own modifier and marks the key press handled", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <Shortcut keys="mod+k" onRun={onRun}>
         <button type="button">Page action</button>
@@ -127,8 +125,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("leaves typing alone, even for modifier shortcuts, unless asked", () => {
-    const onRun = vi.fn();
-    const onTyping = vi.fn();
+    const onRun = vi.fn<() => void>();
+    const onTyping = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+k" onRun={onRun} />
@@ -169,7 +167,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("treats only text entry as typing: a slider, checkbox or button input does not block a shortcut", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+k" onRun={onRun} />
@@ -209,7 +207,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("yields to a local handler, key repeat, composition and extra modifiers", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <Shortcut keys="mod+k" onRun={onRun}>
         <button type="button" onKeyDown={(event) => event.preventDefault()}>
@@ -239,7 +237,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("keeps a held shortcut from the browser without running it again", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+s" onRun={onRun} />
@@ -274,8 +272,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("repeats the same shortcut UI SDK ran for the first press when two share keys", () => {
-    const first = vi.fn();
-    const last = vi.fn();
+    const first = vi.fn<() => void>();
+    const last = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+j" onRun={first} options={{ repeat: true }} />
@@ -292,8 +290,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("runs a held shortcut again only when it asks to repeat", () => {
-    const onUndo = vi.fn();
-    const onSave = vi.fn();
+    const onUndo = vi.fn<() => void>();
+    const onSave = vi.fn<() => void>();
     render(
       <>
         <Shortcut keys="mod+z" onRun={onUndo} options={{ repeat: true }} />
@@ -324,7 +322,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("pauses a page shortcut while a Base UI dialog or menu owns the keyboard", async () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
 
     const view = render(
       <>
@@ -344,7 +342,12 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
       false,
     );
     // A modal that has not received focus yet still owns the keyboard.
-    (document.activeElement as HTMLElement | null)?.blur();
+    const active = document.activeElement;
+
+    if (active instanceof HTMLElement || active instanceof SVGElement) {
+      active.blur();
+    }
+
     press(null, { key: "b", ctrlKey: true });
     expect(onRun).not.toHaveBeenCalled();
 
@@ -378,7 +381,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("keeps a shortcut the page must always own running inside any dialog", async () => {
-    const onSave = vi.fn();
+    const onSave = vi.fn<() => void>();
     render(
       <>
         <Shortcut
@@ -406,7 +409,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("scopes a shortcut to one region, including a region inside a dialog", async () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     render(
       <>
         <button type="button">Outside</button>
@@ -447,8 +450,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("gives a region's shortcut the key over a page shortcut, whatever the mount order", () => {
-    const onPage = vi.fn();
-    const onRegion = vi.fn();
+    const onPage = vi.fn<() => void>();
+    const onRegion = vi.fn<() => void>();
 
     function Region({ children }: { children?: ReactNode }) {
       const ref = useRef<HTMLDivElement>(null);
@@ -485,8 +488,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("matches a region's claim whatever order the modifiers are written in", () => {
-    const onPage = vi.fn();
-    const onRegion = vi.fn();
+    const onPage = vi.fn<() => void>();
+    const onRegion = vi.fn<() => void>();
 
     function Region() {
       const ref = useRef<HTMLDivElement>(null);
@@ -515,8 +518,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("matches a region's claim whatever key names it uses: esc and escape, ctrl and mod", () => {
-    const onPage = vi.fn();
-    const onRegion = vi.fn();
+    const onPage = vi.fn<() => void>();
+    const onRegion = vi.fn<() => void>();
 
     function Region() {
       const ref = useRef<HTMLDivElement>(null);
@@ -544,8 +547,8 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("repeats the shortcut UI SDK ran first even after an earlier one changes its description", () => {
-    const first = vi.fn();
-    const last = vi.fn();
+    const first = vi.fn<() => void>();
+    const last = vi.fn<() => void>();
 
     function Shortcuts({ label }: { label: string }) {
       return (
@@ -572,7 +575,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("keeps a page shortcut running inside the one overlay it opens", async () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
 
     function Palette() {
       const input = useRef<HTMLInputElement>(null);
@@ -622,7 +625,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("runs in the text field of the overlay it opens, so the same keys close it", async () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
 
     function Palette() {
       const input = useRef<HTMLInputElement>(null);
@@ -648,7 +651,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("still leaves a page text field alone when the shortcut opens an overlay", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
 
     function Page() {
       const input = useRef<HTMLInputElement>(null);
@@ -668,7 +671,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("checks `when` on every press without swallowing the key", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
     let enabled = false;
     render(
       <Shortcut keys="mod+s" onRun={onRun} options={{ when: () => enabled }}>
@@ -687,7 +690,7 @@ describe("useShortcut (UI SDK shortcuts with Core's guards)", () => {
   });
 
   it("registers nothing for null keys and unregisters on unmount", () => {
-    const onRun = vi.fn();
+    const onRun = vi.fn<() => void>();
 
     const view = render(
       <>

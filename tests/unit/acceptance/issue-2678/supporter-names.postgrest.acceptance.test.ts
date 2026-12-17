@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import * as followers from "../../../../packages/api/src/follower-requests";
@@ -18,9 +17,16 @@ import * as partners from "../../../../packages/api/src/missionary-portal/donors
 import * as task from "../../../../packages/api/src/missionary-portal/task";
 import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 import type * as AuthModule from "../../../../packages/auth/context";
-import type * as EnvModule from "../../../../packages/env";
+import { readRows, readBoolean } from "../../../fixtures/pg-results";
+import {
+  fixtureSetting,
+  readResponseRows,
+  readResponse,
+  readResponseText,
+} from "./harness";
 
 const url = process.env.WP5_IDENTITY_IT_URL;
 const database = process.env.WP5_IDENTITY_IT_DATABASE_URL;
@@ -28,50 +34,27 @@ const anon = process.env.WP5_IDENTITY_IT_ANON_KEY;
 const service = process.env.WP5_IDENTITY_IT_SERVICE_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 
-const s = vi.hoisted(() => ({ auth: null as unknown }));
+let currentAuth: AuthModule.AuthContext | null = null;
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
+  getAuthContext: async () => currentAuth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
+vi.hoisted(() => {
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
+  );
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
+  );
 });
 
-vi.mock("@asym/env", async (orig) => {
-  const real = await orig<typeof EnvModule>();
-
-  return {
-    ...real,
-    serverEnv: new Proxy(real.serverEnv, {
-      get: (target, key) =>
-        key === "NEXT_PUBLIC_SUPABASE_URL"
-          ? (process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1")
-          : key === "NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            ? (process.env.WP5_IDENTITY_IT_ANON_KEY ?? "no-key")
-            : Reflect.get(target, key),
-    }),
-  };
+afterAll(() => {
+  vi.unstubAllEnvs();
 });
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
 
 const PEOPLE = ["C", "R", "E", "S", "ST"] as const;
 
@@ -80,49 +63,47 @@ type Person = (typeof PEOPLE)[number];
 const TA = randomUUID();
 const TB = randomUUID();
 
-const id = Object.fromEntries(
-  [
-    "mC",
-    "mR",
-    "mE",
-    "mS",
-    "mST",
-    "pC",
-    "pR",
-    "pE",
-    "pA",
-    "pS",
-    "wC",
-    "wR",
-    "wE",
-    "dR",
-    "dE",
-    "dS",
-    "gR1",
-    "gR2",
-    "gE",
-    "gS",
-    "plR",
-    "aR",
-    "aE",
-    "aS",
-    "tR",
-    "tS",
-    "frR",
-    "frE",
-    "frS",
-  ].map((k) => [k, randomUUID()]),
-) as Record<string, string>;
+const id = {
+  mC: randomUUID(),
+  mR: randomUUID(),
+  mE: randomUUID(),
+  mS: randomUUID(),
+  mST: randomUUID(),
+  pC: randomUUID(),
+  pR: randomUUID(),
+  pE: randomUUID(),
+  pA: randomUUID(),
+  pS: randomUUID(),
+  wC: randomUUID(),
+  wR: randomUUID(),
+  wE: randomUUID(),
+  dR: randomUUID(),
+  dE: randomUUID(),
+  dS: randomUUID(),
+  gR1: randomUUID(),
+  gR2: randomUUID(),
+  gE: randomUUID(),
+  gS: randomUUID(),
+  plR: randomUUID(),
+  aR: randomUUID(),
+  aE: randomUUID(),
+  aS: randomUUID(),
+  tR: randomUUID(),
+  tS: randomUUID(),
+  frR: randomUUID(),
+  frE: randomUUID(),
+  frS: randomUUID(),
+};
 
-const user = {} as Record<Person, string>;
-const token = {} as Record<Person, string>;
+const user: Partial<Record<Person, string>> = {};
+const token: Partial<Record<Person, string>> = {};
 
 const assignment: Record<Person, string> = {
-  C: id.mC!,
-  R: id.mR!,
-  E: id.mE!,
-  S: id.mS!,
-  ST: id.mST!,
+  C: id.mC,
+  R: id.mR,
+  E: id.mE,
+  S: id.mS,
+  ST: id.mST,
 };
 
 const ROOK = [
@@ -162,11 +143,11 @@ const forbidden = () => [
   "Party Ash",
   "Profile Rook",
   "Profile Elm",
-  user.R,
-  user.E,
-  id.pR!,
-  id.pE!,
-  id.pA!,
+  readResponseText(user, "R"),
+  readResponseText(user, "E"),
+  id.pR,
+  id.pE,
+  id.pA,
 ];
 
 function notShown(body: unknown) {
@@ -190,8 +171,8 @@ async function api(
   return await fetch(`${url}/${path}`, {
     method: init.method ?? (init.body === undefined ? "GET" : "POST"),
     headers: {
-      apikey: init.key ?? anon!,
-      Authorization: `Bearer ${init.bearer ?? anon!}`,
+      apikey: init.key ?? fixtureSetting(anon),
+      Authorization: `Bearer ${init.bearer ?? anon}`,
       "Content-Type": "application/json",
       ...init.headers,
     },
@@ -203,16 +184,18 @@ let currentWho: Person = "C";
 
 const as = (who: Person, role: "missionary" | "staff" | "donor") => {
   currentWho = who;
-  s.auth = {
-    userId: user[who],
-    profileId: user[who],
+  const userId = readResponseText(user, who);
+
+  currentAuth = {
+    userId,
+    profileId: userId,
     email: null,
     tenantId: TA,
     isAuthenticated: true,
     role,
     memberships: membershipsForRole(role, TA),
     assignment: {
-      userId: user[who],
+      userId,
       tenantId: TA,
       membershipRole: role,
       assignmentId: assignment[who],
@@ -230,22 +213,24 @@ function request(method: string, path: string, body?: unknown) {
     headers.authorization = `Bearer ${token[currentWho]}`;
   }
 
-  if (body) {
+  const hasBody = Boolean(body);
+
+  const init = hasBody
+    ? { method, headers, body: JSON.stringify(body) }
+    : { method, headers };
+
+  if (hasBody) {
     headers["content-type"] = "application/json";
   }
 
-  return new NextRequest(`http://localhost${path}`, {
-    method,
-    headers,
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
+  return new NextRequest(`http://localhost${path}`, init);
 }
 
 async function answer(response: Response, status: number) {
-  const body = await response.json();
+  const body: unknown = await response.json();
   expect(response.status, JSON.stringify(body)).toBe(status);
 
-  return body;
+  return readResponse(body);
 }
 
 const fullPatch = (name: string) => ({
@@ -275,9 +260,9 @@ const fullPatch = (name: string) => ({
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "AL-2678 WP5 part 2-r2s: a restricted person is an anonymous partner to a colleague, through PostgREST and each reader's own route",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
-    beforeAll(async () => {
+    async function prepareSupporters() {
       if (
         !url ||
         !database ||
@@ -289,6 +274,8 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ) {
         throw new Error("A disposable local Supabase stack is required");
       }
+
+      stubSupabasePublicEnv(url, anon);
 
       for (const who of PEOPLE) {
         const credentials = {
@@ -303,22 +290,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         });
 
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-        user[who] = (await created.json()).id;
+        user[who] = readResponseText(await created.json(), "id");
 
         const login = await api("auth/v1/token?grant_type=password", {
           body: credentials,
         });
 
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-        token[who] = (await login.json()).access_token;
+        token[who] = readResponseText(await login.json(), "access_token");
       }
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
 
       try {
-        const v = { ...id, TA, TB, ...user } as Record<string, string>;
+        const v = { ...id, TA, TB, ...user };
 
         const sql = (text: string) =>
           db.query(
@@ -327,7 +314,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 throw new Error(`no fixture value ${key}`);
               }
 
-              return `'${v[key]}'`;
+              return `'${readResponseText(v, key)}'`;
             }),
           );
 
@@ -405,11 +392,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
-    });
+    }
 
-    afterAll(async () => {
+    beforeAll(prepareSupporters);
+
+    async function cleanUpSupporters() {
+      vi.unstubAllEnvs();
+
       try {
-        if (db) {
+        if (db !== undefined) {
           try {
             await db.query("begin");
 
@@ -467,7 +458,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
-    });
+    }
+
+    afterAll(cleanUpSupporters);
 
     describe("the fact through PostgREST (test 3)", () => {
       it("the service key reads the computed column: R and E restricted, S not", async () => {
@@ -478,16 +471,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(response.status).toBe(200);
 
-        const rows = (await response.json()) as {
-          id: string;
-          donor_is_restricted_party: boolean;
-        }[];
+        const rows = readResponseRows(await response.json());
 
         expect(
           Object.fromEntries(
-            rows.map((row) => [row.id, row.donor_is_restricted_party]),
+            rows.map((row) => [
+              readResponseText(row, "id"),
+              row.donor_is_restricted_party,
+            ]),
           ),
-        ).toEqual({ [id.dR!]: true, [id.dE!]: true, [id.dS!]: false });
+        ).toEqual({ [id.dR]: true, [id.dE]: true, [id.dS]: false });
       });
 
       it("the service key calls it through rpc/ with a row argument", async () => {
@@ -509,7 +502,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       it("a donor's own token may run it neither as a column nor through rpc/", async () => {
-        const headers = { "x-asym-tenant": TA, "x-asym-assignment": id.mS! };
+        const headers = { "x-asym-tenant": TA, "x-asym-assignment": id.mS };
 
         const column = await api(
           `rest/v1/donors?select=id,donor_is_restricted_party&id=eq.${id.dS}`,
@@ -575,14 +568,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         const rows = Object.fromEntries(
-          (body.donors as Record<string, unknown>[]).map((row) => [
-            row.id,
+          readResponseRows(body.donors).map((row) => [
+            readResponseText(row, "id"),
             row,
           ]),
         );
 
-        for (const donor of ["dR", "dE"]) {
-          expect(rows[id[donor]!], donor).toMatchObject({
+        for (const donor of ["dR", "dE"] as const) {
+          expect(rows[id[donor]], donor).toMatchObject({
             name: "Anonymous partner",
             initials: "AP",
             email: "",
@@ -594,7 +587,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
         }
 
-        expect(rows[id.dS!]).toMatchObject({
+        expect(rows[id.dS]).toMatchObject({
           name: "Donor Sage",
           is_anonymous: false,
         });
@@ -614,7 +607,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           const labels: Record<string, string> = {};
 
           for (let offset = 0; ; offset += 1) {
-            const page = (await answer(
+            const page = await answer(
               await partners.GET(
                 request(
                   "GET",
@@ -622,17 +615,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 ),
               ),
               200,
-            )) as {
-              donors: { id: string; name: string }[];
-              hasMore: boolean;
-            };
+            );
 
             expect(page.donors).toHaveLength(1);
-            ids.push(page.donors[0]!.id);
-            labels[page.donors[0]!.id] = page.donors[0]!.name;
+            const [donor] = readResponseRows(page.donors);
+            const donorId = readResponseText(donor, "id");
+
+            ids.push(donorId);
+            labels[donorId] = readResponseText(donor, "name");
             notShown(page);
 
-            if (!page.hasMore) {
+            if (!readBoolean(page.hasMore)) {
               break;
             }
 
@@ -671,7 +664,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
 
           const [first] = walks;
-          expect(first!.ids).toEqual(
+
+          if (!first) {
+            throw new Error("Expected at least one donor page walk");
+          }
+
+          expect(first.ids).toEqual(
             expect.arrayContaining([
               id.dR,
               id.dE,
@@ -683,12 +681,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           );
 
           for (const walk of walks) {
-            expect(walk.ids.indexOf(id.dR!)).toBe(first!.ids.indexOf(id.dR!));
+            expect(walk.ids.indexOf(id.dR)).toBe(first.ids.indexOf(id.dR));
             expect(walk.ids.indexOf(planted.oak)).toBe(
-              first!.ids.indexOf(planted.oak),
+              first.ids.indexOf(planted.oak),
             );
-            expect(walk.ids).toEqual(first!.ids);
-            expect(walk.labels[id.dR!]).toBe("Anonymous partner");
+            expect(walk.ids).toEqual(first.ids);
+            expect(walk.labels[id.dR]).toBe("Anonymous partner");
             expect(walk.labels[planted.oak]).toBe("Anonymous partner");
           }
         } finally {
@@ -712,37 +710,37 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         const gifts = Object.fromEntries(
-          (body.portal.recentGifts as Record<string, unknown>[]).map((g) => [
-            g.id,
+          readResponseRows(readResponse(body.portal).recentGifts).map((g) => [
+            readResponseText(g, "id"),
             g,
           ]),
         );
 
-        expect(gifts[id.gR1!]).toMatchObject({
+        expect(gifts[id.gR1]).toMatchObject({
           donorId: null,
           amountCents: 1111,
           date: "2026-11-01",
         });
-        expect(gifts[id.gR2!]).toMatchObject({
+        expect(gifts[id.gR2]).toMatchObject({
           donorId: null,
           amountCents: 2222,
           date: "2026-11-02",
         });
-        expect(gifts[id.gE!]).toMatchObject({
+        expect(gifts[id.gE]).toMatchObject({
           donorId: null,
           amountCents: 3333,
           date: "2026-11-03",
         });
-        expect(gifts[id.gS!]).toMatchObject({ donorId: id.dS });
+        expect(gifts[id.gS]).toMatchObject({ donorId: id.dS });
 
         const relationships = Object.fromEntries(
-          (body.portal.donorRelationships as Record<string, unknown>[]).map(
-            (d) => [d.id, d],
+          readResponseRows(readResponse(body.portal).donorRelationships).map(
+            (d) => [readResponseText(d, "id"), d],
           ),
         );
 
-        for (const donor of ["dR", "dE"]) {
-          expect(relationships[id[donor]!], donor).toMatchObject({
+        for (const donor of ["dR", "dE"] as const) {
+          expect(relationships[id[donor]], donor).toMatchObject({
             displayName: "Anonymous partner",
             email: null,
             phone: null,
@@ -752,7 +750,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
         }
 
-        expect(relationships[id.dS!]).toMatchObject({
+        expect(relationships[id.dS]).toMatchObject({
           displayName: "Donor Sage",
         });
         notShown(body);
@@ -774,11 +772,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         const byId = Object.fromEntries(
-          (list.tasks as Record<string, unknown>[]).map((t) => [t.id, t]),
+          readResponseRows(list.tasks).map((t) => [
+            readResponseText(t, "id"),
+            t,
+          ]),
         );
 
-        expect(byId[id.tR!]?.donor).toEqual(hidden);
-        expect(byId[id.tS!]?.donor).toMatchObject({ name: "Donor Sage" });
+        expect(byId[id.tR]?.donor).toEqual(hidden);
+        expect(byId[id.tS]?.donor).toMatchObject({ name: "Donor Sage" });
         notShown(list);
 
         const created = await answer(
@@ -791,7 +792,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           201,
         );
 
-        expect(created.task.donor).toEqual(hidden);
+        expect(readResponse(created.task).donor).toEqual(hidden);
         notShown(created);
 
         const updated = await answer(
@@ -799,12 +800,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             request("PATCH", `/api/missionary/tasks/${id.tR}`, {
               title: "Follow up again",
             }),
-            { params: Promise.resolve({ taskId: id.tR! }) },
+            { params: Promise.resolve({ taskId: id.tR }) },
           ),
           200,
         );
 
-        expect(updated.task.donor).toEqual(hidden);
+        expect(readResponse(updated.task).donor).toEqual(hidden);
         notShown(updated);
       });
 
@@ -819,11 +820,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
         const byId = Object.fromEntries(
-          (list.requests as Record<string, unknown>[]).map((r) => [r.id, r]),
+          readResponseRows(list.requests).map((r) => [
+            readResponseText(r, "id"),
+            r,
+          ]),
         );
 
-        for (const key of ["frR", "frE"]) {
-          expect(byId[id[key]!], key).toMatchObject({
+        for (const key of ["frR", "frE"] as const) {
+          expect(byId[id[key]], key).toMatchObject({
             donor_id: null,
             name: "Anonymous partner",
             initials: "AP",
@@ -831,7 +835,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
         }
 
-        expect(byId[id.frS!]).toMatchObject({
+        expect(byId[id.frS]).toMatchObject({
           donor_id: id.dS,
           name: "Donor Sage",
         });
@@ -843,7 +847,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               status: "approved",
               access_level: "view",
             }),
-            { params: Promise.resolve({ requestId: id.frR! }) },
+            { params: Promise.resolve({ requestId: id.frR }) },
           ),
           200,
         );
@@ -868,17 +872,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               status: "approved",
               access_level: "view",
             }),
-            { params: Promise.resolve({ requestId: id.frS! }) },
+            { params: Promise.resolve({ requestId: id.frS }) },
           ),
           200,
         );
 
-        expect(approved.request.donor).toEqual({
+        expect(readResponse(approved.request).donor).toEqual({
           id: id.dS,
           name: "Donor Sage",
           avatar_url: null,
         });
-        expect(approved.request.name).toBe("Donor Sage");
+        expect(readResponse(approved.request).name).toBe("Donor Sage");
       });
 
       it.each([
@@ -892,21 +896,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           const body = await answer(
             await metrics.GET(
               request("GET", `/api/missionaries/${id.wC}/metrics`),
-              { params: Promise.resolve({ id: id.wC! }) },
+              { params: Promise.resolve({ id: id.wC }) },
             ),
             200,
           );
 
           const gifts = Object.fromEntries(
-            (body.donations as Record<string, unknown>[]).map((g) => [g.id, g]),
+            readResponseRows(body.donations).map((g) => [
+              readResponseText(g, "id"),
+              g,
+            ]),
           );
 
-          for (const gift of ["gR1", "gR2", "gE"]) {
-            expect(gifts[id[gift]!]?.donor_id, gift).toBeNull();
+          for (const gift of ["gR1", "gR2", "gE"] as const) {
+            expect(gifts[id[gift]]?.donor_id, gift).toBeNull();
           }
 
-          expect(gifts[id.gS!]?.donor_id).toBe(id.dS);
-          expect(gifts[id.gR1!]?.amount).toBe(1111);
+          expect(gifts[id.gS]?.donor_id).toBe(id.dS);
+          expect(gifts[id.gR1]?.amount).toBe(1111);
           notShown(body);
         },
       );
@@ -914,12 +921,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     describe("the colleague cannot write to a hidden donor (test 7)", () => {
       const row = async (donor: string) =>
-        (
-          await db.query(
-            "select name, email, tags, notes, (select count(*)::int from public.donor_activities where donor_id = $1) as activities from public.donors where id = $1",
-            [donor],
-          )
-        ).rows[0];
+        readRows(
+          (
+            await db.query(
+              "select name, email, tags, notes, (select count(*)::int from public.donor_activities where donor_id = $1) as activities from public.donors where id = $1",
+              [donor],
+            )
+          ).rows,
+        )[0];
 
       it.each([
         ["R", "dR", "Donor Rook", "rook@example.test"],
@@ -928,7 +937,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "%s: PATCH with a full body, PATCH with tags and POST an activity answer 404 and change nothing (the full body carries no e-mail, fix round F17)",
         async (_who, key, name, email) => {
           as("C", "missionary");
-          const donorId = id[key]!;
+          const donorId = readResponseText(id, key);
           const before = await row(donorId);
           const params = { params: Promise.resolve({ donorId }) };
 
@@ -967,7 +976,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       it("guard: S takes the same writes (the full body carries no e-mail, fix round F17)", async () => {
         as("C", "missionary");
-        const donorId = id.dS!;
+        const donorId = id.dS;
         await answer(
           await patchDonor(
             request(

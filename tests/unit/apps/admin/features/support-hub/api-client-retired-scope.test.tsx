@@ -1,35 +1,37 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { supportConversationWriteAnswer } from "@asym/api/admin/support-hub/answers";
-import { retireDocumentScope } from "@asym/database/document-scope";
-import { act, cleanup } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import {
+  DocumentScopeProvider,
+  retireDocumentScope,
+} from "@asym/database/document-scope";
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 
-import { renderDocumentScope } from "../../../../packages/database/scope-fixture";
 import { RefusedWrite } from "../../../../../../apps/admin/features/mission-control/route-answer";
 import {
   supportApiWrite,
   supportApiWriteNoContent,
 } from "../../../../../../apps/admin/features/support-hub/lib/api-client";
 
-vi.mock("@asym/database/document-reload", async (original) => ({
-  ...(await original<typeof import("@asym/database/document-reload")>()),
-  reloadDocument: vi.fn(),
-}));
-
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
-it("refuses JSON and no-content writes before fetch when the document is retired", async () => {
-  await renderDocumentScope({
+test("refuses JSON and no-content writes before fetch when the document is retired", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetcher);
+
+  const scope = {
     userId: "00000000-0000-4000-8000-000000000001",
     tenantId: "00000000-0000-4000-8000-000000000002",
     assignmentId: "00000000-0000-4000-8000-000000000003",
     addressPrefix: "/team",
-  });
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
+  };
+
+  window.history.replaceState(null, "", scope.addressPrefix);
+  render(<DocumentScopeProvider scope={scope}>{null}</DocumentScopeProvider>);
+
   act(() => retireDocumentScope());
   await expect(
     supportApiWrite(

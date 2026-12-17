@@ -1,12 +1,14 @@
 /** #2406 spec r2 criteria 11-18 against the real PATCH /api/profile and
  * PATCH /api/donor/portal handlers (real zod, auth role helpers, error mapping).
- * Only getAuthContext, the admin client (an in-memory table recorder) and the
- * audit logger are faked. Modules reload per test so a handler that reads
+ * Modules reload per test so a handler that reads
  * NEXT_PUBLIC_SUPABASE_URL at import time sees each test's value (OQ9).
  * Mutants: M7 "prefix" hosts, M8 "profiles-archive"/".." cases, M9 criterion
  * 14 (writes before validating), M11 "another user's folder", M12 "another
  * tenant's folder", M13 purpose swaps, M17 "super_admin with tenant T".
  */
+import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { isObject, isString } from "../../helpers/workflow-values";
 import { existsSync } from "node:fs";
 
 import { createClient } from "@supabase/supabase-js";
@@ -17,24 +19,83 @@ import { DEMO } from "./harness";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 import type * as AuthContext from "@asym/auth/context";
+import type { Json } from "@asym/database/types";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json | undefined>;
 
 type Write = { table: string; op: string; values: unknown };
 
 const CUSTODY_ASSET_D = "88888888-8888-4888-8888-888888888888";
 const CUSTODY_URL_D = `/api/media/${CUSTODY_ASSET_D}`;
 
-const m = vi.hoisted(() => ({
-  auth: {} as Row,
-  tables: {} as Record<string, Row[]>,
-  writes: [] as Write[],
-  sessionRpc: vi.fn(),
-  donorAvatarState: {
-    state: "none" as "none" | "current" | "cleared",
-    asset_id: null as string | null,
-  },
-}));
+function avatarState(
+  state: "none" | "current" | "cleared",
+  assetId: string | null,
+) {
+  return { state, asset_id: assetId };
+}
+
+const m = vi.hoisted(() => {
+  const auth: Partial<
+    Pick<
+      AuthContext.AuthContext,
+      | "profileId"
+      | "tenantId"
+      | "isAuthenticated"
+      | "email"
+      | "memberships"
+      | "userId"
+      | "role"
+    >
+  > & {
+    assignment?: {
+      assignmentId: string;
+      userId: string;
+      tenantId: string;
+      membershipRole: string;
+      staffRole: string | null;
+      isTenantAdmin?: boolean;
+      revision: string;
+    };
+  } = {};
+
+  const tables: Partial<Record<string, Row[]>> = {};
+  const writes: Write[] = [];
+
+  return {
+    auth,
+    tables,
+    writes,
+    sessionRpc:
+      vi.fn<
+        (
+          name: string,
+          args: Row,
+        ) => Promise<{ data: unknown; error: Error | null }>
+      >(),
+    donorAvatarState: avatarState("none", null),
+  };
+});
+
+function profileId(actor: string) {
+  const id = profileIds[actor];
+
+  if (id === undefined) {
+    throw new TypeError("Missing profile id");
+  }
+
+  return id;
+}
+
+function tableRows(table: string) {
+  const rows = m.tables[table];
+
+  if (!rows) {
+    throw new TypeError("Missing fixture table");
+  }
+
+  return rows;
+}
 
 /** Supabase-shaped query builder over m.tables; every write is recorded. */
 function fakeAdmin() {
@@ -72,51 +133,76 @@ function fakeAdmin() {
         return { data: null, error: { code: "PGRST116", message: "no row" } };
       };
 
-      const q: Row = {};
+      class ProfileQuery extends SupabaseQuery<ReturnType<typeof run>> {
+        protected result() {
+          return Promise.resolve().then(run);
+        }
+      }
+
+      const q = new ProfileQuery();
 
       const chain =
-        (fn: (...a: never[]) => unknown = () => undefined) =>
-        (...a: never[]) => {
-          fn(...a);
+        <Args extends unknown[]>(fn?: (...args: Args) => void) =>
+        (...args: Args) => {
+          fn?.(...args);
 
           return q;
         };
 
-      const where = (test: (a: unknown, b: unknown) => boolean) =>
-        chain(((k: string, v: unknown) =>
-          filters.push((r) => test(r[k] ?? null, v))) as never);
+      const where = <Value = unknown>(
+        test: (a: unknown, b: Value) => boolean,
+      ) =>
+        chain((k: string, v: Value) => {
+          filters.push((r) => test(r[k] ?? null, v));
+        });
 
       const op = (name: string) =>
-        chain(((values: unknown) => (write = { op: name, values })) as never);
+        chain((values: unknown) => {
+          write = { op: name, values };
+        });
 
-      for (const name of "select order limit range gte gt lt lte not or filter".split(
-        " ",
-      )) {
-        q[name] = chain();
-      }
-
-      Object.assign(q, {
+      return Object.assign(q, {
+        select: chain(),
+        order: chain(),
+        limit: chain(),
+        range: chain(),
+        gte: chain(),
+        gt: chain(),
+        lt: chain(),
+        lte: chain(),
+        not: chain(),
+        or: chain(),
+        filter: chain(),
         eq: where((a, b) => a === b),
         neq: where((a, b) => a !== b),
         is: where((a, b) => a === b),
-        in: where((a, b) => (b as unknown[]).includes(a)),
-        match: chain(((o: Row) =>
-          Object.entries(o).forEach(([k, v]) =>
-            filters.push((r) => r[k] === v),
-          )) as never),
+        in: where<unknown[]>((a, b) => b.includes(a)),
+        match: chain((o: Row) =>
+          Object.entries(o).forEach(([k, v]) => {
+            filters.push((r) => r[k] === v);
+          }),
+        ),
         update: op("update"),
         insert: op("insert"),
         upsert: op("upsert"),
         delete: op("delete"),
-        single: chain(() => (mode = "single")),
-        maybeSingle: chain(() => (mode = "maybe")),
-        then: (ok: (v: unknown) => unknown, fail: (e: unknown) => unknown) =>
-          Promise.resolve().then(run).then(ok, fail),
+        single: chain(() => {
+          mode = "single";
+        }),
+        maybeSingle: chain(() => {
+          mode = "maybe";
+        }),
       });
-
-      return q;
     },
-    rpc(name: string, args: Row = {}) {
+    rpc(
+      name: string,
+      args: {
+        p_tenant_id?: string;
+        p_profile_patch?: Row | null;
+        p_donor_patch?: Row | null;
+        p_missionary_patch?: Row | null;
+      } = {},
+    ) {
       if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
         return Promise.resolve({ data: [], error: null });
       }
@@ -163,14 +249,14 @@ function fakeAdmin() {
       }
 
       if (name === "update_donor_portal_profile") {
-        const pPatch = (args.p_profile_patch ?? {}) as Row;
-        const dPatch = (args.p_donor_patch ?? {}) as Row;
+        const pPatch = args.p_profile_patch ?? {};
+        const dPatch = args.p_donor_patch ?? {};
 
-        const profileRow = m.tables.profiles!.find(
+        const profileRow = tableRows("profiles").find(
           (r) => r.id === m.auth.profileId,
         );
 
-        const donorRow = m.tables.donors!.find(
+        const donorRow = tableRows("donors").find(
           (r) => r.profile_id === m.auth.profileId,
         );
 
@@ -204,20 +290,20 @@ function fakeAdmin() {
             p_tenant_id: args.p_tenant_id,
             p_asset_id: avatarAssetId ?? null,
           }),
-        ).then((avatar: { error: unknown } | undefined) =>
+        ).then((avatar: { error: Error | null } | undefined) =>
           avatar?.error ? { data: null, error: avatar.error } : saved,
         );
       }
 
       if (name === "update_own_profile") {
-        const pPatch = (args.p_profile_patch ?? {}) as Row;
-        const mPatch = (args.p_missionary_patch ?? {}) as Row;
+        const pPatch = args.p_profile_patch ?? {};
+        const mPatch = args.p_missionary_patch ?? {};
 
-        const profileRow = m.tables.profiles!.find(
+        const profileRow = tableRows("profiles").find(
           (r) => r.id === m.auth.profileId,
         );
 
-        const missionaryRow = m.tables.missionaries!.find(
+        const missionaryRow = tableRows("missionaries").find(
           (r) =>
             r.profile_id === m.auth.profileId &&
             r.tenant_id === args.p_tenant_id,
@@ -247,17 +333,15 @@ function fakeAdmin() {
       }
 
       if (name === "missionary_own_workspace_record") {
-        const assignment = m.auth.assignment as
-          | { assignmentId?: string }
-          | undefined;
+        const assignment = m.auth.assignment;
 
         return {
           select: () => ({
             maybeSingle: async () => {
-              const record = m.tables.missionaries!.find(
+              const record = tableRows("missionaries").find(
                 (candidate) =>
                   assignment?.assignmentId === A.M.assignmentId &&
-                  candidate.profile_id === PROFILE.M &&
+                  candidate.profile_id === profileId("M") &&
                   candidate.tenant_id === m.auth.tenantId,
               );
 
@@ -281,22 +365,16 @@ function fakeAdmin() {
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => fakeAdmin(),
   }),
 );
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: fakeAdmin(), error: null }),
-}));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthContext>()),
   getAuthContext: async () => m.auth,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({ log: async () => undefined }),
 }));
 
 const ORIGIN = "https://acc2406.supabase.co";
@@ -336,9 +414,9 @@ const A = {
 
 type Actor = keyof typeof A;
 
-const PROFILE = Object.fromEntries(
+const profileIds = Object.fromEntries(
   Object.keys(A).map((k, i) => [k, `10000000-0000-4000-8000-00000000000${i}`]),
-) as Record<Actor, string>;
+);
 
 const F = "0b0e6c3e-7d1a-4b55-9b52-6a3f1d2c4e5f.webp";
 const UM = A.M.userId;
@@ -355,9 +433,17 @@ const STORED = {
   donor: `${P}/avatars/${UD}-123.webp`,
 };
 
+function avatarUrl(key: string) {
+  if (key === "M") {
+    return STORED.external;
+  }
+
+  return key === "D" ? STORED.donor : null;
+}
+
 function seed() {
   m.writes = [];
-  m.donorAvatarState = { state: "none", asset_id: null };
+  m.donorAvatarState = avatarState("none", null);
   m.sessionRpc
     .mockReset()
     .mockImplementation(async (name: string, args: Row) => {
@@ -369,13 +455,24 @@ function seed() {
         return { data: null, error: null };
       }
 
-      const assetId = args.p_asset_id as string | null;
+      const assetId = args.p_asset_id;
+
+      if (assetId !== undefined && assetId !== null && !isString(assetId)) {
+        throw new TypeError("Invalid avatar asset ID");
+      }
+
       m.donorAvatarState = assetId
-        ? { state: "current", asset_id: assetId }
-        : { state: "cleared", asset_id: null };
+        ? avatarState("current", assetId)
+        : avatarState("cleared", null);
       const nextUrl = assetId ? `/api/media/${assetId}` : null;
-      const profileRow = m.tables.profiles!.find((r) => r.id === PROFILE.D);
-      const donorRow = m.tables.donors!.find((r) => r.profile_id === PROFILE.D);
+
+      const profileRow = tableRows("profiles").find(
+        (r) => r.id === profileId("D"),
+      );
+
+      const donorRow = tableRows("donors").find(
+        (r) => r.profile_id === profileId("D"),
+      );
 
       if (profileRow) {
         profileRow.avatar_url = nextUrl;
@@ -394,24 +491,24 @@ function seed() {
       return { data: { avatar_url: nextUrl }, error: null };
     });
   m.tables = {
-    profiles: (Object.keys(A) as Actor[]).map((k) => ({
-      id: PROFILE[k],
-      user_id: A[k].userId,
+    profiles: Object.entries(A).map(([k, actor]) => ({
+      id: profileId(k),
+      user_id: actor.userId,
       // The route reads profiles by ctx.tenantId (DEMO for SA), so rows use it too.
-      tenant_id: A[k].tenantId,
-      role: A[k].role,
+      tenant_id: actor.tenantId,
+      role: actor.role,
       email: `${k.toLowerCase()}@example.test`,
       first_name: "First",
       last_name: "Last",
       full_name: "First Last",
       display_name: "First Last",
       phone: null,
-      avatar_url: k === "M" ? STORED.external : k === "D" ? STORED.donor : null,
+      avatar_url: avatarUrl(k),
     })),
     missionaries: [
       {
         id: "20000000-0000-4000-8000-000000000001",
-        profile_id: PROFILE.M,
+        profile_id: profileId("M"),
         tenant_id: T,
         cover_url: STORED.cover,
         bio: null,
@@ -420,7 +517,7 @@ function seed() {
     donors: [
       {
         id: "30000000-0000-4000-8000-000000000001",
-        profile_id: PROFILE.D,
+        profile_id: profileId("D"),
         party_id: PARTY_D,
         tenant_id: T,
         name: "First Last",
@@ -432,18 +529,27 @@ function seed() {
   };
 }
 
-const row = (table: string, profileKey: string, id: string) =>
-  m.tables[table]!.find((r) => r[profileKey] === id)!;
+function row(table: string, profileKey: string, id: string) {
+  const entry = tableRows(table).find((r) => r[profileKey] === id);
+
+  if (!entry) {
+    throw new TypeError("Missing profile fixture row");
+  }
+
+  return entry;
+}
 
 const wrote = (column: string) =>
-  m.writes.some(
-    (w) =>
-      typeof w.values === "object" && w.values !== null && column in w.values,
-  );
+  m.writes.some((w) => isObject(w.values) && column in w.values);
 
 async function send(route: "profile" | "donor", actor: Actor, body: Row) {
   const memberships = membershipsForRole(A[actor].role, A[actor].tenantId);
-  const membership = memberships[0]!;
+  const membership = memberships[0];
+
+  if (membership === undefined) {
+    throw new TypeError("Missing membership");
+  }
+
   m.auth = {
     isAuthenticated: true,
     email: null,
@@ -460,7 +566,7 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
     },
     userId: A[actor].userId,
     tenantId: A[actor].tenantId,
-    profileId: PROFILE[actor],
+    profileId: profileId(actor),
     role: A[actor].role,
   };
 
@@ -482,17 +588,33 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
     }),
   );
 
-  return { status: res.status, body: (await res.json()) as Row };
+  const result: unknown = await res.json();
+
+  if (!isRecord(result)) {
+    throw new TypeError("Expected a profile response");
+  }
+
+  return { status: res.status, body: result };
 }
 
 beforeEach(() => {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected profile request")),
+  );
   seed();
 });
 
 afterEach(() => {
+  const requests = vi.mocked(globalThis.fetch).mock.calls;
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+
+  if (requests.length > 0) {
+    throw new Error("Profile fixtures must not contact live services");
+  }
 });
 
 async function accepted(route: "profile" | "donor", actor: Actor, body: Row) {
@@ -511,40 +633,50 @@ async function rejected(
   expect(r.status, JSON.stringify(r.body)).toBe(status);
   expect(r.body.error).toBeTypeOf("string");
   expect(m.writes).toEqual([]);
-  expect(m.tables).toEqual(before);
+
+  return before;
 }
 
 describe("#2406 PATCH /api/profile", () => {
   it("accepts a donor's custody avatar and refuses public-bucket donor and missionary photos and covers", async () => {
     await accepted("profile", "D", { avatarUrl: CUSTODY_URL_D });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(CUSTODY_URL_D);
+    expect(row("profiles", "id", profileId("D")).avatar_url).toBe(
+      CUSTODY_URL_D,
+    );
     m.writes = [];
-    await rejected("profile", "D", { avatarUrl: own("avatars", "D") });
+
+    const before = await rejected("profile", "D", {
+      avatarUrl: own("avatars", "D"),
+    });
+
+    expect(m.tables).toEqual(before);
   });
 
   it.each(["avatars", "covers"])(
     "refuses a missionary's old %s bucket",
     async (purpose) => {
-      await rejected(
+      const before = await rejected(
         "profile",
         "M",
         purpose === "avatars"
           ? { avatarUrl: own(purpose) }
           : { coverUrl: own(purpose) },
       );
+
+      expect(m.tables).toEqual(before);
     },
   );
 
   // Follow-up: 'Profile API: super_admin with no tenant can't save PATCH /api/profile' (addendum 1: criterion 11 third bullet is validator-only).
   it("#2406 criterion 11: super_admin whose profile tenant_id is DEMO may use avatars/<DEMO_TENANT_ID>/U/", async () => {
     await accepted("profile", "SA", { avatarUrl: own("avatars", "SA") });
-    expect(row("profiles", "id", PROFILE.SA).avatar_url).toBe(
+    expect(row("profiles", "id", profileId("SA")).avatar_url).toBe(
       own("avatars", "SA"),
     );
   });
 
   it("#2406 criterion 11: tenantless super_admin resubmitting the stored avatar is not rejected", async () => {
-    const profile = row("profiles", "id", PROFILE.SA);
+    const profile = row("profiles", "id", profileId("SA"));
     profile.tenant_id = null;
     profile.avatar_url = STORED.external;
     await accepted("profile", "SA", { avatarUrl: STORED.external });
@@ -558,7 +690,7 @@ describe("#2406 PATCH /api/profile", () => {
   // is now updated by id, and the tenant is the resolved assignment's, so an
   // avatar in the caller's own folder for that tenant is stored exactly.
   it("#2406 criterion 11: a new avatar in the caller's own folder is stored when the profile's tenant column is null", async () => {
-    const profile = row("profiles", "id", PROFILE.SA);
+    const profile = row("profiles", "id", profileId("SA"));
     profile.tenant_id = null;
     profile.avatar_url = null;
 
@@ -588,19 +720,20 @@ describe("#2406 PATCH /api/profile", () => {
   });
 
   it("withholds both legacy missionary image addresses before a profile write", async () => {
-    await rejected("profile", "M", {
+    const before = await rejected("profile", "M", {
       avatarUrl: own("avatars"),
       coverUrl: own("covers"),
     });
+
+    expect(m.tables).toEqual(before);
   });
 
   it("#2406 criterion 11: donor profile PATCH refuses legacy public profiles URLs and accepts canonical custody paths", async () => {
     const route = "packages/api/src/upload/image.ts";
     expect(existsSync(route)).toBe(true);
 
-    const { buildProfileImageKey } = (await import(
-      /* @vite-ignore */ `../../../../${route}`
-    )) as { buildProfileImageKey: (i: Row) => string };
+    const { buildProfileImageKey } =
+      await import("../../../../packages/api/src/upload/image");
 
     const key = buildProfileImageKey({
       purpose: "avatars",
@@ -613,14 +746,17 @@ describe("#2406 PATCH /api/profile", () => {
       .storage.from("profiles")
       .getPublicUrl(key).data.publicUrl;
 
-    await rejected("profile", "D", { avatarUrl: url });
+    const before = await rejected("profile", "D", { avatarUrl: url });
+    expect(m.tables).toEqual(before);
     await accepted("profile", "D", { avatarUrl: CUSTODY_URL_D });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(CUSTODY_URL_D);
+    expect(row("profiles", "id", profileId("D")).avatar_url).toBe(
+      CUSTODY_URL_D,
+    );
   });
 
   it("clears a donor login avatar", async () => {
     await accepted("profile", "D", { avatarUrl: null });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBeNull();
+    expect(row("profiles", "id", profileId("D")).avatar_url).toBeNull();
   });
 
   const mine = (purpose = "avatars") => `${purpose}/${T}/${UD}`;
@@ -792,30 +928,38 @@ describe("#2406 PATCH /api/profile", () => {
 
   it.each(BAD)(
     "#2406 criterion 13: %s returns 400 { error }",
-    (_l, actor, field, value) => rejected("profile", actor, { [field]: value }),
+    async (_l, actor, field, value) => {
+      const before = await rejected("profile", actor, { [field]: value });
+      expect(m.tables).toEqual(before);
+    },
   );
 
   it.each(BAD)(
     "#2406 criterion 14: %s alongside valid other fields changes no row and makes no write (M9)",
-    (_l, actor, field, value) =>
-      rejected("profile", actor, {
+    async (_l, actor, field, value) => {
+      const before = await rejected("profile", actor, {
         firstName: "Changed",
         phone: "555-0100",
         [field]: value,
-      }),
+      });
+
+      expect(m.tables).toEqual(before);
+    },
   );
 
   it("withholds a previously stored missionary URL even on an unrelated edit", async () => {
-    await rejected("profile", "M", {
+    const before = await rejected("profile", "M", {
       firstName: "Changed",
       avatarUrl: STORED.external,
       coverUrl: STORED.cover,
     });
+
+    expect(m.tables).toEqual(before);
   });
 
   it("#2406 criterion 15: resending a stored legacy-object avatar in this bucket unchanged returns 200 without rewrite", async () => {
     await accepted("profile", "D", { avatarUrl: STORED.donor });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(STORED.donor);
+    expect(row("profiles", "id", profileId("D")).avatar_url).toBe(STORED.donor);
     expect(wrote("avatar_url")).toBe(false);
   });
 
@@ -823,51 +967,70 @@ describe("#2406 PATCH /api/profile", () => {
     ["a different external URL", "https://images.unsplash.com/photo-2?w=400"],
     ["a different legacy-object URL", `${P}/avatars/${UD}-999.webp`],
     ["another user's folder URL", `${P}/avatars/${T}/${X}/${F}`],
-  ])("#2406 criterion 15: changing to %s returns 400", (_l, value) =>
-    rejected("profile", "D", { avatarUrl: value }),
-  );
+  ])("#2406 criterion 15: changing to %s returns 400", async (_l, value) => {
+    const before = await rejected("profile", "D", { avatarUrl: value });
+    expect(m.tables).toEqual(before);
+  });
 
   it("#2406 criterion 16: NEXT_PUBLIC_SUPABASE_URL unset: a changed non-donor URL returns 503 { error } with no write (OQ9)", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    await rejected(
+
+    const before = await rejected(
       "profile",
       "SA",
       { firstName: "Changed", avatarUrl: own("avatars", "SA") },
       503,
     );
+
+    expect(m.tables).toEqual(before);
   });
 
   it("#2406 criterion 16: NEXT_PUBLIC_SUPABASE_URL unset: null still returns 200", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
     await accepted("profile", "D", { avatarUrl: null });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBeNull();
+    expect(row("profiles", "id", profileId("D")).avatar_url).toBeNull();
   });
 
   it("#2406 criterion 17: a donor with a coverUrl gets 400 before any write", async () => {
-    await rejected("profile", "D", { coverUrl: own("covers", "D") }, 400);
+    const before = await rejected(
+      "profile",
+      "D",
+      { coverUrl: own("covers", "D") },
+      400,
+    );
+
+    expect(m.tables).toEqual(before);
   });
 
   it("#2406 criterion 17: a non-missionary with an invalid coverUrl gets 400 (validated before the role check)", async () => {
-    await rejected("profile", "D", {
+    const before = await rejected("profile", "D", {
       coverUrl: "https://evil.example.com/cover.webp",
     });
+
+    expect(m.tables).toEqual(before);
   });
 });
 
 describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-2678 WP5 rest: the donor is found through the account link of the profile's login, whose id is not the profile's, and that link's Party; D-18, AL-2681 fix round F2: the fake answers the read of the login's gifts without a donor, none; issue 2857 item 8: and the settled lifetime read, zero; D-18, AL-2681 PR 2b, issue 2857 item 36: which is now read by the login, donor_portal_login_lifetime; D-18, AL-2677 audit C1: the photo is saved inside update_donor_portal_profile, which hands it to set_donor_avatar, and the fake does the same)", () => {
   it("#2406 criterion 18 (c11): canonical custody path writes profiles.avatar_url and donors.avatar_url through set_donor_avatar and refuses legacy public profiles URLs", async () => {
-    await rejected("donor", "D", { avatarUrl: own("avatars", "D") });
+    const before = await rejected("donor", "D", {
+      avatarUrl: own("avatars", "D"),
+    });
+
+    expect(m.tables).toEqual(before);
     await accepted("donor", "D", { avatarUrl: CUSTODY_URL_D });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBe(CUSTODY_URL_D);
-    expect(row("donors", "profile_id", PROFILE.D).avatar_url).toBe(
+    expect(row("profiles", "id", profileId("D")).avatar_url).toBe(
+      CUSTODY_URL_D,
+    );
+    expect(row("donors", "profile_id", profileId("D")).avatar_url).toBe(
       CUSTODY_URL_D,
     );
   });
 
   it("#2406 criterion 18 (c12): null clears both columns", async () => {
     await accepted("donor", "D", { avatarUrl: null });
-    expect(row("profiles", "id", PROFILE.D).avatar_url).toBeNull();
-    expect(row("donors", "profile_id", PROFILE.D).avatar_url).toBeNull();
+    expect(row("profiles", "id", profileId("D")).avatar_url).toBeNull();
+    expect(row("donors", "profile_id", profileId("D")).avatar_url).toBeNull();
   });
 
   it("#2406 criterion 18 (c15): the stored legacy-object URL resent unchanged returns 200 without rewrite", async () => {
@@ -876,7 +1039,7 @@ describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-
       avatarUrl: STORED.donor,
     });
     expect(wrote("avatar_url")).toBe(false);
-    expect(row("donors", "profile_id", PROFILE.D).avatar_url).toBe(
+    expect(row("donors", "profile_id", profileId("D")).avatar_url).toBe(
       STORED.donor,
     );
   });
@@ -897,13 +1060,21 @@ describe("#2406 criterion 18: PATCH /api/donor/portal avatarUrl (OQ3) (D-18, AL-
     ["a query string", `${P}/${mineD}/${F}?x=1`],
   ])(
     "#2406 criterion 18 (c13/c14): %s returns 400 with no write",
-    (_l, value) =>
-      rejected("donor", "D", { firstName: "Changed", avatarUrl: value }),
+    async (_l, value) => {
+      const before = await rejected("donor", "D", {
+        firstName: "Changed",
+        avatarUrl: value,
+      });
+
+      expect(m.tables).toEqual(before);
+    },
   );
 
   it("#2406 criterion 18 (c16): donor portal accepts custody attach and null clear without depending on public storage origin", async () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
-    await accepted("donor", "D", { avatarUrl: CUSTODY_URL_D });
-    await accepted("donor", "D", { avatarUrl: null });
+    const attached = await send("donor", "D", { avatarUrl: CUSTODY_URL_D });
+    expect(attached.status, JSON.stringify(attached.body)).toBe(200);
+    const cleared = await send("donor", "D", { avatarUrl: null });
+    expect(cleared.status, JSON.stringify(cleared.body)).toBe(200);
   });
 });

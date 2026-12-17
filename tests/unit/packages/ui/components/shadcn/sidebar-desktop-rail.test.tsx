@@ -78,7 +78,7 @@ describe("Sidebar on wide screens", () => {
   });
 
   it("asks a controlling owner to change the rail instead of changing it", () => {
-    const onOpenChange = vi.fn();
+    const onOpenChange = vi.fn<() => void>();
     render(<Rail open onOpenChange={onOpenChange} />);
 
     fireEvent.click(screen.getByRole("button", { name: /toggle sidebar/i }));

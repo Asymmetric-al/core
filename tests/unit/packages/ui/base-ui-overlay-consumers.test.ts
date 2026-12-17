@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import nodePath from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ const sourceRoot = process.cwd();
 function parse(file: string) {
   return ts.createSourceFile(
     file,
-    readFileSync(resolve(sourceRoot, file), "utf-8"),
+    readFileSync(nodePath.resolve(sourceRoot, file), "utf-8"),
     ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.TSX,
@@ -17,7 +17,7 @@ function parse(file: string) {
 }
 
 function walkFiles(directory: string): string[] {
-  return readdirSync(resolve(sourceRoot, directory), {
+  return readdirSync(nodePath.resolve(sourceRoot, directory), {
     withFileTypes: true,
   }).flatMap((entry) => {
     if (entry.name.startsWith(".") || entry.name === "node_modules") {
@@ -26,12 +26,20 @@ function walkFiles(directory: string): string[] {
 
     const path = `${directory}/${entry.name}`;
 
-    return entry.isDirectory()
-      ? walkFiles(path)
-      : path.endsWith(".tsx")
-        ? [path]
-        : [];
+    if (entry.isDirectory()) {
+      return walkFiles(path);
+    }
+
+    return path.endsWith(".tsx") ? [path] : [];
   });
+}
+
+function openingFor(node: ts.Node) {
+  if (ts.isJsxElement(node)) {
+    return node.openingElement;
+  }
+
+  return ts.isJsxSelfClosingElement(node) ? node : null;
 }
 
 describe("Base UI overlay consumer semantics", () => {
@@ -45,18 +53,18 @@ describe("Base UI overlay consumer semantics", () => {
       const invalid: number[] = [];
 
       function visit(node: ts.Node) {
-        const opening = ts.isJsxElement(node)
-          ? node.openingElement
-          : ts.isJsxSelfClosingElement(node)
-            ? node
-            : null;
+        const opening = openingFor(node);
 
         if (opening?.tagName.getText(source) === "DropdownMenuTrigger") {
-          const names = opening.attributes.properties.flatMap((property) =>
-            ts.isJsxAttribute(property) ? [property.name.getText(source)] : [],
+          const names = new Set(
+            opening.attributes.properties.flatMap((property) =>
+              ts.isJsxAttribute(property)
+                ? [property.name.getText(source)]
+                : [],
+            ),
           );
 
-          if (!names.includes("render") || names.includes("asChild")) {
+          if (!names.has("render") || names.has("asChild")) {
             invalid.push(
               source.getLineAndCharacterOfPosition(opening.getStart()).line + 1,
             );
@@ -87,12 +95,8 @@ describe("Base UI overlay consumer semantics", () => {
 
       const source = parse(file);
 
-      function visit(node: ts.Node) {
-        const opening = ts.isJsxElement(node)
-          ? node.openingElement
-          : ts.isJsxSelfClosingElement(node)
-            ? node
-            : null;
+      const visit = (node: ts.Node) => {
+        const opening = openingFor(node);
 
         const family = opening
           ? /^(DropdownMenu|ContextMenu|Menubar)Label$/.exec(
@@ -104,7 +108,7 @@ describe("Base UI overlay consumer semantics", () => {
           let parent: ts.Node | undefined = node.parent;
 
           while (
-            parent &&
+            parent !== undefined &&
             !(
               ts.isJsxElement(parent) &&
               [`${family}Group`, `${family}RadioGroup`].includes(
@@ -116,7 +120,7 @@ describe("Base UI overlay consumer semantics", () => {
           }
 
           if (
-            !parent ||
+            parent === undefined ||
             !new RegExp(
               `<${family}(?:Item|CheckboxItem|RadioItem|SubTrigger)\\b`,
             ).test(parent.getText(source))
@@ -128,7 +132,7 @@ describe("Base UI overlay consumer semantics", () => {
         }
 
         ts.forEachChild(node, visit);
-      }
+      };
 
       visit(source);
     }
@@ -142,12 +146,8 @@ describe("Base UI overlay consumer semantics", () => {
     for (const file of [...walkFiles("apps"), ...walkFiles("packages")]) {
       const source = parse(file);
 
-      function visit(node: ts.Node) {
-        const opening = ts.isJsxElement(node)
-          ? node.openingElement
-          : ts.isJsxSelfClosingElement(node)
-            ? node
-            : null;
+      const visit = (node: ts.Node) => {
+        const opening = openingFor(node);
 
         if (
           opening &&
@@ -173,9 +173,10 @@ describe("Base UI overlay consumer semantics", () => {
 
             if (
               ((children.length === 1 &&
-                ts.isJsxSelfClosingElement(children[0]!) &&
+                children[0] !== undefined &&
+                ts.isJsxSelfClosingElement(children[0]) &&
                 /^(MoreHorizontal(?:Icon)?|ArrowDownUp|Filter)$/.test(
-                  children[0]!.tagName.getText(source),
+                  children[0].tagName.getText(source),
                 )) ||
                 target
                   .getText(source)
@@ -190,7 +191,7 @@ describe("Base UI overlay consumer semantics", () => {
         }
 
         ts.forEachChild(node, visit);
-      }
+      };
 
       visit(source);
     }
@@ -206,11 +207,7 @@ describe("Base UI overlay consumer semantics", () => {
     const unnamed: number[] = [];
 
     function visit(node: ts.Node) {
-      const opening = ts.isJsxElement(node)
-        ? node.openingElement
-        : ts.isJsxSelfClosingElement(node)
-          ? node
-          : null;
+      const opening = openingFor(node);
 
       if (
         opening?.tagName.getText(source) === "TooltipTrigger" &&

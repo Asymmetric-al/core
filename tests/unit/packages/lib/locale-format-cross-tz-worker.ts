@@ -79,13 +79,13 @@ function readTexts(root: ParentNode): LocaleFormatProbeTexts {
 }
 
 function parseArgs(argv: string[]) {
-  const args: { mode: string; html: string } = {
+  const args = {
     html: process.env.LOCALE_FORMAT_SSR_HTML ?? "",
     mode: "",
   };
 
   for (let i = 0; i < argv.length; i += 1) {
-    const part = argv[i];
+    const part = argv[i] ?? "";
 
     if (part === "--mode") {
       args.mode = argv[i + 1] ?? "";
@@ -121,7 +121,7 @@ function installDom(body = '<div id="root"></div>') {
 async function renderSsr() {
   const html = renderToString(createElement(Probe) as ReactElement);
   const document = installDom(`<div id="root">${html}</div>`);
-  const root = document.getElementById("root");
+  const root = document.querySelector<HTMLElement>("#root");
 
   if (!root) {
     throw new Error("SSR worker missing #root");
@@ -137,7 +137,7 @@ async function renderSsr() {
 
 async function hydrateFromSsr(html: string) {
   const document = installDom(`<div id="root">${html}</div>`);
-  const root = document.getElementById("root");
+  const root = document.querySelector<HTMLElement>("#root");
 
   if (!root) {
     throw new Error("hydrate worker missing #root");

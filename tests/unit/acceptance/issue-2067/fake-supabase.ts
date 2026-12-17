@@ -39,6 +39,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { isString } from "../../helpers/workflow-values";
+
 /** The only key the fake treats as service_role (never passed by these tests to the gate as a read credential). */
 export const FAKE_SERVICE_ROLE_KEY = [
   "acceptance",
@@ -66,7 +68,15 @@ export function committedExposedSchemas(): string[] {
     );
   }
 
-  return [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1] as string);
+  return [...list.matchAll(/"([^"]+)"/g)].map((match) => {
+    const schema = match[1];
+
+    if (schema === undefined) {
+      throw new Error("Missing API schema name");
+    }
+
+    return schema;
+  });
 }
 
 const EXPOSED_SCHEMAS = new Set(committedExposedSchemas());
@@ -77,17 +87,38 @@ export type FakeMode =
   | "unavailable"
   | "unknown_shape";
 
-type Row = Record<string, unknown>;
+type JsonValue =
+  | string
+  | boolean
+  | number
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
 
-export const fakeDb = {
-  mode: "happy" as FakeMode,
+export type FakeTableRow = Record<string, JsonValue | undefined> & {
+  tenant_id?: string | null;
+};
+
+interface FakeDatabase {
+  mode: FakeMode;
+  schemaVersion: string | null;
+  tableRows: Map<string, FakeTableRow[]>;
+  users: FakeTableRow[];
+  clients: { url: string; key: string }[];
+  writes: string[];
+  reads: string[];
+  reset: () => void;
+}
+
+export const fakeDb: FakeDatabase = {
+  mode: "happy",
   /** Applied schema version the target DB reports; null => unreadable. */
-  schemaVersion: null as string | null,
-  tableRows: new Map<string, Row[]>(),
-  users: [] as Row[],
-  clients: [] as { url: string; key: string }[],
-  writes: [] as string[],
-  reads: [] as string[],
+  schemaVersion: null,
+  tableRows: new Map(),
+  users: [],
+  clients: [],
+  writes: [],
+  reads: [],
   reset(): void {
     this.mode = "happy";
     this.schemaVersion = null;
@@ -130,44 +161,38 @@ function writeSpy(trail: string, method: string) {
 }
 
 function failureResult() {
-  switch (fakeDb.mode) {
-    case "permission_denied": {
-      return {
-        data: null,
-        count: null,
-        error: {
-          message: "permission denied for relation (acceptance fake)",
-          code: "42501",
-        },
-        status: 403,
-      };
-    }
+  if (fakeDb.mode === "permission_denied") {
+    return {
+      data: null,
+      count: null,
+      error: {
+        message: "permission denied for relation (acceptance fake)",
+        code: "42501",
+      },
+      status: 403,
+    };
+  }
 
-    case "unavailable": {
-      return {
-        data: null,
-        count: null,
-        error: {
-          message: "fetch failed: connect ECONNREFUSED (acceptance fake)",
-          code: "",
-        },
-        status: 0,
-      };
-    }
+  if (fakeDb.mode === "unavailable") {
+    return {
+      data: null,
+      count: null,
+      error: {
+        message: "fetch failed: connect ECONNREFUSED (acceptance fake)",
+        code: "",
+      },
+      status: 0,
+    };
+  }
 
-    case "unknown_shape": {
-      return {
+  return fakeDb.mode === "unknown_shape"
+    ? {
         data: { unexpected: "shape" },
         count: null,
         error: null,
         status: 200,
-      };
-    }
-
-    default: {
-      return undefined;
-    }
-  }
+      }
+    : undefined;
 }
 
 interface QueryContext {
@@ -203,7 +228,7 @@ function respond(ctx: QueryContext) {
   if (ctx.key !== FAKE_SERVICE_ROLE_KEY) {
     // RLS on the prototype tables filters every row for a restricted role.
     return {
-      data: ctx.single ? null : ctx.head ? null : [],
+      data: ctx.single || ctx.head ? null : [],
       count: 0,
       error: null,
       status: 200,
@@ -213,7 +238,7 @@ function respond(ctx: QueryContext) {
   const isMigrations =
     /migrations/i.test(ctx.table) || /migrations/i.test(ctx.schema ?? "");
 
-  let rows: Row[];
+  let rows: FakeTableRow[];
 
   if (isMigrations) {
     if (fakeDb.schemaVersion === null) {
@@ -253,54 +278,67 @@ function respond(ctx: QueryContext) {
   };
 }
 
-function queryBuilder(ctx: QueryContext): unknown {
-  const builder: unknown = new Proxy(
-    {},
-    {
-      get(_target, prop) {
-        if (prop === "then") {
-          return (
-            resolve: (value: unknown) => unknown,
-            reject: (error: unknown) => unknown,
-          ) => Promise.resolve(respond(ctx)).then(resolve, reject);
-        }
+interface ReadQuery extends PromiseLike<ReturnType<typeof respond>> {
+  select: (columns?: string, options?: { head?: boolean }) => ReadQuery;
+  not: (column: string, operator: string, value: unknown) => ReadQuery;
+  single: () => ReadQuery;
+  maybeSingle: () => ReadQuery;
+}
 
-        if (typeof prop === "symbol") {
-          return undefined;
-        }
+function queryBuilder(ctx: QueryContext): ReadQuery {
+  const single = () => queryBuilder({ ...ctx, single: true });
+  const pendingRead = () => Promise.withResolvers<ReturnType<typeof respond>>();
+  let next = pendingRead();
 
-        if (WRITE_METHODS.has(prop)) {
-          return writeSpy(ctx.table, prop);
-        }
+  const query = Object.assign(next.promise, {
+    select: (_columns?: string, options?: { head?: boolean }) =>
+      queryBuilder({ ...ctx, head: options?.head === true }),
+    not: (column: string, operator: string, value: unknown) =>
+      queryBuilder(
+        operator === "is" && value === null
+          ? { ...ctx, notNull: [...ctx.notNull, column] }
+          : ctx,
+      ),
+    single,
+    maybeSingle: single,
+  });
 
-        if (prop === "select") {
-          return (_columns?: string, options?: { head?: boolean }) =>
-            queryBuilder({ ...ctx, head: options?.head === true });
-        }
+  const builder: ReadQuery = new Proxy(query, {
+    get(target, prop) {
+      if (prop === "then") {
+        const then: ReadQuery["then"] = (resolve, reject) => {
+          const current = next;
+          next = pendingRead();
+          current.resolve(respond(ctx));
 
-        if (prop === "not") {
-          return (column: string, operator: string, value: unknown) =>
-            queryBuilder(
-              operator === "is" && value === null
-                ? { ...ctx, notNull: [...ctx.notNull, column] }
-                : ctx,
-            );
-        }
+          return current.promise.then(resolve, reject);
+        };
 
-        if (prop === "single" || prop === "maybeSingle") {
-          return () => queryBuilder({ ...ctx, single: true });
-        }
+        return then;
+      }
 
-        // eq, neq, is, in, order, limit, range, filter, match, ...
-        return (..._args: unknown[]) => builder;
-      },
+      if (isString(prop) && WRITE_METHODS.has(prop)) {
+        return writeSpy(ctx.table, prop);
+      }
+
+      if (
+        prop === "select" ||
+        prop === "not" ||
+        prop === "single" ||
+        prop === "maybeSingle"
+      ) {
+        return target[prop];
+      }
+
+      // eq, neq, is, in, order, limit, range, filter, match, ...
+      return isString(prop) ? (..._args: unknown[]) => builder : undefined;
     },
-  );
+  });
 
   return builder;
 }
 
-function storageResult(data: unknown) {
+function storageResult(data: FakeTableRow[]) {
   const failure = failureResult();
 
   if (failure) {
@@ -312,7 +350,13 @@ function storageResult(data: unknown) {
   return { data, error: null };
 }
 
-export function makeFakeClient(key = ""): Record<string, unknown> {
+function writeMethods(trail: string) {
+  return Object.fromEntries(
+    [...WRITE_METHODS].map((method) => [method, writeSpy(trail, method)]),
+  );
+}
+
+export function makeFakeClient(key = "") {
   const from = (schema?: string) => (table: string) =>
     queryBuilder({
       key,
@@ -323,28 +367,18 @@ export function makeFakeClient(key = ""): Record<string, unknown> {
       notNull: [],
     });
 
-  const bucket = (name: string) => {
-    const api: Record<string, unknown> = {
-      list: async () => storageResult([]),
-    };
+  const bucket = (name: string) => ({
+    list: async () => storageResult([]),
+    ...writeMethods(`storage.${name}`),
+  });
 
-    for (const method of WRITE_METHODS) {
-      api[method] = writeSpy(`storage.${name}`, method);
-    }
-
-    return api;
-  };
-
-  const storage: Record<string, unknown> = {
+  const storage = {
     listBuckets: async () => storageResult([]),
     from: bucket,
+    ...writeMethods("storage"),
   };
 
-  for (const method of WRITE_METHODS) {
-    storage[method] = writeSpy("storage", method);
-  }
-
-  const admin: Record<string, unknown> = {
+  const admin = {
     listUsers: async () => {
       fakeDb.reads.push("auth.admin.listUsers");
 
@@ -372,11 +406,8 @@ export function makeFakeClient(key = ""): Record<string, unknown> {
         error: null,
       };
     },
+    ...writeMethods("auth.admin"),
   };
-
-  for (const method of WRITE_METHODS) {
-    admin[method] = writeSpy("auth.admin", method);
-  }
 
   return {
     from: from(),
@@ -390,9 +421,11 @@ export function makeFakeClient(key = ""): Record<string, unknown> {
   };
 }
 
-export function mockSupabaseModule(actual: unknown): Record<string, unknown> {
+export function mockSupabaseModule(
+  actual: typeof import("@supabase/supabase-js"),
+) {
   return {
-    ...(actual as Record<string, unknown>),
+    ...actual,
     createClient: (url: string, key: string) => {
       fakeDb.clients.push({ url, key });
 

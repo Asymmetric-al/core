@@ -10,7 +10,7 @@ import {
 } from "@asym/lib/payments/checkout-designations";
 import { describe, expect, it } from "vitest";
 
-const ROOT = path.resolve(__dirname, "../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 describe("checkout designation links", () => {
   it("keeps public worker identity separate from the donation missionary UUID", () => {

@@ -33,6 +33,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { isNumber } from "../../helpers/workflow-values";
+
 import {
   LOCAL_TARGET_ENV,
   SEEDED_DEMO_TENANT_ID,
@@ -58,6 +60,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detector counts must distinguish empty results, permission denials and malformed rows. A live database cannot supply these scripted failures.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -158,11 +161,7 @@ describe("issue #2067 — DC5 users, reports and integrations detectors", () => 
         expect(item.detectorId.trim()).not.toBe("");
         expect(item.detectorVersion.trim()).not.toBe("");
         expect(item.completeness).toBe("complete");
-        expect(
-          Object.values(item.relianceCounts).some(
-            (count) => typeof count === "number",
-          ),
-        ).toBe(true);
+        expect(Object.values(item.relianceCounts).some(isNumber)).toBe(true);
       }
     },
   );

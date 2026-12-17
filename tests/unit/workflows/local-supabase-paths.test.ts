@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   localSupabaseStarts,
@@ -288,14 +288,23 @@ function journeyImports(entry: string): string[] {
   const seen = new Set<string>();
   const queue = [entry];
 
-  while (queue.length) {
-    const file = queue.shift()!;
+  while (true) {
+    const file = queue.shift();
+
+    if (file === undefined) {
+      break;
+    }
+
     const text = readFileSync(file, "utf-8");
 
     for (const [, specifier] of text.matchAll(
       /(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["'](\.{1,2}\/[^"']+)["']/g,
     )) {
-      const target = resolveImport(file, specifier!);
+      if (specifier === undefined) {
+        continue;
+      }
+
+      const target = resolveImport(file, specifier);
       expect(target, `${file} imports ${specifier}`).not.toBeNull();
 
       if (!target || seen.has(target)) {
@@ -392,7 +401,7 @@ describe("AL-2973 issue 3013: the dispatch outcome Data API proof starts when it
   });
 });
 
-it.each([
+test.each([
   "apps/admin/src/cms/collections/pages.ts",
   "apps/admin/src/cms-ui/editor.tsx",
   "tests/e2e/helpers/cms-local-login.ts",

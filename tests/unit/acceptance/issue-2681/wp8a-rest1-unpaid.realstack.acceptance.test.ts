@@ -1,8 +1,16 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -35,9 +43,16 @@ import {
   syncLease,
   work,
 } from "./wp8a-rest1-harness";
-import type { Outcome, Side } from "./wp8a-rest1-harness";
+import type { Side } from "./wp8a-rest1-harness";
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -45,7 +60,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: unpaid intakes closed, unmatched payments and disconnected accounts parked (closes :1160, :1174; contributes :1154, :1167; W8-R24; rebase Q3; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -67,33 +82,37 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`sweep refused: ${r.code} ${r.message}`);
       }
 
-      return r.rows[0]!.r as Outcome;
+      return readCommand(r.rows[0]);
     }
 
     async function requestsOf(donationId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT id, request_kind, status, request_params, outcome_unknown, park_reason, attempt_count
+      return readRows(
+        (
+          await db.query(
+            `SELECT id, request_kind, status, request_params, outcome_unknown, park_reason, attempt_count
              FROM public.donation_saga_outbox WHERE donation_id = $1 ORDER BY request_kind`,
-          [donationId],
-        )
-      ).rows as Record<string, unknown>[];
+            [donationId],
+          )
+        ).rows,
+      );
     }
 
     async function eventCases(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT c.id, c.kind, c.event_id, c.donation_id, c.payment_object_id,
+      return readRows(
+        (
+          await db.query(
+            `SELECT c.id, c.kind, c.event_id, c.donation_id, c.payment_object_id,
                   (SELECT count(*)::int FROM public.mission_control_task_links AS l
                     WHERE l.record_type = 'payment_event_case' AND l.record_id = c.id::text) AS links
              FROM public.payment_event_cases AS c WHERE c.tenant_id = $1 ORDER BY c.created_at`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     describe("the sweep", () => {
@@ -154,7 +173,7 @@ describe.skipIf(!ADMIN_URL)(
           const swept = await sweep(intake.donationId);
           expect(swept).toMatchObject({
             outcome: "abandoned",
-            abandoned_requests: [created.rows[0]!.id],
+            abandoned_requests: [readRow(created.rows[0]).id],
             cancel_operation_id: null,
           });
           await expect(requestsOf(intake.donationId)).resolves.toEqual([
@@ -172,8 +191,9 @@ describe.skipIf(!ADMIN_URL)(
           for (const target of ["sending", "retry_wait", "parked"] as const) {
             const intake = await giftIntake(db, fx.A);
 
-            const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-              .id as string;
+            const op = readRowId(
+              (await enqueue(db, fx.A, intake.donationId)).rows[0],
+            );
 
             await claim(db, op);
 
@@ -185,18 +205,17 @@ describe.skipIf(!ADMIN_URL)(
               });
             }
 
-            if (target === "parked") {
-              expect(
-                (
-                  await guardUpdate(
+            const parked =
+              target === "parked"
+                ? await guardUpdate(
                     db,
                     fx.A.tenant,
                     "UPDATE public.donation_saga_outbox SET status = 'parked' WHERE id = $1",
                     [op],
                   )
-                ).ok,
-              ).toBe(true);
-            }
+                : undefined;
+
+            expect(parked?.ok).toBe(target === "parked" ? true : undefined);
 
             await ageIntake(db, intake.donationId, 8);
             await expect(sweep(intake.donationId)).resolves.toMatchObject({
@@ -310,17 +329,19 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET LOCAL ROLE tenant_guard");
           await db.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-          const replay = (
-            await db.query(
-              "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-              [event.id],
-            )
-          ).rows[0].r;
+          const replay = readCommand(
+            (
+              await db.query(
+                "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+                [event.id],
+              )
+            ).rows[0],
+          );
 
           await role(db, null);
           expect(replay).toMatchObject({
             outcome: "case_opened",
-            case_id: cases[0]!.id,
+            case_id: readRow(cases[0]).id,
           });
           await expect(eventCases(fx.A.tenant)).resolves.toHaveLength(1);
         }));
@@ -334,8 +355,9 @@ describe.skipIf(!ADMIN_URL)(
           await recordReference(db, intake.donationId, paymentIntent());
           await ageIntake(db, intake.donationId, 8);
 
-          const op = (await sweep(intake.donationId))
-            .cancel_operation_id as string;
+          const op = readText(
+            (await sweep(intake.donationId)).cancel_operation_id,
+          );
 
           let claimed = await claim(db, op);
           expect(claimed).toMatchObject({
@@ -438,14 +460,17 @@ describe.skipIf(!ADMIN_URL)(
             reason: "no_operation",
           });
           await expect(eventCases(fx.A.tenant)).resolves.toEqual([]);
+
+          const unmatched: unknown = expect.objectContaining({
+            outcome: "unmatched",
+            reason: "no_operation",
+            attempt: 1,
+          });
+
           await expect(eventRow(db, event.id)).resolves.toMatchObject({
             processing_status: "failed",
             lease_expires_at: null,
-            processing_outcome: expect.objectContaining({
-              outcome: "unmatched",
-              reason: "no_operation",
-              attempt: 1,
-            }),
+            processing_outcome: unmatched,
           });
           await expect(syncLease(db, fx.A)).resolves.toBeNull();
           await expect(claimEvent(db, event.id)).resolves.toMatchObject({
@@ -477,19 +502,23 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await role(db, null);
 
-          const row = (
-            await db.query(
-              "SELECT processing_status, processing_outcome FROM public.stripe_connect_events WHERE id = $1",
-              [event.id],
-            )
-          ).rows[0];
+          const row = readRow(
+            (
+              await db.query(
+                "SELECT processing_status, processing_outcome FROM public.stripe_connect_events WHERE id = $1",
+                [event.id],
+              )
+            ).rows[0],
+          );
+
+          const parkedOutcome: unknown = expect.objectContaining({
+            outcome: "parked",
+            attempt: 2,
+          });
 
           expect(row).toMatchObject({
             processing_status: "processed",
-            processing_outcome: expect.objectContaining({
-              outcome: "parked",
-              attempt: 2,
-            }),
+            processing_outcome: parkedOutcome,
           });
           await expect(apply(db, event.id, 2)).resolves.toMatchObject({
             outcome: "parked",
@@ -510,12 +539,14 @@ describe.skipIf(!ADMIN_URL)(
         const eventId = await accountClosedEvent(db, side);
         await role(db, "service_role");
 
-        const applied = (
-          await db.query(
-            "SELECT public.apply_account_event($1, 1, NULL) AS r",
-            [eventId],
-          )
-        ).rows[0].r as Outcome;
+        const applied = readCommand(
+          (
+            await db.query(
+              "SELECT public.apply_account_event($1, 1, NULL) AS r",
+              [eventId],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
 
@@ -527,13 +558,15 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const queued = await giftIntake(db, fx.A);
 
-          const queuedOp = (await enqueue(db, fx.A, queued.donationId)).rows[0]!
-            .id as string;
+          const queuedOp = readRowId(
+            (await enqueue(db, fx.A, queued.donationId)).rows[0],
+          );
 
           const known = await giftIntake(db, fx.A);
 
-          const knownOp = (await enqueue(db, fx.A, known.donationId)).rows[0]!
-            .id as string;
+          const knownOp = readRowId(
+            (await enqueue(db, fx.A, known.donationId)).rows[0],
+          );
 
           await claim(db, knownOp);
           await report(db, knownOp, 1, {
@@ -543,8 +576,9 @@ describe.skipIf(!ADMIN_URL)(
           });
           const unknown = await giftIntake(db, fx.A);
 
-          const unknownOp = (await enqueue(db, fx.A, unknown.donationId))
-            .rows[0]!.id as string;
+          const unknownOp = readRowId(
+            (await enqueue(db, fx.A, unknown.donationId)).rows[0],
+          );
 
           await claim(db, unknownOp);
           await report(db, unknownOp, 1, {
@@ -580,16 +614,17 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          expect(new Set(links.rows.map((r) => r.issue_type))).toEqual(
+          const linkRows = readRows(links.rows);
+          expect(new Set(linkRows.map((r) => r.issue_type))).toEqual(
             new Set(["payment_account_disconnected"]),
           );
           expect(
-            links.rows
+            linkRows
               .filter(
                 (r) =>
                   r.relationship === "provider_request_parked_disconnected",
               )
-              .map((r) => r.record_id)
+              .map((r) => readText(r.record_id))
               .sort(),
           ).toEqual([queuedOp, knownOp].sort());
           await expect(claim(db, queuedOp)).resolves.toMatchObject({
@@ -608,8 +643,9 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
 
-          const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId(
+            (await enqueue(db, fx.A, intake.donationId)).rows[0],
+          );
 
           const r = await guardUpdate(
             db,
@@ -672,8 +708,9 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
 
-          const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId(
+            (await enqueue(db, fx.A, intake.donationId)).rows[0],
+          );
 
           await claim(db, op);
           await report(db, op, 1, {
@@ -746,7 +783,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = await attempt(
             db,
             "UPDATE public.payment_event_cases SET kind = kind WHERE id = $1",
-            [opened!.id],
+            [readRow(opened).id],
           );
 
           expect([r.code, r.message]).toEqual([
@@ -763,20 +800,23 @@ describe.skipIf(!ADMIN_URL)(
 
           const name = readdirSync(MIGRATIONS).find((n) =>
             /^20261127030000_.*\.sql$/.test(n),
-          )!;
+          );
 
-          const text = readFileSync(join(MIGRATIONS, name), "utf-8");
+          assert.isDefined(name);
+
+          const text = readFileSync(path.join(MIGRATIONS, name), "utf-8");
 
           const preflight = /\nDO \$\$\nBEGIN\n[\s\S]*?\nEND\n\$\$;\n/.exec(
             text,
           )?.[0];
 
           expect(preflight).toBeDefined();
+          assert.isDefined(preflight);
           await role(db, null);
           await db.query(
             "ALTER FUNCTION private.refuse_sealed_truncate() RENAME TO refuse_sealed_truncate_moved",
           );
-          const missing = await attempt(db, preflight!);
+          const missing = await attempt(db, preflight);
           expect([missing.code, missing.message]).toEqual([
             "55000",
             "m1_preflight_sealed_truncate_missing",
@@ -786,7 +826,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await giftIntake(db, fx.A);
           await role(db, null);
-          const present = await attempt(db, preflight!);
+          const present = await attempt(db, preflight);
           expect([present.code, present.message]).toEqual([
             "55000",
             "m1_preflight_line_based_donation_exists",
@@ -798,8 +838,9 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
 
-          const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId(
+            (await enqueue(db, fx.A, intake.donationId)).rows[0],
+          );
 
           await claim(db, op);
           await report(db, op, 1, {
@@ -820,14 +861,18 @@ describe.skipIf(!ADMIN_URL)(
 
           const name = readdirSync(MIGRATIONS).find((n) =>
             /^20261127030200_.*\.sql$/.test(n),
-          )!;
+          );
 
-          const text = readFileSync(join(MIGRATIONS, name), "utf-8");
+          assert.isDefined(name);
+
+          const text = readFileSync(path.join(MIGRATIONS, name), "utf-8");
 
           const check =
-            /ADD CONSTRAINT donation_saga_outbox_park_reason_check\s+CHECK \(([\s\S]*?)\n    \) NOT VALID/.exec(
+            /ADD CONSTRAINT donation_saga_outbox_park_reason_check\s+CHECK \(([\s\S]*?)\n {4}\) NOT VALID/.exec(
               text,
-            )![1]!;
+            )?.[1];
+
+          assert.isDefined(check);
 
           const backfill =
             /\nALTER TABLE public\.donation_saga_outbox DISABLE TRIGGER donation_saga_outbox_provider_rules;[\s\S]*?ENABLE TRIGGER donation_saga_outbox_provider_rules;\n/.exec(

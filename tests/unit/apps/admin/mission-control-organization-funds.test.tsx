@@ -1,43 +1,67 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { setPlatform } from "@ui-sdk/core/testing";
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { adaptForAppRouterInstance } from "next/dist/shared/lib/router/adapters";
+import pagesRouter from "next/router";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type {
   OrganizationFundSummary,
   OrganizationFundsSummaryResponse,
 } from "@asym/database/types";
-
-const state = vi.hoisted(() => ({
-  workspace: { role: "admin", capabilities: [] as string[] },
-  summaryHook: vi.fn(),
-}));
-
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionControlNeedsAttention: () => ({
-    data: undefined,
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
-  useUnreviewedWorkersCount: () => ({
-    data: 0,
-    isPending: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
-  useOrganizationFundsSummary: state.summaryHook,
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => state.workspace,
-}));
-
 import { MissionControlNavigationSearch } from "../../../../apps/admin/features/mission-control/components/navigation-search";
 import { MissionControlHome } from "../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
+
+import { MCProvider } from "@asym/lib/mission-control/context";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+let client: QueryClient;
+const summaryCalls = vi.fn<(path: string) => Promise<Response>>();
+
+const summaryKey = [
+  "admin",
+  "organization-funds",
+  "summary",
+  { dateFrom: null, dateTo: null },
+];
+
+function showHome(capabilities: string[]) {
+  return render(
+    <AppRouterContext value={adaptForAppRouterInstance(pagesRouter)}>
+      <QueryClientProvider client={client}>
+        <MCProvider
+          initialState={{
+            role: "admin",
+            user: null,
+            tenant: null,
+            capabilities,
+          }}
+        >
+          <MissionControlHome />
+        </MCProvider>
+      </QueryClientProvider>
+    </AppRouterContext>,
+  );
+}
 
 function fund(
   id: string,
@@ -59,23 +83,17 @@ function fund(
   };
 }
 
-function summary(funds: OrganizationFundSummary[]): {
-  summary: OrganizationFundsSummaryResponse;
-  isError: false;
-  isLoading: false;
-} {
+function summary(
+  funds: OrganizationFundSummary[],
+): OrganizationFundsSummaryResponse {
   return {
-    summary: {
-      completeness: {
-        complete: true,
-        donationLimit: 50_000,
-        includedGiftCount: 3,
-      },
-      filters: { dateFrom: null, dateTo: null },
-      funds,
+    completeness: {
+      complete: true,
+      donationLimit: 50_000,
+      includedGiftCount: 3,
     },
-    isError: false,
-    isLoading: false,
+    filters: { dateFrom: null, dateTo: null },
+    funds,
   };
 }
 
@@ -91,10 +109,29 @@ const FUNDS = [
 
 beforeEach(() => {
   setPlatform("other");
-  state.workspace.role = "admin";
-  state.workspace.capabilities = [];
-  state.summaryHook.mockReset();
-  state.summaryHook.mockReturnValue(summary(FUNDS));
+  client = new QueryClient();
+  summaryCalls
+    .mockReset()
+    .mockImplementation(async () => Response.json(summary(FUNDS)));
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "/api/auth/session") {
+      return Response.json({ user: null });
+    }
+
+    if (url === "/api/admin/workers/unreviewed-count") {
+      return Response.json({ count: 0 });
+    }
+
+    if (url === "/api/admin/mission-control/needs-attention") {
+      return Response.json({ items: [], groups: [] });
+    }
+
+    if (url.startsWith("/api/admin/organization-funds/summary")) {
+      return await summaryCalls(url);
+    }
+
+    throw new Error("Unexpected home request");
+  });
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
     value: vi.fn(),
@@ -111,23 +148,26 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  client.clear();
   vi.unstubAllGlobals();
 });
 
 describe("AL-2681 WP8d PR 2: the Home organization-funds strip", () => {
-  it("shows the pinned funds beside Quick actions for admin.reports.view, all time", () => {
-    state.workspace.capabilities = ["admin.reports.view"];
-    const view = render(<MissionControlHome />);
+  it("shows the pinned funds beside Quick actions for admin.reports.view, all time", async () => {
+    const view = showHome(["admin.reports.view"]);
 
-    const strip = view.getByRole("region", { name: "Organization funds" });
+    const strip = await view.findByRole("region", {
+      name: "Organization funds",
+    });
+
     const cards = strip.querySelectorAll('[data-slot="metric-card"]');
     expect(cards).toHaveLength(2);
     expect(cards[0]?.textContent).toContain("Building Fund");
     expect(cards[1]?.textContent).toContain("Mercy Fund");
-    expect(state.summaryHook.mock.lastCall?.[0]).toEqual({
-      dateFrom: null,
-      dateTo: null,
-    });
+    expect(summaryCalls).toHaveBeenCalledExactlyOnceWith(
+      "/api/admin/organization-funds/summary",
+    );
+    expect(client.getQueryState(summaryKey)?.status).toBe("success");
 
     const quickActions = view.getByRole("region", { name: "Quick actions" });
     expect(
@@ -137,20 +177,26 @@ describe("AL-2681 WP8d PR 2: the Home organization-funds strip", () => {
   });
 
   it("asks for nothing and shows nothing without admin.reports.view", () => {
-    state.workspace.capabilities = ["care.access"];
-    const view = render(<MissionControlHome />);
+    const view = showHome(["care.access"]);
     expect(
       view.queryByRole("region", { name: "Organization funds" }),
     ).toBeNull();
-    expect(state.summaryHook).not.toHaveBeenCalled();
+    expect(summaryCalls).not.toHaveBeenCalled();
+    expect(
+      client
+        .getQueryCache()
+        .findAll({ queryKey: ["admin", "organization-funds", "summary"] }),
+    ).toEqual([]);
   });
 
-  it("omits the strip at zero pins and keeps Quick actions", () => {
-    state.workspace.capabilities = ["admin.reports.view"];
-    state.summaryHook.mockReturnValue(
-      summary([fund("general", "General Fund")]),
+  it("omits the strip at zero pins and keeps Quick actions", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(summary([fund("general", "General Fund")])),
     );
-    const view = render(<MissionControlHome />);
+    const view = showHome(["admin.reports.view"]);
+    await waitFor(() =>
+      expect(client.getQueryState(summaryKey)?.status).toBe("success"),
+    );
     expect(
       view.queryByRole("region", { name: "Organization funds" }),
     ).toBeNull();
@@ -159,18 +205,26 @@ describe("AL-2681 WP8d PR 2: the Home organization-funds strip", () => {
 });
 
 describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
-  async function openSearch(capabilities: string[], navigate = vi.fn()) {
+  async function openSearch(
+    capabilities: string[],
+    navigate = vi.fn<(url: string) => void>(),
+  ) {
     const view = render(
-      <MissionControlNavigationSearch
-        role="admin"
-        capabilities={capabilities}
-        onNavigate={navigate}
-      />,
+      <QueryClientProvider client={client}>
+        <MissionControlNavigationSearch
+          role="admin"
+          capabilities={capabilities}
+          onNavigate={navigate}
+        />
+      </QueryClientProvider>,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
-    );
+    const entry = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
 
     const input = await view.findByRole("combobox", {
       name: "Search Mission Control pages",
@@ -182,6 +236,7 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
   it("lists pinned funds first, in pin order, and opens a fund's gifts", async () => {
     const { view, navigate } = await openSearch(["admin.reports.view"]);
 
+    await view.findByRole("option", { name: /Building Fund/ });
     const options = await view.findAllByRole("option");
     const names = options.map((option) => option.textContent ?? "");
     const building = names.findIndex((name) => name.includes("Building Fund"));
@@ -191,7 +246,9 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     expect(names[0]).toContain("Purpose-restricted");
     expect(names[0]).toContain("$10,000.00");
 
-    fireEvent.click(options[0]!);
+    const option1 = options[0];
+    assert.isDefined(option1);
+    fireEvent.click(option1);
     expect(navigate).toHaveBeenCalledWith("/contributions?fundId=building");
   });
 
@@ -208,6 +265,11 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     const { view, input } = await openSearch(["admin.crm.manage"]);
     fireEvent.change(input, { target: { value: "fund" } });
     expect(view.queryByRole("option", { name: /Building Fund/ })).toBeNull();
-    expect(state.summaryHook).not.toHaveBeenCalled();
+    expect(summaryCalls).not.toHaveBeenCalled();
+    expect(
+      client
+        .getQueryCache()
+        .findAll({ queryKey: ["admin", "organization-funds", "summary"] }),
+    ).toEqual([]);
   });
 });

@@ -1,5 +1,5 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -26,8 +26,9 @@ import {
   work,
 } from "./wp8a-p2r2a-harness";
 import type { Fixture, LineIntake, StoredEvent } from "./wp8a-p2r2a-harness";
+import { readRow, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -35,7 +36,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the apply, order and duplicates (plan :1137; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -66,10 +67,11 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query("SELECT status FROM public.donations WHERE id = $1", [
-          donationId,
-        ])
-      ).rows[0]?.status as string;
+        await db.query<{ status: string }>(
+          "SELECT status FROM public.donations WHERE id = $1",
+          [donationId],
+        )
+      ).rows[0]?.status;
     };
 
     it("C1 (:1137): the same event twice: the second claim is terminal; the entry called again with the same attempt returns the stored outcome with replayed: true; the money rows' digest is unchanged", () =>
@@ -199,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const e = await event(fx, c.pi, type, at, c.intake);
           const r = await work(db, e.id);
-          steps.push(`${r.outcome} ${r.status}`);
+          steps.push(`${readText(r.outcome)} ${readText(r.status)}`);
         }
 
         expect(steps).toEqual([
@@ -269,12 +271,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.gifts).toEqual([]);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT donor_id FROM public.donations WHERE id = $1",
-              [intake.donationId],
-            )
-          ).rows[0].donor_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donor_id FROM public.donations WHERE id = $1",
+                [intake.donationId],
+              )
+            ).rows[0],
+          ).donor_id,
         ).toBeNull();
 
         const later = await event(
@@ -428,12 +432,14 @@ describe.skipIf(!ADMIN_URL)(
         await work(db, s.id);
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT allocation_status FROM public.staged_gifts WHERE donation_id = $1",
-              [single.intake.donationId],
-            )
-          ).rows[0].allocation_status,
+          readRow(
+            (
+              await db.query(
+                "SELECT allocation_status FROM public.staged_gifts WHERE donation_id = $1",
+                [single.intake.donationId],
+              )
+            ).rows[0],
+          ).allocation_status,
         ).toBe("single_allocation");
       }));
 
@@ -466,19 +472,19 @@ describe.skipIf(!ADMIN_URL)(
           intake,
         );
 
-        const outcomes: Record<string, unknown>[] = [];
+        const outcomes: ReturnType<typeof coreOutcome>[] = [];
 
         for (const e of [applied, stale, contradicted] as StoredEvent[]) {
           outcomes.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
         }
 
-        expect(outcomes.map((o) => `${o.outcome} ${o.reason ?? ""}`)).toEqual([
-          "applied ",
-          "stale ",
-          "contradiction cancel_after_success",
-        ]);
+        expect(
+          outcomes.map(
+            (o) => `${readText(o.outcome)} ${readText(o.reason ?? "")}`,
+          ),
+        ).toEqual(["applied ", "stale ", "contradiction cancel_after_success"]);
         const before = digest(await moneyRows(db, fx.A.tenant));
-        const again: Record<string, unknown>[] = [];
+        const again: ReturnType<typeof coreOutcome>[] = [];
 
         for (const e of [applied, stale, contradicted] as StoredEvent[]) {
           again.push(coreOutcome(await core(db, fx.A.tenant, e.id)));

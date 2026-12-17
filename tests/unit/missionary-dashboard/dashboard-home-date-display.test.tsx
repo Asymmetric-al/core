@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { MotionProvider } from "@asym/lib/motion-provider";
 import { act, waitFor, within } from "@testing-library/react";
@@ -6,35 +6,23 @@ import { useLayoutEffect } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DashboardHome } from "../../../packages/missionary/components/dashboard-home";
 
-const mocks = vi.hoisted(() => ({
-  query: vi.fn(),
-  auth: vi.fn(),
-  metrics: vi.fn(),
-}));
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import { PENDING_FOLLOW_REQUESTS_QUERY_KEY } from "../../../packages/database/hooks/missionary-portal";
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryPortalSnapshot: mocks.query,
-  usePendingFollowRequestCount: () => ({ data: 0 }),
-}));
+const transport = vi.fn(async (path: string, init: RequestInit) => {
+  if (
+    (init.method ?? "GET") === "GET" &&
+    path === "/api/missionaries/explicit-fixture/metrics?months=25"
+  ) {
+    return Response.json({ currency: "USD", donations: [] });
+  }
 
-vi.mock("@asym/lib/hooks", async () => {
-  const { useLocaleFormat } =
-    await import("../../../packages/lib/hooks/use-locale-format");
-
-  return {
-    useAuth: mocks.auth,
-    useDonationMetrics: mocks.metrics,
-    useLocaleFormat,
-  };
+  throw new Error(`Unexpected dashboard request: ${path}`);
 });
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
-}));
 
 beforeAll(() => {
   const descriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
@@ -59,7 +47,14 @@ beforeAll(() => {
 });
 
 afterEach(() => {
-  vi.clearAllMocks();
+  getQueryClient().clear();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw result.value;
+    }
+  }
 });
 
 type Update = {
@@ -78,7 +73,7 @@ const update = (overrides: Update) => ({
   ...overrides,
 });
 
-const creationUpdates: Update[] = [
+const creationUpdates = [
   {
     id: "west-boundary",
     title: "An early UTC creation instant",
@@ -91,35 +86,26 @@ const creationUpdates: Update[] = [
     status: "published",
     createdAt: "2026-01-06T20:00:00.000Z",
   },
-];
+] satisfies [Update, Update];
 
 function setup(updates: Update[] = creationUpdates) {
-  mocks.query.mockReturnValue({
-    data: {
-      support: null,
-      tasks: [],
-      ministryUpdates: updates.map(update),
-    },
-    isLoading: false,
-    error: null,
-    refetch: vi.fn(),
+  vi.stubGlobal("fetch", transport);
+  const client = getQueryClient();
+  client.setQueryData(["missionary", "portal"], {
+    support: null,
+    tasks: [],
+    ministryUpdates: updates.map(update),
   });
-  const metric = { total: 0, change: 0, trend: "neutral", data: [] };
-  mocks.metrics.mockReturnValue({
-    thisMonth: metric,
-    lastMonth: metric,
-    yearToDate: metric,
-    monthlyBreakdown: [],
-    isLoading: true,
-    error: null,
-  });
+  client.setQueryData(PENDING_FOLLOW_REQUESTS_QUERY_KEY, 0);
 }
 
 function dashboard() {
   return (
-    <MotionProvider>
-      <DashboardHome missionaryId="explicit-fixture" />
-    </MotionProvider>
+    <QueryProvider>
+      <MotionProvider>
+        <DashboardHome missionaryId="explicit-fixture" />
+      </MotionProvider>
+    </QueryProvider>
   );
 }
 
@@ -149,7 +135,7 @@ function visitorDates() {
 
   // Preserve the same visitor-default contract on other developer hosts.
   return creationUpdates.map((entry) =>
-    new Date(entry.createdAt!).toLocaleDateString(undefined, {
+    new Date(entry.createdAt).toLocaleDateString(undefined, {
       month: "short",
       day: "numeric",
     }),
@@ -165,7 +151,7 @@ describe("dashboard ministry update creation timestamps", () => {
     expect(
       within(container).getAllByText("Jan 6", { exact: true }),
     ).toHaveLength(2);
-    expect(mocks.auth).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it("hydrates the UTC dates before switching creation instants to the visitor's dates", async () => {
@@ -183,7 +169,7 @@ describe("dashboard ministry update creation timestamps", () => {
 
     const element = <HydrationProbe />;
     container.innerHTML = renderToString(element);
-    document.body.appendChild(container);
+    document.body.append(container);
 
     const recoverableErrors: string[] = [];
     let root: Root | undefined;
@@ -218,7 +204,7 @@ describe("dashboard ministry update creation timestamps", () => {
 
   it("leaves drafts out on the server and after hydration", async () => {
     setup([
-      creationUpdates[0]!,
+      creationUpdates[0],
       {
         id: "draft",
         title: "An unfinished draft",
@@ -229,7 +215,7 @@ describe("dashboard ministry update creation timestamps", () => {
     const element = dashboard();
     const container = document.createElement("div");
     container.innerHTML = renderToString(element);
-    document.body.appendChild(container);
+    document.body.append(container);
 
     const recoverableErrors: string[] = [];
     let root: Root | undefined;
@@ -247,9 +233,9 @@ describe("dashboard ministry update creation timestamps", () => {
         });
       });
       await waitFor(() => {
-        expect(
-          within(container).getByText(visitorDates()[0]!, { exact: true }),
-        ).toBeTruthy();
+        const [date] = visitorDates();
+        assert.isDefined(date);
+        expect(within(container).getByText(date, { exact: true })).toBeTruthy();
       });
       expect(within(container).queryByText("An unfinished draft")).toBeNull();
       expect(recoverableErrors).toEqual([]);

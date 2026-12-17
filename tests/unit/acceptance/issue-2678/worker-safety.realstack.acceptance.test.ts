@@ -1,8 +1,9 @@
+import type { Caller } from "./harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -14,9 +15,11 @@ import {
   fixtureSql,
   keepAs,
   waitsOn,
+  readPgFailure,
 } from "./harness";
+import { readColumn } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -48,10 +51,22 @@ const REMOVED_SINCE_R1 = [
   0xe_01_f0, 0xe_08_f7, 0xe_0f_ff,
 ];
 
+async function publicationResult(call: Promise<unknown>) {
+  try {
+    await call;
+
+    return "done";
+  } catch (error) {
+    const err = readPgFailure(error);
+
+    return `${err.code ?? "?"} ${err.message ?? ""}`;
+  }
+}
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 worker safety room (plan WP5 lines 984 and 1003-1007, Phase 10, W5-R7)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     const id = {
       ...fixtureIds(),
@@ -88,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
-      await db.query(fixtureSql(id as never));
+      await db.query(fixtureSql(id));
       await db.query(
         "update authz.memberships set is_tenant_admin = true where id = $1",
         [id.mS],
@@ -116,14 +131,14 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    const run = (who: object, sql: string) =>
-      queryAs("authenticated", who as never, sql);
+    const run = (who: Caller, sql: string) =>
+      queryAs("authenticated", who, sql);
 
-    const act = (who: object, sql: string) =>
-      writeAs("authenticated", who as never, sql);
+    const act = (who: Caller, sql: string) =>
+      writeAs("authenticated", who, sql);
 
     const setIdentity = (
-      who: object,
+      who: Caller,
       party: string,
       level: string | null,
       alias: string | null,
@@ -140,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const created = await setIdentity(admin, id.pM2, null, null);
         expect(created.code, created.message).toBeNull();
-        expect(created.rows[0]!.r).toMatchObject({
+        expect(readColumn(created.rows[0], "r")).toMatchObject({
           created: true,
           security_level: "standard",
           security_level_source: "unreviewed_default",
@@ -163,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'standard', null, null, 'Reviewed with the field director') as r`,
         );
 
-        expect(confirmed.rows[0]!.r).toMatchObject({
+        expect(readColumn(confirmed.rows[0], "r")).toMatchObject({
           security_level: "standard",
           security_level_source: "manual",
         });
@@ -232,7 +247,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'high_risk', 'Shepherd Two', true, 'Threat assessment') as r`,
         );
 
-        expect(restricted.rows[0]!.r).toMatchObject({
+        expect(readColumn(restricted.rows[0], "r")).toMatchObject({
           security_level: "high_risk",
           security_level_source: "manual",
           do_not_publish: true,
@@ -260,7 +275,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'Returned home') as r`,
         );
 
-        expect(lifted.rows[0]!.r).toMatchObject({
+        expect(readColumn(lifted.rows[0], "r")).toMatchObject({
           security_level: "standard",
           security_level_source: "manual",
           do_not_publish: false,
@@ -319,7 +334,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.pMA],
         );
 
-        expect(audit.rows.map((r) => r.action)).toEqual([
+        expect(audit.rows.map((r) => readColumn(r, "action"))).toEqual([
           "worker_identity_set",
           "worker_publication_restricted",
           "worker_restriction_lifted",
@@ -343,13 +358,15 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA],
         );
 
-        for (const who of [
+        const callers: Caller[] = [
           { sub: "US", headers: { "x-asym-assignment": id.mS } },
           {
             sub: "US",
             headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mS },
           },
-        ]) {
+        ];
+
+        for (const who of callers) {
           for (const sql of [
             `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'high_risk', 'Shepherd', true, 'r')`,
             `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'r')`,
@@ -404,7 +421,7 @@ describe.skipIf(!ADMIN_URL)(
 
             return null;
           } catch (error) {
-            const err = error as { code?: string; message?: string };
+            const err = readPgFailure(error);
 
             return `${err.code ?? "?"} ${err.message ?? ""}`;
           } finally {
@@ -481,7 +498,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return null;
         } catch (error) {
-          const err = error as { code?: string; message?: string };
+          const err = readPgFailure(error);
 
           return `${err.code ?? "?"} ${err.message ?? ""}`;
         } finally {
@@ -692,7 +709,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return null;
         } catch (error) {
-          const err = error as { code?: string; message?: string };
+          const err = readPgFailure(error);
 
           return `${err.code ?? "?"} ${err.message ?? ""}`;
         } finally {
@@ -862,7 +879,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(direct.message).toBe("permission denied for schema private");
         }
 
-        const reveal = (who: object) =>
+        const reveal = (who: Caller) =>
           act(
             who,
             `select public.reveal_worker_identity('${id.TA}', '${id.pMA}', 'Field security review') as r`,
@@ -870,7 +887,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const revealed = await reveal(admin);
         expect(revealed.code, revealed.message).toBeNull();
-        expect(revealed.rows[0]!.r).toEqual({
+        expect(readColumn(revealed.rows[0], "r")).toEqual({
           party_id: id.pMA,
           legal_name: "Legal Name",
           real_country: "Real Country",
@@ -913,12 +930,15 @@ describe.skipIf(!ADMIN_URL)(
         approved: string | null,
         party: string,
       ) =>
-        (
-          await run(
-            donor,
-            `select public.worker_public_display_name(${alias === null ? "null" : `'${alias}'`}, ${approved === null ? "null" : `'${approved}'`}, '${party}') as n`,
-          )
-        ).rows[0]!.n;
+        readColumn(
+          (
+            await run(
+              donor,
+              `select public.worker_public_display_name(${alias === null ? "null" : `'${alias}'`}, ${approved === null ? "null" : `'${approved}'`}, '${party}') as n`,
+            )
+          ).rows[0],
+          "n",
+        );
 
       await expect(name("Shepherd", "Approved", "Party")).resolves.toBe(
         "Shepherd",
@@ -933,7 +953,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       for (const row of seeded.rows) {
-        expect(row.n).not.toBe(row.legal_name);
+        expect(readColumn(row, "n")).not.toBe(readColumn(row, "legal_name"));
       }
     });
 
@@ -1006,7 +1026,7 @@ describe.skipIf(!ADMIN_URL)(
           "Closed Country",
           "Exact City",
         ]) {
-          expect(row[0]!.text, text).not.toContain(text);
+          expect(readColumn(row[0], "text"), text).not.toContain(text);
         }
       } finally {
         await db.query("rollback to savepoint s");
@@ -1054,10 +1074,10 @@ describe.skipIf(!ADMIN_URL)(
           "Precise Place",
           "Shown Name",
         ]) {
-          expect(row[0]!.text, text).not.toContain(text);
+          expect(readColumn(row[0], "text"), text).not.toContain(text);
         }
 
-        const others = await db.query(
+        const others = await db.query<{ action: string; text: string | null }>(
           "select action, details::text as text from public.audit_logs where tenant_id = $1 and action like 'worker_%'",
           [id.TA],
         );
@@ -1217,17 +1237,14 @@ describe.skipIf(!ADMIN_URL)(
         "redeem_account_claim",
       ];
 
-      const bodies = await db.query(
+      const bodies = await db.query<{ name: string; body: string }>(
         "select p.proname as name, p.prosrc as body from pg_proc as p join pg_namespace as n on n.oid = p.pronamespace where n.nspname = 'tenant_guard' and p.proname = any($1::text[]) order by 1",
         [[...safety, ...claims]],
       );
 
       expect(bodies.rows).toHaveLength(6);
 
-      for (const { name, body } of bodies.rows as {
-        name: string;
-        body: string;
-      }[]) {
+      for (const { name, body } of bodies.rows) {
         const lock = body.indexOf("private.share_lock_tenant(");
 
         const target = body.search(
@@ -1275,12 +1292,12 @@ describe.skipIf(!ADMIN_URL)(
     async function withFixture(
       run: (
         f: { tenant: string; user: string; membership: string; party: string },
-        connections: [pg.Client, pg.Client, pg.Client],
+        connections: [Client, Client, Client],
       ) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
 
       const f = {
         tenant: randomUUID(),
@@ -1369,19 +1386,12 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": f.tenant, "x-asym-assignment": f.membership })}', true);`,
         );
 
-        const outcome = command
-          .query(
+        const outcome = publicationResult(
+          command.query(
             "select public.restrict_worker_publication($1, $2, 'high_risk', 'Cedar', true, 'Urgent threat') as r",
             [f.tenant, f.party],
-          )
-          .then(
-            () => "done",
-            (error) => {
-              const err = error as { code?: string; message?: string };
-
-              return `${err.code ?? "?"} ${err.message ?? ""}`;
-            },
-          );
+          ),
+        );
 
         await waitsOn(observer, commandPid, revokerPid);
         await revoker.query("commit");
@@ -1415,19 +1425,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         await nameWriter.query("begin");
 
-        const outcome = nameWriter
-          .query(
+        const outcome = publicationResult(
+          nameWriter.query(
             "insert into private.party_restricted (party_id, tenant_id, legal_name) values ($1, $2, 'Alice')",
             [f.party, f.tenant],
-          )
-          .then(
-            () => "done",
-            (error) => {
-              const err = error as { code?: string; message?: string };
-
-              return `${err.code ?? "?"} ${err.message ?? ""}`;
-            },
-          );
+          ),
+        );
 
         await waitsOn(observer, namePid, levelPid);
         await levelWriter.query("commit");

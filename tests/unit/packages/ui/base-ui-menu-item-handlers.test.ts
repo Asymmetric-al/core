@@ -21,7 +21,7 @@ const MENU_ITEM_ONSELECT = new RegExp(
   "s",
 );
 
-const repoRoot = path.resolve(__dirname, "../../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../../../..");
 
 describe("Base UI menu item handlers", () => {
   it("no menu item uses the Radix-era onSelect prop (use onClick)", async () => {

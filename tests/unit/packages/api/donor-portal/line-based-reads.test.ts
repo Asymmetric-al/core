@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
 import {
@@ -171,8 +172,8 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       missionary: { id: "m1", name: "Field Partner" },
       fund: null,
     });
-    expect(byId.g2).toMatchObject({ status: "Paid" });
-    expect(byId.g3).toMatchObject({ status: "Failed" });
+    expect(defined(byId.g2).status).toBe("Paid");
+    expect(defined(byId.g3).status).toBe("Failed");
     expect(byId.g4).toMatchObject({
       status: "Paid",
       designation: { id: "f1", name: "Building", type: "fund" },
@@ -332,13 +333,13 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
 
     for (const id of ["declined", "received", "posted"]) {
       expect(byId[id]).toMatchObject({ statementYear: null });
-      expect(byId[id]).not.toHaveProperty("receiptUrl");
+      expect("receiptUrl" in defined(byId[id])).toBe(false);
     }
 
     expect(byId.legacy).toMatchObject({
       statementYear: 2025,
     });
-    expect(byId.legacy).not.toHaveProperty("receiptUrl");
+    expect("receiptUrl" in defined(byId.legacy)).toBe(false);
   });
 
   it("a paid line-based gift closed by a lost dispute before posting reads Reversed, counts in no paid figure and has no statement year; one closed by refunds alone reads Refunded", () => {
@@ -495,7 +496,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     expect(built.donations).toMatchObject([
       { id: "bank-import", statementYear: 2024 },
     ]);
-    expect(built.donations[0]).not.toHaveProperty("receiptUrl");
+    expect("receiptUrl" in defined(built.donations[0])).toBe(false);
     expect(built.summary.statementYears).toEqual([2024]);
   });
 

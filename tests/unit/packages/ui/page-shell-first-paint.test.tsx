@@ -20,7 +20,7 @@ function renderShell(withinRouteViewTransition = false) {
 }
 
 function headerTag(html: string) {
-  return html.match(/<div[^>]*data-slot="page-shell-header"[^>]*>/)?.[0];
+  return /<div[^>]*data-slot="page-shell-header"[^>]*>/.exec(html)?.[0];
 }
 
 /**

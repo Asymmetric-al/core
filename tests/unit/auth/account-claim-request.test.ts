@@ -1,72 +1,87 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { NextRequest } from "next/server";
+import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
+import { z } from "zod";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { createHash } from "node:crypto";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { isText } from "../../../packages/auth/guards";
+import {
+  CLAIM_RECEIVED,
+  POST,
+  readClaimPageState,
+} from "../../../packages/api/src/auth/account-claim-request";
+import {
+  openWithVerifier,
+  verifierDigest,
+} from "../../../packages/api/src/auth/link-seal";
+
+import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../../../packages/api/src/identity/auth-mail-store";
+import type { issueAccountClaimLink } from "../../../packages/api/src/identity/protected-links";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
+});
 
 const h = vi.hoisted(() => {
   const state = {
-    after: [] as (() => Promise<void> | void)[],
-    entry: vi.fn(),
-    sender: vi.fn(),
+    after: new Array<() => Promise<void>>(),
+    entry: vi.fn<() => Promise<{ siteId: string; tenantId: string } | null>>(),
+    sender:
+      vi.fn<
+        typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
+      >(),
     take: vi.fn(),
     lease: vi.fn(),
     extend: vi.fn(),
     release: vi.fn(),
-    issue: vi.fn(),
+    issue: vi.fn<typeof issueAccountClaimLink>(),
     end: vi.fn(),
     consent: vi.fn(),
-    deliver: vi.fn(),
-    getUser: vi.fn(),
-    answer: vi.fn(),
+    deliver:
+      vi.fn<
+        (
+          request: AuthMailRequest,
+          mail: AuthMail,
+          anchor: AuthMailAnchor,
+          onProviderCall: () => void,
+        ) => Promise<{ status: string; called: boolean }>
+      >(),
+    getUser:
+      vi.fn<
+        () => Promise<{ data: { user: typeof USER | null }; error: null }>
+      >(),
+    answer:
+      vi.fn<
+        (name: string, args: unknown) => { data: unknown; error: unknown }
+      >(),
     calls: [] as {
       name: string;
-      args: Record<string, unknown>;
+      args: unknown;
       headers: Record<string, string>;
     }[],
   };
 
-  const client = () => ({
-    auth: { getUser: state.getUser },
-    rpc: (name: string, args: Record<string, unknown>) => {
-      const call = { name, args, headers: {} as Record<string, string> };
-      state.calls.push(call);
-
-      return {
-        setHeader(header: string, value: string) {
-          call.headers[header] = value;
-
-          return Promise.resolve(state.answer(name, args));
-        },
-        then(
-          resolve: (value: unknown) => unknown,
-          reject: (reason: unknown) => unknown,
-        ) {
-          return Promise.resolve(state.answer(name, args)).then(
-            resolve,
-            reject,
-          );
-        },
-      };
-    },
-  });
-
-  return { ...state, client };
+  return state;
 });
-
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  after: (task: () => Promise<void>) => {
-    h.after.push(task);
-  },
-}));
-
-vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
-  readEntrySite: h.entry,
-}));
-
-vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  readAuthSender: h.sender,
-}));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuance: h.take,
@@ -81,24 +96,6 @@ vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
 }));
-
-vi.mock("../../../packages/api/src/shared/request-session-client", () => ({
-  createRequestSessionClient: async () => h.client(),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => h.client(),
-}));
-
-import {
-  CLAIM_RECEIVED,
-  POST,
-  readClaimPageState,
-} from "../../../packages/api/src/auth/account-claim-request";
-import {
-  openWithVerifier,
-  verifierDigest,
-} from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const OTHER_TENANT = "2e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b";
@@ -124,26 +121,104 @@ const ISSUED = {
   email: USER.email,
 };
 
+const session = Buffer.from(
+  JSON.stringify({
+    access_token: "unit-session",
+    refresh_token: "unit-refresh",
+    expires_at: 4_102_444_800,
+  }),
+).toString("base64url");
+
+function inRequest<T>(
+  input: Request,
+  handle: (request: Request) => Promise<T>,
+) {
+  const request = new NextRequest(input.url, { headers: input.headers });
+  request.cookies.set("__Host-sb-entry-auth-token", `base64-${session}`);
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const close: (() => void)[] = [];
+  const pending: Promise<unknown>[] = [];
+  const failures: unknown[] = [];
+
+  const work = createWorkStore({
+    page: "/route",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: {
+        default: { stale: 300, revalidate: 900, expire: 3600 },
+      },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 50,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: (task) => {
+        pending.push(task);
+      },
+      onClose: (notifyClose) => {
+        close.push(notifyClose);
+      },
+      onAfterTaskError: (error) => {
+        failures.push(error);
+      },
+    },
+  });
+
+  h.after.push(async () => {
+    for (const notifyClose of close) {
+      notifyClose();
+    }
+
+    await Promise.all(pending);
+    assert.deepEqual(failures, []);
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, () => handle(input)),
+  );
+}
+
+function submit(request: Request) {
+  return inRequest(request, POST);
+}
+
 function ask(body: unknown = {}, headers: Record<string, string> = {}) {
-  return POST(
+  return submit(
     new Request("https://give.asymmetric.al/api/account/claim", {
       method: "POST",
       headers: {
         host: "give.asymmetric.al",
+        cookie: `asym-entry-site=v1.${SITE}.`,
         "content-type": "application/json",
         "x-asym-role-class": "donor",
         "x-asym-front-visitor": "198.51.100.23",
         "x-forwarded-for": "198.51.100.23",
         ...headers,
       },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: isText(body) ? body : JSON.stringify(body),
     }),
   );
 }
 
 async function settle() {
-  while (h.after.length) {
-    await h.after.shift()!();
+  while (h.after.length > 0) {
+    const task = h.after.shift();
+    assert.isDefined(task);
+    await task();
   }
 }
 
@@ -151,7 +226,99 @@ const callsOf = (name: string) => h.calls.filter((c) => c.name === name);
 const work = () => [h.sender, h.take, h.consent, h.lease, h.issue, h.deliver];
 const logs: string[] = [];
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
+  stubSupabasePublicEnv("https://entry.example.test");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const query = new Request(input, init);
+
+      if (
+        query.headers.get("apikey") === "anon-key" &&
+        query.headers.get("authorization") === "Bearer unit-session"
+      ) {
+        if (
+          query.method === "GET" &&
+          query.url === "https://entry.example.test/auth/v1/user"
+        ) {
+          const { data } = await h.getUser();
+
+          return data.user
+            ? Response.json(data.user)
+            : Response.json({ message: "Signed out" }, { status: 403 });
+        }
+
+        for (const name of ["start_account_claim", "account_claim_status"]) {
+          if (
+            query.method === "POST" &&
+            query.url === `https://entry.example.test/rest/v1/rpc/${name}`
+          ) {
+            const args: unknown = await query.json();
+
+            const headers = Object.fromEntries(
+              [...query.headers].filter(([key]) => key.startsWith("x-asym-")),
+            );
+
+            h.calls.push({ name, args, headers });
+            const { data, error } = h.answer(name, args);
+
+            return error === null
+              ? Response.json(data)
+              : Response.json(error, { status: 500 });
+          }
+        }
+      }
+
+      if (
+        query.method === "POST" &&
+        query.url ===
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
+        query.headers.get("apikey") === "fixture-sender-key"
+      ) {
+        const { p_tenant_id: tenantId } = z
+          .strictObject({ p_tenant_id: z.string() })
+          .parse(await query.json());
+
+        const sender = await h.sender(tenantId);
+
+        if (!sender) {
+          return Response.json(null);
+        }
+
+        return Response.json({
+          id: "sender",
+          tenant_id: tenantId,
+          is_connected: true,
+          domain_authenticated: true,
+          default_from_email: sender.fromEmail,
+          default_from_name: sender.fromName,
+          reply_to_email: sender.replyTo,
+          resend_api_key_encrypted: encryptResendApiKey(sender.apiKey),
+        });
+      }
+
+      if (
+        query.method !== "POST" ||
+        query.url !==
+          "https://entry.example.test/rest/v1/rpc/check_website_hand_off" ||
+        !z
+          .strictObject({ p_site_id: z.literal(SITE), p_host: z.null() })
+          .safeParse(await query.json()).success
+      ) {
+        unexpected.push(query.url);
+        throw new Error("Unexpected claim hand-off");
+      }
+
+      const entry = await h.entry();
+
+      return Response.json(
+        entry ? [{ tenant_id: entry.tenantId, host_admitted: true }] : [],
+      );
+    },
+  );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   h.after.length = 0;
@@ -200,8 +367,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a link that adds an organization's giving history to the account", () => {
@@ -234,11 +403,12 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       code: "CLAIM_SIGN_IN",
     });
 
-    const formPost = await POST(
+    const formPost = await submit(
       new Request("https://give.asymmetric.al/api/account/claim", {
         method: "POST",
         headers: {
           host: "give.asymmetric.al",
+          cookie: `asym-entry-site=v1.${SITE}.`,
           "content-type": "application/x-www-form-urlencoded",
           "x-asym-role-class": "donor",
           "x-asym-front-visitor": "198.51.100.23",
@@ -267,17 +437,30 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
   it("answers a login with a record, one without or already linked, an outage opening the claim, a limited one, a suppressed one, one whose lease is held, an organization with no sender and a failed send with one status, body and headers, before any work that depends on the address", async () => {
     const cases: (() => void)[] = [
       () => undefined,
-      () => h.issue.mockResolvedValueOnce(null),
-      () =>
+      () => {
+        h.issue.mockResolvedValueOnce(null);
+      },
+      () => {
         h.answer.mockReturnValueOnce({
           data: null,
           error: { code: "57014", message: "canceling statement" },
-        }),
-      () => h.take.mockResolvedValueOnce(false),
-      () => h.consent.mockResolvedValueOnce({ allowed: false }),
-      () => h.lease.mockResolvedValueOnce(null),
-      () => h.sender.mockResolvedValueOnce(null),
-      () => h.deliver.mockResolvedValueOnce({ status: "failed", called: true }),
+        });
+      },
+      () => {
+        h.take.mockResolvedValueOnce(false);
+      },
+      () => {
+        h.consent.mockResolvedValueOnce({ allowed: false });
+      },
+      () => {
+        h.lease.mockResolvedValueOnce(null);
+      },
+      () => {
+        h.sender.mockResolvedValueOnce(null);
+      },
+      () => {
+        h.deliver.mockResolvedValueOnce({ status: "failed", called: true });
+      },
     ];
 
     const answers = [];
@@ -288,7 +471,16 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       answers.push({
         status: response.status,
         body: await response.text(),
-        headers: [...response.headers.entries()].sort(),
+        headers: [...response.headers.entries()].sort((a, b) => {
+          const left = a.join(",");
+          const right = b.join(",");
+
+          if (left === right) {
+            return 0;
+          }
+
+          return left < right ? -1 : 1;
+        }),
       });
 
       for (const fn of work()) {
@@ -306,10 +498,16 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     }
 
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
-    expect(answers[0]!.status).toBe(200);
-    expect(JSON.parse(answers[0]!.body)).toEqual(CLAIM_RECEIVED);
+    const answer1 = answers[0];
+    assert.isDefined(answer1);
+    expect(answer1.status).toBe(200);
+    const answer2 = answers[0];
+    assert.isDefined(answer2);
+    expect(JSON.parse(answer2.body)).toEqual(CLAIM_RECEIVED);
+    const answer3 = answers[0];
+    assert.isDefined(answer3);
     expect(
-      answers[0]!.headers.find(([name]) => name === "cache-control")?.[1],
+      answer3.headers.find(([name]) => name === "cache-control")?.[1],
     ).toMatch(/no-store/);
   });
 
@@ -328,7 +526,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       args: { p_tenant_id: TENANT },
       headers: { "x-asym-tenant": TENANT },
     });
-    expect(h.issue.mock.calls[0]![0]).toMatchObject({
+    const firstCall = h.issue.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toMatchObject({
       site: SITE,
       userId: USER.id,
     });
@@ -362,8 +562,12 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     await ask();
     await settle();
 
-    const order = (fn: { mock: { invocationCallOrder: number[] } }) =>
-      fn.mock.invocationCallOrder[0]!;
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => {
+      const first = fn.mock.invocationCallOrder[0];
+      assert.isDefined(first);
+
+      return first;
+    };
 
     expect(order(h.take)).toBeLessThan(order(h.consent));
     expect(order(h.consent)).toBeLessThan(order(h.lease));
@@ -389,26 +593,33 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
   it("issues a claim link sealed to a fresh token whose SHA-256 the claim stores, and mails it from the organization's sender as auth_account_claim to the address the claim was issued for, with the verifier only in the fragment", async () => {
     await ask();
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall1 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall1);
+    const issued = firstCall1[0];
     expect(issued.selector).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    const [request, mail, anchor] = h.deliver.mock.calls[0]!;
+    const firstCall2 = h.deliver.mock.calls[0];
+    assert.isDefined(firstCall2);
+    const [request, mail, anchor] = firstCall2;
     expect(anchor).toEqual({ selector: issued.selector });
-    expect(request).toEqual({
+    const { requestId, ...envelope } = request;
+    expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(envelope).toEqual({
       tenantId: TENANT,
       purpose: "auth_account_claim",
-      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       recipient: { kind: "login", id: USER.id, email: ISSUED.email },
     });
     expect(mail.subject).toBe("Add your giving history to your account");
     expect(mail.text).toContain("Give Hope");
     expect(mail.text).toMatch(/one hour/);
-    const url = /open this link: (\S+)/.exec(mail.text)![1]!;
+    const url = /open this link: (\S+)/.exec(mail.text)?.[1];
+    assert.isDefined(url);
     expect(mail.html).toContain(`href="${url}"`);
     const parsed = new URL(url);
     expect(parsed.origin).toBe("https://donor.example.test");
     expect(parsed.pathname).toBe(`/auth/link/${issued.selector}`);
     expect(parsed.search).toBe("");
-    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)![1]!;
+    const verifier = /^#v1\.([A-Za-z0-9_-]{43})$/.exec(parsed.hash)?.[1];
+    assert.isDefined(verifier);
     expect(
       issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
     ).toBe(true);
@@ -422,9 +633,10 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     });
 
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    assert.isNotNull(token);
     expect(
       issued.tokenSha256.equals(
-        createHash("sha256").update(token!, "utf-8").digest(),
+        createHash("sha256").update(token, "utf-8").digest(),
       ),
     ).toBe(true);
 
@@ -443,7 +655,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     h.issue.mockRejectedValueOnce(new Error("issue response lost"));
     await ask();
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall3 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall3);
+    const issued = firstCall3[0];
     expect(h.end).toHaveBeenCalledWith(issued.selector, issued.verifierDigest);
     expect(h.deliver).not.toHaveBeenCalled();
   });
@@ -489,7 +703,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     h.deliver.mockResolvedValueOnce({ status: "suppressed", called: false });
     await ask();
     await settle();
-    const issued = h.issue.mock.calls[0]![0];
+    const firstCall4 = h.issue.mock.calls[0];
+    assert.isDefined(firstCall4);
+    const issued = firstCall4[0];
     expect(h.end).toHaveBeenCalledWith(issued.selector, issued.verifierDigest);
     expect(h.release).toHaveBeenCalledWith(USER.email, LEASE);
 
@@ -502,8 +718,13 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
 });
 
 describe("AL-2678 WP5 claim B: what the claim page shows", () => {
-  const page = (cookie = "asym-entry-site=x") =>
-    readClaimPageState(new Headers({ host: "give.asymmetric.al", cookie }));
+  const page = (cookie = `asym-entry-site=v1.${SITE}.`) =>
+    inRequest(
+      new Request("https://give.asymmetric.al/auth/claim", {
+        headers: { host: "give.asymmetric.al", cookie },
+      }),
+      (request) => readClaimPageState(request.headers),
+    );
 
   it("asks a signed-out visitor to sign in, and a visitor with no entry Site to come from an organization's website", async () => {
     h.getUser.mockResolvedValueOnce({ data: { user: null }, error: null });

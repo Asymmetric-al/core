@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   collectGitHubWorkflowBunPinDrift,
@@ -33,10 +34,10 @@ afterEach(() => {
   fixtureRoots.clear();
 });
 
-const repoRoot = process.cwd();
+const repositoryRoot = process.cwd();
 
 const verifierSourcePath = path.join(
-  repoRoot,
+  repositoryRoot,
   "scripts",
   "verify",
   "bun-version.mjs",
@@ -46,13 +47,20 @@ const verifierSourcePath = path.join(
 const VERIFIED_STABLE_BUN = "1.4.3";
 const PINNED_TURBO = "2.11.10";
 
-const WORKFLOW_DIR = path.join(repoRoot, ".github", "workflows");
+const WORKFLOW_DIR = path.join(repositoryRoot, ".github", "workflows");
 
-function readPackageJson(): {
-  packageManager?: string;
-  devDependencies?: Record<string, string>;
-} {
-  return JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8"));
+function readPackageJson() {
+  return z
+    .object({
+      packageManager: z.string(),
+      devDependencies: z.record(z.string(), z.string()),
+      engines: z.object({ node: z.string() }),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(path.join(repositoryRoot, "package.json"), "utf-8"),
+      ),
+    );
 }
 
 function countMatches(source: string, pattern: RegExp): number {
@@ -80,7 +88,7 @@ function writePinFixture(options: {
 function writeIsolatedVerifier(options: {
   packageManager: string;
   bunVersion?: string | null;
-}): { repoRoot: string; scriptPath: string } {
+}) {
   const isolatedRoot = writePinFixture(options);
   const scriptDir = path.join(isolatedRoot, "scripts", "verify");
   mkdirSync(scriptDir, { recursive: true });
@@ -110,7 +118,7 @@ function writeIsolatedWorkflow(
       "    steps:",
       "      - uses: oven-sh/setup-bun@v2",
       "        with:",
-      "          bun-version: ${{ env.BUN_VERSION }}",
+      `          bun-version: \${{ env.BUN_VERSION }}`,
       "",
     ].join("\n"),
   );
@@ -127,13 +135,14 @@ describe("Bun toolchain pin sync", () => {
   const packageJson = readPackageJson();
 
   it("readExpectedVersion returns the verified stable pin", () => {
-    expect(readExpectedVersion(repoRoot)).toBe(VERIFIED_STABLE_BUN);
+    expect(readExpectedVersion(repositoryRoot)).toBe(VERIFIED_STABLE_BUN);
     expect(packageJson.packageManager).toBe(`bun@${VERIFIED_STABLE_BUN}`);
   });
 
   it("keeps every first-party GitHub Actions BUN_VERSION on the same pin", () => {
-    const workflowFiles =
-      readdirSync(WORKFLOW_DIR).filter(isGitHubWorkflowFile);
+    const workflowFiles = readdirSync(WORKFLOW_DIR).filter(
+      (name) => isGitHubWorkflowFile(name) === true,
+    );
 
     const bunPins: string[] = [];
 
@@ -148,13 +157,14 @@ describe("Bun toolchain pin sync", () => {
 
     expect(bunPins.length).toBeGreaterThan(0);
     expect(
-      collectGitHubWorkflowBunPinDrift(repoRoot, VERIFIED_STABLE_BUN),
+      collectGitHubWorkflowBunPinDrift(repositoryRoot, VERIFIED_STABLE_BUN),
     ).toEqual([]);
   });
 
   it("pins every oven-sh/setup-bun step to env.BUN_VERSION", () => {
-    const workflowFiles =
-      readdirSync(WORKFLOW_DIR).filter(isGitHubWorkflowFile);
+    const workflowFiles = readdirSync(WORKFLOW_DIR).filter(
+      (name) => isGitHubWorkflowFile(name) === true,
+    );
 
     let scannedWorkflows = 0;
 
@@ -175,7 +185,7 @@ describe("Bun toolchain pin sync", () => {
 
     expect(scannedWorkflows).toBeGreaterThan(0);
     expect(
-      collectGitHubWorkflowBunPinDrift(repoRoot, VERIFIED_STABLE_BUN),
+      collectGitHubWorkflowBunPinDrift(repositoryRoot, VERIFIED_STABLE_BUN),
     ).toEqual([]);
     expect(isGitHubWorkflowFile("ci.yml")).toBe(true);
     expect(isGitHubWorkflowFile("ci.yaml")).toBe(true);
@@ -186,13 +196,20 @@ describe("Bun toolchain pin sync", () => {
     const appRoots = ["admin", "donor", "missionary"] as const;
 
     for (const app of appRoots) {
-      const vercelConfig = JSON.parse(
-        readFileSync(path.join(repoRoot, "apps", app, "vercel.json"), "utf-8"),
-      ) as {
-        bunVersion?: string;
-        installCommand?: string | null;
-        buildCommand?: string | null;
-      };
+      const vercelConfig = z
+        .object({
+          bunVersion: z.string().optional(),
+          installCommand: z.string().nullish(),
+          buildCommand: z.string().nullish(),
+        })
+        .parse(
+          JSON.parse(
+            readFileSync(
+              path.join(repositoryRoot, "apps", app, "vercel.json"),
+              "utf-8",
+            ),
+          ),
+        );
 
       const buildCommand = vercelConfig.buildCommand ?? "";
 
@@ -206,21 +223,27 @@ describe("Bun toolchain pin sync", () => {
       expect(vercelConfig.installCommand).not.toContain("--save-text-lockfile");
       expect(buildCommand, `${app} buildCommand`).not.toMatch(/--bun\b/);
 
-      const appPackage = JSON.parse(
-        readFileSync(path.join(repoRoot, "apps", app, "package.json"), "utf-8"),
-      ) as { scripts?: Record<string, string> };
+      const appPackage = z
+        .object({ scripts: z.record(z.string(), z.string()) })
+        .parse(
+          JSON.parse(
+            readFileSync(
+              path.join(repositoryRoot, "apps", app, "package.json"),
+              "utf-8",
+            ),
+          ),
+        );
 
       for (const scriptName of ["dev", "build", "start"] as const) {
         const script = appPackage.scripts?.[scriptName] ?? "";
         expect(script, `${app} scripts.${scriptName}`).not.toMatch(/--bun\b/);
 
-        if (app === "admin" && scriptName === "build") {
-          expect(script, `${app} scripts.${scriptName}`).toMatch(
-            /^node \.\.\/\.\.\/scripts\/cms\/check-payload-database-config\.mjs && next /,
-          );
-        } else {
-          expect(script, `${app} scripts.${scriptName}`).toMatch(/^next /);
-        }
+        const prefix =
+          app === "admin" && scriptName === "build"
+            ? /^node \.\.\/\.\.\/scripts\/cms\/check-payload-database-config\.mjs && next /
+            : /^next /;
+
+        expect(script, `${app} scripts.${scriptName}`).toMatch(prefix);
       }
     }
   });
@@ -347,8 +370,7 @@ describe("workflow setup-bun step ownership", () => {
   const prefix =
     'env:\n  BUN_VERSION: "1.4.0"\njobs:\n  check:\n    runs-on: ubuntu-latest\n';
 
-  const pinnedStep =
-    "      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n";
+  const pinnedStep = `      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: \${{ env.BUN_VERSION }}\n`;
 
   const badStep =
     '      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: "9.9.9"\n';
@@ -573,11 +595,7 @@ describe("bun-version.mjs CLI", () => {
 });
 
 describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
-  const nodeRange = (
-    JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8")) as {
-      engines: { node: string };
-    }
-  ).engines.node;
+  const nodeRange = readPackageJson().engines.node;
 
   const required = `but this repository requires Bun ${VERIFIED_STABLE_BUN} (package.json packageManager) and Node.js ${nodeRange} (package.json engines).`;
 
@@ -617,7 +635,7 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
   }
 
   it("reads the Node.js range from package.json engines", () => {
-    expect(readEnginesNode(repoRoot)).toBe(nodeRange);
+    expect(readEnginesNode(repositoryRoot)).toBe(nodeRange);
     expect(nodeRange).toMatch(/^>=\d+\.\d+\.\d+ <\d+$/);
   });
 

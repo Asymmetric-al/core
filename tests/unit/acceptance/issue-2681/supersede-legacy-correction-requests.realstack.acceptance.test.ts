@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -19,6 +19,13 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 const MIGRATION_PATH = path.resolve(
   import.meta.dirname,
@@ -34,14 +41,14 @@ function migrationBodyWithoutTx(sql: string): string {
     .trim();
 }
 
-async function postLineBasedGift(db: pg.Client, side: Side, actor: Staff) {
+async function postLineBasedGift(db: Client, side: Side, actor: Staff) {
   const intake = await giftIntake(db, side);
   await pay(db, intake);
-  const stage = await giftOf(db, intake.donationId);
+  const stage = readStagedGift(await giftOf(db, intake.donationId));
 
   const revision = await db.query(
     "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-    [stage!.id],
+    [stage.id],
   );
 
   const posted = await asCaller(
@@ -50,8 +57,8 @@ async function postLineBasedGift(db: pg.Client, side: Side, actor: Staff) {
     "SELECT public.approve_and_post_staged_gift($1, $2, $3, $4, $5) AS posted",
     [
       side.tenant,
-      stage!.id,
-      revision.rows[0]!.updated_at,
+      stage.id,
+      readRow(revision.rows[0]).updated_at,
       randomUUID(),
       "Post fixture gift for migration check",
     ],
@@ -59,7 +66,7 @@ async function postLineBasedGift(db: pg.Client, side: Side, actor: Staff) {
 
   expect(posted.ok, posted.message).toBe(true);
 
-  return (posted.rows[0]!.posted as { posted_gift_id: string }).posted_gift_id;
+  return readText(readRow(readRow(posted.rows[0]).posted).posted_gift_id);
 }
 
 describe("AL-2681: supersede legacy correction requests migration contract", () => {
@@ -83,7 +90,7 @@ describe("AL-2681: supersede legacy correction requests migration contract", () 
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -91,7 +98,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: supersede pending legacy correction requests on real PG17",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       await db.connect();
@@ -210,8 +217,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(postedChange.ok, postedChange.message).toBe(true);
 
-        const postedRequestId = (postedChange.rows[0]!.answer as { id: string })
-          .id;
+        const postedRequestId = readRowId(readRow(postedChange.rows[0]).answer);
 
         await role(db, null);
 
@@ -225,7 +231,7 @@ describe.skipIf(!ADMIN_URL)(
         const readTasks = async () => {
           const result = await db.query<{
             id: string;
-            row_json: Record<string, unknown>;
+            row_json: unknown;
           }>(
             `SELECT id, to_jsonb(t) AS row_json
                FROM public.mission_control_tasks AS t
@@ -241,7 +247,9 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          return new Map(result.rows.map((row) => [row.id, row.row_json]));
+          return new Map(
+            result.rows.map((row) => [row.id, readRow(row.row_json)]),
+          );
         };
 
         const tasksBefore = await readTasks();
@@ -267,8 +275,14 @@ describe.skipIf(!ADMIN_URL)(
             AND status = 'pending'`,
         );
 
-        const expectedRequests = beforeCounts.rows[0]!.pending_requests;
-        const expectedTasks = beforeCounts.rows[0]!.dismissible_tasks;
+        const expectedRequests = readInteger(
+          readRow(beforeCounts.rows[0]).pending_requests,
+        );
+
+        const expectedTasks = readInteger(
+          readRow(beforeCounts.rows[0]).dismissible_tasks,
+        );
+
         expect(expectedRequests).toBeGreaterThanOrEqual(3);
         expect(expectedTasks).toBeGreaterThanOrEqual(2);
 

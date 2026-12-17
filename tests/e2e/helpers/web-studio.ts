@@ -11,6 +11,8 @@ import type {
   BrowserContext,
   ConsoleMessage,
   Frame,
+  JSHandle,
+  Locator,
   Page,
   Request,
   Response,
@@ -68,7 +70,7 @@ function stubAccessToken(userId: string, expiresAt: number) {
  * stub does not know, the session has ended.
  */
 export async function addExpiredStubSession(
-  context: BrowserContext,
+  context: Pick<BrowserContext, "addCookies">,
   baseURL: string,
   person: FixturePerson,
   { refreshable }: { refreshable: boolean },
@@ -162,7 +164,57 @@ const DATABASE_FAILURE_TEXT = new RegExp(
   "i",
 );
 
-function watchLanding(page: Page) {
+type LandingFrame = Pick<Frame, "url">;
+
+type LandingRequest = Pick<Request, "url" | "isNavigationRequest"> & {
+  frame: () => LandingFrame;
+};
+
+type LandingResponse = Pick<Response, "ok" | "status"> & {
+  request: () => LandingRequest;
+};
+
+export interface LandingEvents {
+  request: LandingRequest;
+  framenavigated: LandingFrame;
+  response: LandingResponse;
+  load: undefined;
+  console: Pick<ConsoleMessage, "text">;
+  pageerror: Error;
+}
+
+interface LandingSubscription {
+  (event: "request", listener: (request: LandingRequest) => void): void;
+  (event: "framenavigated", listener: (frame: LandingFrame) => void): void;
+  (event: "response", listener: (response: LandingResponse) => void): void;
+  (event: "load", listener: () => void): void;
+  (
+    event: "console",
+    listener: (message: LandingEvents["console"]) => void,
+  ): void;
+  (event: "pageerror", listener: (error: Error) => void): void;
+}
+
+interface ChooserPage<Text extends Pick<Locator, "isVisible">> {
+  on: LandingSubscription;
+  off: LandingSubscription;
+  mainFrame: () => LandingFrame;
+  getByText: (pattern: RegExp) => Text;
+  getByRole: (
+    role: "heading" | "button",
+    options: { name: string | RegExp },
+  ) => {
+    click: () => Promise<void>;
+    or: (other: Text) => { first: () => Pick<Locator, "isVisible"> };
+  };
+  waitForFunction: (
+    predicate: () => boolean,
+  ) => Promise<Pick<JSHandle<unknown>, "dispose">> | Promise<void>;
+}
+
+function watchLanding<Text extends Pick<Locator, "isVisible">>(
+  page: ChooserPage<Text>,
+) {
   const seen = {
     document: false,
     committed: false,
@@ -173,10 +225,10 @@ function watchLanding(page: Page) {
 
   let origin = "";
   let refusal: number | undefined;
-  const sessionReads = new Set<Request>();
+  const sessionReads = new Set<LandingRequest>();
   let check: () => void = () => undefined;
 
-  const onRequest = (request: Request) => {
+  const onRequest = (request: LandingRequest) => {
     const url = new URL(request.url());
 
     if (!seen.document) {
@@ -199,7 +251,7 @@ function watchLanding(page: Page) {
     }
   };
 
-  const onNavigated = (frame: Frame) => {
+  const onNavigated = (frame: LandingFrame) => {
     if (
       seen.document &&
       frame === page.mainFrame() &&
@@ -209,7 +261,7 @@ function watchLanding(page: Page) {
     }
   };
 
-  const onResponse = (response: Response) => {
+  const onResponse = (response: LandingResponse) => {
     if (!sessionReads.has(response.request())) {
       return;
     }
@@ -241,7 +293,9 @@ function watchLanding(page: Page) {
     check();
   };
 
-  const onConsole = (message: ConsoleMessage) => onFailure(message.text());
+  const onConsole = (message: LandingEvents["console"]) =>
+    onFailure(message.text());
+
   const onPageError = (error: Error) => onFailure(String(error));
   page.on("request", onRequest);
   page.on("framenavigated", onNavigated);
@@ -342,8 +396,10 @@ function watchLanding(page: Page) {
  * every pending Playwright action or retrying locator wait checks the case's
  * locator handlers, and two checks at once can run a handler twice.
  */
-export async function chooseNamedOrganization(
-  page: Page,
+export async function chooseNamedOrganization<
+  Text extends Pick<Locator, "isVisible">,
+>(
+  page: ChooserPage<Text>,
   name: string,
   { whileChoosing }: OrganizationChoiceOptions = {},
 ) {
@@ -365,8 +421,10 @@ export async function chooseNamedOrganization(
   await page.waitForFunction(() => document.readyState === "complete");
 }
 
-export async function chooseOrganization(
-  page: Page,
+export async function chooseOrganization<
+  Text extends Pick<Locator, "isVisible">,
+>(
+  page: ChooserPage<Text>,
   tenantId: string,
   options: OrganizationChoiceOptions = {},
 ) {

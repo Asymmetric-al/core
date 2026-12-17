@@ -19,7 +19,7 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   ACCEPTANCE_DIR,
@@ -43,13 +43,15 @@ function headingChain(hit: GrepHit): string[] {
       break;
     }
 
-    const level = (/^#+/.exec(section.heading) as RegExpExecArray)[0].length;
+    const prefix = /^#+/.exec(section.heading);
+    assert.isNotNull(prefix);
+    const level = prefix[0].length;
 
-    while (
-      chain.length > 0 &&
-      (chain.at(-1) as { level: number }).level >= level
-    ) {
+    let parent = chain.at(-1);
+
+    while (parent && parent.level >= level) {
       chain.pop();
+      parent = chain.at(-1);
     }
 
     chain.push({ level, heading: section.heading });

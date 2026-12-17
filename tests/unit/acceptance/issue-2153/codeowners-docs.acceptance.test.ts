@@ -10,7 +10,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   effectiveOwners,
@@ -61,7 +61,11 @@ const section = (md: string, heading: RegExp) => {
     return "";
   }
 
-  const level = /^#+/.exec(lines[at]!)![0].length;
+  const headingLine = lines[at];
+  assert.isDefined(headingLine);
+  const prefix = /^#+/.exec(headingLine);
+  assert.isNotNull(prefix);
+  const level = prefix[0].length;
 
   const end = lines.findIndex(
     (l, i) => i > at && (/^#+ /.exec(l)?.[0].trim().length ?? 99) <= level,

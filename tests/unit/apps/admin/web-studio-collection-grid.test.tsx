@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -12,10 +13,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { NativeCollectionGrid } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
 
+import type { NativeCollectionGridProps } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionGrid";
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import type { ReactNode } from "react";
 
 const BULK_ACTIONS_CSS = path.join(
@@ -31,31 +34,76 @@ function cssRule(css: string, selectorEnd: string): string {
   return css.slice(at, css.indexOf("}", at));
 }
 
-const fixture = vi.hoisted(() => ({
-  handleSearchChange: vi.fn(async () => {}),
-  handleSortChange: vi.fn(async () => {}),
-  handlePageChange: vi.fn(async () => {}),
-  handlePerPageChange: vi.fn(async () => {}),
-  handleWhereChange: vi.fn(async () => {}),
-  refineListData: vi.fn(async () => {}),
-  setActiveColumns: vi.fn(async () => {}),
-  setColumns: vi.fn(async () => {}),
-  isTransitioning: false,
-  refresh: vi.fn(),
-  list: {} as Record<string, unknown>,
-  columns: [] as unknown[],
-  selected: new Map<number | string, boolean>(),
-  setSelection: vi.fn(),
-  toggleAll: vi.fn(),
-}));
+type ListQuery = {
+  sort?: string;
+  search?: string;
+  groupBy?: string;
+  page: number;
+  limit: number;
+  where?: JsonBodyObject;
+};
 
+type GridColumn = ReturnType<typeof column> & {
+  field: { relationTo?: string };
+};
+
+const fixture = vi.hoisted(() => {
+  const columns: GridColumn[] = [];
+
+  return {
+    handleSearchChange: vi.fn(async () => {}),
+    handleSortChange: vi.fn(async () => {}),
+    handlePageChange: vi.fn(async () => {}),
+    handlePerPageChange: vi.fn(async () => {}),
+    handleWhereChange: vi.fn(async () => {}),
+    refineListData: vi.fn(async () => {}),
+    setActiveColumns: vi.fn(async () => {}),
+    setColumns: vi.fn(async (_columns: { accessor: string }[]) => {}),
+    isTransitioning: false,
+    refresh: vi.fn(),
+    columns,
+    selected: new Map<number | string, boolean>(),
+    setSelection: vi.fn(),
+    toggleAll: vi.fn(),
+  };
+});
+
+type ListState = {
+  data: {
+    docs: JsonBodyObject[];
+    totalDocs: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  } | null;
+  query: ListQuery;
+  hasActiveFilters: boolean;
+  defaultSort: undefined;
+} & Pick<
+  typeof fixture,
+  | "handleSearchChange"
+  | "handleSortChange"
+  | "handlePageChange"
+  | "handlePerPageChange"
+  | "handleWhereChange"
+  | "refineListData"
+>;
+
+let listState: ListState;
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Drive Payload list selection and observe bulk action inputs without an admin provider tree, document drawers or database writes.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
     ...(await importOriginal<
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
-    useListQuery: () => fixture.list,
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
+    useListQuery: () => listState,
     useTableColumns: () => ({
       columns: fixture.columns,
       setActiveColumns: fixture.setActiveColumns,
@@ -65,9 +113,9 @@ vi.mock(
     useSelection: () => ({
       count: [...fixture.selected.values()].filter(Boolean).length,
       selected: fixture.selected,
-      selectedIDs: [...fixture.selected.entries()]
-        .filter(([, on]) => on)
-        .map(([id]) => id),
+      selectedIDs: [...fixture.selected.entries()].flatMap(([id, on]) =>
+        on ? [id] : [],
+      ),
       selectAll: "none",
       setSelection: fixture.setSelection,
       toggleAll: fixture.toggleAll,
@@ -92,17 +140,22 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-  useRouter: () => ({ push: vi.fn(), refresh: fixture.refresh }),
-}));
+const router = {
+  bfcacheId: "initial",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  replace: vi.fn(),
+  refresh: fixture.refresh,
+  push: vi.fn(),
+};
+
+function GridRouter({ children }: { children: ReactNode }) {
+  return <AppRouterContext value={router}>{children}</AppRouterContext>;
+}
 
 beforeAll(() => {
-  window.matchMedia = ((query: string) => ({
+  const matchMedia = (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -111,13 +164,22 @@ beforeAll(() => {
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
-  })) as typeof window.matchMedia;
+  });
+
+  window.matchMedia = matchMedia;
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
-  Element.prototype.scrollIntoView ??= () => {};
+  };
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: () => {},
+    });
+  }
 });
 
 afterEach(() => {
@@ -154,6 +216,19 @@ function column(
   };
 }
 
+const pagesBulk = {
+  collection: {
+    _sanitized: true,
+    slug: "pages",
+    admin: {},
+    authorship: { createdBy: false, updatedBy: false },
+    fields: [],
+    labels: { singular: "Page", plural: "Pages" },
+    timestamps: true,
+    upload: { staticDir: undefined, uploadInstructions: { useInAdmin: false } },
+  },
+} satisfies NonNullable<NativeCollectionGridProps["bulk"]>;
+
 function setup({
   docs = [
     { id: 1, title: "Year-End Giving", _status: "published" },
@@ -176,13 +251,19 @@ function setup({
   trashEnabled = false,
   bulk,
 }: {
-  bulk?: Record<string, unknown>;
-  docs?: Record<string, unknown>[];
+  bulk?: {
+    collection: {
+      slug: string;
+      versions?: { drafts: boolean | { autosave: boolean } };
+    };
+    hasDeletePermission?: boolean;
+  };
+  docs?: JsonBodyObject[];
   totalDocs?: number;
-  query?: Record<string, unknown>;
-  fields?: Record<string, unknown>[];
+  query?: ListQuery;
+  fields?: NativeCollectionGridProps["fields"];
   groupedTable?: ReactNode;
-  groupedData?: Record<string, unknown>[];
+  groupedData?: NativeCollectionGridProps["groupedData"];
   trash?: boolean;
   trashEnabled?: boolean;
 } = {}) {
@@ -192,13 +273,13 @@ function setup({
     column("layout", "Layout", "blocks", true, ["3 blocks", "1 block"]),
     column("updatedAt", "Updated At", "date", false),
   ];
-  fixture.list = {
+  listState = {
     data: {
       docs,
       totalDocs,
       page: query.page,
       limit: query.limit,
-      totalPages: Math.ceil(totalDocs / Number(query.limit)),
+      totalPages: Math.ceil(totalDocs / query.limit),
     },
     query,
     hasActiveFilters: Boolean(query.where),
@@ -219,13 +300,14 @@ function setup({
       listPath="/web-studio/collections/pages"
       createHref="/web-studio/pages/new-from-template"
       createLabel="New page"
-      fields={fields as never}
+      fields={fields}
       groupedTable={groupedTable}
-      groupedData={groupedData as never}
+      groupedData={groupedData}
       trash={trash}
       trashEnabled={trashEnabled}
       bulk={bulk as never}
     />,
+    { wrapper: GridRouter },
   );
 }
 
@@ -321,7 +403,7 @@ describe("NativeCollectionGrid", () => {
   });
 
   it("filters by tenant, naming each tenant, as Payload's own filter did", async () => {
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_url: string) => ({
       ok: true,
       json: async () => ({
         docs: [
@@ -356,7 +438,7 @@ describe("NativeCollectionGrid", () => {
       expect(panel.textContent).not.toMatch(/can.t show/);
       expect(panel.textContent).toContain("Tenant");
       await waitFor(() => expect(panel.textContent).toContain("Second Tenant"));
-      expect(String(fetchMock.mock.calls[0]?.[0])).toMatch(/^\/api\/tenants\?/);
+      expect(fetchMock.mock.calls[0]?.[0]).toMatch(/^\/api\/tenants\?/);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -439,11 +521,10 @@ describe("NativeCollectionGrid", () => {
       within(panel).getByRole("button", { name: "Move Slug down" }),
     );
 
-    const saved = fixture.setColumns.mock.calls[0]?.[0] as {
-      accessor: string;
-    }[];
+    const saved = fixture.setColumns.mock.calls[0]?.[0];
+    assert.isDefined(saved);
 
-    expect(saved.map((column) => column.accessor)).toEqual([
+    expect(saved.map(({ accessor }) => accessor)).toEqual([
       "title",
       "layout",
       "slug",
@@ -468,11 +549,10 @@ describe("NativeCollectionGrid", () => {
 
     expect(fixture.setColumns).toHaveBeenCalledOnce();
 
-    const saved = fixture.setColumns.mock.calls[0]?.[0] as {
-      accessor: string;
-    }[];
+    const saved = fixture.setColumns.mock.calls[0]?.[0];
+    assert.isDefined(saved);
 
-    expect(saved.map((column) => column.accessor)).toEqual([
+    expect(saved.map(({ accessor }) => accessor)).toEqual([
       "title",
       "updatedAt",
       "slug",
@@ -565,6 +645,9 @@ describe("NativeCollectionGrid", () => {
             page: 1,
             limit: 10,
             totalPages: 1,
+            hasPrevPage: false,
+            hasNextPage: false,
+            pagingCounter: 1,
           },
         },
         {
@@ -579,6 +662,9 @@ describe("NativeCollectionGrid", () => {
             page: 1,
             limit: 2,
             totalPages: 6,
+            hasPrevPage: false,
+            hasNextPage: true,
+            pagingCounter: 1,
           },
         },
       ],
@@ -612,6 +698,9 @@ describe("NativeCollectionGrid", () => {
             page: 1,
             limit: 10,
             totalPages: 1,
+            hasPrevPage: false,
+            hasNextPage: false,
+            pagingCounter: 1,
           },
         },
         {
@@ -623,6 +712,9 @@ describe("NativeCollectionGrid", () => {
             page: 1,
             limit: 10,
             totalPages: 1,
+            hasPrevPage: false,
+            hasNextPage: false,
+            pagingCounter: 1,
           },
         },
       ],
@@ -661,6 +753,9 @@ describe("NativeCollectionGrid", () => {
             page: 1,
             limit: 2,
             totalPages: 6,
+            hasPrevPage: false,
+            hasNextPage: true,
+            pagingCounter: 1,
           },
         },
       ],
@@ -691,7 +786,7 @@ describe("NativeCollectionGrid", () => {
       })),
     );
 
-    const fields = [
+    const fields: NativeCollectionGridProps["fields"] = [
       { name: "title", type: "text", label: "Title" },
       {
         name: "tenant",
@@ -713,6 +808,9 @@ describe("NativeCollectionGrid", () => {
           page: 1,
           limit: 10,
           totalPages: 1,
+          hasPrevPage: false,
+          hasNextPage: false,
+          pagingCounter: 1,
         },
       },
     ];
@@ -745,8 +843,8 @@ describe("NativeCollectionGrid", () => {
         useAsTitle="title"
         hasDrafts
         listPath="/web-studio/collections/pages"
-        fields={fields as never}
-        groupedData={groupedData as never}
+        fields={fields}
+        groupedData={groupedData}
       />,
     );
     const draft = screen.getByRole("region", { name: /^Draft/ });
@@ -772,7 +870,7 @@ describe("NativeCollectionGrid", () => {
       })),
     );
 
-    const fields = [
+    const fields: NativeCollectionGridProps["fields"] = [
       { name: "title", type: "text", label: "Title" },
       {
         name: "tenant",
@@ -804,7 +902,7 @@ describe("NativeCollectionGrid", () => {
         useAsTitle="title"
         hasDrafts
         listPath="/web-studio/collections/pages"
-        fields={fields as never}
+        fields={fields}
       />,
     );
     const region = screen.getByRole("region", { name: "Pages" });
@@ -887,16 +985,16 @@ describe("NativeCollectionGrid", () => {
       });
 
       expect(groups).toHaveLength(2);
+      const secondGroup = groups[1];
+      assert.isDefined(secondGroup);
       expect(
-        (
-          within(groups[1]!).getByRole("textbox", {
-            name: "Slug",
-          }) as HTMLInputElement
-        ).value,
+        within(secondGroup).getByRole<HTMLInputElement>("textbox", {
+          name: "Slug",
+        }).value,
       ).toBe("b");
 
       fireEvent.change(
-        within(groups[1]!).getByRole("textbox", { name: "Slug" }),
+        within(secondGroup).getByRole("textbox", { name: "Slug" }),
         { target: { value: "c" } },
       );
       vi.advanceTimersByTime(400);
@@ -922,7 +1020,7 @@ describe("NativeCollectionGrid", () => {
     });
     const panel = screen.getByRole("group", { name: "Filter pages" });
     expect(
-      (within(panel).getByRole("textbox", { name: "Slug" }) as HTMLInputElement)
+      within(panel).getByRole<HTMLInputElement>("textbox", { name: "Slug" })
         .value,
     ).toBe("home");
   });
@@ -1184,8 +1282,11 @@ describe("NativeCollectionGrid", () => {
       value: 390,
     });
     setup();
-    const link = screen.getAllByRole("link", { name: "Year-End Giving" })[0]!;
-    const title = link.querySelector("span")!;
+    const link = screen.getAllByRole("link", { name: "Year-End Giving" })[0];
+
+    assert.isDefined(link);
+    const title = link.querySelector("span");
+    assert.isNotNull(title);
     expect(title.className.split(" ")).toContain("line-clamp-2");
     expect(title.className.split(" ")).not.toContain("truncate");
   });
@@ -1359,12 +1460,14 @@ describe("NativeCollectionGrid", () => {
 
     // A phone card wraps the value under its label rather than cutting the
     // date short.
-    const value = list
-      .querySelector("time")!
-      .closest('[data-slot="card-meta-value"]')!;
+    const time = list.querySelector("time");
+    assert.isNotNull(time);
+    const value = time.closest('[data-slot="card-meta-value"]');
+    assert.isNotNull(value);
+    assert.isNotNull(value.parentElement);
 
     expect(value.className.split(" ")).not.toContain("truncate");
-    expect(value.parentElement!.className.split(" ")).toContain("flex-wrap");
+    expect(value.parentElement.className.split(" ")).toContain("flex-wrap");
   });
 
   it("retries the same list and keeps clearing filters a separate control", () => {
@@ -1376,7 +1479,7 @@ describe("NativeCollectionGrid", () => {
         search: "kenya",
       },
     });
-    fixture.list = { ...fixture.list, data: null };
+    listState = { ...listState, data: null };
     cleanup();
     render(
       <NativeCollectionGrid
@@ -1386,6 +1489,7 @@ describe("NativeCollectionGrid", () => {
         listPath="/web-studio/collections/pages"
         fields={[]}
       />,
+      { wrapper: GridRouter },
     );
     const alert = screen.getByRole("alert");
     expect(within(alert).getByText("Couldn't load pages")).toBeTruthy();
@@ -1531,14 +1635,16 @@ describe("NativeCollectionGrid", () => {
     const bar = screen.getByRole("group", { name: "1 page selected" });
     // Phones: tighter buttons and gaps, so Edit, Publish, Unpublish, Delete
     // and Clear share one row under the count instead of wrapping.
-    const actions = bar.querySelector("[data-web-studio-bulk-actions]")!;
+    const actions = bar.querySelector("[data-web-studio-bulk-actions]");
+    assert.isNotNull(actions);
     const classes = actions.className.split(" ");
     expect(classes).toContain("gap-0.5");
     expect(classes).toContain("sm:gap-2");
     // Delete reads as the shared destructive Button.
     const remove = within(bar).getByRole("button", { name: "Delete" });
-    const destructive = remove.closest("[data-web-studio-bulk-delete]")!;
+    const destructive = remove.closest("[data-web-studio-bulk-delete]");
     expect(destructive).toBeTruthy();
+    assert.isNotNull(destructive);
     // No `!` overrides: a scoped stylesheet outranks Payload's `.btn` rules
     // by specificity instead.
     expect(actions.className).not.toMatch(/!/);
@@ -1581,8 +1687,15 @@ describe("NativeCollectionGrid", () => {
       expect(row.className.split(" ")).toContain("min-h-8");
     }
 
-    const row = (label: string) =>
-      rows.find((item) => item.querySelector("label")?.textContent === label)!;
+    const row = (label: string) => {
+      const match = rows.find(
+        (item) => item.querySelector("label")?.textContent === label,
+      );
+
+      assert.isDefined(match);
+
+      return match;
+    };
 
     const title = row("Title");
     expect(title.textContent).toContain("Always shown");
@@ -1641,7 +1754,7 @@ describe("NativeCollectionGrid", () => {
     await waitFor(() =>
       expect(within(region).getByText("Grace Okafor")).toBeTruthy(),
     );
-    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
       "/api/admin/missionaries?limit=200",
     );
     // The full ID stays one click away.
@@ -1715,12 +1828,10 @@ describe("NativeCollectionGrid", () => {
           useAsTitle="title"
           hasDrafts={false}
           listPath="/web-studio/collections/missionary-giving-pages"
-          fields={
-            [
-              { name: "title", type: "text", label: "Title" },
-              { name: "missionaryId", type: "text", label: "Missionary ID" },
-            ] as never
-          }
+          fields={[
+            { name: "title", type: "text", label: "Title" },
+            { name: "missionaryId", type: "text", label: "Missionary ID" },
+          ]}
         />,
       );
       const region = screen.getByRole("region", { name: "Giving Pages" });
@@ -1736,8 +1847,8 @@ describe("NativeCollectionGrid", () => {
       expect(panel.textContent).not.toMatch(/can.t show/);
       expect(
         within(panel)
-          .getAllByRole("textbox")
-          .some((input) => (input as HTMLInputElement).value === grace),
+          .getAllByRole<HTMLInputElement>("textbox")
+          .some((input) => input.value === grace),
       ).toBe(true);
       expect(panel.textContent).not.toContain("Grace Okafor");
     } finally {
@@ -1801,7 +1912,9 @@ describe("NativeCollectionGrid", () => {
 
       const missionary = within(region)
         .getAllByRole("columnheader")
-        .find((header) => header.textContent?.trim() === "Missionary (by ID)")!;
+        .find((header) => header.textContent?.trim() === "Missionary (by ID)");
+
+      assert.isDefined(missionary);
 
       expect(missionary.getAttribute("aria-sort")).toBe("descending");
     } finally {
@@ -1925,7 +2038,9 @@ describe("NativeCollectionGrid", () => {
 
       const header = within(region)
         .getAllByRole("columnheader")
-        .find((cell) => cell.textContent?.trim() === "Missionary ID")!;
+        .find((cell) => cell.textContent?.trim() === "Missionary ID");
+
+      assert.isDefined(header);
 
       expect(header.getAttribute("aria-sort")).toBe("ascending");
     } finally {
@@ -1949,7 +2064,7 @@ describe("NativeCollectionGrid", () => {
       column("updatedAt", "Updated at", "date", true),
     ];
 
-    const tenantFields = [
+    const tenantFields: NativeCollectionGridProps["fields"] = [
       { name: "title", type: "text", label: "Title" },
       {
         name: "tenant",
@@ -1965,9 +2080,9 @@ describe("NativeCollectionGrid", () => {
     async function renderPages(fetchMock: ReturnType<typeof tenants>) {
       vi.stubGlobal("fetch", fetchMock);
       // The 1024 capture: the list panel is about 743px wide.
-      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-        width: 743,
-      } as DOMRect);
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+        new DOMRect(0, 0, 743, 0),
+      );
 
       const view = setup({
         bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
@@ -1981,8 +2096,8 @@ describe("NativeCollectionGrid", () => {
           useAsTitle="title"
           hasDrafts
           listPath="/web-studio/collections/pages"
-          fields={tenantFields as never}
-          bulk={{ collection: { slug: "pages" } } as never}
+          fields={tenantFields}
+          bulk={pagesBulk}
         />,
       );
       await waitFor(() =>
@@ -2014,9 +2129,9 @@ describe("NativeCollectionGrid", () => {
       expect(within(region).queryByRole("table")).toBeNull();
       expect(within(region).getByRole("list", { name: "Pages" })).toBeTruthy();
       fireEvent.click(within(region).getByRole("button", { name: /^Sort/ }));
-      expect(
-        await screen.findByRole("menuitemradio", { name: "Title" }),
-      ).toBeTruthy();
+      await expect(
+        screen.findByRole("menuitemradio", { name: "Title" }),
+      ).resolves.toBeTruthy();
     });
 
     it("leaves out Organization when the viewer has only one, keeping the table", async () => {
@@ -2042,7 +2157,7 @@ describe("NativeCollectionGrid", () => {
     // The 1024 capture: the list panel is about 743px wide beside the rail.
     const rect = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
-      .mockReturnValue({ width: 743 } as DOMRect);
+      .mockReturnValue(new DOMRect(0, 0, 743, 0));
 
     const view = setup({
       bulk: { collection: { slug: "pages" }, hasDeletePermission: true },
@@ -2069,7 +2184,7 @@ describe("NativeCollectionGrid", () => {
         hasDrafts
         listPath="/web-studio/collections/pages"
         fields={[]}
-        bulk={{ collection: { slug: "pages" } } as never}
+        bulk={pagesBulk}
       />,
     );
     const region = screen.getByRole("region", { name: "Pages" });

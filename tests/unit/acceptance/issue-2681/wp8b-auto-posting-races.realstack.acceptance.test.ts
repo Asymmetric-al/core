@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
 import {
@@ -26,15 +26,27 @@ import {
   uniqueEmail,
   worker,
 } from "./wp8a-rest2a-harness";
-import type {
-  Fixture,
-  GiftOptions,
-  Row,
-  Side,
-  Staff,
-} from "./wp8a-rest2a-harness";
+import type { Fixture, GiftOptions, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
+import type { Tables } from "@asym/database/types";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -47,7 +59,7 @@ const APPROVE =
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 2a-worker: the auto-posting worker against every other writer of the gift, in both orders, two sessions, one post whoever wins (real stack, fresh tenants, committed)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -62,15 +74,15 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function withTwoSessions<T>(
-      fn: (s1: pg.Client, s2: pg.Client, fx: Fixture) => Promise<T>,
+      fn: (s1: Client, s2: Client, fx: Fixture) => Promise<T>,
     ): Promise<T> {
       const fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = '99-0011223' WHERE id = $1",
         [fx.A.entity],
       );
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
 
       try {
         await Promise.all([s1.connect(), s2.connect()]);
@@ -126,19 +138,23 @@ describe.skipIf(!ADMIN_URL)(
         return { intake, paid };
       });
 
-      const row = (await giftOf(db, gift.intake.donationId))!;
+      const row = readStagedGift(await giftOf(db, gift.intake.donationId));
 
-      const rev = (
-        await db.query(
-          "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [row.id],
-        )
-      ).rows[0]!.updated_at as string;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+              [row.id],
+            )
+          ).rows[0],
+        ).updated_at,
+      );
 
-      return { ...gift, id: row.id as string, rev };
+      return { ...gift, id: row.id, rev };
     }
 
-    async function prepareCallerTx(client: pg.Client, who: Staff) {
+    async function prepareCallerTx(client: Client, who: Staff) {
       await client.query("BEGIN");
 
       const sessionId = await fixtureSessionId(
@@ -168,7 +184,7 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL ROLE authenticated");
     }
 
-    async function prepareServiceTx(client: pg.Client) {
+    async function prepareServiceTx(client: Client) {
       await client.query("BEGIN");
       await client.query(
         "SELECT set_config('app.current_tenant_id', '', true)",
@@ -179,13 +195,15 @@ describe.skipIf(!ADMIN_URL)(
     async function postedOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT posted_by_mode, donor_id, auto_posting_policy_version
+      return readRows(
+        (
+          await db.query(
+            `SELECT posted_by_mode, donor_id, auto_posting_policy_version
              FROM public.posted_gifts WHERE staged_gift_id = $1`,
-          [giftId],
-        )
-      ).rows as Row[];
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function holdReasons(giftId: string) {
@@ -196,18 +214,18 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT reason FROM public.staged_gift_holds WHERE staged_gift_id = $1 ORDER BY reason",
           [giftId],
         )
-      ).rows.map((r) => r.reason as string);
+      ).rows.map((r) => readText(readRow(r).reason));
     }
 
     const answerOf = (a: Awaited<ReturnType<typeof launch>>) =>
-      a.ok ? (a.rows[0]!.r as Record<string, unknown>) : null;
+      a.ok ? readCommand(a.rows[0]) : null;
 
     async function race(
-      leader: pg.Client,
-      follower: pg.Client,
-      lead: () => Promise<unknown>,
+      leader: Client,
+      follower: Client,
+      lead: () => Promise<void>,
       follow: () => Promise<Awaited<ReturnType<typeof launch>>>,
-      between: () => Promise<unknown> = async () => undefined,
+      between: () => Promise<void> = async () => undefined,
     ) {
       const followerPid = await pidOf(follower);
       await lead();
@@ -219,6 +237,20 @@ describe.skipIf(!ADMIN_URL)(
       await follower.query(followed.ok ? "COMMIT" : "ROLLBACK");
 
       return { waited, followed };
+    }
+
+    async function workerFund(side: Side, missionaryId: string) {
+      await role(db, null);
+
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+           VALUES ($1, $2, 'Field partner fund', $3, 'direct_link_only') RETURNING id`,
+            [side.tenant, side.entity, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     it.each(["worker_first", "approval_first"] as const)(
@@ -233,14 +265,14 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ amount: 5000 }],
           });
 
-          if (order === "worker_first") {
+          const workerThenApproval = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
               async () => {
                 await prepareServiceTx(s1);
                 expect(
-                  (await s1.query(AUTO_POST, [gift.id])).rows[0]!.r,
+                  readRow((await s1.query(AUTO_POST, [gift.id])).rows[0]).r,
                 ).toMatchObject({ outcome: "posted" });
               },
               async () => {
@@ -261,7 +293,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
-          } else {
+          };
+
+          const approvalThenWorker = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -289,7 +323,11 @@ describe.skipIf(!ADMIN_URL)(
             await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "human" }),
             ]);
-          }
+          };
+
+          await (order === "worker_first"
+            ? workerThenApproval()
+            : approvalThenWorker());
         }),
     );
 
@@ -310,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ amount: 4200 }],
           });
 
-          const relink = (client: pg.Client) =>
+          const relink = (client: Client) =>
             launch(
               client,
               "SELECT public.relink_staged_gift_donor($1, $2, $3, $4, $5) AS r",
@@ -323,7 +361,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             );
 
-          if (order === "worker_first") {
+          const workerThenRelink = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -343,8 +381,10 @@ describe.skipIf(!ADMIN_URL)(
             const [posted, ...more] = await postedOf(gift.id);
             expect(more).toEqual([]);
             expect(posted).toMatchObject({ posted_by_mode: "auto" });
-            expect(posted!.donor_id).not.toBe(target);
-          } else {
+            expect(must(posted).donor_id).not.toBe(target);
+          };
+
+          const relinkThenWorker = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -367,7 +407,11 @@ describe.skipIf(!ADMIN_URL)(
                 donor_id: target,
               }),
             ]);
-          }
+          };
+
+          await (order === "worker_first"
+            ? workerThenRelink()
+            : relinkThenWorker());
         }),
     );
 
@@ -379,12 +423,14 @@ describe.skipIf(!ADMIN_URL)(
             const manager = await staff(db, fx.A, "finance");
             const w = await worker(db, fx.A, "standard");
 
-            const party = (
-              await db.query(
-                "SELECT party_id FROM public.missionaries WHERE id=$1",
-                [w],
-              )
-            ).rows[0].party_id;
+            const party = readRow(
+              (
+                await db.query(
+                  "SELECT party_id FROM public.missionaries WHERE id=$1",
+                  [w],
+                )
+              ).rows[0],
+            ).party_id;
 
             const target =
               form === "fund_line"
@@ -395,7 +441,7 @@ describe.skipIf(!ADMIN_URL)(
               lines: [{ amount: 6000 }],
             });
 
-            const split = async (c: pg.Client) => {
+            const split = async (c: Client) => {
               await prepareCallerTx(c, manager);
 
               return await launch(
@@ -411,7 +457,7 @@ describe.skipIf(!ADMIN_URL)(
               );
             };
 
-            const restrict = async (c: pg.Client) => {
+            const restrict = async (c: Client) => {
               await prepareCallerTx(c, admin);
 
               return await launch(
@@ -429,13 +475,16 @@ describe.skipIf(!ADMIN_URL)(
               b,
               async () => {
                 const done = await lead(a);
-                expect(done.ok, done.message).toBe(true);
+                expect(done.ok, done.ok ? undefined : done.message).toBe(true);
               },
               () => follow(b),
             );
 
             expect(result.waited).toBe(true);
-            expect(result.followed.ok, result.followed.message).toBe(true);
+            expect(
+              result.followed.ok,
+              result.followed.ok ? undefined : result.followed.message,
+            ).toBe(true);
             await expect(holdReasons(gift.id)).resolves.toEqual([
               "restricted_worker",
             ]);
@@ -453,12 +502,14 @@ describe.skipIf(!ADMIN_URL)(
 
             const w = await worker(db, fx.A, "standard");
 
-            const party = (
-              await db.query(
-                "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
-                [fx.A.tenant, w],
-              )
-            ).rows[0].party_id;
+            const party = readRow(
+              (
+                await db.query(
+                  "SELECT party_id FROM public.missionaries WHERE tenant_id=$1 AND id=$2",
+                  [fx.A.tenant, w],
+                )
+              ).rows[0],
+            ).party_id;
 
             const line =
               form === "fund"
@@ -469,7 +520,7 @@ describe.skipIf(!ADMIN_URL)(
               lines: [{ ...line, amount: 4500 }],
             });
 
-            const approve = async (c: pg.Client) => {
+            const approve = async (c: Client) => {
               await prepareCallerTx(c, manager);
 
               return await launch(c, APPROVE, [
@@ -481,7 +532,7 @@ describe.skipIf(!ADMIN_URL)(
               ]);
             };
 
-            const restrict = async (c: pg.Client) => {
+            const restrict = async (c: Client) => {
               await prepareCallerTx(c, admin);
 
               return await launch(
@@ -499,21 +550,26 @@ describe.skipIf(!ADMIN_URL)(
               b,
               async () => {
                 const done = await lead(a);
-                expect(done.ok, done.message).toBe(true);
+                expect(done.ok, done.ok ? undefined : done.message).toBe(true);
               },
               () => follow(b),
             );
 
             expect(result.waited).toBe(true);
 
-            if (first === "restrict") {
+            const expectRestrictedGift = async () => {
               expect(result.followed.ok).toBe(false);
               await expect(holdReasons(gift.id)).resolves.toEqual([
                 "restricted_worker",
               ]);
               await expect(postedOf(gift.id)).resolves.toEqual([]);
-            } else {
-              expect(result.followed.ok, result.followed.message).toBe(true);
+            };
+
+            const expectReissuedReceipt = async () => {
+              expect(
+                result.followed.ok,
+                result.followed.ok ? undefined : result.followed.message,
+              ).toBe(true);
               await expect(postedOf(gift.id)).resolves.toHaveLength(1);
               expect(
                 (
@@ -523,7 +579,11 @@ describe.skipIf(!ADMIN_URL)(
                   )
                 ).rows[0],
               ).toEqual({ label: 1, first: 1, total: 2 });
-            }
+            };
+
+            await (first === "restrict"
+              ? expectRestrictedGift()
+              : expectReissuedReceipt());
           }));
       });
     });
@@ -546,7 +606,7 @@ describe.skipIf(!ADMIN_URL)(
             { missionary_id: workerA, amount: 2500 },
           ]);
 
-          const review = (client: pg.Client) =>
+          const review = (client: Client) =>
             launch(
               client,
               "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4, $5) AS r",
@@ -563,7 +623,11 @@ describe.skipIf(!ADMIN_URL)(
             await role(db, null);
 
             return (
-              await db.query(
+              await db.query<
+                Pick<Tables<"posted_gift_lines">, "missionary_id"> & {
+                  amount: number;
+                }
+              >(
                 `SELECT l.amount::int AS amount, l.missionary_id
                    FROM public.posted_gift_lines AS l
                    JOIN public.posted_gifts AS p ON p.id = l.posted_gift_id
@@ -574,7 +638,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows;
           };
 
-          if (order === "worker_first") {
+          const workerThenReview = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -594,7 +658,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(postedLines()).resolves.toEqual([
               { amount: 6000, missionary_id: null },
             ]);
-          } else {
+          };
+
+          const reviewThenWorker = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -615,23 +681,15 @@ describe.skipIf(!ADMIN_URL)(
               { amount: 3500, missionary_id: null },
               { amount: 2500, missionary_id: workerA },
             ]);
-          }
+          };
+
+          await (order === "worker_first"
+            ? workerThenReview()
+            : reviewThenWorker());
 
           await expect(postedOf(gift.id)).resolves.toHaveLength(1);
         }),
     );
-
-    async function workerFund(side: Side, missionaryId: string) {
-      await role(db, null);
-
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
-           VALUES ($1, $2, 'Field partner fund', $3, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, missionaryId],
-        )
-      ).rows[0].id as string;
-    }
 
     describe.each([
       ["worker_line", "worker_first"],
@@ -645,12 +703,16 @@ describe.skipIf(!ADMIN_URL)(
           await settingOn(adminA);
           const workerA = await worker(db, fx.A, "standard");
 
-          const party = (
-            await db.query(
-              "SELECT party_id FROM public.missionaries WHERE id = $1",
-              [workerA],
-            )
-          ).rows[0]!.party_id as string;
+          const party = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT party_id FROM public.missionaries WHERE id = $1",
+                  [workerA],
+                )
+              ).rows[0],
+            ).party_id,
+          );
 
           const gift = await committedPaidGift(fx.A, {
             lines: [
@@ -660,14 +722,14 @@ describe.skipIf(!ADMIN_URL)(
             ],
           });
 
-          const restrict = (client: pg.Client) =>
+          const restrict = (client: Client) =>
             launch(
               client,
               "SELECT public.restrict_worker_publication($1, $2, 'high_risk', NULL, NULL, 'Field risk raised') AS r",
               [fx.A.tenant, party],
             );
 
-          if (order === "restriction_first") {
+          const restrictThenPost = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -700,14 +762,16 @@ describe.skipIf(!ADMIN_URL)(
             await expect(holdReasons(gift.id)).resolves.toEqual([
               "restricted_worker",
             ]);
-          } else {
+          };
+
+          const postThenRestrict = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
               async () => {
                 await prepareServiceTx(s1);
                 expect(
-                  (await s1.query(AUTO_POST, [gift.id])).rows[0]!.r,
+                  readRow((await s1.query(AUTO_POST, [gift.id])).rows[0]).r,
                 ).toMatchObject({ outcome: "posted" });
               },
               async () => {
@@ -723,7 +787,11 @@ describe.skipIf(!ADMIN_URL)(
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
             await expect(holdReasons(gift.id)).resolves.toEqual([]);
-          }
+          };
+
+          await (order === "restriction_first"
+            ? restrictThenPost()
+            : postThenRestrict());
         }));
     });
 
@@ -764,7 +832,7 @@ describe.skipIf(!ADMIN_URL)(
             });
 
           const defer = (
-            client: pg.Client,
+            client: Client,
             claim: Awaited<ReturnType<typeof storeAndClaimRefund>>,
           ) =>
             launch(client, "SELECT public.defer_payment_event($1, $2) AS r", [
@@ -772,7 +840,7 @@ describe.skipIf(!ADMIN_URL)(
               claim.claimed.attempt,
             ]);
 
-          if (order === "defer_first") {
+          const deferThenPost = async () => {
             const claim = await storeAndClaimRefund();
 
             const { waited, followed } = await race(
@@ -796,7 +864,9 @@ describe.skipIf(!ADMIN_URL)(
             });
             await expect(postedOf(gift.id)).resolves.toEqual([]);
             await expect(holdReasons(gift.id)).resolves.toEqual([]);
-          } else {
+          };
+
+          const postThenDefer = async () => {
             let claim: Awaited<ReturnType<typeof storeAndClaimRefund>>;
 
             const { waited, followed } = await race(
@@ -805,7 +875,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s1);
                 expect(
-                  (await s1.query(AUTO_POST, [gift.id])).rows[0]!.r,
+                  readRow((await s1.query(AUTO_POST, [gift.id])).rows[0]).r,
                 ).toMatchObject({ outcome: "posted" });
               },
               async () => {
@@ -823,7 +893,9 @@ describe.skipIf(!ADMIN_URL)(
             await expect(postedOf(gift.id)).resolves.toEqual([
               expect.objectContaining({ posted_by_mode: "auto" }),
             ]);
-          }
+          };
+
+          await (order === "defer_first" ? deferThenPost() : postThenDefer());
         }),
     );
 
@@ -838,22 +910,24 @@ describe.skipIf(!ADMIN_URL)(
 
       await committed(async () => {
         await db.query("SET LOCAL ROLE service_role");
-        expect((await db.query(AUTO_POST, [gift.id])).rows[0].r.outcome).toBe(
-          "posted",
-        );
+        expect(
+          readCommand((await db.query(AUTO_POST, [gift.id])).rows[0]).outcome,
+        ).toBe("posted");
       });
 
-      const receipt = (
-        await db.query(
-          `SELECT f.id AS facts,f.posted_gift_id AS posted,r.id AS file,m.party_id AS party
+      const receipt = readRow(
+        (
+          await db.query(
+            `SELECT f.id AS facts,f.posted_gift_id AS posted,r.id AS file,m.party_id AS party
            FROM public.posted_gifts g JOIN public.gift_receipt_facts f ON (f.tenant_id,f.posted_gift_id)=(g.tenant_id,g.id)
            JOIN public.gift_receipt_files r ON (r.tenant_id,r.facts_id)=(f.tenant_id,f.id)
            JOIN public.missionaries m ON m.tenant_id=g.tenant_id AND m.id=$2 WHERE g.staged_gift_id=$1`,
-          [gift.id, workerId],
-        )
-      ).rows[0]!;
+            [gift.id, workerId],
+          )
+        ).rows[0],
+      );
 
-      const restrict = async (client: pg.Client) => {
+      const restrict = async (client: Client) => {
         await prepareCallerTx(client, admin);
 
         return await launch(
@@ -863,7 +937,12 @@ describe.skipIf(!ADMIN_URL)(
         );
       };
 
-      return { ...receipt, restrict };
+      return {
+        facts: readText(receipt.facts),
+        posted: readText(receipt.posted),
+        file: readText(receipt.file),
+        restrict,
+      };
     }
 
     it.each([true, false])(
@@ -876,9 +955,16 @@ describe.skipIf(!ADMIN_URL)(
             [receipt.file],
           );
 
-          const [file] = (
-            await db.query("SELECT public.gift_receipt_file_claim(1) AS r")
-          ).rows[0].r.rows;
+          const claim = readCommand(
+            (await db.query("SELECT public.gift_receipt_file_claim(1) AS r"))
+              .rows[0],
+          );
+
+          if (!Array.isArray(claim.rows)) {
+            throw new TypeError("Expected receipt file claims");
+          }
+
+          const file = readRow(claim.rows[0]);
 
           expect(file.id).toBe(receipt.file);
           await db.query(
@@ -886,7 +972,7 @@ describe.skipIf(!ADMIN_URL)(
             [file.storage_key],
           );
 
-          const finish = async (client: pg.Client) => {
+          const finish = async (client: Client) => {
             await prepareServiceTx(client);
 
             return await launch(
@@ -894,6 +980,13 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.gift_receipt_file_finish($1,$2,$3,50) AS r",
               [file.id, file.claim_token, "b".repeat(64)],
             );
+          };
+
+          const expectFileOutcome = (
+            attempt: Awaited<ReturnType<typeof launch>>,
+            outcome: "ready" | "stale_claim",
+          ) => {
+            expect(answerOf(attempt)).toEqual({ outcome });
           };
 
           const first = restrictionFirst ? receipt.restrict : finish;
@@ -904,22 +997,23 @@ describe.skipIf(!ADMIN_URL)(
             s2,
             async () => {
               const a = await first(s1);
-              expect(a.ok, a.message).toBe(true);
+              expect(a.ok, a.ok ? undefined : a.message).toBe(true);
 
               if (!restrictionFirst) {
-                expect(answerOf(a)).toEqual({ outcome: "ready" });
+                expectFileOutcome(a, "ready");
               }
             },
             () => second(s2),
           );
 
           expect(result.waited).toBe(true);
-          expect(result.followed.ok, result.followed.message).toBe(true);
+          expect(
+            result.followed.ok,
+            result.followed.ok ? undefined : result.followed.message,
+          ).toBe(true);
 
           if (restrictionFirst) {
-            expect(answerOf(result.followed)).toEqual({
-              outcome: "stale_claim",
-            });
+            expectFileOutcome(result.followed, "stale_claim");
           }
 
           expect(
@@ -949,7 +1043,7 @@ describe.skipIf(!ADMIN_URL)(
           expect((await receipt.restrict(s1)).ok).toBe(true);
           await s1.query("COMMIT");
 
-          const financial = async (client: pg.Client) => {
+          const financial = async (client: Client) => {
             await client.query("BEGIN");
             await client.query(
               "SELECT pg_advisory_xact_lock(hashtextextended($1::text,2681))",
@@ -970,7 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
             );
           };
 
-          const process = async (client: pg.Client) => {
+          const process = async (client: Client) => {
             await client.query("BEGIN");
 
             return await launch(
@@ -987,21 +1081,26 @@ describe.skipIf(!ADMIN_URL)(
             s2,
             async () => {
               const a = await first(s1);
-              expect(a.ok, a.message).toBe(true);
+              expect(a.ok, a.ok ? undefined : a.message).toBe(true);
             },
             () => second(s2),
           );
 
           expect(result.waited).toBe(true);
-          expect(result.followed.ok, result.followed.message).toBe(true);
+          expect(
+            result.followed.ok,
+            result.followed.ok ? undefined : result.followed.message,
+          ).toBe(true);
           await db.query("SELECT private.process_receipt_reissues(25)");
 
-          const rows = (
-            await db.query(
-              "SELECT fact_reason, total_amount_cents::int AS cents,lines_snapshot->0->>'label' AS label FROM public.gift_receipt_facts WHERE tenant_id=$1 AND posted_gift_id=$2 ORDER BY facts_version",
-              [fx.A.tenant, receipt.posted],
-            )
-          ).rows;
+          const rows = readRows(
+            (
+              await db.query(
+                "SELECT fact_reason, total_amount_cents::int AS cents,lines_snapshot->0->>'label' AS label FROM public.gift_receipt_facts WHERE tenant_id=$1 AND posted_gift_id=$2 ORDER BY facts_version",
+                [fx.A.tenant, receipt.posted],
+              )
+            ).rows,
+          );
 
           expect(rows.at(-1)).toEqual({
             fact_reason: "worker_restricted",
@@ -1014,13 +1113,17 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toHaveLength(1);
 
-          if (
-            (
-              await db.query(
-                "SELECT to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)') IS NOT NULL AS installed",
-              )
-            ).rows[0].installed
-          ) {
+          const installed = readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT to_regprocedure('private.posted_receipt_claim_current(uuid,uuid)') IS NOT NULL AS installed",
+                )
+              ).rows[0],
+            ).installed,
+          );
+
+          const verifyClaimPermissions = async () => {
             const proof = await db.query(
               `SELECT f.fact_reason,private.posted_receipt_claim_current($1,f.id) AS allowed,
               private.posted_receipt_claim_current($3,f.id) AS foreign_allowed
@@ -1028,13 +1131,22 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, receipt.posted, fx.B.tenant],
             );
 
-            expect(proof.rows.slice(0, -1).every((f) => !f.allowed)).toBe(true);
-            expect(proof.rows.at(-1)).toEqual({
+            const permissions = readRows(proof.rows);
+            expect(
+              permissions.slice(0, -1).every((f) => !readBoolean(f.allowed)),
+            ).toBe(true);
+            expect(permissions.at(-1)).toEqual({
               fact_reason: "worker_restricted",
               allowed: true,
               foreign_allowed: false,
             });
-            expect(proof.rows.every((f) => !f.foreign_allowed)).toBe(true);
+            expect(
+              permissions.every((f) => !readBoolean(f.foreign_allowed)),
+            ).toBe(true);
+          };
+
+          if (installed) {
+            await verifyClaimPermissions();
           }
         }),
     );
@@ -1051,14 +1163,14 @@ describe.skipIf(!ADMIN_URL)(
             lines: [{ amount: 4700 }],
           });
 
-          const off = (client: pg.Client) =>
+          const off = (client: Client) =>
             launch(
               client,
               "SELECT public.set_auto_posting_enabled($1, false, $2) AS r",
               [fx.A.tenant, "Every gift back to a person"],
             );
 
-          if (order === "off_first") {
+          const disableThenPost = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
@@ -1078,14 +1190,16 @@ describe.skipIf(!ADMIN_URL)(
               outcome: "auto_posting_off",
             });
             await expect(postedOf(gift.id)).resolves.toEqual([]);
-          } else {
+          };
+
+          const postThenDisable = async () => {
             const { waited, followed } = await race(
               s1,
               s2,
               async () => {
                 await prepareServiceTx(s1);
                 expect(
-                  (await s1.query(AUTO_POST, [gift.id])).rows[0]!.r,
+                  readRow((await s1.query(AUTO_POST, [gift.id])).rows[0]).r,
                 ).toMatchObject({
                   outcome: "posted",
                   auto_posting_policy_version: 2,
@@ -1109,7 +1223,9 @@ describe.skipIf(!ADMIN_URL)(
                 auto_posting_policy_version: 2,
               }),
             ]);
-          }
+          };
+
+          await (order === "off_first" ? disableThenPost() : postThenDisable());
         }),
     );
   },

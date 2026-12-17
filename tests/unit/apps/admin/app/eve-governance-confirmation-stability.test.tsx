@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -63,7 +63,7 @@ describe("Eve governance confirmation stability", () => {
   afterEach(cleanup);
 
   it("keeps the compatibility callback action stable after a rerender", () => {
-    const onSetKillSwitch = vi.fn();
+    const onSetKillSwitch = vi.fn<() => void>();
 
     const initialData = createGovernanceView({
       allAutomationEnabled: false,
@@ -106,7 +106,7 @@ describe("Eve governance confirmation stability", () => {
   });
 
   it("submits the action and state version captured when the dialog opened", () => {
-    const onConfirmKillSwitch = vi.fn();
+    const onConfirmKillSwitch = vi.fn<() => void>();
 
     const initialData = createGovernanceView({
       allAutomationEnabled: false,
@@ -150,7 +150,7 @@ describe("Eve governance confirmation stability", () => {
   });
 
   it("captures the latest action and state version after closing and reopening", () => {
-    const onConfirmKillSwitch = vi.fn();
+    const onConfirmKillSwitch = vi.fn<() => void>();
 
     const initialData = createGovernanceView({
       allAutomationEnabled: false,

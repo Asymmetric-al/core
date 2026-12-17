@@ -1,9 +1,21 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A staff expiry decision must end the cookie session only in the specified cases. The test needs to distinguish limit checks from signOut calls.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,
@@ -14,18 +26,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-  }),
-}));
-
 const bearer = vi.hoisted(() => vi.fn());
-
-vi.mock("../../../packages/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: bearer,
-}));
 
 const tenant = "00000000-0000-0000-0000-000000000001";
 
@@ -36,14 +37,55 @@ const gate = createAuthMiddleware({
   webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method !== "POST" ||
+        request.url !==
+          "http://local-db.example/rest/v1/rpc/check_staff_session"
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected staff session request");
+      }
+
+      const accessToken = request.headers
+        .get("authorization")
+        ?.replace(/^Bearer /, "");
+
+      const args = z
+        .object({ p_tenant_id: z.string().nullable(), p_touch: z.boolean() })
+        .parse(await request.json());
+
+      return Response.json(
+        await bearer(accessToken, args.p_tenant_id, args.p_touch),
+      );
+    },
+  );
+
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   session.rpc
     .mockReset()
     .mockResolvedValue({ data: { state: "expired" }, error: null });
   session.signOut.mockReset().mockResolvedValue({ error: null });
+
+  return restorePublicEnv;
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
+});
 
 describe.each([false, true])(
   "staff expiry behind the admitted proxy, paths=%s",
@@ -76,16 +118,17 @@ describe.each([false, true])(
       expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
       expect(session.signOut).toHaveBeenCalledWith({ scope: "local" });
 
-      if (status === 307) {
-        expect(new URL(response.headers.get("location")!).pathname).toMatch(
-          /\/login$/,
-        );
-      }
+      const redirect = response.headers.get("location");
+      const target = redirect === null ? null : new URL(redirect).pathname;
+
+      const loginPath: unknown = expect.stringMatching(/\/login$/);
+
+      expect(target).toEqual(status === 307 ? loginPath : null);
     });
   },
 );
 
-it.each([" ", "  "])(
+test.each([" ", "  "])(
   "checks the same staff bearer as the API handler for scheme separator %j",
   async (space) => {
     bearer.mockResolvedValue({ state: "expired" });
@@ -117,8 +160,8 @@ describe.each([false, true])(
         vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
         bearer.mockResolvedValue({
           state: "active",
-          userId: "user",
-          sessionId: "bearer-session",
+          user_id: "user",
+          session_id: "bearer-session",
           proof: null,
         });
         const host = on ? "give-hope-demo.localhost" : "admin.localhost";
@@ -153,7 +196,7 @@ describe.each([false, true])(
   },
 );
 
-it("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
+test("the admitted front keeps an expiry redirect on Core when the upstream is the Core login origin", async () => {
   const { rebaseLocation } = await import("../../../packages/auth/front");
   const upstream = "https://admin.asymmetric.al";
   const origin = "https://ministry.example.org";
@@ -172,7 +215,7 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
   );
 });
 
-it.each([
+test.each([
   ["next-router-prefetch", "1"],
   ["next-router-segment-prefetch", "/_tree"],
   ["purpose", "prefetch"],
@@ -237,7 +280,7 @@ describe.each([
 
         expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
           p_tenant_id: null,
-          p_touch: expect.any(Boolean),
+          p_touch: false,
         });
         expect(response.status).toBe(503);
         await expect(response.json()).resolves.toEqual({

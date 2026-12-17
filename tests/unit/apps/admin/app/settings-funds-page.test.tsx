@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import {
   act,
   cleanup,
@@ -7,7 +7,16 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import FundsPage from "../../../../../apps/admin/app/(app)/settings/funds/page-client";
 import {
@@ -15,30 +24,31 @@ import {
   QueryClientProvider,
 } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const h = vi.hoisted(() => ({
-  capabilities: ["contributions.manage_settings"] as string[] | undefined,
-  fetch: vi.fn(),
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+
+const h = {
+  capabilities: ["contributions.manage_settings"],
+  fetch: vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(),
   listStatus: 200,
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: "admin", capabilities: h.capabilities }),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: h.fetch,
-}));
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
+};
 
 const GENERAL = "aaaaaaaa-0000-4000-8000-00000000000a";
 const BUILDING = "aaaaaaaa-0000-4000-8000-00000000000b";
 const STARTER = "aaaaaaaa-0000-4000-8000-00000000000c";
 const OLD = "aaaaaaaa-0000-4000-8000-00000000000d";
 
-function fund(id: string, name: string, overrides: Record<string, unknown>) {
+function fund(
+  id: string,
+  name: string,
+  overrides: {
+    public_visibility?: "listed" | "direct_link_only";
+    public_note?: string;
+    shortcut_rank?: number;
+    restriction_class?: "purpose_restricted";
+    is_active?: boolean;
+  },
+) {
   return {
     id,
     tenant_id: "11111111-1111-4111-8111-111111111111",
@@ -76,24 +86,19 @@ function defaultFunds() {
   ];
 }
 
-function respond(status: number, body: unknown) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  };
-}
-
 function writes(method: string, path?: string) {
   return h.fetch.mock.calls.filter(
     ([url, init]) =>
-      (init as RequestInit | undefined)?.method === method &&
-      (path === undefined || url === path),
+      init?.method === method && (path === undefined || url === path),
   );
 }
 
-function bodyOf(call: unknown[] | undefined) {
-  return JSON.parse(String((call?.[1] as RequestInit).body));
+function bodyOf(call: Parameters<typeof h.fetch> | undefined) {
+  const body = call?.[1]?.body;
+  const payload: unknown = JSON.parse(z.string().parse(body));
+  assert(payload instanceof Object && !Array.isArray(payload));
+
+  return payload;
 }
 
 let client: QueryClient;
@@ -110,11 +115,14 @@ beforeEach(() => {
 
       if (method === "GET" && url === "/api/admin/organization-funds") {
         return h.listStatus === 200
-          ? respond(200, { funds })
-          : respond(h.listStatus, { error: "Forbidden" });
+          ? Response.json({ funds })
+          : Response.json({ error: "Forbidden" }, { status: h.listStatus });
       }
 
-      return respond(method === "POST" ? 201 : 200, { fund: funds[0] });
+      return Response.json(
+        { fund: funds[0] },
+        { status: method === "POST" ? 201 : 200 },
+      );
     });
   vi.stubGlobal(
     "ResizeObserver",
@@ -139,9 +147,26 @@ afterEach(() => {
 });
 
 function show() {
+  const user = { id: "staff", email: "staff@example.test" };
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/session"
+      ? Promise.resolve(Response.json({ user }))
+      : h.fetch(url, init),
+  );
+
+  const initialState = createMCBootstrapState({
+    userId: user.id,
+    tenantId: "11111111-1111-4111-8111-111111111111",
+    email: user.email,
+    role: "admin",
+    capabilities: h.capabilities,
+  });
+
   return render(
     <QueryClientProvider client={client}>
-      <FundsPage />
+      <MCProvider initialState={initialState}>
+        <FundsPage />
+      </MCProvider>
     </QueryClientProvider>,
   );
 }
@@ -156,9 +181,13 @@ async function loaded() {
 function itemOf(view: ReturnType<typeof show>, name: string) {
   const list = view.getByRole("list", { name: "Organization funds" });
 
-  return within(list)
+  const match = within(list)
     .getAllByRole("listitem")
-    .find((item) => item.textContent?.includes(name))!;
+    .find((item) => item.textContent?.includes(name));
+
+  assert.isDefined(match);
+
+  return match;
 }
 
 describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrator", () => {
@@ -347,7 +376,8 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     fireEvent.click(view.getByRole("button", { name: "Edit General Fund" }));
     const dialog = await view.findByRole("dialog");
     const name = within(dialog).getByRole("textbox", { name: "Name" });
-    expect((name as HTMLInputElement).value).toBe("General Fund");
+    assert.instanceOf(name, HTMLInputElement);
+    expect(name.value).toBe("General Fund");
     fireEvent.change(name, { target: { value: "General Ministry Fund" } });
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Save changes" }),

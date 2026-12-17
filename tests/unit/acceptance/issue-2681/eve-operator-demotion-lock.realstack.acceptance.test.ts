@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -13,6 +13,7 @@ import {
 } from "./eve-human-commands-harness";
 import type { Caller, HumanContext } from "./eve-human-commands-harness";
 import { backendPid, waitsOrSettles } from "../issue-2678/harness";
+import { readRow, readRows, readText } from "./postgres-result";
 
 type Outcome = { ok: boolean; code?: string; message?: string };
 
@@ -30,13 +31,17 @@ async function settle(call: Promise<unknown>): Promise<Outcome> {
 
     return { ok: true };
   } catch (error) {
-    const e = error as { code?: string; message?: string };
+    const e = readRow(error);
 
-    return { ok: false, code: e.code, message: e.message };
+    return {
+      ok: false,
+      code: e.code === undefined ? undefined : readText(e.code),
+      message: e.message === undefined ? undefined : readText(e.message),
+    };
   }
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -44,8 +49,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2910 carry item 12: an Eve command holds its operator's administrator row from its opening to its end (real stack, separate sessions, committed fixtures removed afterwards)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const sessions: pg.Client[] = [];
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sessions: Client[] = [];
     const fixtures: Fixture[] = [];
 
     beforeAll(() => db.connect());
@@ -89,7 +94,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function session() {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
       sessions.push(client);
 
@@ -120,19 +125,21 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const demote = (client: pg.Client, who: Caller) =>
+    const demote = (client: Client, who: Caller) =>
       client.query(
         "UPDATE authz.memberships SET is_tenant_admin = false WHERE id = $1",
         [who.assignment],
       );
 
     const emailEnabled = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT enabled FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'email'",
-          [tenant],
-        )
-      ).rows;
+      readRows(
+        (
+          await db.query(
+            "SELECT enabled FROM public.eve_notification_channel_configs WHERE tenant_id = $1 AND channel = 'email'",
+            [tenant],
+          )
+        ).rows,
+      );
 
     it("refuses a command whose operator's demotion commits while the command opens, and the command writes nothing", async () => {
       const { tenant, who, ctx } = await committedOperator();

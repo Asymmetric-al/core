@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   findNavDestination,
@@ -11,20 +11,20 @@ import {
 } from "../../../../packages/config/navigation";
 import { quickActionsForRole, tiles } from "../../../../packages/config/tiles";
 
-const ADMIN_APP = join(__dirname, "../../../../apps/admin/app");
+const ADMIN_APP = path.join(import.meta.dirname, "../../../../apps/admin/app");
 
 /** The admin page file a Mission Control href renders. */
 function pageExists(href: string) {
   // Web Studio pages are served by Payload's catch-all route.
   if (href === "/web-studio" || href.startsWith("/web-studio/")) {
     return existsSync(
-      join(ADMIN_APP, "(payload)/web-studio/[[...segments]]/page.tsx"),
+      path.join(ADMIN_APP, "(payload)/web-studio/[[...segments]]/page.tsx"),
     );
   }
 
   const segment = href === "/" ? "" : href.slice(1);
 
-  return existsSync(join(ADMIN_APP, "(app)", segment, "page.tsx"));
+  return existsSync(path.join(ADMIN_APP, "(app)", segment, "page.tsx"));
 }
 
 describe("Mission Control navigation", () => {
@@ -152,14 +152,15 @@ describe("Mission Control navigation", () => {
   });
 
   it("offers Support Hub tickets beside its inbox, to the same roles", () => {
-    const support = navigation.find((item) => item.id === "support")!;
+    const support = navigation.find((item) => item.id === "support");
+    assert.isDefined(support);
     expect(support.items?.map((sub) => sub.href)).toEqual([
       "/support",
       "/support/tickets",
       "/support/reports",
       "/support/settings",
     ]);
-    const tickets = support.items!.find((sub) => sub.id === "support-tickets");
+    const tickets = support.items?.find((sub) => sub.id === "support-tickets");
     expect(tickets).toMatchObject({ title: "Tickets" });
     expect(tickets?.roles).toBeUndefined();
     expect(findNavDestination("/support/tickets/abc")).toMatchObject({
@@ -248,7 +249,8 @@ describe("Mission Control destinations by role", () => {
   });
 
   it("offers Home's Eve shortcut to no tenant role (ADR-0241)", () => {
-    const admin = tiles.find((tile) => tile.id === "admin")!;
+    const admin = tiles.find((tile) => tile.id === "admin");
+    assert.isDefined(admin);
 
     const labels = (role: Parameters<typeof quickActionsForRole>[1]) =>
       quickActionsForRole(admin, role).map((action) => action.href);
@@ -262,7 +264,8 @@ describe("Mission Control destinations by role", () => {
   });
 
   it("offers Members in navigation and shortcuts to both admins and non-admin staff", () => {
-    const admin = tiles.find((tile) => tile.id === "admin")!;
+    const admin = tiles.find((tile) => tile.id === "admin");
+    assert.isDefined(admin);
 
     const shortcuts = (role: Parameters<typeof quickActionsForRole>[1]) =>
       quickActionsForRole(admin, role).map((action) => action.href);

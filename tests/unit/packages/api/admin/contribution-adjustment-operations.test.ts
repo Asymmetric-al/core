@@ -51,33 +51,31 @@ describe("retired legacy contribution corrections", () => {
         const createCorrectionRecord = vi.fn();
         const loadContributionDetail = vi.fn();
 
-        await expect(
-          executeContributionAction({
-            tenantId: "tenant-1",
-            actorProfileId: "profile-1",
-            actorPermissions: [],
-            actorCapabilities: [
-              "contributions.apply_corrections",
-              "contributions.request_corrections",
-            ],
-            approvalPolicy,
-            sourceSurface: "contribution_hub",
-            contributionId: "donation-1",
-            actionType,
-            reason: "Legacy adjustment attempt",
-            confirmationToken: "confirm-legacy",
-            idempotencyKey: `legacy-${actionType}`,
-            payload,
-            dependencies: {
-              appendAuditEvent,
-              createCorrectionRecord,
-              loadContributionDetail,
-            },
-          }),
-        ).rejects.toMatchObject({
-          status: 410,
-          message: expect.stringMatching(/retired/i),
+        const attempt = executeContributionAction({
+          tenantId: "tenant-1",
+          actorProfileId: "profile-1",
+          actorPermissions: [],
+          actorCapabilities: [
+            "contributions.apply_corrections",
+            "contributions.request_corrections",
+          ],
+          approvalPolicy,
+          sourceSurface: "contribution_hub",
+          contributionId: "donation-1",
+          actionType,
+          reason: "Legacy adjustment attempt",
+          confirmationToken: "confirm-legacy",
+          idempotencyKey: `legacy-${actionType}`,
+          payload,
+          dependencies: {
+            appendAuditEvent,
+            createCorrectionRecord,
+            loadContributionDetail,
+          },
         });
+
+        await expect(attempt).rejects.toMatchObject({ status: 410 });
+        await expect(attempt).rejects.toThrow(/retired/i);
 
         expect(appendAuditEvent).not.toHaveBeenCalled();
         expect(createCorrectionRecord).not.toHaveBeenCalled();

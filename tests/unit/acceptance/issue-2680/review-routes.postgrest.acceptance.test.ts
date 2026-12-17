@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -23,35 +24,39 @@ import {
 
 import type * as AuthModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
+import {
+  readColumn,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
-const s = vi.hoisted(() => ({ auth: null as unknown }));
+const s = vi.hoisted<{ auth: AuthContext | { isAuthenticated: false } | null }>(
+  () => ({ auth: null }),
+);
 
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
-});
-
-vi.mock("next/cache", () => ({
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Editing the reviewed post calls revalidateTag outside a Next.js request store. This suite checks the write and subsequent reads through PostgREST.
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/cache")>()),
   revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
 }));
+
+function postIds(posts: unknown) {
+  if (posts === null || posts === undefined) {
+    return [];
+  }
+
+  if (!Array.isArray(posts)) {
+    throw new TypeError("Expected a feed of posts");
+  }
+
+  return posts.map(readRowId);
+}
 
 const doc = (text: string) =>
   JSON.stringify({
@@ -74,53 +79,60 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       who: string,
       assignmentId: string,
       role: "donor" | "missionary",
-    ): AuthContext =>
-      ({
+    ): AuthContext => ({
+      userId: who,
+      email: null,
+      tenantId: TA,
+      role,
+      memberships: membershipsForRole(role, TA),
+      profileId: who,
+      isAuthenticated: true,
+      assignment: {
         userId: who,
-        email: null,
         tenantId: TA,
-        role,
-        memberships: membershipsForRole(role, TA),
-        profileId: who,
-        isAuthenticated: true,
-        assignment: {
-          userId: who,
-          tenantId: TA,
-          membershipRole: role,
-          assignmentId,
-        },
-      }) as AuthContext;
+        membershipRole: role,
+        assignmentId,
+        staffRole: null,
+        isTenantAdmin: false,
+        revision: "1",
+      },
+    });
 
-    const reviewer = (): AuthContext =>
-      ({
-        userId: user.admin,
-        email: null,
-        tenantId: TA,
-        role: "admin",
-        memberships: [
-          {
-            tenantId: TA,
-            role: "staff",
-            staffRole: "development",
-            isActive: true,
-            isTenantAdmin: true,
-          },
-        ],
-        profileId: user.admin,
-        isAuthenticated: true,
-        assignment: {
-          userId: user.admin,
+    const reviewer = (): AuthContext => ({
+      userId: user.admin,
+      email: null,
+      tenantId: TA,
+      role: "admin",
+      memberships: [
+        {
           tenantId: TA,
-          membershipRole: "staff",
+          role: "staff",
           staffRole: "development",
+          isActive: true,
           isTenantAdmin: true,
-          revision: "1",
-          assignmentId: ids.mAdmin,
         },
-        assignmentDenial: null,
-      }) as AuthContext;
+      ],
+      profileId: user.admin,
+      isAuthenticated: true,
+      assignment: {
+        userId: user.admin,
+        tenantId: TA,
+        membershipRole: "staff",
+        staffRole: "development",
+        isTenantAdmin: true,
+        revision: "1",
+        assignmentId: ids.mAdmin,
+      },
+      assignmentDenial: null,
+    });
 
-    const call = (who: keyof typeof token, path: string, init?: RequestInit) =>
+    const call = (
+      who: keyof typeof token,
+      path: string,
+      init?: Pick<RequestInit, "body" | "method"> & {
+        headers?: Record<string, string>;
+      },
+    ) =>
       new NextRequest(`http://localhost${path}`, {
         ...init,
         headers: {
@@ -136,19 +148,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     ): Promise<string[]> => {
       s.auth = member(user[who], assignment, "donor");
       const response = await feed(call(who, "/api/posts?limit=100"));
-      const json = (await response.json()) as { posts?: { id: string }[] };
+      const json = readRow(await response.json());
       expect(response.status, JSON.stringify(json)).toBe(200);
 
-      return (json.posts ?? []).map((post) => post.id);
+      return postIds(json.posts);
     };
 
     const follow = (status: "approved" | "pending" | null) =>
       status === null
-        ? fx.db!.query(
+        ? fx.db.query(
             "delete from public.follows where tenant_id = $1 and donor_id = $2",
             [TA, ids.dDonor],
           )
-        : fx.db!.query(
+        : fx.db.query(
             `insert into public.follows (tenant_id, donor_id, ministry_assignment_id, status)
              values ($1, $2, $3, $4)
              on conflict (donor_id, ministry_assignment_id) do update set status = excluded.status`,
@@ -157,11 +169,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     const versionOf = async (post: string) =>
       (
-        await fx.db!.query(
+        await fx.db.query<{ content_version: number }>(
           "select content_version from public.posts where id = $1",
           [post],
         )
-      ).rows[0]?.content_version as number;
+      ).rows[0]?.content_version;
 
     const seenBy = async (
       who: keyof typeof token | null,
@@ -180,13 +192,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         return response.status;
       }
 
-      const json = (await response.json()) as { posts?: { id: string }[] };
+      const json = readRow(await response.json());
 
-      return (json.posts ?? []).some((p) => p.id === post);
+      return postIds(json.posts).includes(post);
     };
 
     const revoke = (live: boolean) =>
-      fx.db!.query(
+      fx.db.query(
         live
           ? "update authz.memberships set is_active = true, revoked_at = null where id = $1"
           : "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
@@ -205,7 +217,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("a missionary's partners-only update waits for review, reaches only a following donor once another person approves it, leaves when the follow goes, and leaves every feed when its author withdraws it", async () => {
       await follow("approved");
-      s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
 
       const created = await submit(
         call("missionary", "/api/posts", {
@@ -219,68 +231,72 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
       );
 
-      const createdBody = (await created.json()) as {
-        post?: { id: string; review_state: string; author_user_id: string };
-      };
+      const createdBody = readRow(await created.json());
 
       expect(created.status, JSON.stringify(createdBody)).toBe(201);
-      const post = createdBody.post!;
+      const post = readRow(createdBody.post);
       expect(post).toMatchObject({
         review_state: "submitted",
         author_user_id: user.missionary,
       });
 
-      await expect(feedIds("donor", ids.mDonor!)).resolves.not.toContain(
-        post.id,
-      );
+      const postId = readRowId(post);
+
+      await expect(
+        feedIds("donor", readText(ids.mDonor)),
+      ).resolves.not.toContain(postId);
 
       s.auth = reviewer();
 
       const approved = await review(
-        call("admin", `/api/admin/posts/${post.id}/review`, {
+        call("admin", `/api/admin/posts/${postId}/review`, {
           method: "POST",
           body: JSON.stringify({
             decision: "approve",
-            version: await versionOf(post.id),
+            version: await versionOf(postId),
           }),
         }),
-        { params: Promise.resolve({ postId: post.id }) },
+        { params: Promise.resolve({ postId }) },
       );
 
       expect(approved.status, JSON.stringify(await approved.json())).toBe(200);
 
-      await expect(feedIds("donor", ids.mDonor!)).resolves.toContain(post.id);
-      await expect(feedIds("giver", ids.mGiver!)).resolves.not.toContain(
-        post.id,
+      await expect(feedIds("donor", readText(ids.mDonor))).resolves.toContain(
+        postId,
       );
+      await expect(
+        feedIds("giver", readText(ids.mGiver)),
+      ).resolves.not.toContain(postId);
 
       await follow(null);
-      await expect(feedIds("donor", ids.mDonor!)).resolves.not.toContain(
-        post.id,
-      );
+      await expect(
+        feedIds("donor", readText(ids.mDonor)),
+      ).resolves.not.toContain(postId);
       await follow("approved");
-      await expect(feedIds("donor", ids.mDonor!)).resolves.toContain(post.id);
+      await expect(feedIds("donor", readText(ids.mDonor))).resolves.toContain(
+        postId,
+      );
 
-      s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
 
       const withdrawn = await withdrawOwn(
-        call("missionary", `/api/posts/${post.id}/withdraw`, {
+        call("missionary", `/api/posts/${postId}/withdraw`, {
           method: "POST",
         }),
-        { params: Promise.resolve({ postId: post.id }) },
+        { params: Promise.resolve({ postId }) },
       );
 
       expect(withdrawn.status, JSON.stringify(await withdrawn.json())).toBe(
         200,
       );
-      await expect(feedIds("donor", ids.mDonor!)).resolves.not.toContain(
-        post.id,
-      );
+      await expect(
+        feedIds("donor", readText(ids.mDonor)),
+      ).resolves.not.toContain(postId);
       await follow(null);
     });
 
     it("a donor is refused by the review route (403), and the update stays waiting and out of every feed", async () => {
-      s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
 
       const created = await submit(
         call("missionary", "/api/posts", {
@@ -293,8 +309,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
       );
 
-      const { post } = (await created.json()) as { post: { id: string } };
-      s.auth = member(user.donor, ids.mDonor!, "donor");
+      const post = {
+        id: readText(readColumn(await created.json(), "post", "id")),
+      };
+
+      s.auth = member(user.donor, readText(ids.mDonor), "donor");
 
       const refused = await review(
         call("donor", `/api/admin/posts/${post.id}/review`, {
@@ -309,20 +328,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(refused.status).toBe(403);
 
-      const state = await fx.db!.query(
+      const state = await fx.db.query(
         "select review_state from public.posts where id = $1",
         [post.id],
       );
 
       expect(state.rows).toEqual([{ review_state: "submitted" }]);
-      await expect(feedIds("giver", ids.mGiver!)).resolves.not.toContain(
-        post.id,
-      );
+      await expect(
+        feedIds("giver", readText(ids.mGiver)),
+      ).resolves.not.toContain(post.id);
     });
 
     it("T5 partners.11: the feed route answers 401 to anon and leaves an approved partners-only update out for a pending follow, staff of another organization and its author once their assignment is revoked", async () => {
       await follow("approved");
-      s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
 
       const created = await submit(
         call("missionary", "/api/posts", {
@@ -335,7 +354,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
       );
 
-      const { post } = (await created.json()) as { post: { id: string } };
+      const post = {
+        id: readText(readColumn(await created.json(), "post", "id")),
+      };
+
       s.auth = reviewer();
 
       const approved = await review(
@@ -350,7 +372,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(approved.status).toBe(200);
-      const donor = member(user.donor, ids.mDonor!, "donor");
+      const donor = member(user.donor, readText(ids.mDonor), "donor");
       await expect(seenBy("donor", donor, post.id)).resolves.toBe(true);
 
       await expect(
@@ -381,7 +403,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       } as AuthContext;
 
       await expect(seenBy("staffB", staffB, post.id)).resolves.toBe(false);
-      const author = member(user.missionary, ids.mMissionary!, "missionary");
+
+      const author = member(
+        user.missionary,
+        readText(ids.mMissionary),
+        "missionary",
+      );
+
       await expect(seenBy("missionary", author, post.id)).resolves.toBe(true);
       await revoke(false);
 
@@ -400,13 +428,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await follow("approved");
 
       const nameBefore = (
-        await fx.db!.query(
+        await fx.db.query<{ display_name: string | null }>(
           "select display_name from public.profiles where user_id = $1",
           [user.giver],
         )
-      ).rows[0]?.display_name as string | null;
+      ).rows[0]?.display_name;
 
-      await fx.db!.query(
+      await fx.db.query(
         "update public.profiles set display_name = 'Gale Giver' where user_id = $1",
         [user.giver],
       );
@@ -416,7 +444,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           visibility: "public" | "partners",
           approve: boolean,
         ) => {
-          s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+          s.auth = member(
+            user.missionary,
+            readText(ids.mMissionary),
+            "missionary",
+          );
 
           const created = await submit(
             call("missionary", "/api/posts", {
@@ -429,7 +461,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             }),
           );
 
-          const { post } = (await created.json()) as { post: { id: string } };
+          const post = {
+            id: readText(readColumn(await created.json(), "post", "id")),
+          };
+
+          let approvalStatus: number | undefined;
 
           if (approve) {
             s.auth = reviewer();
@@ -445,15 +481,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               { params: Promise.resolve({ postId: post.id }) },
             );
 
-            expect(approved.status).toBe(200);
+            approvalStatus = approved.status;
           }
 
-          const comment = (
-            await fx.db!.query(
-              "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, 'R1') returning id::text as id",
-              [TA, post.id, user.giver],
-            )
-          ).rows[0]!.id as string;
+          expect(approvalStatus).toBe(approve ? 200 : undefined);
+
+          const comment = readRowId(
+            (
+              await fx.db.query(
+                "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, 'R1') returning id::text as id",
+                [TA, post.id, user.giver],
+              )
+            ).rows[0],
+          );
 
           return { post: post.id, comment };
         };
@@ -472,16 +512,27 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
           return {
             status: response.status,
-            body: (await response.json()) as {
-              error?: string;
-              comments?: { id: string; user: { first_name: string } }[];
-            },
+            body: z
+              .looseObject({
+                error: z.string().optional(),
+                comments: z
+                  .array(
+                    z.looseObject({
+                      id: z.string(),
+                      user: z.looseObject({
+                        first_name: z.string().nullable(),
+                      }),
+                    }),
+                  )
+                  .optional(),
+              })
+              .parse(await response.json()),
           };
         };
 
         const missing = { status: 404, body: { error: "Post not found" } };
-        const donor = member(user.donor, ids.mDonor!, "donor");
-        const giver = member(user.giver, ids.mGiver!, "donor");
+        const donor = member(user.donor, readText(ids.mDonor), "donor");
+        const giver = member(user.giver, readText(ids.mGiver), "donor");
 
         const staffB = {
           userId: user.staffB,
@@ -534,7 +585,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           missing,
         );
 
-        await fx.db!.query(
+        await fx.db.query(
           "update public.parties set do_not_publish = true where id = $1",
           [ids.pMissionary],
         );
@@ -542,7 +593,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         try {
           expect(
             (
-              await fx.db!.query(
+              await fx.db.query(
                 "select worker_withheld from public.posts where id = $1",
                 [approvedPublic.post],
               )
@@ -552,13 +603,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             read("donor", donor, approvedPublic.post),
           ).resolves.toEqual(missing);
         } finally {
-          await fx.db!.query(
+          await fx.db.query(
             "update public.parties set do_not_publish = false where id = $1",
             [ids.pMissionary],
           );
         }
       } finally {
-        await fx.db!.query(
+        await fx.db.query(
           "update public.profiles set display_name = $2 where user_id = $1",
           [user.giver, nameBefore],
         );
@@ -567,7 +618,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("C1: an edit goes through the lane on the missionary's own token: refused while their assignment is revoked, writing nothing, and once it is live again it lands with an audit row naming the assignment", async () => {
-      s.auth = member(user.missionary, ids.mMissionary!, "missionary");
+      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
 
       const created = await submit(
         call("missionary", "/api/posts", {
@@ -582,7 +633,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(created.status).toBe(201);
-      const { post } = (await created.json()) as { post: { id: string } };
+
+      const post = {
+        id: readText(readColumn(await created.json(), "post", "id")),
+      };
 
       const change = () =>
         edit(
@@ -608,7 +662,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await revoke(true);
       }
 
-      const before = await fx.db!.query(
+      const before = await fx.db.query(
         "select title from public.posts where id = $1",
         [post.id],
       );
@@ -617,14 +671,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const done = await change();
       expect(done.status, JSON.stringify(await done.clone().json())).toBe(200);
 
-      const after = await fx.db!.query(
+      const after = await fx.db.query(
         "select title from public.posts where id = $1",
         [post.id],
       );
 
       expect(after.rows).toEqual([{ title: "After" }]);
 
-      const audits = await fx.db!.query(
+      const audits = await fx.db.query(
         "select details->>'assignment_id' as assignment from public.audit_logs where tenant_id = $1 and resource_id = $2 and action = 'ministry_update.submit'",
         [TA, post.id],
       );
@@ -636,35 +690,43 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("7a: each comment reader's embed answers the same rows through the composite key as through the single-column key it replaces", async () => {
-      const post = (
-        await fx.db!.query(
-          "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $3, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
-          [TA, user.missionary, ids.mi],
-        )
-      ).rows[0]!.id as string;
+      const post = readRowId(
+        (
+          await fx.db.query(
+            "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $3, $2, '7a', 'Body', 'published', 'public') returning id::text as id",
+            [TA, user.missionary, ids.mi],
+          )
+        ).rows[0],
+      );
 
-      const comment = (
-        await fx.db!.query(
-          "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a') returning id::text as id",
-          [TA, post, user.donor],
-        )
-      ).rows[0]!.id as string;
+      const comment = readRowId(
+        (
+          await fx.db.query(
+            "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a') returning id::text as id",
+            [TA, post, user.donor],
+          )
+        ).rows[0],
+      );
 
-      const postB = (
-        await fx.db!.query(
-          "insert into public.posts (tenant_id, title, content, status, visibility) values ($1, '7a in B', 'Body', 'published', 'public') returning id::text as id",
-          [TB],
-        )
-      ).rows[0]!.id as string;
+      const postB = readRowId(
+        (
+          await fx.db.query(
+            "insert into public.posts (tenant_id, title, content, status, visibility) values ($1, '7a in B', 'Body', 'published', 'public') returning id::text as id",
+            [TB],
+          )
+        ).rows[0],
+      );
 
-      const commentB = (
-        await fx.db!.query(
-          "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a in B') returning id::text as id",
-          [TB, postB, user.staffB],
-        )
-      ).rows[0]!.id as string;
+      const commentB = readRowId(
+        (
+          await fx.db.query(
+            "insert into public.post_comments (tenant_id, post_id, user_id, content) values ($1, $2, $3, '7a in B') returning id::text as id",
+            [TB, postB, user.staffB],
+          )
+        ).rows[0],
+      );
 
-      const admin = createClient(url!, service!, {
+      const admin = createClient(readText(url), readText(service), {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -694,18 +756,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(after.data).toEqual(before.data);
         }
 
-        const ids = (
+        const listedIds = (
           (await listed("post_comments_same_tenant_post_fkey")).data ?? []
-        ).map((row) => (row as { id: string }).id);
+        ).map(readRowId);
 
-        expect(ids).toContain(comment);
-        expect(ids).not.toContain(commentB);
+        expect(listedIds).toContain(comment);
+        expect(listedIds).not.toContain(commentB);
       } finally {
-        await fx.db!.query(
+        await fx.db.query(
           "delete from public.post_comments where id = any($1::uuid[])",
           [[comment, commentB]],
         );
-        await fx.db!.query(
+        await fx.db.query(
           "delete from public.posts where id = any($1::uuid[])",
           [[post, postB]],
         );
@@ -713,7 +775,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("11: a reviewer who is not the author reads the organization's hidden and flagged updates through Mission Control's route and counts them, and reads no draft", async () => {
-      const inserted = await fx.db!.query<{ id: string; status: string }>(
+      const inserted = await fx.db.query<{
+        id: string;
+        status: string;
+      }>(
         `insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility)
          values ($1, $3, $2, 'Hidden by a reviewer', 'Body', 'hidden', 'public'),
                 ($1, $3, $2, 'Flagged by a reader', 'Body', 'flagged', 'public'),
@@ -723,22 +788,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       const id = (status: string) =>
-        inserted.rows.find((row) => row.status === status)!.id;
+        readRowId(inserted.rows.find((row) => row.status === status));
 
       const read = async (path: string) => {
         s.auth = reviewer();
         const response = await moderationFeed(call("admin", path));
 
-        const json = (await response.json()) as {
-          posts?: { id: string }[];
-          stats?: { hidden: number; flagged: number };
-        };
+        const json = readRow(await response.json());
 
         expect(response.status, JSON.stringify(json)).toBe(200);
 
         return {
-          seen: (status: string) =>
-            (json.posts ?? []).some((post) => post.id === id(status)),
+          seen: (status: string) => postIds(json.posts).includes(id(status)),
           stats: json.stats,
         };
       };
@@ -751,7 +812,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           false,
         ]);
 
-        const stored = await fx.db!.query(
+        const stored = await fx.db.query(
           `select count(*) filter (where status = 'hidden')::int as hidden,
                   count(*) filter (where status = 'flagged')::int as flagged
              from public.posts where tenant_id = $1`,
@@ -770,7 +831,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           false,
         ]);
       } finally {
-        await fx.db!.query("delete from public.posts where id = any($1)", [
+        await fx.db.query("delete from public.posts where id = any($1)", [
           inserted.rows.map((row) => row.id),
         ]);
       }

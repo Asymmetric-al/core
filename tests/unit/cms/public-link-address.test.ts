@@ -1,5 +1,5 @@
 import * as designations from "@asym/lib/payments/checkout-designations";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 describe("a stored link is drawn as the address the parse step judged", () => {
   it.each([
@@ -122,7 +122,8 @@ describe("an outside address is drawn as it was parsed, at the host the parse st
     const drawn = designations.readPublicLinkAddress(href);
     const recorded = designations.inspectCoreAddressCandidate(href);
     expect(drawn).not.toBeNull();
-    expect(new URL(drawn!).hostname).toBe(recorded.host);
-    expect(new URL(drawn!, "http://own.example").hostname).toBe(recorded.host);
+    assert.isNotNull(drawn);
+    expect(new URL(drawn).hostname).toBe(recorded.host);
+    expect(new URL(drawn, "http://own.example").hostname).toBe(recorded.host);
   });
 });

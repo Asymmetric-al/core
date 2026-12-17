@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -24,10 +24,10 @@ function readsBearer(file: string, text: string): boolean {
 
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
-  function visit(node: ts.Node, owner?: string): boolean {
-    if (ts.isFunctionDeclaration(node)) {
-      owner = node.name?.text;
-    }
+  function visit(node: ts.Node, parentOwner?: string): boolean {
+    const owner = ts.isFunctionDeclaration(node)
+      ? node.name?.text
+      : parentOwner;
 
     if (ts.isCallExpression(node)) {
       const access = node.expression;
@@ -74,16 +74,19 @@ function readsBearer(file: string, text: string): boolean {
   return visit(tree);
 }
 
-it("reads inbound bearer headers in one shared module", () => {
+test("reads inbound bearer headers in one shared module", () => {
   const readers = ["packages/auth", "packages/api/src"]
     .flatMap(sources)
-    .map((f) => f.split(path.sep).join("/"))
-    .filter((file) => readsBearer(file, readFileSync(file, "utf-8")));
+    .flatMap((source) => {
+      const file = source.split(path.sep).join("/");
+
+      return readsBearer(file, readFileSync(file, "utf-8")) ? [file] : [];
+    });
 
   expect(readers.sort()).toEqual(["packages/auth/bearer.ts"]);
 });
 
-it.each([
+test.each([
   "headers.get('Authorization')",
   'headers.get("authorization")',
   "headers.get(`authorization`)",

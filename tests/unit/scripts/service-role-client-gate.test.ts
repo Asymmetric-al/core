@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   CALLER_MAIL_HUB_ALLOWED_EXPORTS,
@@ -178,6 +179,34 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
     }
   });
 });
+
+const N9_OP = (file: string) =>
+  `import { withOperation } from "${path.posix.relative(path.posix.dirname(file), "packages/api/src/shared/with-operation")}";\n`;
+
+function callerImportFailures(files: Record<string, string>) {
+  const root = mkdtempSync(path.join(tmpdir(), "caller-reach-"));
+
+  try {
+    for (const [file, content] of Object.entries({
+      ...files,
+      "docs/security/service-role-client-allowlist.json": JSON.stringify({
+        version: 1,
+        entries: [],
+      }),
+    })) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), content);
+    }
+
+    spawnSync("git", ["init", "-q"], { cwd: root });
+
+    return runServiceRoleClientGate({ root }).failures.filter(
+      (failure: string) => failure.startsWith("CALLER_PRIVILEGED_IMPORT"),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
 
 describe("frozen ceiling", () => {
   it("counts withPlatformOperation as operation_admin_context and has retired both portal route-helpers adapters", () => {
@@ -611,7 +640,7 @@ describe("frozen ceiling", () => {
       ],
       [
         "template expression dynamic import",
-        'import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => { const mod = "media-store"; return import(`../../storage/${mod}`); });',
+        `import {withOperation} from "../../shared/with-operation";\nexport const POST = withOperation(async () => { const mod = "media-store"; return import(\`../../storage/\${mod}\`); });`,
       ],
       [
         "concatenated dynamic import",
@@ -658,12 +687,23 @@ describe("frozen ceiling", () => {
     expect(CEILING.size).toBe(parseCeilingRows(CEILING_ROWS).rows.length);
   });
 
+  function readAllowlist() {
+    return z
+      .object({ entries: z.array(z.object({ file: z.string() })) })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            "docs/security/service-role-client-allowlist.json",
+            "utf-8",
+          ),
+        ),
+      );
+  }
+
   it("holds no CRM handler in the allowlist or the ceiling once note creation moves", () => {
     const crm = "packages/api/src/admin/crm/";
 
-    const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as { entries: { file: string }[] };
+    const { entries } = readAllowlist();
 
     expect(entries.filter((entry) => entry.file.startsWith(crm))).toEqual([]);
     expect([...CEILING.keys()].filter((key) => key.startsWith(crm))).toEqual(
@@ -676,22 +716,18 @@ describe("frozen ceiling", () => {
       file.startsWith("packages/api/src/admin/member-care/") ||
       file === "packages/api/src/reads/member-care.ts";
 
-    const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as { entries: { file: string }[] };
+    const { entries } = readAllowlist();
 
     expect(entries.filter((entry) => isCare(entry.file))).toEqual([]);
     expect(
-      [...CEILING.keys()].filter((key) => isCare(key.split(" ")[0]!)),
+      [...CEILING.keys()].filter((key) => isCare(key.replace(/ .*$/s, ""))),
     ).toEqual([]);
   });
 
   it("holds no legacy staged-gifts route module in the allowlist or the ceiling once WP8b 2b retires it", () => {
     const legacy = "packages/api/src/admin/contributions/staged-gifts.ts";
 
-    const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as { entries: { file: string }[] };
+    const { entries } = readAllowlist();
 
     expect(entries.filter((entry) => entry.file === legacy)).toEqual([]);
     expect(
@@ -710,13 +746,13 @@ describe("frozen ceiling", () => {
       "packages/lib/monitoring/audit-scanner.ts",
     ]);
 
-    const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
-    ) as { entries: { file: string }[] };
+    const { entries } = readAllowlist();
 
     expect(entries.filter((entry) => retired.has(entry.file))).toEqual([]);
     expect(
-      [...CEILING.keys()].filter((key) => retired.has(key.split(" ")[0]!)),
+      [...CEILING.keys()].filter((key) =>
+        retired.has(key.replace(/ .*$/s, "")),
+      ),
     ).toEqual([]);
   });
 });
@@ -815,8 +851,14 @@ describe("scanSource binding forms beyond the acceptance fixtures", () => {
   });
 });
 
-const entry = (over: Record<string, unknown> = {}) => ({
-  ...{ file: FILE, kind: KIND, count: 2, reason: "fx", ...over },
+const entry = (
+  over: { file?: string; kind?: string; count?: number; reason?: string } = {},
+) => ({
+  file: FILE,
+  kind: KIND,
+  count: 2,
+  reason: "fx",
+  ...over,
 });
 
 const sites = (n: number, file = FILE, kind = KIND) =>
@@ -928,13 +970,15 @@ describe("test-path exclusions are anchored (review F2)", () => {
     try {
       const { ok, failures } = runServiceRoleClientGate({ root });
       expect(ok).toBe(false);
-      expect(failures).toEqual(
-        flaggedFiles.map((f) =>
-          expect.stringMatching(
-            new RegExp(`^NEW_SITE admin_client ${f}: .*\\(sites: ${f}:2\\)$`),
+      expect(failures).toHaveLength(flaggedFiles.length);
+
+      for (const [index, file] of flaggedFiles.entries()) {
+        expect(failures[index]).toMatch(
+          new RegExp(
+            `^NEW_SITE admin_client ${file}: .*\\(sites: ${file}:2\\)$`,
           ),
-        ),
-      );
+        );
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1015,7 +1059,7 @@ describe("ceiling growth against the base (D-18: AL-2671 ruling-pin-tax Q1)", ()
 
   it("fixture 3: rows with the wrong shape fail CEILING_MALFORMED", () => {
     for (const row of [
-      `${A}`,
+      A,
       `${A}  1`,
       `${A} 0`,
       `${A} 01`,
@@ -1088,13 +1132,15 @@ const IDENTITY = [
 
 const ceilingRepos: string[] = [];
 
-const cleanEnv = () =>
-  Object.fromEntries(
+const cleanEnv = () => ({
+  NODE_ENV: process.env.NODE_ENV,
+  ...Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) =>
         !name.startsWith("GIT_") && !name.startsWith("SERVICE_ROLE_CEILING_"),
     ),
-  ) as Record<string, string>;
+  ),
+});
 
 const repoGit = (root: string, ...args: string[]) => {
   const r = spawnSync("git", [...IDENTITY, ...args], {
@@ -1153,12 +1199,12 @@ type SiteState = { sites: number; listed: number; row: string | null };
 const commitSiteState = (
   root: string,
   file: string,
-  { sites, listed, row }: SiteState,
+  { sites: siteCount, listed, row }: SiteState,
 ) => {
   mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
   writeFileSync(
     path.join(root, file),
-    `import { getAdminClient } from "${FACTORY}";\n${"getAdminClient();\n".repeat(sites)}`,
+    `import { getAdminClient } from "${FACTORY}";\n${"getAdminClient();\n".repeat(siteCount)}`,
   );
   writeFileSync(
     path.join(root, "docs/security/service-role-client-allowlist.json"),
@@ -1196,7 +1242,7 @@ const commitSiteState = (
     root,
     "commit",
     "--quiet",
-    `--message=${file}: ${sites} sites, ${listed} listed, row ${row}`,
+    `--message=${file}: ${siteCount} sites, ${listed} listed, row ${row}`,
   );
 };
 
@@ -1455,44 +1501,19 @@ describe("ceiling room: a row may not stand above the sites the gate finds (AL-2
       found.set(key, (found.get(key) ?? 0) + 1);
     }
 
-    const room = [...CEILING]
-      .filter(([key, count]) => count > (found.get(key) ?? 0))
-      .map(
-        ([key, count]) =>
-          `${key}: ceiling ${count}, ${found.get(key) ?? 0} found`,
-      );
+    const room: string[] = [];
+
+    for (const [key, count] of CEILING) {
+      const actual = found.get(key) ?? 0;
+
+      if (count > actual) {
+        room.push(`${key}: ceiling ${count}, ${actual} found`);
+      }
+    }
 
     expect(room).toEqual([]);
   });
 });
-
-const N9_OP = (file: string) =>
-  `import { withOperation } from "${path.posix.relative(path.posix.dirname(file), "packages/api/src/shared/with-operation")}";\n`;
-
-function callerImportFailures(files: Record<string, string>) {
-  const root = mkdtempSync(path.join(tmpdir(), "caller-reach-"));
-
-  try {
-    for (const [file, content] of Object.entries({
-      ...files,
-      "docs/security/service-role-client-allowlist.json": JSON.stringify({
-        version: 1,
-        entries: [],
-      }),
-    })) {
-      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      writeFileSync(path.join(root, file), content);
-    }
-
-    spawnSync("git", ["init", "-q"], { cwd: root });
-
-    return runServiceRoleClientGate({ root }).failures.filter(
-      (failure: string) => failure.startsWith("CALLER_PRIVILEGED_IMPORT"),
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-}
 
 describe("AL-2671 lane A3 (N9): transitive reach counts a forwarder of any privileged module", () => {
   const WITH_OPERATION = {
@@ -1584,17 +1605,16 @@ describe("AL-2671 lane A3 (N9): transitive reach counts a forwarder of any privi
 
   it("pins the reviewed forwarding edges to the one the base already holds: auth-mail's read of the system tenant sender", async () => {
     const gate =
-      (await import("../../../scripts/verify/service-role-client-gate.mjs")) as Record<
-        string,
-        unknown
-      >;
+      await import("../../../scripts/verify/service-role-client-gate.mjs");
 
+    const reason = gate.CALLER_REVIEWED_FORWARDING_EDGES[0]?.reason;
+    expect(reason).toEqual(expect.any(String));
     expect(gate.CALLER_REVIEWED_FORWARDING_EDGES).toEqual([
       {
         from: "packages/api/src/auth/auth-mail",
         to: "packages/api/src/email/sender-secrets",
         names: ["readSystemTenantSender"],
-        reason: expect.any(String),
+        reason,
       },
     ]);
     expect(Object.isFrozen(gate.CALLER_REVIEWED_FORWARDING_EDGES)).toBe(true);

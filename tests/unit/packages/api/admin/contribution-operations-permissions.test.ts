@@ -152,7 +152,7 @@ describe("contribution operations permissions", () => {
     for (const actionType of APPROVAL_REQUEST_ACTION_TYPES) {
       expect(() =>
         assertContributionActionPermission(donorCare, actionType),
-      ).toThrow();
+      ).toThrow(expect.objectContaining({ status: 403 }));
       expect(() =>
         assertContributionActionPermission(donorCare, actionType, {
           mode: "request",

@@ -8,21 +8,30 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, assert, expect, test, vi } from "vitest";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 
-const fixture = vi.hoisted(() => ({
-  snapshotError: null as Error | null,
-  pending: false,
-  desktop: false,
-  mutateAsync: vi.fn(),
-  givingPreferences: {
+const fixture = vi.hoisted(() => {
+  type GivingPreferences = {
+    causes: string[];
+    defaultAnonymousToRecipient?: boolean;
+  };
+
+  const givingPreferences = (): GivingPreferences => ({
     causes: ["water"],
     defaultAnonymousToRecipient: false,
-  } as Record<string, unknown>,
-}));
+  });
+
+  return {
+    snapshotError: null as Error | null,
+    pending: false,
+
+    mutateAsync: vi.fn(),
+    givingPreferences: givingPreferences(),
+  };
+});
 
 vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({
@@ -55,32 +64,30 @@ vi.mock("@asym/database/hooks", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => fixture.desktop,
-}));
-
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
-}));
+beforeEach(() => {
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+});
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   vi.resetAllMocks();
   fixture.snapshotError = null;
   fixture.pending = false;
-  fixture.desktop = false;
+
   fixture.givingPreferences = {
     causes: ["water"],
     defaultAnonymousToRecipient: false,
   };
 });
 
-it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
+test("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
   render(<DonorSettingsPage />);
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Private edit" },
@@ -88,8 +95,8 @@ it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: 
   await act(async () => {
     await signOutClientSession({
       signOutOnServer: async () => ({ ok: true }),
-      logger: { warn: vi.fn() },
-      redirect: vi.fn(),
+      logger: { warn: vi.fn<() => void>() },
+      redirect: vi.fn<() => void>(),
     });
   });
   expect(screen.queryByRole("textbox", { name: "First name" })).toBeNull();
@@ -98,7 +105,7 @@ it("hides cached profile fields after successful logout (D-18, AL-2671 N6 PR 1: 
   expect(screen.getByRole("status").textContent).toMatch(/unavailable/i);
 });
 
-it("retains profile fields after route eviction without retaining credentials", () => {
+test("retains profile fields after route eviction without retaining credentials", () => {
   const view = render(<DonorSettingsPage />);
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Retained name" },
@@ -115,10 +122,11 @@ it("retains profile fields after route eviction without retaining credentials", 
   );
 });
 
-it("stops unload protection when profile edits return to the saved values", () => {
+test("stops unload protection when profile edits return to the saved values", () => {
   render(<DonorSettingsPage />);
   const firstName = screen.getByRole("textbox", { name: "First name" });
-  const originalName = (firstName as HTMLInputElement).value;
+  assert.instanceOf(firstName, HTMLInputElement);
+  const originalName = firstName.value;
   fireEvent.change(firstName, { target: { value: "Unsaved name" } });
   const dirtyUnload = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(dirtyUnload);
@@ -130,7 +138,7 @@ it("stops unload protection when profile edits return to the saved values", () =
   expect(cleanUnload.defaultPrevented).toBe(false);
 });
 
-it("keeps profile edits made while an earlier revision saves", async () => {
+test("keeps profile edits made while an earlier revision saves", async () => {
   let finish!: () => void;
   fixture.mutateAsync.mockImplementationOnce(
     () =>
@@ -156,7 +164,7 @@ it("keeps profile edits made while an earlier revision saves", async () => {
   );
 });
 
-it("announces profile saving and completion while keeping the save action disabled pending", async () => {
+test("announces profile saving and completion while keeping the save action disabled pending", async () => {
   let complete!: () => void;
   fixture.mutateAsync.mockImplementation(
     () =>
@@ -187,7 +195,7 @@ it("announces profile saving and completion while keeping the save action disabl
 function pressEnterIn(field: HTMLInputElement) {
   fireEvent.keyDown(field, { key: "Enter" });
 
-  const defaultButton = Array.from(field.form?.elements ?? []).find(
+  const defaultButton = [...(field.form?.elements ?? [])].find(
     (element): element is HTMLButtonElement =>
       element instanceof HTMLButtonElement && element.type === "submit",
   );
@@ -197,7 +205,7 @@ function pressEnterIn(field: HTMLInputElement) {
   }
 }
 
-it("saves profile details once when Enter is pressed in a field", async () => {
+test("saves profile details once when Enter is pressed in a field", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
 
@@ -217,12 +225,14 @@ it("saves profile details once when Enter is pressed in a field", async () => {
 
   pressEnterIn(firstName);
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
-  expect(fixture.mutateAsync.mock.calls[0]![0]).toMatchObject({
+  const firstCall = fixture.mutateAsync.mock.calls[0];
+  assert.isDefined(firstCall);
+  expect(firstCall[0]).toMatchObject({
     firstName: "Entered name",
   });
 });
 
-it("keeps focus with the save action while the profile saves", async () => {
+test("keeps focus with the save action while the profile saves", async () => {
   let complete!: () => void;
   fixture.mutateAsync.mockImplementation(
     () =>
@@ -254,7 +264,7 @@ it("keeps focus with the save action while the profile saves", async () => {
   expect(document.activeElement).toBe(save);
 });
 
-it("does not save from Enter while a profile save is pending", () => {
+test("does not save from Enter while a profile save is pending", () => {
   fixture.pending = true;
   render(<DonorSettingsPage />);
 
@@ -264,14 +274,15 @@ it("does not save from Enter while a profile save is pending", () => {
 
   expect(firstName.form).not.toBeNull();
   pressEnterIn(firstName);
-  fireEvent.submit(firstName.form!);
+  assert.isNotNull(firstName.form);
+  fireEvent.submit(firstName.form);
   expect(fixture.mutateAsync).not.toHaveBeenCalled();
 });
 
-it.each([false, true])(
+test.each([false, true])(
   "gives profile, email & privacy and security sections keyboard-operated tabs and named panels (desktop=%s)",
   async (desktop) => {
-    fixture.desktop = desktop;
+    vi.stubGlobal("innerWidth", desktop ? 1280 : 800);
     render(<DonorSettingsPage />);
     const profile = screen.getByRole("tab", { name: "Profile" });
     expect(profile.getAttribute("aria-selected")).toBe("true");
@@ -304,7 +315,7 @@ it.each([false, true])(
 
 // With no choice saved, missionaries see "Anonymous partner" (the server
 // fails closed), so the switch starts off and turning it on names the donor.
-it("starts the name switch off until the donor chooses to be named", async () => {
+test("starts the name switch off until the donor chooses to be named", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   fixture.givingPreferences = { causes: ["water"] };
   render(<DonorSettingsPage />);
@@ -330,12 +341,15 @@ it("starts the name switch off until the donor chooses to be named", async () =>
   );
 });
 
-it("saves a switch's changes in click order, so a slow save can't win", async () => {
+test("saves a switch's changes in click order, so a slow save can't win", async () => {
   let finishFirst = () => {};
 
   fixture.mutateAsync
     .mockImplementationOnce(
-      () => new Promise<void>((resolve) => (finishFirst = resolve)),
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirst = resolve;
+        }),
     )
     .mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
@@ -359,12 +373,12 @@ it("saves a switch's changes in click order, so a slow save can't win", async ()
   expect(fixture.mutateAsync).toHaveBeenLastCalledWith({ doNotEmail: false });
 });
 
-it("ignores an older switch failure while the latest choice is saving", async () => {
-  const reject: ((error: Error) => void)[] = [];
+test("ignores an older switch failure while the latest choice is saving", async () => {
+  const failures: ((error: Error) => void)[] = [];
 
   const rejectLater = () =>
-    new Promise<void>((_resolve, fail) => {
-      reject.push(fail);
+    new Promise<void>((_resolve, reject) => {
+      failures.push(reject);
     });
 
   fixture.mutateAsync.mockImplementation(rejectLater);
@@ -379,17 +393,17 @@ it("ignores an older switch failure while the latest choice is saving", async ()
   fireEvent.click(news);
   fireEvent.click(news);
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledOnce());
-  await act(async () => reject[0](new Error("Older save failed")));
+  await act(async () => failures[0](new Error("Older save failed")));
   await waitFor(() => expect(fixture.mutateAsync).toHaveBeenCalledTimes(2));
   expect(within(panel).queryByRole("alert")).toBeNull();
   expect(news.getAttribute("aria-checked")).toBe("true");
-  await act(async () => reject[1](new Error("Latest save failed")));
+  await act(async () => failures[1](new Error("Latest save failed")));
   expect(within(panel).getByRole("alert").textContent).toContain(
     "Couldn’t save that change",
   );
 });
 
-it("preserves privacy save order when the donor leaves and reopens the tab", async () => {
+test("preserves privacy save order when the donor leaves and reopens the tab", async () => {
   const finish: (() => void)[] = [];
 
   const finishLater = () =>
@@ -435,7 +449,7 @@ it("preserves privacy save order when the donor leaves and reopens the tab", asy
   await act(async () => finish[2]());
 });
 
-it("saves email and privacy choices as soon as they change", async () => {
+test("saves email and privacy choices as soon as they change", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
@@ -470,29 +484,29 @@ it("saves email and privacy choices as soon as they change", async () => {
   ).toBeNull();
 });
 
-it("shows the sign-in email as text the organization manages", () => {
+test("shows the sign-in email as text the organization manages", () => {
   render(<DonorSettingsPage />);
   const email = screen.getByRole("group", { name: "Sign-in email" });
   expect(email.textContent).toContain("fixture@example.test");
   expect(screen.queryByRole("textbox", { name: "Sign-in email" })).toBeNull();
 });
 
-it("keeps unsaved profile edits when the donor checks another tab", async () => {
-  fixture.desktop = true;
+test("keeps unsaved profile edits when the donor checks another tab", async () => {
+  vi.stubGlobal("innerWidth", 1280);
   render(<DonorSettingsPage />);
   fireEvent.change(screen.getByLabelText("First name"), {
     target: { value: "Ava" },
   });
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
   fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
-  await waitFor(() =>
-    expect(
-      (screen.getByLabelText("First name") as HTMLInputElement).value,
-    ).toBe("Ava"),
-  );
+  await waitFor(() => {
+    const firstName = screen.getByLabelText("First name");
+    assert.instanceOf(firstName, HTMLInputElement);
+    expect(firstName.value).toBe("Ava");
+  });
 });
 
-it("purges private retained fields after a snapshot read denial", async () => {
+test("purges private retained fields after a snapshot read denial", async () => {
   const view = render(<DonorSettingsPage />);
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Private name" },
@@ -511,7 +525,7 @@ it("purges private retained fields after a snapshot read denial", async () => {
   expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
 });
 
-it("keeps readable edits but blocks resubmission after a mutation denial", async () => {
+test("keeps readable edits but blocks resubmission after a mutation denial", async () => {
   fixture.mutateAsync.mockRejectedValueOnce(
     Object.assign(new Error("Forbidden"), { status: 403 }),
   );

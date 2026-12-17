@@ -1,12 +1,16 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { GET } from "../../../../../packages/api/src/donor-portal/statements";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  session: vi.fn(),
+
   rpc: vi.fn(),
-  order: vi.fn(),
+  order:
+    vi.fn<
+      () => Promise<{ data: unknown; count: number | null; error: unknown }>
+    >(),
   send: vi.fn(),
 }));
 
@@ -15,14 +19,7 @@ vi.mock("@asym/auth/context", async (original) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({ createRequestSessionClient: h.session }),
-);
-
 vi.mock("@asym/email", () => ({ sendEmail: h.send }));
-
-import { GET } from "../../../../../packages/api/src/donor-portal/statements";
 
 const tenant = "11111111-1111-4111-8111-111111111111";
 const assignment = "22222222-2222-4222-8222-222222222222";
@@ -31,6 +28,7 @@ const download = () =>
   GET(
     new NextRequest(
       "http://localhost/api/donor/statements/2024?donorId=elsewhere&tenantId=elsewhere",
+      { headers: { authorization: "Bearer statement-fixture" } },
     ),
     { params: Promise.resolve({ year: "2024" }) },
   );
@@ -51,7 +49,7 @@ const pages = () =>
     gift_count: 1001,
     donor_name: "Avery Donor",
     donor_email: "avery@example.test",
-    gifts: Array.from({ length: page === 2 ? 1 : 500 }, (_, n) =>
+    gifts: Array.from({ length: page === 2 ? 1 : 500 }, (_slot, n) =>
       gift(page * 500 + n),
     ),
   }));
@@ -75,9 +73,51 @@ function context(role: "donor" | "staff" | "missionary") {
 beforeEach(() => {
   vi.clearAllMocks();
   h.auth.mockResolvedValue(context("donor"));
-  h.session.mockResolvedValue({ rpc: h.rpc });
-  h.rpc.mockReturnValue({ order: h.order });
+
+  const transport = vi.fn<typeof fetch>(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (
+      url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      request.method !== "POST" ||
+      url.pathname !== "/rest/v1/rpc/donor_annual_activity" ||
+      url.searchParams.get("order") !== "page_number.asc" ||
+      request.headers.get("authorization") !== "Bearer statement-fixture" ||
+      request.headers.get("x-asym-tenant") !== tenant ||
+      request.headers.get("x-asym-assignment") !== assignment
+    ) {
+      throw new Error("Unexpected activity query");
+    }
+
+    h.rpc(
+      "donor_annual_activity",
+      await request.json(),
+      request.headers.get("prefer"),
+    );
+    const { data, error, count } = await h.order();
+
+    if (error !== null) {
+      return Response.json(error, { status: 400 });
+    }
+
+    return Response.json(data, {
+      headers: count === null ? {} : { "Content-Range": `*/${count}` },
+    });
+  });
+
+  vi.stubGlobal("fetch", transport);
   h.order.mockResolvedValue({ data: pages(), count: 3, error: null });
+
+  return () => {
+    vi.unstubAllGlobals();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type === "rejected") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  };
 });
 
 describe("annual giving activity download", () => {
@@ -101,7 +141,7 @@ describe("annual giving activity download", () => {
     expect(h.rpc).toHaveBeenCalledWith(
       "donor_annual_activity",
       { p_year: 2024 },
-      { count: "exact" },
+      "count=exact",
     );
     expect(h.send).not.toHaveBeenCalled();
   });
@@ -145,15 +185,29 @@ describe("annual giving activity download", () => {
     }
 
     if (fault === "short page") {
-      rows[0]!.gifts.pop();
+      const row = rows[0];
+      assert.isDefined(row);
+      row.gifts.pop();
     }
 
     if (fault === "duplicate gift") {
-      rows[2]!.gifts[0]!.id = rows[0]!.gifts[0]!.id;
+      const row1 = rows[2];
+      assert.isDefined(row1);
+      const gift1 = row1.gifts[0];
+      assert.isDefined(gift1);
+      const row2 = rows[0];
+      assert.isDefined(row2);
+      const gift2 = row2.gifts[0];
+      assert.isDefined(gift2);
+      gift1.id = gift2.id;
     }
 
     if (fault === "invalid amount") {
-      rows[0]!.gifts[0]!.gross = Number.MAX_SAFE_INTEGER + 1;
+      const row3 = rows[0];
+      assert.isDefined(row3);
+      const gift3 = row3.gifts[0];
+      assert.isDefined(gift3);
+      gift3.gross = Number.MAX_SAFE_INTEGER + 1;
     }
 
     h.order.mockResolvedValue({
@@ -174,7 +228,7 @@ describe("annual giving activity download", () => {
     "no profile",
     "signed out",
     "no linked donor",
-  ])("conceals the export from %s", async (kind) => {
+  ] as const)("conceals the export from %s", async (kind) => {
     if (kind === "no linked donor") {
       h.order.mockResolvedValue({ data: [], count: 0, error: null });
     } else if (kind === "signed out") {
@@ -186,16 +240,14 @@ describe("annual giving activity download", () => {
         isAuthenticated: false,
       });
     } else {
-      h.auth.mockResolvedValue(context(kind as "staff" | "missionary"));
+      h.auth.mockResolvedValue(context(kind));
     }
 
     const res = await download();
     expect(res.status).toBe(kind === "signed out" ? 401 : 404);
     expect(res.headers.has("content-disposition")).toBe(false);
 
-    if (kind !== "no linked donor") {
-      expect(h.rpc).not.toHaveBeenCalled();
-    }
+    expect(h.rpc).toHaveBeenCalledTimes(kind === "no linked donor" ? 1 : 0);
 
     expect(h.send).not.toHaveBeenCalled();
   });

@@ -16,7 +16,7 @@ afterEach(() => {
 
 describe("Tabs", () => {
   it("marks the selected tab with data-active and routes value changes", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
 
     render(
       <Tabs value="overview" onValueChange={onValueChange}>

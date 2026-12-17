@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const pageClientPath = join(
+const pageClientPath = path.join(
   process.cwd(),
   "apps",
   "admin",
@@ -29,7 +29,7 @@ describe("admin PDF Studio native UI", () => {
     expect(source).toContain("/api/pdf-templates/native/render");
 
     const paneSource = readFileSync(
-      join(
+      path.join(
         process.cwd(),
         "apps/admin/app/(app)/pdf/native-pdf-document-builder-section.tsx",
       ),

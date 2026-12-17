@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   DEFAULT_RESEND_WEBHOOK_ENDPOINT,
@@ -21,18 +22,14 @@ import {
 function makeResponse(body: unknown, init: { status?: number } = {}) {
   const status = init.status ?? 200;
 
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    text: async () => (body === null ? "" : JSON.stringify(body)),
-  } as Response;
+  return new Response(body === null ? null : JSON.stringify(body), { status });
 }
 
 function makeFetch(routes: Record<string, unknown[]>) {
   const calls: { method: string; path: string; body?: unknown }[] = [];
 
-  const fetchImpl = async (url: string, init: RequestInit = {}) => {
-    const parsed = new URL(url);
+  const fetchImpl: typeof fetch = async (url, init = {}) => {
+    const parsed = new URL(url instanceof Request ? url.url : url);
     const method = init.method ?? "GET";
     const key = `${method} ${parsed.pathname}`;
     const bodies = routes[key];
@@ -41,12 +38,13 @@ function makeFetch(routes: Record<string, unknown[]>) {
       throw new Error(`Unexpected request: ${key}`);
     }
 
+    const text = z.string().safeParse(init.body);
     calls.push({
       method,
       path: parsed.pathname,
       body:
-        typeof init.body === "string" && init.body
-          ? JSON.parse(init.body)
+        text.success && text.data.length > 0
+          ? JSON.parse(text.data)
           : undefined,
     });
 
@@ -99,18 +97,18 @@ describe("configure Resend production webhook helpers", () => {
           endpoint: DEFAULT_RESEND_WEBHOOK_ENDPOINT,
           status: "disabled",
           events: [],
-        })!,
+        }),
         normalizeWebhook({
           id: "enabled",
           endpoint: DEFAULT_RESEND_WEBHOOK_ENDPOINT,
           status: "enabled",
           events: [],
-        })!,
+        }),
       ],
       DEFAULT_RESEND_WEBHOOK_ENDPOINT,
     );
 
-    expect(selected.webhook?.id).toBe("enabled");
+    expect(selected.webhook).toMatchObject({ id: "enabled" });
     expect(selected.duplicateCount).toBe(1);
   });
 
@@ -125,10 +123,12 @@ describe("configure Resend production webhook helpers", () => {
 
   it("validates Resend signing secrets before writing them anywhere", () => {
     expect(validateSigningSecret("whsec_valid")).toBe("whsec_valid");
-    expect(() => validateSigningSecret("not-valid")).toThrow(/whsec_/);
-    expect(() => validateSigningSecret("whsec_valid\nBAD=value")).toThrow(
-      /newlines/,
-    );
+    expect(() => {
+      validateSigningSecret("not-valid");
+    }).toThrow(/whsec_/);
+    expect(() => {
+      validateSigningSecret("whsec_valid\nBAD=value");
+    }).toThrow(/newlines/);
   });
 
   it("appends GitHub env lines without exposing values in output", () => {

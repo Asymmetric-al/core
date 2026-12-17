@@ -18,20 +18,26 @@ function makeRepoRoot() {
 
 function expectLinkedToRootEnv(dest: string, source: string) {
   const stat = fs.lstatSync(dest);
+  const actual: (number | string)[] = [];
+  const expected: (number | string)[] = [];
 
   if (stat.isSymbolicLink()) {
-    expect(path.resolve(path.dirname(dest), fs.readlinkSync(dest))).toBe(
-      source,
+    actual.push(path.resolve(path.dirname(dest), fs.readlinkSync(dest)));
+    expected.push(source);
+  } else {
+    const sourceStat = fs.statSync(source);
+    const destStat = fs.statSync(dest);
+    actual.push(destStat.dev, destStat.ino, fs.readFileSync(dest, "utf-8"));
+    expected.push(
+      sourceStat.dev,
+      sourceStat.ino,
+      fs.readFileSync(source, "utf-8"),
     );
-
-    return;
   }
 
-  const sourceStat = fs.statSync(source);
-  const destStat = fs.statSync(dest);
-  expect(destStat.dev).toBe(sourceStat.dev);
-  expect(destStat.ino).toBe(sourceStat.ino);
-  expect(fs.readFileSync(dest, "utf-8")).toBe(fs.readFileSync(source, "utf-8"));
+  for (const [index, value] of expected.entries()) {
+    expect(actual[index]).toBe(value);
+  }
 }
 
 afterEach(() => {
@@ -48,11 +54,15 @@ describe("linkRootEnvToApps", () => {
 
     const results = linkRootEnvToApps(repoRoot);
 
-    expect(results.map((result) => result.app)).toEqual([
-      "admin",
-      "donor",
-      "missionary",
-    ]);
+    expect(
+      results.map((result) => {
+        if (!("app" in result)) {
+          throw new Error("Expected an application link result");
+        }
+
+        return result.app;
+      }),
+    ).toEqual(["admin", "donor", "missionary"]);
     expect(
       fs.existsSync(
         path.join(repoRoot, "apps", "factory-console", ".env.local"),

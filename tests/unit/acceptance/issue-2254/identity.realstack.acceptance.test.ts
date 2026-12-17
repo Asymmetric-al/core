@@ -24,8 +24,9 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import * as pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   FIXTURE,
@@ -41,18 +42,24 @@ import {
 const URL_ = process.env.DATABASE_URL ?? "";
 
 /** Classified columns, and five field_policies rows for each, from the manifest. */
-const MANIFEST = JSON.parse(
-  readFileSync(
-    path.join(ROOT, "docs/security/field-policies/manifest.json"),
-    "utf-8",
-  ),
-) as {
-  surfaces: string[];
-  record_types: Record<string, object>;
-  derived_record_types: Record<string, object>;
-};
+const recordFields = z.record(z.string(), z.record(z.string(), z.json()));
 
-const fieldCount = (types: Record<string, object>) =>
+const MANIFEST = z
+  .object({
+    surfaces: z.array(z.string()),
+    record_types: recordFields,
+    derived_record_types: recordFields,
+  })
+  .parse(
+    JSON.parse(
+      readFileSync(
+        path.join(ROOT, "docs/security/field-policies/manifest.json"),
+        "utf-8",
+      ),
+    ),
+  );
+
+const fieldCount = (types: z.infer<typeof recordFields>) =>
   Object.values(types).reduce(
     (count, fields) => count + Object.keys(fields).length,
     0,
@@ -128,7 +135,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
   );
 
   it('criterion 1: one normalize_email, IMMUTABLE STRICT PARALLEL SAFE, search_path=""', () => {
-    const fn = JSON.parse(
+    const fn: unknown = JSON.parse(
       q(`SELECT coalesce(json_agg(json_build_object('sig', p.oid::regprocedure::text, 'ret', p.prorettype::regtype::text,
       'vol', p.provolatile, 'strict', p.proisstrict, 'par', p.proparallel, 'cfg', p.proconfig, 'lang', l.lanname)), '[]')
       FROM pg_proc p JOIN pg_language l ON l.oid = p.prolang WHERE p.proname ~* 'normali[sz]e_?email|email_?normali[sz]e';`),
@@ -211,11 +218,15 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       "23505",
     );
 
-    const defs: string[] = JSON.parse(
-      q(
-        "SELECT coalesce(json_agg(pg_get_indexdef(indexrelid)), '[]') FROM pg_index WHERE indrelid = 'public.donors'::regclass AND indisunique;",
-      ),
-    );
+    const defs = z
+      .array(z.string())
+      .parse(
+        JSON.parse(
+          q(
+            "SELECT coalesce(json_agg(pg_get_indexdef(indexrelid)), '[]') FROM pg_index WHERE indrelid = 'public.donors'::regclass AND indisunique;",
+          ),
+        ),
+      );
 
     expect(defs.some((d) => d.endsWith(" (tenant_id, profile_id)"))).toBe(true);
     expect(defs.filter((d) => d.includes(" (profile_id)"))).toEqual([]);
@@ -264,10 +275,14 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
   });
 
   it("criterion 9: the 10 new field_policies rows match In 4 exactly; five rows per classified column in total", () => {
-    const rows = JSON.parse(
-      q(`SELECT coalesce(json_agg(to_jsonb(p)), '[]') FROM public.field_policies p
+    const rows = z
+      .array(z.looseObject({ field_key: z.string(), surface: z.string() }))
+      .parse(
+        JSON.parse(
+          q(`SELECT coalesce(json_agg(to_jsonb(p)), '[]') FROM public.field_policies p
       WHERE p.record_type = 'donors' AND p.field_key IN ('email_normalized','email_verified_at');`),
-    );
+        ),
+      );
 
     const key = (r: { field_key: string; surface: string }) =>
       `${r.field_key}/${r.surface}`;
@@ -353,7 +368,16 @@ const CATALOG = `SELECT json_build_object(
 const CLEAN = `DELETE FROM public.donors WHERE tenant_id = '${TA}'; DO $$ BEGIN IF to_regclass('public.parties') IS NOT NULL THEN DELETE FROM public.parties WHERE tenant_id IN ('${TA}','${TB}'); END IF; END $$; DELETE FROM public.tenants WHERE id IN ('${TA}','${TB}');
 DELETE FROM public.profiles WHERE id = '${P}'; DELETE FROM auth.users WHERE id = '${P}';`;
 
-const snapshot = (url: string) => JSON.parse(q(CATALOG, url));
+const snapshot = (url: string) =>
+  z
+    .looseObject({
+      fn: z.number(),
+      cols: z.array(z.string()),
+      rels: z.array(z.string()).nullable(),
+      policies: z.array(z.string()).nullable(),
+      triggers: z.array(z.string()).nullable(),
+    })
+    .parse(JSON.parse(q(CATALOG, url)));
 
 const rows = (url: string, t: string) =>
   q(
@@ -462,7 +486,13 @@ DELETE FROM auth.users WHERE id::text LIKE '22540000-0000-4000-8000-000000000c%'
 
 async function beginDonationSaga(
   client: pg.Client,
-  args: Record<string, unknown>,
+  args: {
+    p_tenant_id: string;
+    p_profile_id: string;
+    p_actor_user_id: string;
+    p_amount: number;
+    p_idempotency_key: string;
+  },
 ): Promise<
   { ok: true; replayed: boolean } | { ok: false; code: string; message: string }
 > {
@@ -474,9 +504,17 @@ async function beginDonationSaga(
       named.map(([, v]) => v),
     );
 
-    return { ok: true, replayed: r.rows[0].data?.replayed === true };
+    const { data } = z
+      .object({
+        data: z.object({ replayed: z.unknown().optional() }).nullish(),
+      })
+      .parse(r.rows[0]);
+
+    return { ok: true, replayed: data?.replayed === true };
   } catch (error) {
-    const err = error as { code?: string; message: string };
+    const err = z
+      .object({ code: z.string().optional(), message: z.string() })
+      .parse(error);
 
     return { ok: false, code: err.code ?? "", message: err.message };
   }

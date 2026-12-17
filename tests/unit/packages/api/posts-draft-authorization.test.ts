@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { postsQuerySchema } from "../../../../packages/api/src/schemas/posts";
 
@@ -23,7 +24,7 @@ describe("postsQuerySchema", () => {
   it("rejects an arbitrary status instead of forwarding it to the query", () => {
     expect(() =>
       postsQuerySchema.parse({ limit: "10", offset: "0", status: "archived" }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("discards the retired missionaryId filter even when supplied", () => {
@@ -45,12 +46,12 @@ describe("postsQuerySchema", () => {
     ).toBeUndefined();
     expect(() =>
       postsQuerySchema.parse({ limit: "1", offset: "0", id: "post-1" }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 
   it("bounds offset so the cache key cannot be sprayed", () => {
     expect(() =>
       postsQuerySchema.parse({ limit: "10", offset: "10001" }),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 });

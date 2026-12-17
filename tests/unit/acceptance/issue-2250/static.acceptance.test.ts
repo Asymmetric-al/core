@@ -3,6 +3,7 @@
  * amended: criterion 12 docs live in tenant-guard.md).
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
@@ -57,7 +58,12 @@ const DOC_RULES = String.raw`
 `
   .trim()
   .split("\n")
-  .map((line) => line.split(" :: ") as [string, string]);
+  .map((line): [string, string] => {
+    const [label, pattern] = line.split(" :: ");
+    assert.ok(label !== undefined && pattern !== undefined, line);
+
+    return [label, pattern];
+  });
 
 describe("#2250 migration text (static)", () => {
   it(`2: supabase/migrations/${OWN_MIGRATION} exists after 20261021064500 with a -- Down: header`, () => {
@@ -102,8 +108,9 @@ describe("#2250 CI step (criterion 11)", () => {
       .migrate?.steps ?? [];
 
   it(`'${STEP}' is a blocking migrate step that runs ${REALSTACK} against the job's database`, () => {
+    expect.hasAssertions();
     expectRealstackStep(STEP, [REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
+      TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
     });
   });
 
@@ -120,7 +127,8 @@ describe("#2250 CI step (criterion 11)", () => {
       GITHUB_JOB: "migrate",
     };
 
-    env.TENANT_GUARD_IT_ADMIN_DATABASE_URL = env.VITEST = "";
+    env.VITEST = "";
+    env.TENANT_GUARD_IT_ADMIN_DATABASE_URL = "";
 
     const r = spawnSync(
       process.execPath,

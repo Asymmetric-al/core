@@ -1,5 +1,6 @@
-import pg from "pg";
-import { expect, it } from "vitest";
+import { readMembershipIds } from "../issue-2676/membership-ids";
+import { Client, escapeLiteral } from "pg";
+import { expect, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -7,20 +8,21 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readColumn, readRow, readRowId } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "keeps long existing donor names and record types writable and sortable",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
       await db.query("begin");
-      const ids = fixtureIds();
+      const ids = readMembershipIds(fixtureIds());
       await db.query(fixtureSql(ids));
 
       const result = await db.query(
@@ -38,7 +40,7 @@ it.skipIf(!ADMIN_URL)(
       const scoped = await read(
         "authenticated",
         caller,
-        `select id from public.crm_donor_text_page('${ids.TA}','name',false,101) where id='${result.rows[0].id}' order by name,id`,
+        `select id from public.crm_donor_text_page('${ids.TA}','name',false,101) where id='${readRowId(result.rows[0])}' order by name,id`,
       );
 
       expect(scoped.code).toBeNull();
@@ -77,10 +79,10 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "keeps each CRM list ordering indexable including the specified NULL placement",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
@@ -89,25 +91,26 @@ it.skipIf(!ADMIN_URL)(
           "select indexdef from pg_indexes where schemaname='public' and tablename='donors'",
         )
       ).rows
-        .map((r) => r.indexdef)
+        .map((r) => readColumn(r, "indexdef"))
         .join("\n");
 
-      for (const col of [
+      const sortColumns = [
         "created_at",
         "updated_at",
         "name",
         "status",
         "type",
         "total_given",
-        "last_gift_date",
-      ]) {
+      ];
+
+      for (const col of [...sortColumns, "last_gift_date"]) {
         expect(indexes).toContain(
           `(tenant_id, ${col} DESC NULLS LAST, id DESC)`,
         );
+      }
 
-        if (col !== "last_gift_date") {
-          expect(indexes).toContain(`(tenant_id, ${col}, id)`);
-        }
+      for (const col of sortColumns) {
+        expect(indexes).toContain(`(tenant_id, ${col}, id)`);
       }
     } finally {
       await db.end();
@@ -115,15 +118,15 @@ it.skipIf(!ADMIN_URL)(
   },
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "D-18 (AL-2678 r3: the search returns the record's assignment key last, which the records list names its owner by; AL-2681: search_crm_donors escapes \\, % and _ inside SQL so callers pass literal search text rather than LIKE patterns): searches the four CRM fields under the staff token using literal case-insensitive substring matching",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
       await db.query("begin");
-      const ids = fixtureIds();
+      const ids = readMembershipIds(fixtureIds());
       await db.query(fixtureSql(ids));
 
       for (const tenant of [ids.TA, ids.TB]) {
@@ -140,14 +143,16 @@ it.skipIf(!ADMIN_URL)(
         headers: { "x-asym-tenant": ids.TA, "x-asym-assignment": ids.mDev },
       };
 
-      const shape = await read(
+      const search = await read(
         "authenticated",
         caller,
         `select to_jsonb(result) as row from public.search_crm_donors('${ids.TA}','bc12') as result limit 1`,
       );
 
-      expect(shape.code).toBeNull();
-      expect(Object.keys(shape.rows[0]!.row as object).sort()).toEqual(
+      expect(search.code).toBeNull();
+      expect(
+        Object.keys(readRow(readColumn(search.rows[0], "row"))).sort(),
+      ).toEqual(
         [
           "tenant_id",
           "id",
@@ -204,7 +209,7 @@ it.skipIf(!ADMIN_URL)(
         "_tr",
         "M%r",
       ]) {
-        const value = pg.escapeLiteral(term);
+        const value = escapeLiteral(term);
 
         const native = await read(
           "authenticated",

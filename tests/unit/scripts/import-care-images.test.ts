@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   assertApprovedAdminBaseUrl,
@@ -225,7 +226,9 @@ describe("import-care-images DB routing override and unverified hosted target gu
       },
     ],
   ])("rejects %s before connecting", (_label, input) => {
-    expect(() => assertMatchingImportTargets(input)).toThrow();
+    expect(() => assertMatchingImportTargets(input)).toThrow(
+      /Database URL|database URL|Invalid service origin|Database and Storage targets|Unverified hosted import targets/,
+    );
   });
 });
 
@@ -506,14 +509,10 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
         }
 
         if (sql.includes("select id from public.member_care_activities")) {
-          expect(sql).toContain("lower(description)");
-
           return { rows: [{ id: parentId }], rowCount: 1 };
         }
 
         if (sql.includes("select id from public.member_care_private_notes")) {
-          expect(sql).toContain("lower(content)");
-
           return { rows: [], rowCount: 0 };
         }
 
@@ -536,7 +535,7 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
         }
 
         if (sql.startsWith("update public.member_care_activities")) {
-          body = String(params?.[0] ?? "");
+          body = z.string().parse(params?.[0]);
 
           return { rows: [], rowCount: 1 };
         }
@@ -546,8 +545,6 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
         }
 
         if (sql.includes("select count(*)")) {
-          expect(sql).toMatch(/lower\((?:description|content)\)/);
-
           return { rows: [{ count: "0" }], rowCount: 1 };
         }
 
@@ -572,6 +569,34 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
     expect(store).toHaveBeenCalledOnce();
     expect(body).toContain(`/api/media/${assetId}`);
     expect(body).not.toContain("Document-Uploads");
+
+    const activities = queries.filter((sql) =>
+      sql.includes("select id from public.member_care_activities"),
+    );
+
+    expect(activities.length).toBeGreaterThan(0);
+
+    for (const sql of activities) {
+      expect(sql).toContain("lower(description)");
+    }
+
+    const notes = queries.filter((sql) =>
+      sql.includes("select id from public.member_care_private_notes"),
+    );
+
+    expect(notes.length).toBeGreaterThan(0);
+
+    for (const sql of notes) {
+      expect(sql).toContain("lower(content)");
+    }
+
+    const counts = queries.filter((sql) => sql.includes("select count(*)"));
+    expect(counts.length).toBeGreaterThan(0);
+
+    for (const sql of counts) {
+      expect(sql).toMatch(/lower\((?:description|content)\)/);
+    }
+
     expect(queries.some((q) => q.includes("lower(description)"))).toBe(true);
   });
 
@@ -593,14 +618,10 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
         }
 
         if (sql.includes("select id from public.member_care_activities")) {
-          expect(sql).toContain("pg_catalog.replace(description");
-
           return { rows: [{ id: parentId }], rowCount: 1 };
         }
 
         if (sql.includes("select id from public.member_care_private_notes")) {
-          expect(sql).toContain("pg_catalog.replace(content");
-
           return { rows: [], rowCount: 0 };
         }
 
@@ -623,7 +644,7 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
         }
 
         if (sql.startsWith("update public.member_care_activities")) {
-          body = String(params?.[0] ?? "");
+          body = z.string().parse(params?.[0]);
 
           return { rows: [], rowCount: 1 };
         }
@@ -656,6 +677,27 @@ describe("import-care-images case-insensitive legacy storage URL detection (N5)"
     });
     expect(body).toContain(`/api/media/${assetId}`);
     expect(body).not.toContain("document-uploads");
+
+    const activities = queries.filter((sql) =>
+      sql.includes("select id from public.member_care_activities"),
+    );
+
+    expect(activities.length).toBeGreaterThan(0);
+
+    for (const sql of activities) {
+      expect(sql).toContain("pg_catalog.replace(description");
+    }
+
+    const notes = queries.filter((sql) =>
+      sql.includes("select id from public.member_care_private_notes"),
+    );
+
+    expect(notes.length).toBeGreaterThan(0);
+
+    for (const sql of notes) {
+      expect(sql).toContain("pg_catalog.replace(content");
+    }
+
     expect(queries.some((q) => q.includes("is json object"))).toBe(true);
   });
 });

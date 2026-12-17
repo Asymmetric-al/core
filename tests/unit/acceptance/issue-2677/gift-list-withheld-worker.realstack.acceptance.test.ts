@@ -1,35 +1,29 @@
+import {
+  callerTransport,
+  postgrestResult,
+} from "../issue-2678/worker-record.postgrest-fixture";
+import { readPgFailure } from "../issue-2678/harness";
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { GET } from "../../../../packages/api/src/donations";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
-import type * as SessionClientModule from "../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../packages/auth/context";
-
-const donorSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
-
-vi.mock("@asym/auth/context", async (load) => ({
-  ...(await load<typeof AuthModule>()),
-  getAuthContext: donorSession.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (load) => ({
-    ...(await load<typeof SessionClientModule>()),
-    createRequestSessionClient: donorSession.client,
-  }),
-);
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+} from "../../../fixtures/pg-results";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -40,7 +34,9 @@ type Outcome<T> =
   | { ok: true; rows: T[] }
   | { ok: false; code?: string; message: string };
 
-type Json = Record<string, unknown>;
+const giftSchema = z.looseObject({ id: z.string() });
+
+type ListedGift = z.infer<typeof giftSchema>;
 
 type WorkerSpec = {
   tenant: "A" | "B";
@@ -90,7 +86,19 @@ const WORKERS = {
 
 type WorkerKey = keyof typeof WORKERS;
 
-const WORKER_KEYS = Object.keys(WORKERS) as WorkerKey[];
+function isWorkerKey(key: string): key is WorkerKey {
+  return Object.hasOwn(WORKERS, key);
+}
+
+function workerKey(key: string) {
+  if (!isWorkerKey(key)) {
+    throw new Error(`Unknown worker ${key}`);
+  }
+
+  return key;
+}
+
+const WORKER_KEYS = Object.keys(WORKERS).map(workerKey);
 const SELF_WORKERS = WORKER_KEYS.filter((key) => key !== "tenantB");
 
 type SelfWorker = (typeof SELF_WORKERS)[number];
@@ -101,7 +109,7 @@ const PUBLISHABLE_A = SELF_WORKERS.filter((key) => WORKERS[key].publishable);
 describe.skipIf(!ADMIN_URL)(
   "AL-2677: a donor's gift list carries a withheld worker (do_not_publish, restricted or high risk) as its id, public name and record dates only, at the database function and the donations route, while a publishable worker keeps every field the donor surface allows (Phase 10 publication firewall, the audit C1 donor-gift contract; real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const tag = randomUUID().slice(0, 8);
     let savepoint = 0;
     let queue: Promise<unknown> = Promise.resolve();
@@ -135,50 +143,44 @@ describe.skipIf(!ADMIN_URL)(
 
     type DonorKey = keyof typeof donor;
 
-    const worker = Object.fromEntries(
-      WORKER_KEYS.map((key, index) => [
-        key,
-        {
-          id: randomUUID(),
-          party: randomUUID(),
-          login: randomUUID(),
-          photo: randomUUID(),
-          partyName: `${key} party name ${tag}`,
-          alias: `${key} alias ${tag}`,
-          approvedName: `${key} approved name ${tag}`,
-          missionField: `${key} mission field ${tag}`,
-          story: `${key} approved story ${tag}`,
-          tagline: `${key} approved tagline ${tag}`,
-          fundingGoal: 9_100_017 + index * 101_013,
-          currentFunding: 4_300_029 + index * 70_009,
-          createdAt: `2026-0${index + 1}-11T08:15:3${index}.125Z`,
-          updatedAt: `2026-0${index + 1}-21T17:45:1${index}.250Z`,
-        },
-      ]),
-    ) as Record<
-      WorkerKey,
-      {
-        id: string;
-        party: string;
-        login: string;
-        photo: string;
-        partyName: string;
-        alias: string;
-        approvedName: string;
-        missionField: string;
-        story: string;
-        tagline: string;
-        fundingGoal: number;
-        currentFunding: number;
-        createdAt: string;
-        updatedAt: string;
-      }
-    >;
+    function makeWorker(key: WorkerKey) {
+      const index = WORKER_KEYS.indexOf(key);
+
+      return {
+        id: randomUUID(),
+        party: randomUUID(),
+        login: randomUUID(),
+        photo: randomUUID(),
+        partyName: `${key} party name ${tag}`,
+        alias: `${key} alias ${tag}`,
+        approvedName: `${key} approved name ${tag}`,
+        missionField: `${key} mission field ${tag}`,
+        story: `${key} approved story ${tag}`,
+        tagline: `${key} approved tagline ${tag}`,
+        fundingGoal: 9_100_017 + index * 101_013,
+        currentFunding: 4_300_029 + index * 70_009,
+        createdAt: `2026-0${index + 1}-11T08:15:3${index}.125Z`,
+        updatedAt: `2026-0${index + 1}-21T17:45:1${index}.250Z`,
+      };
+    }
+
+    const worker = {
+      standard: makeWorker("standard"),
+      sensitive: makeWorker("sensitive"),
+      doNotPublish: makeWorker("doNotPublish"),
+      restricted: makeWorker("restricted"),
+      highRisk: makeWorker("highRisk"),
+      tenantB: makeWorker("tenantB"),
+    } satisfies Record<WorkerKey, ReturnType<typeof makeWorker>>;
 
     const gift = {
-      self: Object.fromEntries(
-        [...PUBLISHABLE_A, ...WITHHELD].map((key) => [key, randomUUID()]),
-      ) as Record<SelfWorker, string>,
+      self: {
+        standard: randomUUID(),
+        sensitive: randomUUID(),
+        doNotPublish: randomUUID(),
+        restricted: randomUUID(),
+        highRisk: randomUUID(),
+      } satisfies Record<SelfWorker, string>,
       sameTenantToRestricted: randomUUID(),
       sameTenantToStandard: randomUUID(),
       tenantB: randomUUID(),
@@ -207,21 +209,21 @@ describe.skipIf(!ADMIN_URL)(
       ];
     };
 
-    const present = (value: unknown): Json =>
+    const present = (value: unknown) =>
       Object.fromEntries(
-        Object.entries((value ?? {}) as Json).filter(
+        Object.entries(readRow(value ?? {})).filter(
           ([, field]) => field !== null && field !== undefined,
         ),
       );
 
     function serial<T>(work: () => Promise<T>): Promise<T> {
-      const next = queue.then(work, work);
+      const next = queue.then(work);
       queue = next.catch(() => undefined);
 
       return next;
     }
 
-    function asCaller<T extends pg.QueryResultRow>(
+    function asCaller<T extends QueryResultRow>(
       ctx: Ctx,
       sql: string,
       params: unknown[] = [],
@@ -261,12 +263,19 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = error as { code?: string; message?: string };
+          const e = readPgFailure(error);
+          const message = e.message ?? String(error);
+
+          if (error === null || error === undefined) {
+            throw new TypeError("Expected a PostgreSQL failure", {
+              cause: error,
+            });
+          }
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(error),
+            message,
           };
         }
       });
@@ -275,7 +284,7 @@ describe.skipIf(!ADMIN_URL)(
     function asOwner(
       sql: string,
       params: unknown[] = [],
-    ): Promise<Outcome<pg.QueryResultRow>> {
+    ): Promise<Outcome<QueryResultRow>> {
       return serial(async () => {
         const sp = `sp_gift_withheld_${++savepoint}`;
         await db.query(`SAVEPOINT ${sp}`);
@@ -288,26 +297,33 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
-          const e = error as { code?: string; message?: string };
+          const e = readPgFailure(error);
+          const message = e.message ?? String(error);
+
+          if (error === null || error === undefined) {
+            throw new TypeError("Expected a PostgreSQL failure", {
+              cause: error,
+            });
+          }
 
           return {
             ok: false as const,
             code: e.code,
-            message: e.message ?? String(error),
+            message,
           };
         }
       });
     }
 
-    async function giftListAsDonor(who: DonorKey): Promise<Json[]> {
-      const outcome = await asCaller<{ gifts: Json[] }>(
+    async function giftListAsDonor(who: DonorKey): Promise<ListedGift[]> {
+      const outcome = await asCaller<{ gifts: ListedGift[] }>(
         ctxOf(who),
         "SELECT public.donor_own_donations(200, 0) AS gifts",
       );
 
       expect(outcome.ok, outcome.ok ? "" : outcome.message).toBe(true);
 
-      return outcome.ok ? outcome.rows[0]!.gifts : [];
+      return outcome.ok ? readRequiredRow(outcome.rows[0]).gifts : [];
     }
 
     const IDENTIFIER = /^[a-z_]+$/;
@@ -325,7 +341,7 @@ describe.skipIf(!ADMIN_URL)(
             [args.p_limit, args.p_offset],
           ).then((outcome) =>
             outcome.ok
-              ? { data: outcome.rows[0]!.gifts, error: null }
+              ? { data: readColumn(outcome.rows[0], "gifts"), error: null }
               : {
                   data: null,
                   error: { code: outcome.code, message: outcome.message },
@@ -363,21 +379,16 @@ describe.skipIf(!ADMIN_URL)(
 
               return query;
             },
-            then<R>(
-              resolve: (result: { data: unknown; error: unknown }) => R,
-              reject?: (reason: unknown) => R,
-            ) {
+            execute() {
               return asCaller(
                 ctx,
                 `SELECT ${columns.join(", ")} FROM public.field_policies WHERE ${where.join(" AND ")}`,
                 params,
-              )
-                .then((outcome) =>
-                  outcome.ok
-                    ? { data: outcome.rows, error: null }
-                    : { data: null, error: { message: outcome.message } },
-                )
-                .then(resolve, reject);
+              ).then((outcome) =>
+                outcome.ok
+                  ? { data: outcome.rows, error: null }
+                  : { data: null, error: { message: outcome.message } },
+              );
             },
           };
 
@@ -388,30 +399,45 @@ describe.skipIf(!ADMIN_URL)(
 
     async function giftListThroughRoute(who: DonorKey) {
       const ctx = ctxOf(who);
-      donorSession.client.mockReturnValue(sessionClientAs(ctx));
-      donorSession.auth.mockResolvedValue({
-        userId: ctx.userId,
-        email: null,
-        tenantId: ctx.tenantId,
-        role: "donor",
-        memberships: membershipsForRole("donor", ctx.tenantId),
-        profileId: ctx.userId,
-        isAuthenticated: true,
-        assignment: {
-          assignmentId: ctx.assignmentId,
-          userId: ctx.userId,
-          tenantId: ctx.tenantId,
-          revision: "1",
-          membershipRole: "donor",
-          staffRole: null,
-          isTenantAdmin: false,
-        },
+      const reader = sessionClientAs(ctx);
+      callerTransport(ctx, "donor", async (address, request) => {
+        if (address.pathname === "/rest/v1/field_policies") {
+          z.literal("GET").parse(request.method);
+          const query = reader.from(address.pathname.slice("/rest/v1/".length));
+          query.select(z.string().parse(address.searchParams.get("select")));
+
+          for (const [column, filter] of address.searchParams) {
+            if (column === "select") {
+              continue;
+            }
+
+            if (filter.startsWith("eq.")) {
+              query.eq(column, filter.slice(3));
+            } else {
+              z.literal("is.null").parse(filter);
+              query.is(column, null);
+            }
+          }
+
+          return postgrestResult(await query.execute());
+        }
+
+        expect(request.method).toBe("POST");
+
+        const args = z
+          .object({ p_limit: z.number(), p_offset: z.number() })
+          .parse(await request.json());
+
+        return postgrestResult(
+          await reader.rpc(address.pathname.replace("/rest/v1/rpc/", ""), args),
+        );
       });
 
       const response = await GET(
         new NextRequest("http://localhost/api/donations?limit=200", {
           headers: {
             authorization: "Bearer fixture",
+            "x-asym-role-class": "donor",
             "x-asym-tenant": ctx.tenantId,
             "x-asym-assignment": ctx.assignmentId,
           },
@@ -423,18 +449,20 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         text,
-        donations: (JSON.parse(text) as { donations: Json[] }).donations,
+        donations: z
+          .object({ donations: z.array(giftSchema) })
+          .parse(JSON.parse(text)).donations,
       };
     }
 
-    const giftTo = (gifts: Json[], giftId: string) => {
+    const giftTo = (gifts: ListedGift[], giftId: string) => {
       const found = gifts.find((row) => row.id === giftId);
       expect(found, `gift ${giftId} is in the list`).toBeDefined();
 
-      return found!;
+      return readRequiredRow(found);
     };
 
-    beforeAll(async () => {
+    async function prepareGiftList() {
       await db.connect();
       await db.query("BEGIN");
 
@@ -579,7 +607,9 @@ describe.skipIf(!ADMIN_URL)(
           WORKER_KEYS.map((key) => [worker[key].id, WORKERS[key].publishable]),
         ),
       );
-    });
+    }
+
+    beforeAll(prepareGiftList);
 
     afterAll(async () => {
       try {
@@ -604,12 +634,15 @@ describe.skipIf(!ADMIN_URL)(
           Object.keys(present(row.missionary)).sort(),
           `${key}: only the id, public name and record dates`,
         ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
-        const missionary = row.missionary as Json;
+        const missionary = readRow(row.missionary);
+        const createdAt: unknown = expect.any(String);
+        const updatedAt: unknown = expect.any(String);
+
         expect(missionary).toEqual({
           id: w.id,
           worker_public_name: w.alias,
-          created_at: expect.any(String),
-          updated_at: expect.any(String),
+          created_at: createdAt,
+          updated_at: updatedAt,
           tenant_id: null,
           worker_public_profile: null,
           mission_field: null,
@@ -639,7 +672,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const key of PUBLISHABLE_A) {
         const w = worker[key];
-        const missionary = giftTo(gifts, gift.self[key]).missionary as Json;
+        const missionary = readRow(giftTo(gifts, gift.self[key]).missionary);
         expect(missionary, key).toMatchObject({
           id: w.id,
           tenant_id: tenant.A,
@@ -676,11 +709,14 @@ describe.skipIf(!ADMIN_URL)(
           Object.keys(present(missionary)).sort(),
           `${key}: only the id, public name and record dates`,
         ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
+        const createdAt: unknown = expect.any(String);
+        const updatedAt: unknown = expect.any(String);
+
         expect(missionary).toEqual({
           id: w.id,
           worker_public_name: w.alias,
-          created_at: expect.any(String),
-          updated_at: expect.any(String),
+          created_at: createdAt,
+          updated_at: updatedAt,
           tenant_id: null,
           bio: null,
           mission_field: null,
@@ -736,7 +772,7 @@ describe.skipIf(!ADMIN_URL)(
       const otherOrganization = await giftListAsDonor("tenantB");
       expect(otherOrganization.map((row) => row.id)).toEqual([gift.tenantB]);
       const w = worker.tenantB;
-      expect(otherOrganization[0]!.missionary).toMatchObject({
+      expect(readRequiredRow(otherOrganization[0]).missionary).toMatchObject({
         id: w.id,
         tenant_id: tenant.B,
         mission_field: w.missionField,
@@ -804,9 +840,9 @@ describe.skipIf(!ADMIN_URL)(
         [randomUUID(), tenant.A, randomUUID()],
       );
 
-      expect(orphan.ok ? orphan.rows[0]!.publishable : orphan.message).toBe(
-        false,
-      );
+      expect(
+        orphan.ok ? readColumn(orphan.rows[0], "publishable") : orphan.message,
+      ).toBe(false);
     });
   },
 );

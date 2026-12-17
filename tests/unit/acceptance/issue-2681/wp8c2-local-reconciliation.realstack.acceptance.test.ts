@@ -1,7 +1,16 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -27,8 +36,15 @@ import {
   storeEvent,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the real reconciliation database",
   () => {
     expect(ADMIN_URL).not.toBe("");
@@ -38,7 +54,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const readPage =
   "SELECT public.run_local_giving_reconciliation($1::uuid) AS page";
 
-async function intakes(db: pg.Client, side: Side, count: number) {
+async function intakes(db: Client, side: Side, count: number) {
   const ids = Array.from({ length: count }, () => randomUUID()).sort();
   await enterAs(db, "tenant_guard", side.tenant);
   await db.query(
@@ -59,7 +75,7 @@ async function intakes(db: pg.Client, side: Side, count: number) {
   return ids;
 }
 
-async function observedPayment(db: pg.Client, side: Side, id: string) {
+async function observedPayment(db: Client, side: Side, id: string) {
   const event = await storeEvent(db, side, { amount: 100 });
   await recordReference(db, id, event.pi);
 
@@ -77,7 +93,7 @@ async function observedPayment(db: pg.Client, side: Side, id: string) {
 describe.skipIf(!ADMIN_URL)(
   "local giving reconciliation in a staff session",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
     let finance: Staff;
     let other: Staff;
@@ -99,11 +115,18 @@ describe.skipIf(!ADMIN_URL)(
           [viewer.assignment],
         );
         localIds = await intakes(db, fx.A, 52);
-        foreignId = (await intakes(db, fx.B, 1))[0]!;
-        await observedPayment(db, fx.A, localIds[0]!);
-        await observedPayment(db, fx.A, localIds[51]!);
+        const [foreign] = await intakes(db, fx.B, 1);
+        assert.isDefined(foreign);
+        foreignId = foreign;
+        const [firstLocal, secondLocal] = localIds;
+        const lastLocal = localIds[51];
+        assert.isDefined(firstLocal);
+        assert.isDefined(lastLocal);
+        assert.isDefined(secondLocal);
+        await observedPayment(db, fx.A, firstLocal);
+        await observedPayment(db, fx.A, lastLocal);
         await observedPayment(db, fx.B, foreignId);
-        await observedPayment(db, fx.A, localIds[1]!);
+        await observedPayment(db, fx.A, secondLocal);
 
         const abandoned = await db.query(
           "UPDATE public.donations SET status='abandoned', abandoned_by='sweep' WHERE id=ANY($1::uuid[])",
@@ -120,12 +143,12 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        if (fx) {
+        if (fx !== undefined) {
           await removeTwoTenants(db, fx);
         }
 
         for (const person of [finance, other, viewer]) {
-          if (person) {
+          if (person !== undefined) {
             await db.query("DELETE FROM auth.users WHERE id=$1", [person.user]);
           }
         }
@@ -137,28 +160,32 @@ describe.skipIf(!ADMIN_URL)(
     it("finds every observed payment once across pages, including an abandoned intake", async () => {
       await inTx(db, async () => {
         const first = await asCaller(db, finance, readPage, [null]);
+
+        const firstPage: unknown = expect.objectContaining({
+          nextCursor: localIds[49],
+          checkedCounts: { intakes: 50, paid: 2, staged: 0, posted: 0 },
+          findings: [
+            { donationId: localIds[0], reason: "paid_not_staged" },
+            { donationId: localIds[1], reason: "paid_not_staged" },
+          ],
+        });
+
         expect(first.rows).toEqual([
           {
-            page: expect.objectContaining({
-              nextCursor: localIds[49],
-              checkedCounts: { intakes: 50, paid: 2, staged: 0, posted: 0 },
-              findings: [
-                { donationId: localIds[0], reason: "paid_not_staged" },
-                { donationId: localIds[1], reason: "paid_not_staged" },
-              ],
-            }),
+            page: firstPage,
           },
         ]);
         const last = await asCaller(db, finance, readPage, [localIds[49]]);
+
+        const lastPage: unknown = expect.objectContaining({
+          nextCursor: null,
+          checkedCounts: { intakes: 2, paid: 1, staged: 0, posted: 0 },
+          findings: [{ donationId: localIds[51], reason: "paid_not_staged" }],
+        });
+
         expect(last.rows).toEqual([
           {
-            page: expect.objectContaining({
-              nextCursor: null,
-              checkedCounts: { intakes: 2, paid: 1, staged: 0, posted: 0 },
-              findings: [
-                { donationId: localIds[51], reason: "paid_not_staged" },
-              ],
-            }),
+            page: lastPage,
           },
         ]);
       });
@@ -212,7 +239,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const intake = await giftIntake(db, A);
         const queued = await enqueue(db, A, intake.donationId);
-        const op = queued.rows[0].id as string;
+        const op = readRowId(queued.rows[0]);
         await replica(
           db,
           "update public.donation_saga_outbox set max_attempts=1 where id=$1",
@@ -256,8 +283,9 @@ describe.skipIf(!ADMIN_URL)(
           const caller = await staff(db, A, "finance");
           const intake = await giftIntake(db, A);
 
-          const op = (await enqueue(db, A, intake.donationId)).rows[0]!
-            .id as string;
+          const op = readRowId(
+            (await enqueue(db, A, intake.donationId)).rows[0],
+          );
 
           await claim(db, op);
           await report(db, op, 1, {
@@ -277,14 +305,17 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
           const pi = paymentIntent();
 
-          if (kind === "paid_after_abandon") {
-            const abandoned = await db.query(
-              "UPDATE public.donations SET status='abandoned', abandoned_by='staff' WHERE id=$1",
-              [intake.donationId],
-            );
+          const abandoned =
+            kind === "paid_after_abandon"
+              ? await db.query(
+                  "UPDATE public.donations SET status='abandoned', abandoned_by='staff' WHERE id=$1",
+                  [intake.donationId],
+                )
+              : undefined;
 
-            expect(abandoned.rowCount).toBe(1);
-          }
+          expect(abandoned?.rowCount).toBe(
+            kind === "paid_after_abandon" ? 1 : undefined,
+          );
 
           for (let i = 0; i < 2; i++) {
             const event = await storeEvent(db, A, {
@@ -338,7 +369,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const revision = await db.query(
           "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
-          [gift!.id],
+          [readStagedGift(gift).id],
         );
 
         const posted = await asCaller(
@@ -347,8 +378,8 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS result",
           [
             A.tenant,
-            gift!.id,
-            revision.rows[0]!.updated_at,
+            readStagedGift(gift).id,
+            readRow(revision.rows[0]).updated_at,
             randomUUID(),
             "Checked local gift",
           ],
@@ -393,7 +424,7 @@ describe.skipIf(!ADMIN_URL)(
         const alsoB = {
           user: finance.user,
           tenant: fx.B.tenant,
-          assignment: rows[0]!.id,
+          assignment: readRowId(rows[0]),
         };
 
         expect(
@@ -440,10 +471,12 @@ describe.skipIf(!ADMIN_URL)(
           const stage = await giftOf(db, intake.donationId);
           expect(stage?.id).toBeDefined();
 
+          let hasPostedGift = false;
+
           if (reason === "posted_gift_stage_mismatch") {
             const revision = await db.query(
               "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
-              [stage!.id],
+              [readStagedGift(stage).id],
             );
 
             const posted = await asCaller(
@@ -452,22 +485,27 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS result",
               [
                 A.tenant,
-                stage!.id,
-                revision.rows[0]!.updated_at,
+                readStagedGift(stage).id,
+                readRow(revision.rows[0]).updated_at,
                 randomUUID(),
                 "Verified payment",
               ],
             );
 
-            expect(posted.rows[0]?.result).toHaveProperty("posted_gift_id");
+            hasPostedGift = Object.hasOwn(
+              readRow(posted.rows[0]?.result),
+              "posted_gift_id",
+            );
           }
+
+          expect(hasPostedGift).toBe(reason === "posted_gift_stage_mismatch");
 
           await db.query("SET LOCAL session_replication_role = replica");
 
           const changed = await db.query(
             "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
             [
-              stage!.id,
+              readStagedGift(stage).id,
               reason === "posted_stage_without_posted_gift"
                 ? "posted"
                 : "needs_review",
@@ -547,34 +585,26 @@ describe.skipIf(!ADMIN_URL)(
             caller.tenant,
           );
 
+          let revoked;
+
           if (state === "expired session") {
-            expect(
-              (
-                await db.query(
-                  "UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=$1",
-                  [session],
-                )
-              ).rowCount,
-            ).toBe(1);
+            revoked = await db.query(
+              "UPDATE auth.sessions SET not_after=now()-interval '1 minute' WHERE id=$1",
+              [session],
+            );
           } else if (state === "suspended organization") {
-            expect(
-              (
-                await db.query(
-                  "UPDATE public.tenants SET status='suspended' WHERE id=$1",
-                  [caller.tenant],
-                )
-              ).rowCount,
-            ).toBe(1);
+            revoked = await db.query(
+              "UPDATE public.tenants SET status='suspended' WHERE id=$1",
+              [caller.tenant],
+            );
           } else {
-            expect(
-              (
-                await db.query(
-                  "UPDATE authz.memberships SET is_active=false WHERE id=$1",
-                  [caller.assignment],
-                )
-              ).rowCount,
-            ).toBe(1);
+            revoked = await db.query(
+              "UPDATE authz.memberships SET is_active=false WHERE id=$1",
+              [caller.assignment],
+            );
           }
+
+          expect(revoked.rowCount).toBe(1);
 
           await db.query(
             "SELECT set_config('request.jwt.claims',$1,true),set_config('request.headers',$2,true)",
@@ -600,9 +630,11 @@ describe.skipIf(!ADMIN_URL)(
 
               return null;
             } catch (error) {
-              const e = error as pg.DatabaseError;
+              if (!isRecord(error)) {
+                throw error;
+              }
 
-              return { code: e.code, hint: e.hint };
+              return { code: error.code, hint: error.hint };
             } finally {
               await db.query("ROLLBACK TO SAVEPOINT refused_read");
               await db.query("RELEASE SAVEPOINT refused_read");
@@ -623,16 +655,20 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("gives two simultaneous callers the same findings and records each run once", async () => {
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
       await second.connect();
 
       const countRuns = async () =>
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.giving_reconciliation_runs WHERE tenant_id=$1",
-            [fx.A.tenant],
-          )
-        ).rows[0]!.n;
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.giving_reconciliation_runs WHERE tenant_id=$1",
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
       const runIds: string[] = [];
 
@@ -650,7 +686,7 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(page.ok).toBe(true);
               await client.query("COMMIT");
-              runIds.push(page.rows[0]!.page.runId);
+              runIds.push(readText(readRow(readRow(page.rows[0]).page).runId));
 
               return page.rows;
             } catch (error) {
@@ -670,9 +706,14 @@ describe.skipIf(!ADMIN_URL)(
           result.status === "fulfilled" ? [result.value] : [],
         );
 
-        const [first, other] = pages.map((rows) => rows[0]!.page);
+        const [first, secondPage] = pages.map((rows) =>
+          readRow(readRow(rows[0]).page),
+        );
+
+        assert.isDefined(first);
+        assert.isDefined(secondPage);
         const { runId: firstRun, ...firstPage } = first;
-        const { runId: otherRun, ...otherPage } = other;
+        const { runId: otherRun, ...otherPage } = secondPage;
 
         expect(firstPage).toEqual(otherPage);
         expect(firstRun).not.toBe(otherRun);

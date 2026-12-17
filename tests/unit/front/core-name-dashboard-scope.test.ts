@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
@@ -23,14 +24,7 @@ const state = vi.hoisted(() => ({
   forwarded: new Map<string, string>(),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keep the proxy and subsequent layout on the same selected identity, membership rows and profile while following redirects between Core's workspace addresses without an Auth service.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -59,30 +53,19 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string) => {
-      throw new Error(`no lookup on Core's name: ${fn}`);
-    },
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next connection() throws outside a render request. The layout must read the forwarded headers and establish the selected workspace after this call.
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   connection: async () => undefined,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed the proxy's actual forwarded headers into the next layout read, including header presence and an empty cookie store, without a running Next request.
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => state.forwarded.get(name) ?? null,
     has: (name: string) => state.forwarded.has(name),
   }),
   cookies: async () => ({ get: () => undefined, getAll: () => [] }),
-}));
-
-vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  readSessionSignal: async () => null,
 }));
 
 const adminModule = await import("../../../apps/admin/proxy");
@@ -103,6 +86,10 @@ const HOSTS = {
   missionary: "https://missionary-internal.asymmetric.al",
 } as const;
 
+const unexpectedLookup = vi.fn(async () => {
+  throw new Error("No lookup on Core's name");
+});
+
 let key: string;
 
 function staffRow(id: string, tenantId: string) {
@@ -115,6 +102,12 @@ function staffRow(id: string, tenantId: string) {
     is_tenant_admin: false,
     updated_at: "2026-11-24T00:00:00.000000+00:00",
   };
+}
+
+function followRedirect(pathname: string, base: string) {
+  expect(pathname.startsWith(base), pathname).toBe(true);
+
+  return pathname.slice(base.length) || "/";
 }
 
 async function visit(app: "admin" | "missionary", path: string) {
@@ -140,10 +133,13 @@ async function visit(app: "admin" | "missionary", path: string) {
 
     const location = response.headers.get("location");
 
-    if (location && response.status >= 300 && response.status < 400) {
-      const next = new URL(location, FRONT_ORIGIN).pathname;
-      expect(next.startsWith(base), location).toBe(true);
-      current = next.slice(base.length) || "/";
+    const next =
+      location && response.status >= 300 && response.status < 400
+        ? new URL(location, FRONT_ORIGIN).pathname
+        : null;
+
+    if (next !== null) {
+      current = followRedirect(next, base);
       continue;
     }
 
@@ -163,6 +159,8 @@ async function visit(app: "admin" | "missionary", path: string) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
+  vi.stubGlobal("fetch", unexpectedLookup);
   resetFrontConfigLogForTests();
   key = randomBytes(32).toString("hex").slice(0, 32);
   state.userId = USER;
@@ -174,6 +172,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpectedLookup.mock.calls.length > 0) {
+    throw new Error("Core dashboard requested an organization lookup");
+  }
 });
 
 describe("with the switch on, Mission Control and the missionary workspace render on Core's name (AL-2671)", () => {

@@ -1,66 +1,14 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import "next/dist/server/node-environment-baseline";
+import {
+  cleanup,
+  fireEvent,
+  render as mount,
+  screen,
+} from "@testing-library/react";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-  loadSupportTicketList: vi.fn(),
-  loadSupportTicketDetail: vi.fn(),
-  loadSupportTicketIntake: vi.fn(),
-  loadSupportContacts: vi.fn(),
-  refresh: vi.fn(),
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  fromMock: vi.fn(),
-}));
-
-vi.mock("@asym/api/admin/support/loaders", () => ({
-  loadSupportTicketList: mocks.loadSupportTicketList,
-  loadSupportTicketDetail: mocks.loadSupportTicketDetail,
-  loadSupportTicketIntake: mocks.loadSupportTicketIntake,
-  loadSupportContacts: mocks.loadSupportContacts,
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...props
-  }: {
-    href: string;
-    children?: ReactNode;
-  }) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-  useRoutePathname: () => "/support/tickets",
-  useTenantRouter: () => ({ refresh: mocks.refresh }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-
-vi.mock("@asym/api/shared/request-session-client", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  createRequestSessionClient: mocks.createRequestSessionClient,
-  requestCarriesSupabaseSession: () => true,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({
-    log: vi.fn(),
-    logRequired: vi.fn(),
-  }),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: vi.fn(),
-}));
-
 import SupportContactsPage from "../../../../../../apps/admin/app/(app)/support/contacts/page";
 import SupportTicketDetailPage from "../../../../../../apps/admin/app/(app)/support/tickets/[id]/page";
 import NewSupportTicketPage from "../../../../../../apps/admin/app/(app)/support/tickets/new/page";
@@ -74,57 +22,217 @@ import { GET as getSupportTicketRoute } from "../../../../../../packages/api/src
 import { GET as getSupportTicketsRoute } from "../../../../../../packages/api/src/admin/support/tickets";
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 import { SessionUnavailableError } from "../../../../../../packages/auth/provider-answer";
-import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
-import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
 
+import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
 import type { ReactNode } from "react";
 
-function makeQuery(result: unknown) {
-  const query: Record<string, ReturnType<typeof vi.fn>> & {
-    then?: PromiseLike<unknown>["then"];
-  } = {
-    eq: vi.fn(() => query),
-    maybeSingle: vi.fn(() => Promise.resolve(result)),
-    order: vi.fn(() => query),
-    or: vi.fn(() => query),
-    select: vi.fn(() => query),
-  };
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import {
+  sessionCookie,
+  withRequestStore,
+} from "../../../../../../packages/api/tests/unit/next-request-store";
 
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve(result).then(onFulfilled, onRejected);
+const userId = "00000000-0000-4000-8000-0000000000a1";
+const tenantId = "00000000-0000-4000-8000-000000000001";
+const assignmentId = "00000000-0000-4000-8000-000000000010";
+const stamp = "2026-04-15T08:00:00.000Z";
 
-  return query;
+const router = {
+  bfcacheId: "tickets",
+  refresh: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+};
+
+let failure: Error | null;
+let missing: { code: string; message: string } | null;
+
+let assignment: {
+  assignedTo: string | null;
+  assignedToName: string | null;
+} | null;
+
+let resolved = false;
+
+const transport = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    const key = `${request.method} ${url.pathname}`;
+
+    if (url.origin !== "http://127.0.0.1:54321") {
+      throw new Error("Unexpected origin");
+    }
+
+    switch (key) {
+      case "GET /auth/v1/user": {
+        return Response.json({
+          id: userId,
+          email: "staff@example.test",
+          aud: "authenticated",
+          app_metadata: {},
+          user_metadata: {},
+          created_at: stamp,
+        });
+      }
+
+      case "GET /rest/v1/profiles": {
+        return Response.json({ id: "profile-1" });
+      }
+
+      case "POST /rest/v1/rpc/current_user_assignments": {
+        resolved = true;
+
+        return Response.json([
+          {
+            id: assignmentId,
+            user_id: userId,
+            tenant_id: tenantId,
+            role: "staff",
+            staff_role: "development",
+            is_tenant_admin: true,
+            updated_at: stamp,
+          },
+        ]);
+      }
+
+      case "GET /rest/v1/support_contacts":
+      case "GET /rest/v1/support_tickets": {
+        if (
+          url.searchParams.get("tenant_id") !== `eq.${tenantId}` ||
+          request.headers.get("x-asym-tenant") !== tenantId ||
+          request.headers.get("x-asym-assignment") !== assignmentId
+        ) {
+          throw new Error("Wrong request scope");
+        }
+
+        if (missing) {
+          return Response.json(missing, { status: 404 });
+        }
+
+        if (assignment && url.pathname === "/rest/v1/support_tickets") {
+          return Response.json([
+            {
+              id: "ticket-db-id",
+              public_id: "SUP-1",
+              tenant_id: tenantId,
+              queue_id: "donor_care",
+              status: "open",
+              subject: "Address change",
+              priority: "normal",
+              assigned_to_profile_id: assignment.assignedTo,
+              channel: "email",
+              summary: "Address change",
+              created_by: userId,
+              contact_id: null,
+              contact_name_snapshot: null,
+              contact_email_snapshot: null,
+              tags: [],
+              follow_up_at: null,
+              created_at: stamp,
+              updated_at: stamp,
+            },
+          ]);
+        }
+
+        return Response.json([]);
+      }
+
+      case "POST /rest/v1/rpc/support_member_names": {
+        return Response.json(
+          assignment?.assignedToName
+            ? [{ first_name: assignment.assignedToName, last_name: null }]
+            : [],
+        );
+      }
+
+      default: {
+        throw new Error(`Unexpected request: ${key}`);
+      }
+    }
+  },
+);
+
+function supportRequest(path: string) {
+  return new NextRequest(path, {
+    headers: {
+      host: "localhost",
+      "x-asym-role-class": "staff",
+      cookie: `sb-127-auth-token=${sessionCookie()}`,
+    },
+  });
 }
 
-describe("Support tickets, detail, and contacts outage vs empty states", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    const tenantId = "00000000-0000-4000-8000-000000000001";
-    mocks.getAuthContext.mockResolvedValue({
-      isAuthenticated: true,
-      userId: "user-1",
-      profileId: "profile-1",
-      tenantId,
-      role: "admin",
-      memberships: membershipsForRole("admin", tenantId),
-      assignment: {
-        assignmentId: "00000000-0000-4000-8000-000000000010",
-        userId: "user-1",
-        tenantId,
-        membershipRole: "staff",
-        staffRole: "operations",
-        isTenantAdmin: true,
-        revision: "1",
-      },
+function callRoute<T>(url: string, run: (incoming: NextRequest) => Promise<T>) {
+  const incoming = supportRequest(url);
+
+  return withRequestStore(incoming, () => run(incoming));
+}
+
+function page<T>(read: () => Promise<T>) {
+  const incoming = supportRequest("http://localhost/support/tickets");
+
+  return withRequestStore(incoming, async () => {
+    const store = workUnitAsyncStorage.getStore();
+
+    if (store?.type !== "request") {
+      throw new Error("Expected request store");
+    }
+
+    if (!failure) {
+      return await read();
+    }
+
+    const requestHeaders = store.headers;
+    const original = new Headers(incoming.headers);
+    vi.spyOn(requestHeaders, "get").mockImplementation((name: string) => {
+      if (failure && resolved && name === "host") {
+        throw failure;
+      }
+
+      return original.get(name);
     });
-    mocks.createRequestSessionClient.mockResolvedValue({
-      from: mocks.fromMock,
-      rpc: vi.fn(),
-    });
+
+    return await read();
   });
+}
 
-  afterEach(cleanup);
+function render(children: ReactNode) {
+  return mount(
+    <AppRouterContext.Provider value={router}>
+      <PathnameContext.Provider value="/support/tickets">
+        {children}
+      </PathnameContext.Provider>
+    </AppRouterContext.Provider>,
+  );
+}
 
+beforeEach(() => {
+  resolved = false;
+  failure = null;
+  missing = null;
+  assignment = null;
+  vi.stubGlobal("fetch", transport);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw result.value;
+    }
+  }
+});
+
+describe("Support tickets, detail, and contacts outage vs empty states", () => {
   it("returns 503 on missing-table errors across support API routes and reserves 200/404 for successful empty reads", async () => {
     const missingTable = {
       code: "PGRST205",
@@ -132,60 +240,64 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
         "Could not find the table 'public.support_tickets' in the schema cache",
     };
 
-    const missingTableQuery = () =>
-      makeQuery({ data: null, error: missingTable });
+    missing = missingTable;
 
-    mocks.fromMock.mockImplementation(missingTableQuery);
-
-    const listErr = await getSupportTicketsRoute(
-      new NextRequest("http://localhost/api/admin/support/tickets"),
+    const listErr = await callRoute(
+      "http://localhost/api/admin/support/tickets",
+      (incoming) => getSupportTicketsRoute(incoming),
     );
 
     expect(listErr.status).toBe(503);
 
-    const detailErr = await getSupportTicketRoute(
-      new NextRequest("http://localhost/api/admin/support/tickets/SUP-1"),
-      { params: Promise.resolve({ id: "SUP-1" }) },
+    const detailErr = await callRoute(
+      "http://localhost/api/admin/support/tickets/SUP-1",
+      (incoming) =>
+        getSupportTicketRoute(incoming, {
+          params: Promise.resolve({ id: "SUP-1" }),
+        }),
     );
 
     expect(detailErr.status).toBe(503);
 
-    const summaryErr = await getSupportSummaryRoute(
-      new NextRequest("http://localhost/api/admin/support"),
+    const summaryErr = await callRoute(
+      "http://localhost/api/admin/support",
+      (incoming) => getSupportSummaryRoute(incoming),
     );
 
     expect(summaryErr.status).toBe(503);
 
-    const emptyListQuery = () => makeQuery({ data: [], error: null });
-    mocks.fromMock.mockImplementation(emptyListQuery);
+    missing = null;
 
-    const listEmpty = await getSupportTicketsRoute(
-      new NextRequest("http://localhost/api/admin/support/tickets"),
+    const listEmpty = await callRoute(
+      "http://localhost/api/admin/support/tickets",
+      (incoming) => getSupportTicketsRoute(incoming),
     );
 
     expect(listEmpty.status).toBe(200);
     await expect(listEmpty.json()).resolves.toEqual([]);
 
-    const emptyDetailQuery = () => makeQuery({ data: null, error: null });
-    mocks.fromMock.mockImplementation(emptyDetailQuery);
-
-    const detailNotFound = await getSupportTicketRoute(
-      new NextRequest("http://localhost/api/admin/support/tickets/SUP-404"),
-      { params: Promise.resolve({ id: "SUP-404" }) },
+    const detailNotFound = await callRoute(
+      "http://localhost/api/admin/support/tickets/SUP-404",
+      (incoming) =>
+        getSupportTicketRoute(incoming, {
+          params: Promise.resolve({ id: "SUP-404" }),
+        }),
     );
 
     expect(detailNotFound.status).toBe(404);
   });
 
   it("renders a retryable error state on SupportTicketsPage instead of an empty table when loading fails", async () => {
-    mocks.loadSupportTicketList.mockRejectedValue(
-      new ApiHttpError(
-        503,
-        "Support tickets are temporarily unavailable. Try again.",
-      ),
+    failure = new ApiHttpError(
+      503,
+      "Support tickets are temporarily unavailable. Try again.",
     );
 
-    render(await SupportTicketsPage({ searchParams: Promise.resolve({}) }));
+    render(
+      await page(() =>
+        SupportTicketsPage({ searchParams: Promise.resolve({}) }),
+      ),
+    );
 
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toMatch(/unavailable|couldn’t be loaded/i);
@@ -193,7 +305,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByRole("table")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -203,24 +315,13 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
   ])(
     "shows the assignment for %s and %s",
     async (assignedTo, assignedToName, message) => {
-      mocks.loadSupportTicketDetail.mockResolvedValueOnce({
-        contacts: [],
-        queues: [],
-        ticket: {
-          id: "SUP-1",
-          queueId: "questions",
-          status: "open",
-          subject: "Address change",
-          priority: "normal",
-          assignedTo,
-          assignedToName,
-          tags: [],
-        },
-      });
+      assignment = { assignedTo, assignedToName };
       render(
-        await SupportTicketDetailPage({
-          params: Promise.resolve({ id: "SUP-1" }),
-        }),
+        await page(() =>
+          SupportTicketDetailPage({
+            params: Promise.resolve({ id: "SUP-1" }),
+          }),
+        ),
       );
       expect(
         screen.getByText("Latest activity").nextElementSibling?.textContent,
@@ -229,17 +330,17 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
   );
 
   it("renders a retryable error state on SupportTicketDetailPage instead of Not found when loading fails", async () => {
-    mocks.loadSupportTicketDetail.mockRejectedValue(
-      new ApiHttpError(
-        503,
-        "This support ticket is temporarily unavailable. Try again.",
-      ),
+    failure = new ApiHttpError(
+      503,
+      "This support ticket is temporarily unavailable. Try again.",
     );
 
     render(
-      await SupportTicketDetailPage({
-        params: Promise.resolve({ id: "SUP-99" }),
-      }),
+      await page(() =>
+        SupportTicketDetailPage({
+          params: Promise.resolve({ id: "SUP-99" }),
+        }),
+      ),
     );
 
     const alert = screen.getByRole("alert");
@@ -247,51 +348,46 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByText(/not found/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   it("renders a retryable error state on SupportContactsPage instead of empty contacts when loading fails", async () => {
-    mocks.loadSupportContacts.mockRejectedValue(
-      new ApiHttpError(
-        503,
-        "Support contacts are temporarily unavailable. Try again.",
-      ),
+    failure = new ApiHttpError(
+      503,
+      "Support contacts are temporarily unavailable. Try again.",
     );
 
     const element = SupportContactsPage({
       searchParams: Promise.resolve({}),
     });
 
-    render((await resolveAsyncElement(element)) as ReactNode);
+    render(await page(() => resolveAsyncElement(element)));
 
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toMatch(/unavailable|couldn’t be loaded/i);
     expect(screen.queryByText(/No saved contacts yet/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(mocks.refresh).toHaveBeenCalledOnce();
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   it("still propagates 403 authorization failures instead of masking them as transient errors", async () => {
-    mocks.loadSupportTicketList.mockRejectedValue(
-      new ApiHttpError(403, "Forbidden."),
-    );
+    failure = new ApiHttpError(403, "Forbidden.");
 
     await expect(
-      SupportTicketsPage({ searchParams: Promise.resolve({}) }),
+      page(() => SupportTicketsPage({ searchParams: Promise.resolve({}) })),
     ).rejects.toMatchObject({ status: 403 });
   });
 
   it("renders a filter validation state keeping the filter form on HTTP 400 instead of masking it as temporary unavailability", async () => {
     const oversizedSearch = "a".repeat(130);
-    mocks.loadSupportTicketList.mockRejectedValue(
-      new ApiHttpError(400, "Invalid support ticket query."),
-    );
 
     render(
-      await SupportTicketsPage({
-        searchParams: Promise.resolve({ search: oversizedSearch }),
-      }),
+      await page(() =>
+        SupportTicketsPage({
+          searchParams: Promise.resolve({ search: oversizedSearch }),
+        }),
+      ),
     );
 
     const alert = screen.getByRole("alert");
@@ -301,7 +397,7 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
       screen.getByRole("search", { name: /filter tickets/i }),
     ).toBeTruthy();
     expect(
-      (screen.getByLabelText(/search tickets/i) as HTMLInputElement).value,
+      screen.getByLabelText<HTMLInputElement>(/search tickets/i).value,
     ).toBe(oversizedSearch);
     expect(
       screen.getByRole("link", { name: /reset filters/i }).getAttribute("href"),
@@ -346,11 +442,11 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     );
     expect(shouldRethrowSupportLoadError(new Error("ECONNRESET"))).toBe(false);
 
-    mocks.loadSupportTicketDetail.mockRejectedValue(
-      new ApiHttpError(400, "Bad request"),
-    );
+    failure = new ApiHttpError(400, "Bad request");
     await expect(
-      SupportTicketDetailPage({ params: Promise.resolve({ id: "bad" }) }),
+      page(() =>
+        SupportTicketDetailPage({ params: Promise.resolve({ id: "bad" }) }),
+      ),
     ).rejects.toMatchObject({ status: 400 });
   });
 });
@@ -358,17 +454,14 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
 const supportPages = [
   [
     "the new ticket page",
-    mocks.loadSupportTicketIntake,
     async () => await resolveAsyncElement(NewSupportTicketPage()),
   ],
   [
     "the tickets page",
-    mocks.loadSupportTicketList,
     async () => await SupportTicketsPage({ searchParams: Promise.resolve({}) }),
   ],
   [
     "a ticket's page",
-    mocks.loadSupportTicketDetail,
     async () =>
       await SupportTicketDetailPage({
         params: Promise.resolve({ id: "SUP-1" }),
@@ -376,17 +469,16 @@ const supportPages = [
   ],
   [
     "the contacts page",
-    mocks.loadSupportContacts,
     async () =>
-      await ((await resolveAsyncElement(
+      await resolveAsyncElement(
         SupportContactsPage({ searchParams: Promise.resolve({}) }),
-      )) as ReactNode),
+      ),
   ],
 ] as const;
 
 describe.each(supportPages)(
   "the load-error contract of %s",
-  (_page, load, renderPage) => {
+  (_page, renderPage) => {
     afterEach(cleanup);
 
     it.each([
@@ -396,8 +488,8 @@ describe.each(supportPages)(
     ])(
       "hands %s to the route's error boundary: trying again would not change it",
       async (_answer, error) => {
-        load.mockReset().mockRejectedValue(error);
-        await expect(renderPage()).rejects.toBe(error);
+        failure = error;
+        await expect(page(renderPage)).rejects.toBe(error);
       },
     );
 
@@ -406,14 +498,14 @@ describe.each(supportPages)(
       ["a rate limit (429)", new ApiHttpError(429, "Limited")],
       ["an Auth provider outage (503)", new SessionUnavailableError()],
     ])("shows the retryable state for %s", async (_answer, error) => {
-      load.mockReset().mockRejectedValue(error);
-      render(await renderPage());
+      failure = error;
+      render(await page(renderPage));
       expect(screen.getByRole("alert").textContent).toMatch(
         /couldn’t be loaded/i,
       );
-      mocks.refresh.mockClear();
+      router.refresh.mockClear();
       fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-      expect(mocks.refresh).toHaveBeenCalledOnce();
+      expect(router.refresh).toHaveBeenCalledOnce();
     });
   },
 );

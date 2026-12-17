@@ -1,5 +1,29 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  DELETE,
+  GET,
+  POST,
+} from "../../../../../packages/api/src/email/connect";
+import {
+  FIXED_RESEND_VALIDATED_AT,
+  verifiedResendValidationResult,
+} from "./resend-validation-fixtures";
+
+import {
+  resendConnectAnswerSchema,
+  resendConnectRefusalSchema,
+  resendConnectionStateAnswerSchema,
+  resendDisconnectAnswerSchema,
+} from "../../../../../packages/api/src/email/resend-answers";
 
 const {
   getAuthContextMock,
@@ -81,16 +105,6 @@ vi.mock("../../../../../packages/api/src/email/sender-secrets", () => ({
   recordVerifiedProviderFacts: recordVerifiedProviderFactsMock,
 }));
 
-import {
-  DELETE,
-  GET,
-  POST,
-} from "../../../../../packages/api/src/email/connect";
-import {
-  FIXED_RESEND_VALIDATED_AT,
-  verifiedResendValidationResult,
-} from "./resend-validation-fixtures";
-
 function createPostRequest(body: unknown): NextRequest {
   return new NextRequest("https://example.com/api/email/connect", {
     method: "POST",
@@ -107,6 +121,15 @@ function sessionRequest(method = "GET"): NextRequest {
     method,
     headers: { authorization: "Bearer fixture" },
   });
+}
+
+function verifiedDomain() {
+  const { domainAuthentication } = verifiedResendValidationResult();
+  assert.exists(domainAuthentication, "the verified result lists its domains");
+  const [domain] = domainAuthentication;
+  assert.exists(domain, "the verified result lists a domain");
+
+  return domain;
 }
 
 describe("api/email/connect", () => {
@@ -147,38 +170,46 @@ describe("api/email/connect", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendConnectAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
     expect(body.sendReady).toBe(true);
     expect(body.validatedAt).toBe(FIXED_RESEND_VALIDATED_AT);
+    const keyHint: unknown = expect.any(String);
+
     expect(upsertTenantEmailSettingsMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
       encryptedApiKey: "encrypted-key",
-      apiKeyHint: expect.any(String),
+      apiKeyHint: keyHint,
       defaultFromEmail: "from@example.com",
       defaultFromName: "From Team",
       replyToEmail: undefined,
     });
+    const validationTime: unknown = expect.any(String);
+
+    const snapshot: unknown = expect.objectContaining({
+      validatedAt: validationTime,
+      domainAuthenticated: true,
+      dkimVerified: true,
+      spfVerified: true,
+      deliverabilityScore: 100,
+    });
+
+    const verifiedFacts: unknown = expect.objectContaining({
+      domainAuthenticated: true,
+      dkimVerified: true,
+      spfVerified: true,
+      deliverabilityScore: 100,
+      validationSnapshot: snapshot,
+    });
+
     expect(recordVerifiedProviderFactsMock).toHaveBeenCalledWith({
       membershipId: "assignment_1",
       actorUserId: "user_1",
       connectionVerifiedAt: FIXED_RESEND_VALIDATED_AT,
-      facts: expect.objectContaining({
-        domainAuthenticated: true,
-        dkimVerified: true,
-        spfVerified: true,
-        deliverabilityScore: 100,
-        validationSnapshot: expect.objectContaining({
-          validatedAt: expect.any(String),
-          domainAuthenticated: true,
-          dkimVerified: true,
-          spfVerified: true,
-          deliverabilityScore: 100,
-        }),
-      }),
+      facts: verifiedFacts,
     });
   });
 
@@ -218,7 +249,7 @@ describe("api/email/connect", () => {
       verifiedResendValidationResult({
         domainAuthentication: [
           {
-            ...verifiedResendValidationResult().domainAuthentication![0]!,
+            ...verifiedDomain(),
             valid: false,
           },
         ],
@@ -243,12 +274,19 @@ describe("api/email/connect", () => {
         }),
       );
 
+      const anyProof: unknown = expect.anything();
+
       expect(upsertTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith(
-        expect.not.objectContaining({ inboundDomainProven: expect.anything() }),
+        expect.not.objectContaining({ inboundDomainProven: anyProof }),
       );
+
+      const inboundFacts: unknown = expect.objectContaining({
+        inboundDomainProven: proven,
+      });
+
       expect(recordVerifiedProviderFactsMock).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
-          facts: expect.objectContaining({ inboundDomainProven: proven }),
+          facts: inboundFacts,
         }),
       );
       expect(response.status).toBeLessThan(500);
@@ -259,7 +297,7 @@ describe("api/email/connect", () => {
     readTenantEmailSettingsMock.mockResolvedValueOnce(null);
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -280,7 +318,7 @@ describe("api/email/connect", () => {
     });
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -339,7 +377,7 @@ describe("api/email/connect", () => {
     });
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -382,7 +420,7 @@ describe("api/email/connect", () => {
     });
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -405,7 +443,7 @@ describe("api/email/connect", () => {
     disconnectTenantEmailSettingsMock.mockResolvedValueOnce({});
 
     const response = await DELETE(sessionRequest("DELETE"));
-    const body = await response.json();
+    const body = resendDisconnectAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.connected).toBe(false);
@@ -422,7 +460,7 @@ describe("api/email/connect", () => {
     );
 
     const response = await GET(sessionRequest());
-    const body = await response.json();
+    const body = resendConnectionStateAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.connected).toBe(false);
@@ -465,7 +503,7 @@ describe("api/email/connect", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendConnectAnswerSchema.parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(body.success).toBe(true);
@@ -506,7 +544,7 @@ describe("api/email/connect", () => {
       }),
     );
 
-    const body = await response.json();
+    const body = resendConnectRefusalSchema.parse(await response.json());
 
     expect(response.status).toBe(422);
     expect(body.success).toBe(false);

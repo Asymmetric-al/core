@@ -1,19 +1,25 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
+import {
+  readColumn,
+  readRowId,
+  readRows,
+  readRow,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2b (brief stage5/wp5-rest.md, pull request 2, outcome 4 and invariant 12): Care's directory names a worker with no login by the Party's display name, keeps its care.access gate and gives no one a new column",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const users: string[] = [];
 
@@ -40,12 +46,14 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function worker(name: string, profile: string | null) {
-      const party = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
-          [tenant, name],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
+            [tenant, name],
+          )
+        ).rows[0],
+      );
 
       if (profile !== null) {
         await admin.query(
@@ -54,16 +62,18 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      return (
-        await admin.query(
-          "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1) returning id",
-          [tenant, party, profile],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await admin.query(
+            "insert into public.missionaries (tenant_id, party_id, profile_id, legal_entity_id) values ($1, $2, $3, $1) returning id",
+            [tenant, party, profile],
+          )
+        ).rows[0],
+      );
     }
 
     async function directory(user: string) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
       try {
@@ -76,12 +86,14 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
         );
 
-        return (
-          await c.query(
-            "select id, display_name, full_name, first_name, last_name, total_count from public.member_care_directory_rows($1, null, 250)",
-            [tenant],
-          )
-        ).rows as Record<string, unknown>[];
+        return readRows(
+          (
+            await c.query(
+              "select id, display_name, full_name, first_name, last_name, total_count from public.member_care_directory_rows($1, null, 250)",
+              [tenant],
+            )
+          ).rows,
+        );
       } finally {
         await c.query("rollback").catch(() => undefined);
         await c.end();
@@ -137,7 +149,11 @@ describe.skipIf(!ADMIN_URL)(
       const noLogin = await worker("Party Heron", null);
       const withLogin = await worker("Party Plover", signedIn);
       const rows = await directory(carer);
-      const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+
+      const byId = Object.fromEntries(
+        rows.map((r) => [readRowId(r), readRow(r)]),
+      );
+
       expect(byId[noLogin]).toMatchObject({
         display_name: "Party Heron",
         full_name: null,
@@ -159,11 +175,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the reader's columns are as before: no one gains a column (guard)", async () => {
       expect(
-        (
-          await admin.query(
-            "select pg_get_function_result('public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure) r",
-          )
-        ).rows[0].r,
+        readColumn(
+          (
+            await admin.query(
+              "select pg_get_function_result('public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure) r",
+            )
+          ).rows[0],
+          "r",
+        ),
       ).toBe(
         "TABLE(id uuid, location text, timezone text, health_status text, last_check_in timestamp with time zone, manual_attention boolean, region text, mission_field text, health_signals jsonb, birth_date date, first_name text, last_name text, full_name text, display_name text, avatar_url text, total_count bigint)",
       );

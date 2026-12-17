@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { checkDonorsEmbed } from "../issue-2370/donors-embed-scan";
 
@@ -33,10 +33,7 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
   });
 
   it("C1 and C3: D-18, AL-2677 WP4b PR 9: DONATION_WITH_PARTIES_SELECT (spec 1.1, site 3) and SUPPORTER_DONATION_SELECT (site 4) are deleted with the GraphQL handler, their one reader, so the pinned spec 1.1 case, the real-catalog C3 cases that resolved their embeds and the migrate-job guard for those cases retire, so this file reads no database, takes the static name in place of its real-stack one and leaves the migrate job's tenant-isolation step; the select module now exports only the gift worker mapper", async () => {
-    const mod = (await import(/* @vite-ignore */ resolve(SELECT_TS))) as Record<
-      string,
-      unknown
-    >;
+    const mod = await import("../../../../packages/api/src/donations/select");
 
     expect(Object.keys(mod)).toEqual(["giftWorker"]);
     expect(read(SELECT_TS)).not.toMatch(
@@ -48,9 +45,9 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
     expect(existsSync(GQL)).toBe(false));
 
   it("C1/In 5: package.json exports ./donations/select", () => {
-    const pkg = JSON.parse(read("packages/api/package.json")) as {
-      exports: Record<string, string>;
-    };
+    const pkg = z
+      .object({ exports: z.object({ "./donations/select": z.string() }) })
+      .parse(JSON.parse(read("packages/api/package.json")));
 
     expect(pkg.exports["./donations/select"]).toBe("./src/donations/select.ts");
   });
@@ -64,9 +61,7 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
       const src = read(file);
       expect(src.match(/\b(get|create)AdminClient\(/g) ?? []).toHaveLength(n);
 
-      if (n === 0) {
-        expect(src).not.toContain("@asym/database/supabase/admin");
-      }
+      expect(src).not.toContain("@asym/database/supabase/admin");
     },
   );
 

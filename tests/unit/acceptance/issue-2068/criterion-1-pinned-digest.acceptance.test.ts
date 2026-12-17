@@ -54,12 +54,6 @@ import {
 
 const CATALOG_MODULE = path.join(REPO_ROOT, CATALOG_DIR, "catalog.ts");
 
-const SERIALIZATION_MODULE = path.join(
-  REPO_ROOT,
-  CATALOG_DIR,
-  "serialization.ts",
-);
-
 const MUTATION_CONFIG = path.join(
   REPO_ROOT,
   "tests/unit/acceptance/issue-2068/mutation/vitest.mutation.config.mts",
@@ -108,22 +102,15 @@ function runDigestTest(env: Record<string, string>): Promise<ChildRun> {
     );
 
     let output = "";
-    child.stdout.on("data", (chunk) => (output += chunk));
-    child.stderr.on("data", (chunk) => (output += chunk));
+    child.stdout.on("data", (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      output += chunk;
+    });
     child.on("error", reject);
     child.on("close", (status) => resolve({ status, output }));
   });
-}
-
-function expectAssertionFailure(run: ChildRun, label: string) {
-  expect(
-    run.status,
-    `${DIGEST_TEST_FILE} still passes under mutation "${label}", so the pin does not catch it`,
-  ).not.toBe(0);
-  expect(
-    run.output,
-    `${DIGEST_TEST_FILE} failed under "${label}" but not with an assertion failure:\n${run.output}`,
-  ).toMatch(/AssertionError/);
 }
 
 describe("issue #2068 done criterion 1: the literal pin", () => {
@@ -158,19 +145,15 @@ describe('issue #2068 done criterion 1: "Changing any one field of any entry ...
       `${DIGEST_TEST_FILE} has no literal pin equal to the live digest`,
     ).toBeDefined();
 
-    const catalog = DOCUMENT_PURPOSE_CATALOG as Record<string, unknown>;
+    const catalog = DOCUMENT_PURPOSE_CATALOG;
     const survivors: string[] = [];
     let checked = 0;
 
-    for (const purposeId of Object.keys(catalog)) {
-      for (const leaf of leafPaths(catalog[purposeId])) {
+    for (const [purposeId, entry] of Object.entries(catalog)) {
+      for (const leaf of leafPaths(entry)) {
         const mutated = {
           ...catalog,
-          [purposeId]: withLeaf(
-            catalog[purposeId],
-            leaf.path,
-            mutatedLeaf(leaf.value),
-          ),
+          [purposeId]: withLeaf(entry, leaf.path, mutatedLeaf(leaf.value)),
         };
 
         vi.resetModules();
@@ -179,9 +162,8 @@ describe('issue #2068 done criterion 1: "Changing any one field of any entry ...
           DOCUMENT_PURPOSE_CATALOG: mutated,
         }));
 
-        const serialization = (await import(
-          SERIALIZATION_MODULE
-        )) as typeof import("../../../../packages/api/src/generated-documents/purpose-catalog/serialization");
+        const serialization =
+          await import("../../../../packages/api/src/generated-documents/purpose-catalog/serialization");
 
         const digest = serialization.getDocumentPurposeCatalogDigest();
 
@@ -245,7 +227,14 @@ describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field
         ACC_2068_MUTANT_PATH: JSON.stringify(leaf),
       });
 
-      expectAssertionFailure(run, label);
+      expect(
+        run.status,
+        `${DIGEST_TEST_FILE} still passes under mutation "${label}", so the pin does not catch it`,
+      ).not.toBe(0);
+      expect(
+        run.output,
+        `${DIGEST_TEST_FILE} failed under "${label}" but not with an assertion failure:\n${run.output}`,
+      ).toMatch(/AssertionError/);
     },
     120_000,
   );
@@ -258,7 +247,14 @@ describe('issue #2068 done criterion 1: the pinned test "fail[s]" on a one-field
         ACC_2068_SERIALIZER_MUTATION: mutation,
       });
 
-      expectAssertionFailure(run, mutation);
+      expect(
+        run.status,
+        `${DIGEST_TEST_FILE} still passes under mutation "${mutation}", so the pin does not catch it`,
+      ).not.toBe(0);
+      expect(
+        run.output,
+        `${DIGEST_TEST_FILE} failed under "${mutation}" but not with an assertion failure:\n${run.output}`,
+      ).toMatch(/AssertionError/);
     },
     120_000,
   );

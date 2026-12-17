@@ -1,5 +1,19 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -25,8 +39,113 @@ import {
 import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
 import { summarizeWorkflowRuns } from "../../../../packages/api/src/workflows/summaries";
 import { runTenantRlsCatalogGate } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
+import { readInteger, readRow, readRows, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
+
+function workflowClient(db: Client) {
+  const reader = pgQueryClient(db, "service_role");
+
+  return createFakeSupabaseClient(async (input, init) => {
+    try {
+      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (origin !== FAKE_SUPABASE_URL) {
+        throw new Error("Unexpected Supabase origin");
+      }
+
+      const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+      if (
+        init?.method !== "GET" ||
+        !table ||
+        ![
+          "workflow_dispatch_requests",
+          "donation_saga_outbox",
+          "stripe_raw_events",
+          "email_inbound_messages",
+          "support_inbound_routing_reviews",
+        ].includes(table)
+      ) {
+        throw new Error(`Unexpected summary request ${pathname}`);
+      }
+
+      const query = reader
+        .from(table)
+        .select(readText(searchParams.get("select")));
+
+      const tenant = readText(searchParams.get("tenant_id"));
+
+      if (!tenant.startsWith("eq.")) {
+        throw new Error("Expected a tenant filter");
+      }
+
+      query.eq("tenant_id", tenant.slice(3));
+
+      if (table === "workflow_dispatch_requests") {
+        const limit = readText(searchParams.get("limit"));
+
+        if (
+          !/^\d+$/.test(limit) ||
+          searchParams.get("order") !== "created_at.desc" ||
+          searchParams.size !== 4
+        ) {
+          throw new Error("Unexpected dispatch ledger query");
+        }
+
+        const { data, error } = await query
+          .order("created_at", { ascending: false })
+          .limit(Number.parseInt(limit, 10));
+
+        return error
+          ? Response.json(error, { status: 400 })
+          : Response.json(data);
+      }
+
+      const review = table === "support_inbound_routing_reviews";
+      const column = review ? "inbound_email_id" : "id";
+      const ids = readText(searchParams.get(column));
+
+      if (
+        !/^in\.\([a-zA-Z0-9_,-]+\)$/.test(ids) ||
+        searchParams.size !== (review ? 4 : 3)
+      ) {
+        throw new Error("Expected summary subject IDs");
+      }
+
+      if (review) {
+        if (searchParams.get("status") !== "eq.pending") {
+          throw new Error("Expected pending routing reviews");
+        }
+
+        query.eq("status", "pending");
+      }
+
+      const { data, error } = await query.in(
+        column,
+        ids.slice(4, -1).split(","),
+      );
+
+      return error
+        ? Response.json(error, { status: 400 })
+        : Response.json(data);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  });
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -34,7 +153,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1a: the live build is blind to provider requests, and the new functions and table keep their lanes (real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -130,7 +249,8 @@ describe.skipIf(!ADMIN_URL)(
         const requests: Intake[] = [];
 
         for (let i = 0; i < 30; i += 1) {
-          const status = PROVIDER_STATUSES[i % PROVIDER_STATUSES.length]!;
+          const status = PROVIDER_STATUSES[i % PROVIDER_STATUSES.length];
+          assert.isDefined(status);
           requests.push(
             await requestIn(
               fx,
@@ -142,12 +262,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const statuses = (
-          await db.query(
-            "SELECT DISTINCT status FROM public.donation_saga_outbox WHERE id = ANY($1::uuid[]) ORDER BY status",
-            [requests.map((r) => r.operationId)],
-          )
-        ).rows.map((r) => r.status);
+        const statuses = readRows(
+          (
+            await db.query(
+              "SELECT DISTINCT status FROM public.donation_saga_outbox WHERE id = ANY($1::uuid[]) ORDER BY status",
+              [requests.map((r) => r.operationId)],
+            )
+          ).rows,
+        ).map((r) => readText(r.status));
 
         expect(statuses).toEqual([...PROVIDER_STATUSES].sort());
         const legacy = await legacySagaGift(db, fx.A.tenant);
@@ -159,28 +281,32 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const snapshot = async () =>
-          (
-            await db.query(
-              "SELECT id, status, attempt_count, updated_at, lease_expires_at FROM public.donation_saga_outbox WHERE id = ANY($1::uuid[]) ORDER BY id",
-              [requests.map((r) => r.operationId)],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "SELECT id, status, attempt_count, updated_at, lease_expires_at FROM public.donation_saga_outbox WHERE id = ANY($1::uuid[]) ORDER BY id",
+                [requests.map((r) => r.operationId)],
+              )
+            ).rows,
+          );
 
         const before = await snapshot();
         const ids = new Set(requests.map((r) => r.operationId));
 
         await role(db, "service_role");
 
-        const dueRows = (
-          await db.query(
-            "SELECT id, tenant_id, attempt_count FROM public.donation_saga_outbox WHERE status = ANY($1::text[]) AND next_attempt_at <= now() ORDER BY next_attempt_at ASC LIMIT 25",
-            [["pending", "failed"]],
-          )
-        ).rows as {
-          id: string;
-          tenant_id: string;
-          attempt_count: number;
-        }[];
+        const dueRows = readRows(
+          (
+            await db.query(
+              "SELECT id, tenant_id, attempt_count FROM public.donation_saga_outbox WHERE status = ANY($1::text[]) AND next_attempt_at <= now() ORDER BY next_attempt_at ASC LIMIT 25",
+              [["pending", "failed"]],
+            )
+          ).rows,
+        ).map((row) => ({
+          id: readText(row.id),
+          tenant_id: readText(row.tenant_id),
+          attempt_count: readInteger(row.attempt_count),
+        }));
 
         await role(db, null);
 
@@ -193,7 +319,7 @@ describe.skipIf(!ADMIN_URL)(
               [
                 row.tenant_id,
                 row.id,
-                `donation-saga-recovery/${row.id}/attempt-${row.attempt_count ?? 0}`,
+                `donation-saga-recovery/${row.id}/attempt-${row.attempt_count}`,
               ],
             );
           }
@@ -230,12 +356,14 @@ describe.skipIf(!ADMIN_URL)(
         );
         expect(new Set(dropped)).toEqual(new Set(["42883"]));
 
-        const reconciliation = (
-          await db.query(
-            "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND status = 'completed' LIMIT 500",
-            [fx.A.tenant],
-          )
-        ).rows.map((r) => r.id);
+        const reconciliation = readRows(
+          (
+            await db.query(
+              "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND status = 'completed' LIMIT 500",
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).map((r) => readText(r.id));
 
         expect(reconciliation.filter((id) => ids.has(id))).toEqual([]);
         await role(db, null);
@@ -252,9 +380,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(deadLetters.length).toBeGreaterThan(0);
 
         const summaries = await summarizeWorkflowRuns(
-          pgQueryClient(db, "service_role") as unknown as Parameters<
-            typeof summarizeWorkflowRuns
-          >[0],
+          workflowClient(db),
           fx.A.tenant,
           { limit: 50 },
         );
@@ -267,15 +393,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(summaries.filter((s) => ids.has(s.subjectId))).toEqual([]);
         await expect(snapshot()).resolves.toEqual(before);
 
-        const target = requests.find((r) => r.side === fx.A)!;
+        const target = requests.find((r) => r.side === fx.A);
+        assert.isDefined(target);
         await role(db, "service_role");
 
         const counts = async () =>
-          (
-            await db.query(
-              "SELECT (SELECT count(*) FROM public.donations)::int AS d, (SELECT count(*) FROM public.donation_saga_outbox)::int AS o, (SELECT count(*) FROM public.audit_logs)::int AS a",
-            )
-          ).rows[0];
+          readRow(
+            (
+              await db.query(
+                "SELECT (SELECT count(*) FROM public.donations)::int AS d, (SELECT count(*) FROM public.donation_saga_outbox)::int AS o, (SELECT count(*) FROM public.audit_logs)::int AS a",
+              )
+            ).rows[0],
+          );
 
         const beforeCounts = await counts();
 
@@ -289,12 +418,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(refused.code).toBe("42883");
         await expect(counts()).resolves.toEqual(beforeCounts);
 
-        const stored = (
-          await db.query(
-            "SELECT donor_id FROM public.donations WHERE id = $1",
-            [target.donationId],
-          )
-        ).rows[0];
+        const stored = readRow(
+          (
+            await db.query(
+              "SELECT donor_id FROM public.donations WHERE id = $1",
+              [target.donationId],
+            )
+          ).rows[0],
+        );
 
         await role(db, null);
         expect(stored.donor_id).toBeNull();
@@ -443,18 +574,22 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "service_role");
 
         const anchors = [
-          (
-            await db.query(
-              "SELECT public.claim_provider_operation($1, 60) AS r",
-              [legacy.outbox_id],
-            )
-          ).rows[0].r,
-          (
-            await db.query(
-              'SELECT public.record_provider_operation_result($1, 1, \'{"result":"refused"}\'::jsonb) AS r',
-              [legacy.outbox_id],
-            )
-          ).rows[0].r,
+          readRow(
+            (
+              await db.query(
+                "SELECT public.claim_provider_operation($1, 60) AS r",
+                [legacy.outbox_id],
+              )
+            ).rows[0],
+          ).r,
+          readRow(
+            (
+              await db.query(
+                'SELECT public.record_provider_operation_result($1, 1, \'{"result":"refused"}\'::jsonb) AS r',
+                [legacy.outbox_id],
+              )
+            ).rows[0],
+          ).r,
         ];
 
         await role(db, null);
@@ -546,9 +681,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F27: only the guard reads repair cases, opens an anchored case, and writes its staff resolution under tenant isolation", () =>
       inTx(db, async () => {
-        const row = (
-          await db.query(
-            `SELECT c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner) AS owner,
+        const row = readRow(
+          (
+            await db.query(
+              `SELECT c.relrowsecurity, c.relforcerowsecurity, pg_get_userbyid(c.relowner) AS owner,
                     (SELECT string_agg(a.grantee::regrole::text || ':' || a.privilege_type, ',' ORDER BY a.grantee::regrole::text, a.privilege_type)
                        FROM aclexplode(c.relacl) AS a WHERE a.grantee <> c.relowner) AS grants,
                     (SELECT string_agg(polname || ' ' || polcmd::text || ' ' || polroles::regrole[]::text, ',') FROM pg_policy WHERE polrelid = c.oid) AS policies,
@@ -556,8 +692,9 @@ describe.skipIf(!ADMIN_URL)(
                        FROM pg_attribute AS t CROSS JOIN LATERAL aclexplode(t.attacl) a
                       WHERE t.attrelid = c.oid AND a.grantee<>c.relowner) AS column_grants
                FROM pg_class AS c WHERE c.oid = 'public.payment_repair_cases'::regclass`,
-          )
-        ).rows[0];
+            )
+          ).rows[0],
+        );
 
         expect(row).toEqual({
           relrowsecurity: true,
@@ -593,7 +730,13 @@ describe.skipIf(!ADMIN_URL)(
           { role: "authenticated", any: false },
           { role: "service_role", any: false },
         ]);
-        const gate = runTenantRlsCatalogGate({ databaseUrl: ADMIN_URL });
+
+        const gate = runTenantRlsCatalogGate({
+          databaseUrl: ADMIN_URL,
+          appliedThrough: undefined,
+          authenticatedDefiners: undefined,
+        });
+
         expect(gate.failures).toEqual([]);
         expect(gate.ok).toBe(true);
         const fx = await seedTwoTenants(db);

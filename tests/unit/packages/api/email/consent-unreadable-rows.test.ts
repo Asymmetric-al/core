@@ -1,48 +1,45 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { Json } from "@asym/database/types";
 import { describe, expect, it } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../../packages/api/src/email/consent";
 
-type Answers = Partial<Record<"donors" | "email_suppressions", unknown>>;
+type Answers = Partial<Record<"donors" | "email_suppressions", Json>>;
 
 function database(answers: Answers) {
-  return {
-    rpc: async (name: string, args: Record<string, unknown>) => {
-      if (name === "normalize_email" || name === "mail_suppression_key") {
-        return { data: String(args.raw).trim().toLowerCase(), error: null };
-      }
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+    const read = pathname.split("/").at(-1);
 
-      if (name === "login_ids_at_address") {
-        return { data: [], error: null };
-      }
+    if (read === "normalize_email" || read === "mail_suppression_key") {
+      const { raw } = await parsePostgrestJsonBody(
+        init,
+        z.object({ raw: z.string() }),
+      );
 
-      return { data: null, error: { message: `unexpected ${name}` } };
-    },
-    from(table: keyof Answers) {
-      const answer = {
-        data: table in answers ? answers[table] : [],
-        error: null,
-      };
+      return Response.json(raw.trim().toLowerCase());
+    }
 
-      const chain: Record<string, unknown> = {};
+    if (read === "login_ids_at_address") {
+      return Response.json([]);
+    }
 
-      for (const method of ["select", "eq", "ilike", "in", "limit", "order"]) {
-        chain[method] = () => chain;
-      }
+    if (read === "donors" || read === "email_suppressions") {
+      return Response.json(read in answers ? answers[read] : []);
+    }
 
-      chain.maybeSingle = () => Promise.resolve(answer);
-      chain.then = (
-        resolve: (value: unknown) => unknown,
-        reject?: (reason: unknown) => unknown,
-      ) => Promise.resolve(answer).then(resolve, reject);
-
-      return chain;
-    },
-  };
+    throw new Error(`unexpected ${pathname}`);
+  });
 }
 
 const consentOf = (answers: Answers, every: boolean) =>
   evaluateEmailConsentRecord({
-    supabaseAdmin: database(answers) as never,
+    supabaseAdmin: database(answers),
     tenantId: "tenant-1",
     email: "donor@example.org",
     everyDonorAtAddress: every,

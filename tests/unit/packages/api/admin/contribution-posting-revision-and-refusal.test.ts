@@ -1,49 +1,21 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
+import { administrator, callerFetch } from "./organization-funds-fixture";
+import type { Json } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-  requestScopeOf: vi.fn(),
-  getAdminClient: vi.fn(),
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(),
-  revalidateAdminContributionsCache: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", () => ({
-  contextCapabilities: (auth: { capabilities?: string[] }) =>
-    auth.capabilities ?? [],
-  getAuthContext: mocks.getAuthContext,
-  requireAuth: mocks.requireAuth,
-  requireCapability: mocks.requireCapability,
-  requireRoleClass: vi.fn(),
-  requireTenantAdministrator: vi.fn(),
-  requestScopeOf: mocks.requestScopeOf,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: mocks.createAuditLogger,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: mocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: mocks.requestCarriesSupabaseSession,
-  }),
-);
-
-vi.mock("../../../../../packages/api/src/shared/cache-tags", () => ({
-  revalidateAdminContributionsCache: mocks.revalidateAdminContributionsCache,
-}));
-
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { executeContributionAction } from "../../../../../packages/api/src/admin/contribution-operations/actions";
 import {
   isStaleContributionErrorMessage,
@@ -53,7 +25,30 @@ import { parseContributionCommand } from "../../../../../packages/api/src/admin/
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { z } from "zod";
+
+const errorAnswer = z.looseObject({ error: z.string().optional() });
+
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+const getAdminClient = vi.fn(() => {
+  throw new Error("Unexpected service-role client");
+});
+
+aroundEach(async (run) => {
+  await runWithOperationResources({ createAuditLogger, getAdminClient }, run);
+});
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DONATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -66,37 +61,11 @@ const IDEMPOTENCY_KEY = "99999999-9999-4999-8999-999999999999";
 const PAGE_UPDATED_AT = "2026-12-01T07:00:00.000000+00:00";
 const FRESH_DB_UPDATED_AT = "2026-12-01T07:05:00.000000+00:00";
 
-function makeTableChain(result: { data: unknown; error: unknown }) {
-  const chain: Record<string, unknown> = {};
-  const returnChain = () => chain;
-
-  for (const method of [
-    "select",
-    "eq",
-    "in",
-    "neq",
-    "is",
-    "order",
-    "limit",
-    "insert",
-    "update",
-  ]) {
-    chain[method] = vi.fn(returnChain);
-  }
-
-  chain.maybeSingle = vi.fn().mockResolvedValue(result);
-  chain.single = vi.fn().mockResolvedValue(result);
-  chain.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve(result).then(resolve);
-
-  return chain;
-}
-
-function makeAdminStub(options: {
+function tableTransport(options: {
   stagedUpdatedAt?: string;
   approvalMode?: "no_approval_required" | "separation_of_duties";
-  pendingRequest?: Record<string, unknown> | null;
-}) {
+  pendingRequest?: Record<string, Json> | null;
+}): typeof fetch {
   const stagedRow = {
     id: STAGED_GIFT_ID,
     donation_id: DONATION_ID,
@@ -143,83 +112,80 @@ function makeAdminStub(options: {
     intake_format: "line_based",
   };
 
-  return {
-    from: vi.fn((table: string) => {
-      if (table === "contribution_approval_policies") {
-        return makeTableChain({
-          data:
-            options.approvalMode === "no_approval_required"
-              ? {
-                  ownership_mode: "no_approval_required",
-                  suppressed_gates: [],
-                  stronger_approval_categories: [],
-                }
-              : null,
-          error: null,
-        });
+  return async (input, init) => {
+    const table = postgrestRequestUrl(input).pathname.slice("/rest/v1/".length);
+
+    if (table === "contribution_approval_policies") {
+      return Response.json(
+        options.approvalMode === "no_approval_required"
+          ? {
+              ownership_mode: "no_approval_required",
+              suppressed_gates: [],
+              stronger_approval_categories: [],
+            }
+          : null,
+      );
+    }
+
+    if (table === "donations") {
+      return Response.json(donationRow);
+    }
+
+    if (table === "staged_gifts") {
+      return Response.json(stagedRow);
+    }
+
+    if (table === "posted_gifts") {
+      return Response.json(null);
+    }
+
+    if (table === "donors") {
+      return Response.json({
+        id: OLD_DONOR_ID,
+        profile_id: null,
+        name: "Alice Donor",
+        email: "alice@example.test",
+        phone: null,
+        mobile: null,
+        location: null,
+        organization: null,
+      });
+    }
+
+    if (table === "contribution_correction_requests") {
+      if (options.pendingRequest) {
+        return Response.json(options.pendingRequest);
       }
 
-      if (table === "donations") {
-        return makeTableChain({ data: donationRow, error: null });
-      }
+      return Response.json([]);
+    }
 
-      if (table === "staged_gifts") {
-        return makeTableChain({ data: stagedRow, error: null });
-      }
+    if (
+      table === "contribution_operation_audit_events" ||
+      table === "contribution_corrections"
+    ) {
+      return Response.json(init?.method === "POST" ? { id: `${table}-1` } : []);
+    }
 
-      if (table === "posted_gifts") {
-        return makeTableChain({ data: null, error: null });
-      }
+    if (table === "contribution_notification_policies") {
+      return Response.json({ donor_relink_mode: "suppressed" });
+    }
 
-      if (table === "donors") {
-        return makeTableChain({
-          data: {
-            id: OLD_DONOR_ID,
-            profile_id: null,
-            name: "Alice Donor",
-            email: "alice@example.test",
-            phone: null,
-            mobile: null,
-            location: null,
-            organization: null,
-          },
-          error: null,
-        });
-      }
+    if (
+      [
+        "staged_gift_holds",
+        "contribution_adjustments",
+        "donation_crm_links",
+        "staged_gift_allocations",
+        "audit_logs",
+        "rpc/line_based_gift_lines",
+      ].includes(table)
+    ) {
+      return Response.json([]);
+    }
 
-      if (table === "contribution_correction_requests") {
-        if (options.pendingRequest) {
-          return makeTableChain({
-            data: options.pendingRequest,
-            error: null,
-          });
-        }
-
-        return makeTableChain({ data: [], error: null });
-      }
-
-      if (
-        table === "contribution_operation_audit_events" ||
-        table === "contribution_corrections"
-      ) {
-        const chain = makeTableChain({ data: [], error: null });
-        chain.insert = vi.fn(() =>
-          makeTableChain({ data: { id: `${table}-1` }, error: null }),
-        );
-
-        return chain;
-      }
-
-      if (table === "contribution_notification_policies") {
-        return makeTableChain({
-          data: { donor_relink_mode: "suppressed" },
-          error: null,
-        });
-      }
-
-      return makeTableChain({ data: [], error: null });
-    }),
-  } as unknown as AdminSupabaseClient;
+    throw new Error(`Unexpected action table ${table}`);
+  };
 }
 
 const ALL_REFUSAL_CASES: {
@@ -376,20 +342,62 @@ const ALL_REFUSAL_CASES: {
 ];
 
 function useSession(
-  tables: AdminSupabaseClient,
-  rpc: ReturnType<typeof vi.fn>,
+  tables: typeof fetch,
+  rpc: (
+    fn: string,
+    args: Record<string, Json>,
+  ) => Promise<{ data: unknown; error: unknown }>,
 ) {
-  mocks.createRequestSessionClient.mockResolvedValue({
-    from: tables.from,
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) =>
-      fn === "approve_and_post_staged_gift" || fn === "relink_staged_gift_donor"
-        ? rpc(fn, args)
-        : { data: [], error: null },
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(
+      callerFetch(
+        {
+          ...administrator,
+          tenantId: TENANT_ID,
+          userId: USER_ID,
+          profileId: PROFILE_ID,
+        },
+        async ({ pathname }, request) => {
+          if (
+            !pathname.startsWith("/rest/v1/rpc/") ||
+            pathname === "/rest/v1/rpc/line_based_gift_lines"
+          ) {
+            return await tables(request, {
+              method: request.method,
+              headers: request.headers,
+            });
+          }
+
+          const fn = pathname.slice("/rest/v1/rpc/".length);
+
+          if (fn === "staff_staged_gift_holds") {
+            return Response.json([]);
+          }
+
+          if (
+            fn !== "approve_and_post_staged_gift" &&
+            fn !== "relink_staged_gift_donor"
+          ) {
+            throw new Error(`Unexpected action RPC ${fn}`);
+          }
+
+          const result = await rpc(
+            fn,
+            z.record(z.string(), z.json()).parse(await request.json()),
+          );
+
+          return result.error === null
+            ? Response.json(result.data)
+            : Response.json(result.error, { status: 400 });
+        },
+        "caller-jwt",
+      ),
     ),
-  });
+  );
 }
 
-function postAction(body: Record<string, unknown>) {
+function postAction(body: Record<string, Json>) {
   return POST(
     new NextRequest(
       "http://localhost/api/admin/contribution-operations/actions",
@@ -398,6 +406,7 @@ function postAction(body: Record<string, unknown>) {
         headers: {
           "content-type": "application/json",
           authorization: "Bearer caller-jwt",
+          "x-asym-role-class": "staff",
         },
         body: JSON.stringify(body),
       },
@@ -408,51 +417,41 @@ function postAction(body: Record<string, unknown>) {
 describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence refusal map", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getAuthContext.mockResolvedValue({
-      userId: USER_ID,
-      profileId: PROFILE_ID,
-      tenantId: TENANT_ID,
-      role: "admin",
-      roleClass: "staff",
-      capabilities: [
-        "admin.gifts.manage",
-        "contributions.view_detail",
-        "contributions.apply_corrections",
-        "contributions.approve_corrections",
-        "contributions.request_corrections",
-      ],
-    });
-    mocks.requestScopeOf.mockReturnValue({
-      tenantId: TENANT_ID,
-      assignmentId: "assign-1",
-    });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    const rejected = transportFailures.splice(0);
+
+    if (rejected.length > 0) {
+      throw new AggregateError(rejected, "Unexpected offline request");
+    }
   });
 
   it("exposes stagedGift.updatedAt on loaded detail and changes detail.revision when staged_gifts.updated_at moves", async () => {
     const detailAtT0 = await loadContributionDetailFromSupabase({
-      supabaseAdmin: makeAdminStub({ stagedUpdatedAt: PAGE_UPDATED_AT }),
+      supabaseAdmin: createFakeSupabaseClient(
+        tableTransport({ stagedUpdatedAt: PAGE_UPDATED_AT }),
+      ),
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
 
     const detailAtT1 = await loadContributionDetailFromSupabase({
-      supabaseAdmin: makeAdminStub({ stagedUpdatedAt: FRESH_DB_UPDATED_AT }),
+      supabaseAdmin: createFakeSupabaseClient(
+        tableTransport({ stagedUpdatedAt: FRESH_DB_UPDATED_AT }),
+      ),
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
 
-    expect(
-      (detailAtT0.stagedGift as { updatedAt?: string | null })?.updatedAt,
-    ).toBe(PAGE_UPDATED_AT);
-    expect(
-      (detailAtT1.stagedGift as { updatedAt?: string | null })?.updatedAt,
-    ).toBe(FRESH_DB_UPDATED_AT);
+    expect(detailAtT0.stagedGift?.updatedAt).toBe(PAGE_UPDATED_AT);
+    expect(detailAtT1.stagedGift?.updatedAt).toBe(FRESH_DB_UPDATED_AT);
     expect(detailAtT0.revision).not.toBe(detailAtT1.revision);
   });
 
   it("passes caller-supplied expectedStagedGiftUpdatedAt directly to relink and approve RPCs instead of re-reading fresh updated_at (D-18, AL-2681: both commands now run from the single gift route on the caller's session, and relink takes the screen's source surface as its sixth argument)", async () => {
-    const admin = makeAdminStub({ stagedUpdatedAt: FRESH_DB_UPDATED_AT });
+    const tables = tableTransport({ stagedUpdatedAt: FRESH_DB_UPDATED_AT });
 
     const rpc = vi
       .fn()
@@ -465,7 +464,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
         error: null,
       });
 
-    useSession(admin, rpc);
+    useSession(tables, rpc);
 
     const relink = await postAction({
       contributionId: DONATION_ID,
@@ -530,7 +529,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
 
     expect(approveWithoutRevision.status).toBe(400);
     expect(rpc).toHaveBeenCalledTimes(2);
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses executeDonorRelink when expectedRevision does not match the current canonical contribution revision", async () => {
@@ -580,14 +579,14 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
 
   it("forwards expectedStagedGiftUpdatedAt on POST approve_staged_gift and maps every 2a refusal code to a plain sentence (R5) (D-18, AL-2681: the route reads the gift on the caller's session, so the session stub now serves the detail tables)", async () => {
     for (const refusal of ALL_REFUSAL_CASES) {
-      const admin = makeAdminStub({ stagedUpdatedAt: PAGE_UPDATED_AT });
+      const tables = tableTransport({ stagedUpdatedAt: PAGE_UPDATED_AT });
 
       const rpc = vi.fn().mockResolvedValue({
         data: null,
         error: { code: refusal.pgCode, message: refusal.rawMessage },
       });
 
-      useSession(admin, rpc);
+      useSession(tables, rpc);
 
       const response = await POST(
         new NextRequest(
@@ -597,6 +596,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
             headers: {
               "content-type": "application/json",
               authorization: "Bearer caller-jwt",
+              "x-asym-role-class": "staff",
             },
             body: JSON.stringify({
               contributionId: DONATION_ID,
@@ -613,7 +613,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       );
 
       expect(response.status, refusal.rawMessage).toBe(refusal.expectedStatus);
-      const body = (await response.json()) as { error?: string };
+      const body = errorAnswer.parse(await response.json());
       expect(body.error, refusal.rawMessage).toBeTruthy();
       expect(body.error, refusal.rawMessage).toMatch(/^[A-Z].+\.$/);
       expect(body.error, refusal.rawMessage).not.toContain(refusal.rawMessage);
@@ -627,14 +627,14 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     const expectedNeutralMessage =
       "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.";
 
-    const admin = makeAdminStub({ stagedUpdatedAt: PAGE_UPDATED_AT });
+    const tables = tableTransport({ stagedUpdatedAt: PAGE_UPDATED_AT });
 
     const rpc = vi.fn().mockResolvedValue({
       data: null,
       error: { code: "23514", message: "staged_gift_refunded_or_closed" },
     });
 
-    useSession(admin, rpc);
+    useSession(tables, rpc);
 
     const response = await postAction({
       contributionId: DONATION_ID,
@@ -648,7 +648,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
     });
 
     expect(response.status).toBe(409);
-    const body = (await response.json()) as { error?: string };
+    const body = errorAnswer.parse(await response.json());
     expect(body.error).toBe(expectedNeutralMessage);
     expect(isStaleContributionErrorMessage(expectedNeutralMessage)).toBe(true);
     expect(isStaleContributionErrorMessage(RETURNED_GIFT_MESSAGE)).toBe(true);

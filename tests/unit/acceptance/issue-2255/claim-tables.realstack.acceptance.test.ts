@@ -9,8 +9,9 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   CLAIMS,
@@ -29,7 +30,7 @@ import {
   AL2681_SERVICE_ROLE_D18,
   TABLES,
   body,
-  read,
+  read as readFile,
 } from "./harness";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
@@ -48,7 +49,7 @@ const PRIVS = [
 
 const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "OQ12: the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -68,8 +69,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
 
   const [cA1, cA2, cB1, iA, iB] = [id(), id(), id(), id(), id()];
 
+  const resultRows = z.array(z.looseObject({}));
+
   const rows = async (sql: string, p: unknown[] = []) =>
-    (await db.query(sql, p)).rows;
+    resultRows.parse((await db.query(sql, p)).rows);
 
   const one = async (sql: string, p: unknown[] = []) =>
     Object.values((await rows(sql, p))[0] ?? {})[0];
@@ -106,12 +109,20 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
 
       const r = await db.query(sql, p);
 
-      return { rows: r.rows, count: r.rowCount, code: undefined as unknown };
+      return {
+        rows: resultRows.parse(r.rows),
+        count: r.rowCount,
+        code: undefined,
+      };
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
       return {
         rows: [],
         count: 0,
-        code: (error as { code?: string }).code,
+        code: z.object({ code: z.string().optional() }).parse(error).code,
         e: error,
       };
     } finally {
@@ -131,14 +142,17 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
   const as = (who: keyof typeof U, sql: string, p: unknown[] = []) =>
     run(sql, p, "authenticated", U[who], TENANT_OF[who]);
 
+  const errorText = (error: unknown) =>
+    error instanceof Error ? error.toString() : String(error);
+
   const ids = async (who: keyof typeof U, table: string) => {
     const read = await as(who, `SELECT id FROM public.${table} ORDER BY id`);
     expect(
       read.code,
-      `${who} reads ${table} without an error (D-18, AL-2678 bot review #41): ${String(read.e ?? "")}`,
+      `${who} reads ${table} without an error (D-18, AL-2678 bot review #41): ${errorText(read.e ?? "")}`,
     ).toBeUndefined();
 
-    return read.rows.map((r) => r.id as string);
+    return read.rows.map((r) => z.string().parse(r.id));
   };
 
   const sorted = (...xs: string[]) => [...xs].sort();
@@ -180,34 +194,33 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
   }
 
   /** Each case: BEGIN, fixture, case, ROLLBACK. */
-  const tx = (name: string, fn: () => Promise<void>) =>
-    it(name, async () => {
-      await db.query("BEGIN");
+  async function tx(fn: () => Promise<void>) {
+    await db.query("BEGIN");
 
-      try {
-        await fixture();
-        await fn();
-      } finally {
-        await db.query("ROLLBACK");
-      }
-    });
+    try {
+      await fixture();
+      await fn();
+    } finally {
+      await db.query("ROLLBACK");
+    }
+  }
 
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
 
-  tx("1: staff see only their tenant; inactive staff see nothing", async () => {
-    await expect(ids("staffA", CLAIMS)).resolves.toEqual(sorted(cA1, cA2));
-    await expect(ids("staffA", INVITES)).resolves.toEqual([iA]);
-    await expect(ids("staffB", CLAIMS)).resolves.toEqual([cB1]);
-    await expect(ids("staffB", INVITES)).resolves.toEqual([iB]);
-    await expect(ids("staffA_off", CLAIMS)).resolves.toEqual([]);
-    await expect(ids("staffA_off", INVITES)).resolves.toEqual([]);
-  });
+  it("1: staff see only their tenant; inactive staff see nothing", () =>
+    tx(async () => {
+      await expect(ids("staffA", CLAIMS)).resolves.toEqual(sorted(cA1, cA2));
+      await expect(ids("staffA", INVITES)).resolves.toEqual([iA]);
+      await expect(ids("staffB", CLAIMS)).resolves.toEqual([cB1]);
+      await expect(ids("staffB", INVITES)).resolves.toEqual([iB]);
+      await expect(ids("staffA_off", CLAIMS)).resolves.toEqual([]);
+      await expect(ids("staffA_off", INVITES)).resolves.toEqual([]);
+    }));
 
-  tx(
-    "1: staff INSERT/UPDATE/DELETE fail with 42501; B's rows byte-identical",
-    async () => {
+  it("1: staff INSERT/UPDATE/DELETE fail with 42501; B's rows byte-identical", () =>
+    tx(async () => {
       for (const t of TABLES) {
         const before = await snap(t);
         const donor = t === CLAIMS ? "NULL" : `'${DA}'`;
@@ -224,12 +237,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
 
         await expect(snap(t)).resolves.toBe(before);
       }
-    },
-  );
+    }));
 
-  tx(
-    `2: a requester reads none of the claim rows directly; through the status function nothing of a request whose token they have not redeemed, and after a valid redemption exactly the status and three dates of that one request; another person's request is never visible; INSERT fails with 42501 (${AL2678_D18}; ${AL2678_STATUS_D18})`,
-    async () => {
+  it(`2: a requester reads none of the claim rows directly; through the status function nothing of a request whose token they have not redeemed, and after a valid redemption exactly the status and three dates of that one request; another person's request is never visible; INSERT fails with 42501 (${AL2678_D18}; ${AL2678_STATUS_D18})`, () =>
+    tx(async () => {
       await expect(ids("r1", CLAIMS)).resolves.toEqual([]);
       await expect(ids("r2", CLAIMS)).resolves.toEqual([]);
 
@@ -247,7 +258,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
 
         expect(
           read.code,
-          `${who}'s status read answers without an error (D-16): ${String(read.e ?? "")}`,
+          `${who}'s status read answers without an error (D-16): ${errorText(read.e ?? "")}`,
         ).toBeUndefined();
 
         return read;
@@ -312,14 +323,20 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       expect(redeemed).toBe("linked");
       const own = await status("r1");
       expect(own.rows).toHaveLength(1);
-      expect(Object.keys(own.rows[0]!).sort()).toEqual([
+      const [request] = own.rows;
+
+      if (!request) {
+        throw new Error("Missing redeemed request");
+      }
+
+      expect(Object.keys(request).sort()).toEqual([
         "created_at",
         "resolved_at",
         "status",
         "updated_at",
       ]);
-      expect(own.rows[0]!.status).toBe("verified");
-      expect(own.rows[0]!.resolved_at).not.toBeNull();
+      expect(request.status).toBe("verified");
+      expect(request.resolved_at).not.toBeNull();
 
       for (const [label, header] of [
         ["redeemed, no header", undefined],
@@ -340,12 +357,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       );
 
       expect(ins.code).toBe("42501");
-    },
-  );
+    }));
 
-  tx(
-    "3: non-staff see 0 invitations; anon has no privilege; authenticated holds SELECT only",
-    async () => {
+  it("3: non-staff see 0 invitations; anon has no privilege; authenticated holds SELECT only", () =>
+    tx(async () => {
       await expect(ids("r1", INVITES)).resolves.toEqual([]);
       await expect(ids("r2", INVITES)).resolves.toEqual([]);
 
@@ -356,8 +371,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       }
 
       await expect(privileges()).resolves.toEqual(EXPECTED_PRIVS);
-    },
-  );
+    }));
 
   const EXPECTED_PRIVS = TABLES.flatMap((t) =>
     PRIVS.flatMap((p) => [
@@ -374,12 +388,11 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         [TABLES, PRIVS],
       )
     )
-      .map((r) => r.v as string)
+      .map((r) => z.string().parse(r.v))
       .sort();
 
-  tx(
-    "4: after hosted-style GRANT ALL to anon/authenticated, re-applying the forward file restores criterion 3",
-    async () => {
+  it("4: after hosted-style GRANT ALL to anon/authenticated, re-applying the forward file restores criterion 3", () =>
+    tx(async () => {
       await db.query(
         `GRANT ALL ON public.${CLAIMS}, public.${INVITES} TO anon, authenticated, PUBLIC`,
       );
@@ -391,12 +404,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       );
 
       expect(pub, "no PUBLIC grant").toBe(0);
-    },
-  );
+    }));
 
-  tx(
-    "5: a cross-tenant donor fails 23503 on the composite FK; NULL donor_id: claim ok, invitation 23502",
-    async () => {
+  it("5: a cross-tenant donor fails 23503 on the composite FK; NULL donor_id: claim ok, invitation 23502", () =>
+    tx(async () => {
       for (const t of TABLES) {
         const r = await run(
           `INSERT INTO public.${t} (tenant_id, donor_id, email) VALUES ($1, $2, 'x@x.com')`,
@@ -407,7 +418,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
 
         const def = await one(
           "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2",
-          [`public.${t}`, (r.e as { constraint?: string }).constraint],
+          [
+            `public.${t}`,
+            z.object({ constraint: z.string() }).parse(r.e).constraint,
+          ],
         );
 
         expect(def).toBe(
@@ -428,12 +442,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       );
 
       expect(inv.code).toBe("23502");
-    },
-  );
+    }));
 
-  tx(
-    "6: out-of-set status fails 23514, every listed status is accepted; defaults pending/sent",
-    async () => {
+  it("6: out-of-set status fails 23514, every listed status is accepted; defaults pending/sent", () =>
+    tx(async () => {
       for (const [t, set] of [
         [CLAIMS, CLAIM_STATUSES],
         [INVITES, INVITE_STATUSES],
@@ -464,24 +476,20 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           [iA],
         ),
       ).resolves.toBe("sent");
-    },
-  );
+    }));
 
-  tx(
-    "7: an invitation without expires_at expires now() + 7 days (±1 minute)",
-    async () => {
+  it("7: an invitation without expires_at expires now() + 7 days (±1 minute)", () =>
+    tx(async () => {
       const drift = await one(
         "SELECT abs(extract(epoch FROM expires_at - (clock_timestamp() + interval '7 days')))::float FROM public.legacy_account_invitations WHERE id = $1",
         [iA],
       );
 
-      expect(drift as number).toBeLessThanOrEqual(60);
-    },
-  );
+      expect(z.number().parse(drift)).toBeLessThanOrEqual(60);
+    }));
 
-  tx(
-    "8: email_normalized = normalize_email(email), follows UPDATE, can't be written; blank email 23514",
-    async () => {
+  it("8: email_normalized = normalize_email(email), follows UPDATE, can't be written; blank email 23514", () =>
+    tx(async () => {
       for (const t of TABLES) {
         for (const [raw, want] of [
           [" Foo@Bar.COM ", "foo@bar.com"],
@@ -540,12 +548,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           ),
         ).resolves.toBe(0);
       }
-    },
-  );
+    }));
 
-  tx(
-    "9: link_token_sha256 takes exactly 32 bytes with an expiry; raw secrets 23514; duplicates 23505",
-    async () => {
+  it("9: link_token_sha256 takes exactly 32 bytes with an expiry; raw secrets 23514; duplicates 23505", () =>
+    tx(async () => {
       const put = (hash: string | null, exp: string | null, t = A, d = DA) =>
         run(
           `INSERT INTO public.legacy_account_invitations (tenant_id, donor_id, email, link_token_sha256, link_token_expires_at)
@@ -615,12 +621,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
 
       expect(comment).toMatch(/never/i);
       expect(comment).toMatch(/raw/i);
-    },
-  );
+    }));
 
-  tx(
-    `10: RLS enabled + forced, exactly the 2 SELECT policies to authenticated and the guard's isolation policy, owner super/bypassrls, not an exception (${AL2678_D18}; D-18, AL-2675: WP2c rest B moved the two staff reads to the staff-read helper)`,
-    async () => {
+  it(`10: RLS enabled + forced, exactly the 2 SELECT policies to authenticated and the guard's isolation policy, owner super/bypassrls, not an exception (${AL2678_D18}; D-18, AL-2675: WP2c rest B moved the two staff reads to the staff-read helper)`, () =>
+    tx(async () => {
       const flags = await rows(
         `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, r.rolsuper OR r.rolbypassrls AS owner_ok
        FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.oid IN ('public.${CLAIMS}'::regclass, 'public.${INVITES}'::regclass) ORDER BY 1`,
@@ -662,7 +666,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         /^\(requested_by = \( SELECT auth\.uid\(\) AS uid\)\)$|^\(\( SELECT auth\.uid\(\) AS uid\) = requested_by\)$/;
 
       for (const p of pols) {
-        p.qual = String(p.qual).replace(REQ, "requester");
+        p.qual = z.string().parse(p.qual).replace(REQ, "requester");
       }
 
       // Amended by AL-2675 (WP2b, second release; record D-18): the staff
@@ -682,17 +686,17 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         })),
       );
 
-      if (existsSync(EXCEPTIONS)) {
-        for (const t of TABLES) {
-          expect(read(EXCEPTIONS)).not.toContain(t);
-        }
+      if (!existsSync(EXCEPTIONS)) {
+        return;
       }
-    },
-  );
 
-  tx(
-    `11: PKs (tenant_id, id), tenant FK, composite donor FKs, user FKs ON DELETE SET NULL, exact columns and indexes (${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18})`,
-    async () => {
+      for (const t of TABLES) {
+        expect(readFile(EXCEPTIONS)).not.toContain(t);
+      }
+    }));
+
+  it(`11: PKs (tenant_id, id), tenant FK, composite donor FKs, user FKs ON DELETE SET NULL, exact columns and indexes (${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18})`, () =>
+    tx(async () => {
       for (const t of TABLES) {
         const cons = (
           await rows(
@@ -726,11 +730,22 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           [`public.${t}`],
         );
 
+        const compare = (a: readonly unknown[], b: readonly unknown[]) => {
+          const left = a.join(",");
+          const right = b.join(",");
+
+          if (left === right) {
+            return 0;
+          }
+
+          return left < right ? -1 : 1;
+        };
+
         expect(
           cols
             .map((c) => [c.attname, c.type, c.attnotnull, c.def, c.gen])
-            .sort(),
-        ).toEqual([...COLUMNS[t]!].sort());
+            .sort(compare),
+        ).toEqual([...COLUMNS[t]].sort(compare));
 
         const idx = (
           await rows(
@@ -738,16 +753,15 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             [`public.${t}`],
           )
         ).map((r) =>
-          (r.d as string).replace(
-            /^CREATE (UNIQUE )?INDEX \S+ ON/,
-            "$1INDEX ON",
-          ),
+          z
+            .string()
+            .parse(r.d)
+            .replace(/^CREATE (UNIQUE )?INDEX \S+ ON/, "$1INDEX ON"),
         );
 
-        expect(idx.sort()).toEqual([...INDEXES[t]!].sort());
+        expect(idx.sort()).toEqual([...INDEXES[t]].sort());
       }
-    },
-  );
+    }));
 
   /** Name-level catalog snapshot (no oids) of everything the forward file could touch. */
   const catalog = async () =>
@@ -763,7 +777,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         UNION ALL SELECT 'col ' || attrelid::regclass || '.' || attname || ' ' || coalesce(col_description(attrelid, attnum), '') FROM pg_attribute WHERE attnum > 0 AND NOT attisdropped
           AND attrelid IN (SELECT oid FROM pg_class WHERE relnamespace = 'public'::regnamespace)`)
     )
-      .map((r) => r.v as string)
+      .map((r) => z.string().parse(r.v))
       .sort();
 
   const ours = (v: string) =>
@@ -794,9 +808,8 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         )
       : v;
 
-  tx(
-    `12: re-applying the forward file succeeds twice; the second changes nothing, the first only restores its own text of the two staff policies a later migration rewrote and the requester policy a later one dropped, and gives service_role back the four privileges a later migration revoked from its two tables (${AL2678_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`,
-    async () => {
+  it(`12: re-applying the forward file succeeds twice; the second changes nothing, the first only restores its own text of the two staff policies a later migration rewrote and the requester policy a later one dropped, and gives service_role back the four privileges a later migration revoked from its two tables (${AL2678_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`, () =>
+    tx(async () => {
       const before = await catalog();
       await db.query(body(MIGRATION));
       const once = await catalog();
@@ -825,12 +838,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       expect(once.filter((v) => !rewrittenLater(v)).map(regranted)).toEqual(
         before.filter((v) => !rewrittenLater(v)).map(regranted),
       );
-    },
-  );
+    }));
 
-  tx(
-    `13: rollback removes both tables and nothing else; #2254 survives; forward re-creates them (the two staff policies in this file text) (${AL2678_D18}; the later claim columns, constraints, index, guard policy and guard grants are not this file's; ${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`,
-    async () => {
+  it(`13: rollback removes both tables and nothing else; #2254 survives; forward re-creates them (the two staff policies in this file text) (${AL2678_D18}; the later claim columns, constraints, index, guard policy and guard grants are not this file's; ${AL2678_ID_INDEX_D18}; ${AL2678_PROOF_D18}; ${AL2681_SERVICE_ROLE_D18})`, () =>
+    tx(async () => {
       await db.query(
         "DELETE FROM public.legacy_account_invitations; DELETE FROM public.account_claim_requests",
       );
@@ -889,6 +900,5 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           .map(withoutGuardGrants)
           .map(regranted),
       );
-    },
-  );
+    }));
 });

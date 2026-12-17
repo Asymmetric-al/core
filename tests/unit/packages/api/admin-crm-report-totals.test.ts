@@ -1,4 +1,11 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { JsonObject } from "../../../../packages/database/types/json";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   buildAdminCrmExportGroups,
@@ -7,7 +14,18 @@ import {
 
 import type { AdminCrmReportParams } from "../../../../packages/api/src/admin/crm/reports/query";
 
-type Row = Record<string, unknown>;
+type Row = JsonObject & {
+  id?: string;
+  posted_gift_id?: string;
+  profile?: JsonObject;
+};
+
+const text = z.coerce.string();
+
+const parameters = z.looseObject({
+  p_ids: z.array(z.string()).optional(),
+  p_tenant_id: z.string().optional(),
+});
 
 /** PostgREST answers at most `max_rows` rows per request (supabase/config.toml). */
 const SERVER_MAX_ROWS = 1000;
@@ -50,43 +68,43 @@ function matchesTerm(row: Row, term: string): boolean {
 
   const [column, op, ...rest] = term.split(".");
   const value = rest.join(".");
-  const cell = row[column!];
+  const cell = row[String(column)];
 
   if (op === "is") {
-    return value === "null" ? cell == null : false;
+    return value === "null" && (cell === null || cell === undefined);
   }
 
-  if (cell == null) {
+  if (cell === null || cell === undefined) {
     return false;
   }
 
-  const text = String(cell);
+  const compared = text.parse(cell);
 
   if (op === "gte") {
-    return text >= value;
+    return compared >= value;
   }
 
   if (op === "lte") {
-    return text <= value;
+    return compared <= value;
   }
 
   if (op === "lt") {
-    return text < value;
+    return compared < value;
   }
 
   throw new Error(`Unsupported filter term: ${term}`);
 }
 
-class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
+class QueryBuilder {
   private readonly filters: ((row: Row) => boolean)[] = [];
   private readonly orders: { column: string; ascending: boolean }[] = [];
   private limitCount: number | null = null;
   private rangeWindow: { from: number; to: number } | null = null;
 
-  constructor(private readonly rows: Row[]) {}
+  private readonly rows: Row[];
 
-  select() {
-    return this;
+  constructor(rows: Row[]) {
+    this.rows = rows;
   }
 
   eq(column: string, value: unknown) {
@@ -112,7 +130,7 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 
   gte(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") >= value);
+    this.filters.push((row) => text.parse(row[column] ?? "") >= value);
 
     return this;
   }
@@ -129,7 +147,7 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 
   lte(column: string, value: string) {
-    this.filters.push((row) => String(row[column] ?? "") <= value);
+    this.filters.push((row) => text.parse(row[column] ?? "") <= value);
 
     return this;
   }
@@ -152,22 +170,7 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     return this;
   }
 
-  then<TResult1 = { data: Row[]; error: null }, TResult2 = never>(
-    onfulfilled?:
-      | ((value: {
-          data: Row[];
-          error: null;
-        }) => TResult1 | PromiseLike<TResult1>)
-      | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ): PromiseLike<TResult1 | TResult2> {
-    return Promise.resolve({ data: this.resolveRows(), error: null }).then(
-      onfulfilled,
-      onrejected,
-    );
-  }
-
-  private resolveRows() {
+  resolveRows() {
     let rows = this.rows.filter((row) =>
       this.filters.every((filter) => filter(row)),
     );
@@ -175,9 +178,9 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
     if (this.orders.length > 0) {
       rows = [...rows].sort((left, right) => {
         for (const { ascending, column } of this.orders) {
-          const compared = String(left[column] ?? "").localeCompare(
-            String(right[column] ?? ""),
-          );
+          const compared = text
+            .parse(left[column] ?? "")
+            .localeCompare(text.parse(right[column] ?? ""));
 
           if (compared !== 0) {
             return ascending ? compared : -compared;
@@ -192,7 +195,7 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
 
-    if (this.limitCount != null) {
+    if (this.limitCount !== null) {
       rows = rows.slice(0, this.limitCount);
     }
 
@@ -201,12 +204,68 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 }
 
-function createSupabaseFixture(tables: Record<string, Row[]>) {
-  return {
-    rpc(name: string, args: { p_ids?: string[]; p_tenant_id?: string }) {
-      if (name === "posted_gift_effective_lines_for_staff") {
-        return new QueryBuilder(tables.posted_gift_effective_lines ?? []);
+function readRows(query: QueryBuilder, searchParams: URLSearchParams) {
+  for (const [column, term] of searchParams) {
+    if (column === "select" || column === "offset" || column === "limit") {
+      continue;
+    }
+
+    if (column === "order") {
+      for (const sort of term.split(",")) {
+        const [field, direction] = sort.split(".");
+
+        if (!field) {
+          throw new Error("Missing order column");
+        }
+
+        query.order(field, { ascending: direction !== "desc" });
       }
+    } else if (column === "or") {
+      query.or(term.slice(1, -1));
+    } else if (term.startsWith("eq.")) {
+      query.eq(column, term.slice(3));
+    } else if (term.startsWith("neq.")) {
+      query.neq(column, term.slice(4));
+    } else if (term.startsWith("in.(")) {
+      query.in(column, term.slice(4, -1).split(","));
+    } else if (term.startsWith("gte.")) {
+      query.gte(column, term.slice(4));
+    } else if (term.startsWith("lte.")) {
+      query.lte(column, term.slice(4));
+    } else {
+      throw new Error(`Unexpected report filter ${column}: ${term}`);
+    }
+  }
+
+  const offset = searchParams.get("offset");
+  const limit = searchParams.get("limit");
+
+  if (offset !== null && limit !== null) {
+    query.range(Number(offset), Number(offset) + Number(limit) - 1);
+  } else if (limit !== null) {
+    query.limit(Number(limit));
+  }
+
+  return query.resolveRows();
+}
+
+function createSupabaseFixture(tables: Record<string, Row[]>) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const route = pathname.slice("/rest/v1/".length);
+
+    if (route === "rpc/posted_gift_effective_lines_for_staff") {
+      return Response.json(
+        readRows(
+          new QueryBuilder(tables.posted_gift_effective_lines ?? []),
+          searchParams,
+        ),
+      );
+    }
+
+    if (route.startsWith("rpc/")) {
+      const name = route.slice(4);
+      const args = await parsePostgrestJsonBody(init, parameters);
 
       if (
         name !== "crm_missionary_labels" ||
@@ -216,9 +275,8 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
         throw new Error("Unexpected worker label request");
       }
 
-      return Promise.resolve({
-        error: null,
-        data: (tables.missionaries ?? [])
+      return Response.json(
+        (tables.missionaries ?? [])
           .filter(
             (row) =>
               row.tenant_id === args.p_tenant_id &&
@@ -228,14 +286,15 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
             id: row.id,
             profile_id: row.id,
             member_profile_id: row.id,
-            ...(row.profile as Row),
+            ...row.profile,
           })),
-      });
-    },
-    from(table: string) {
-      return new QueryBuilder(tables[table] ?? []);
-    },
-  };
+      );
+    }
+
+    return Response.json(
+      readRows(new QueryBuilder(tables[route] ?? []), searchParams),
+    );
+  });
 }
 
 function params(
@@ -247,7 +306,7 @@ function params(
 
 let donationSeq = 0;
 
-function donation(overrides: Row): Row {
+function donation(overrides: Row) {
   donationSeq += 1;
 
   return {
@@ -295,7 +354,7 @@ async function report(
       funds,
       missionaries,
       ...tables,
-    }) as never,
+    }),
     tenantId: "tenant-1",
   });
 }
@@ -312,7 +371,7 @@ describe("CRM giving report totals", () => {
             donors: [],
             funds: [],
             missionaries: [],
-          }) as never,
+          }),
           tenantId: "tenant-1",
         }),
       ).rejects.toMatchObject({
@@ -360,9 +419,11 @@ describe("CRM giving report totals", () => {
 
     expect(result.totals.giftCount).toBe(2500);
     expect(result.totals.amountCents).toBe(2500 * 10_000);
+    const numericLimit: unknown = expect.any(Number);
+
     expect(result.completeness).toEqual({
       complete: true,
-      donationLimit: expect.any(Number),
+      donationLimit: numericLimit,
       includedGiftCount: 2500,
     });
   });
@@ -463,7 +524,7 @@ describe("CRM giving report totals", () => {
     const completedFailed = donation({ amount: 9000, status: "completed" });
 
     const paymentCorrection = (
-      donationId: unknown,
+      donationId: string,
       paymentStatus: string,
       id: string,
     ) => ({
@@ -594,11 +655,11 @@ describe("CRM report period", () => {
     const { parseAdminCrmReportParams } =
       await import("../../../../packages/api/src/admin/crm/reports/query");
 
-    const params = parseAdminCrmReportParams(
+    const parsed = parseAdminCrmReportParams(
       new URLSearchParams({ dateFrom: "2026-01-01", slice: "funds" }),
     );
 
-    expect(params.filters.dateFrom).toBe("2026-01-01");
+    expect(parsed.filters.dateFrom).toBe("2026-01-01");
   });
 
   it("puts a gift in the period of its gift date, not when it was entered", async () => {
@@ -647,7 +708,7 @@ describe("CRM report period", () => {
           legacyNoDate,
           legacyOld,
         ],
-      }) as never,
+      }),
       tenantId: "tenant-1",
     });
 
@@ -688,11 +749,13 @@ describe("CRM report period", () => {
     });
 
     const byId = new Map(result.rows.map((row) => [row.id, row]));
-    expect(byId.get("fund-1")?.lastGiftAt).toBe("2026-01-15T00:00:00.000Z");
-    expect(byId.get("fund-2")?.lastGiftAt).toBe("2026-02-10T00:00:00.000Z");
+    const firstDate = z.string().parse(byId.get("fund-1")?.lastGiftAt);
+    const secondDate = z.string().parse(byId.get("fund-2")?.lastGiftAt);
+    expect(firstDate).toBe("2026-01-15T00:00:00.000Z");
+    expect(secondDate).toBe("2026-02-10T00:00:00.000Z");
     expect(byId.get("fund-3")?.lastGiftAt).toBe("2026-01-25T15:30:00.000Z");
-    expect(new Date(byId.get("fund-2")!.lastGiftAt!).getTime()).toBeGreaterThan(
-      new Date(byId.get("fund-1")!.lastGiftAt!).getTime(),
+    expect(new Date(secondDate).getTime()).toBeGreaterThan(
+      new Date(firstDate).getTime(),
     );
   });
 });

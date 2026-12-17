@@ -22,10 +22,14 @@
  * in one transaction that is always rolled back, over fixture rows with fresh
  * ids, so it holds no state another run could see.
  */
+import { isAssignmentRow } from "../../../../packages/auth/principal/reader";
+import { readText, readRow } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createServerClient } from "@supabase/ssr";
+import type { Database } from "@asym/database/types";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -48,7 +52,7 @@ import type { AssignmentReader } from "../../../../packages/auth/principal/types
 
 const SECRET = "realstack-web-studio-cookie-secret";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -56,7 +60,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 the Web Studio tenant cookie against live memberships (real stack; D-18: WP6 part 2b's strategy reads no public.tenants and links the login as a principal-links row)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
 
     // UWS: development staff in TA (wsA) and finance staff in TB (wsB), and a
@@ -66,6 +70,8 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const as = asRole(db, id);
+
+    const unexpected: string[] = [];
 
     beforeAll(async () => {
       // The strategy reads a session only where Supabase is configured.
@@ -78,6 +84,12 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllEnvs();
       await db.end();
+
+      if (unexpected.length > 0) {
+        throw new Error(
+          `Unexpected Web Studio requests: ${unexpected.join(", ")}`,
+        );
+      }
     });
 
     async function tx(fn: () => Promise<void>) {
@@ -112,14 +124,20 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(r.message);
         }
 
-        return r.rows as never;
+        const assignments: unknown[] = r.rows;
+
+        if (!assignments.every(isAssignmentRow)) {
+          throw new TypeError("Expected active assignment rows");
+        }
+
+        return assignments;
       },
     };
 
     /** A signed Web Studio cookie value naming a fixture tenant and row. */
     function cookie(tenant: string, row: string, secret = SECRET) {
       return signWebStudioSelection(
-        { tenantId: id[tenant]!, assignmentId: id[row]! },
+        { tenantId: readText(id[tenant]), assignmentId: readText(id[row]) },
         secret,
       );
     }
@@ -134,44 +152,64 @@ describe.skipIf(!ADMIN_URL)(
      * `principal-links` row is not under test here.
      */
     const strategy = createSupabaseAuthStrategy({
-      createSupabaseClient: (() => ({
-        auth: {
-          getUser: async () => ({
-            data: { user: { id: id.UWS, email: "uws@example.org" } },
-          }),
-        },
-        rpc: async (fn: string) => {
-          if (fn !== "current_user_assignments") {
-            throw new Error(fn);
-          }
+      createSupabaseClient: (url, key, options) =>
+        createServerClient<Database>(url, key, {
+          ...options,
+          global: {
+            headers: { Authorization: "Bearer web-studio-session" },
+            async fetch(input, init) {
+              const request = new Request(input, init);
+              const { origin, pathname } = new URL(request.url);
 
-          try {
-            return { data: await reader.listActiveAssignments(), error: null };
-          } catch (error) {
-            return { data: null, error };
-          }
-        },
-      })) as never,
+              if (
+                origin === "https://example.supabase.co" &&
+                request.headers.get("authorization") ===
+                  "Bearer web-studio-session"
+              ) {
+                if (request.method === "GET" && pathname === "/auth/v1/user") {
+                  return Response.json({
+                    id: id.UWS,
+                    email: "uws@example.org",
+                  });
+                }
+
+                if (
+                  request.method === "POST" &&
+                  pathname === "/rest/v1/rpc/current_user_assignments"
+                ) {
+                  return Response.json(await reader.listActiveAssignments());
+                }
+              }
+
+              unexpected.push(`${request.method} ${pathname}`);
+              throw new Error("Unexpected Web Studio request");
+            },
+          },
+        }),
       readWebStudioCookie: (value: string | null) =>
         readWebStudioCookie(value, SECRET),
     });
 
-    const store = new Map<string, Record<string, unknown>>();
+    const store = new Map<string, { collection?: string; id?: number }>();
 
     const payload = {
       find: async (options: {
         collection: string;
         where?: Record<string, { equals?: unknown }>;
       }) => {
-        const [[field, condition]] = Object.entries(options.where ?? {}) as [
-          [string, { equals?: unknown }],
-        ];
+        const [filter] = Object.entries(options.where ?? {});
+
+        if (!filter) {
+          throw new TypeError("Expected a principal link filter");
+        }
+
+        const [field, condition] = filter;
 
         return {
           docs: [...store.values()].filter(
             (doc) =>
               doc.collection === options.collection &&
-              doc[field] === condition?.equals,
+              readRow(doc)[field] === condition?.equals,
           ),
         };
       },
@@ -188,7 +226,7 @@ describe.skipIf(!ADMIN_URL)(
       },
       update: async (options: {
         collection: string;
-        id: unknown;
+        id: string | number;
         data: object;
       }) => {
         const key = `${options.collection}:${options.id}`;
@@ -201,7 +239,7 @@ describe.skipIf(!ADMIN_URL)(
 
     /** Who Payload's strategy signs in for this cookie, or why it refuses. */
     async function signIn(value: string | null) {
-      const req = { method: "GET", context: {} as Record<string, unknown> };
+      const req = { method: "GET", context: {} };
 
       const { user } = await strategy.authenticate({
         headers: new Headers({
@@ -212,13 +250,13 @@ describe.skipIf(!ADMIN_URL)(
       } as never);
 
       return user
-        ? keyOf((user as { tenantId?: string }).tenantId)
+        ? keyOf(readRow(user).tenantId)
         : `refused: ${readWebStudioRefusal(req)}`;
     }
 
     /** What the admin proxy and the Web Studio layout decide for this cookie. */
     async function decide(value: string | null) {
-      const read = await readActiveAssignments(id.UWS!, reader);
+      const read = await readActiveAssignments(readText(id.UWS), reader);
 
       if (!read.ok) {
         throw new Error("rows unreadable");

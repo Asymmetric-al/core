@@ -1,4 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  authorizeEveAdminRouteRequest,
+  EveRouteAuthError,
+} from "../../../../packages/api/src/eve/session-ownership/route-auth";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-4000-8000-00000000000a";
@@ -7,11 +20,7 @@ const NOT_THEIRS = "00000000-0000-4000-8000-0000000000ff";
 
 let next = 0x2_00;
 
-function row(
-  tenant: string,
-  staffRole: string,
-  isTenantAdmin = false,
-): {
+type StaffRow = {
   id: string;
   user_id: string;
   tenant_id: string;
@@ -19,7 +28,13 @@ function row(
   staff_role: string;
   is_tenant_admin: boolean;
   updated_at: string;
-} {
+};
+
+function row(
+  tenant: string,
+  staffRole: string,
+  isTenantAdmin = false,
+): StaffRow {
   next += 1;
 
   return {
@@ -34,85 +49,135 @@ function row(
 }
 
 const mocks = vi.hoisted(() => ({
-  getSession: vi.fn(),
-  getUser: vi.fn(),
-  profile: vi.fn(),
-  rpc: vi.fn(),
+  getUser: vi.fn<
+    (token: string) => Promise<{
+      data: { user: { id: string; email: string } };
+      error: null;
+    }>
+  >(),
+  profile: vi.fn<() => Promise<{ data: { id: string }; error: null }>>(),
+  rpc: vi.fn<
+    (fn: string, args?: unknown) => Promise<{ data: StaffRow[]; error: null }>
+  >(),
   operator: true,
 }));
 
-function supabaseClient() {
-  return {
-    auth: { getSession: mocks.getSession, getUser: mocks.getUser },
-    from: (table: string) => {
-      if (table !== "profiles") {
-        throw new Error(`unexpected table ${table}`);
+const transportErrors: unknown[] = [];
+
+beforeEach(() => {
+  stubSupabasePublicEnv("https://example.supabase.co", "unit-test-public-key");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
+
+        for (const header of ["content-profile", "accept-profile"]) {
+          const schema = request.headers.get(header);
+
+          if (schema !== null && schema !== "public") {
+            throw new Error("Unexpected Eve schema");
+          }
+        }
+
+        if (
+          url.origin !== "https://example.supabase.co" ||
+          (token !== "Bearer cookie-access-token" &&
+            token !== "Bearer bearer-access-token")
+        ) {
+          throw new Error("Unexpected Eve session");
+        }
+
+        if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+          const answer = await mocks.getUser(token.slice("Bearer ".length));
+
+          return Response.json(answer.data.user);
+        }
+
+        if (
+          request.method === "GET" &&
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("user_id") === `eq.${USER}` &&
+          url.searchParams.get("select") === "id"
+        ) {
+          const answer = await mocks.profile();
+
+          return Response.json(answer.data);
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/platform_operator_session"
+        ) {
+          return mocks.operator
+            ? Response.json({ operator_id: USER })
+            : Response.json(
+                { code: "42501", message: "refused" },
+                { status: 403 },
+              );
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/current_user_assignments"
+        ) {
+          const answer = await mocks.rpc("current_user_assignments");
+
+          return Response.json(answer.data);
+        }
+
+        if (
+          request.method === "POST" &&
+          url.pathname === "/rest/v1/rpc/check_staff_session"
+        ) {
+          return Response.json({
+            state: "active",
+            user_id: USER,
+            session_id: "session",
+            proof: null,
+          });
+        }
+
+        throw new Error(
+          `Unexpected Eve session request: ${request.method} ${url.pathname}`,
+        );
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
       }
-
-      return {
-        select: () => ({ eq: () => ({ single: mocks.profile }) }),
-      };
     },
-    rpc: (fn: string, args?: unknown) =>
-      fn === "platform_operator_session"
-        ? Promise.resolve(
-            mocks.operator
-              ? { data: { operator_id: USER }, error: null }
-              : { data: null, error: { code: "42501", message: "refused" } },
-          )
-        : mocks.rpc(fn, args),
-    schema: () => {
-      throw new Error("authz is not exposed by the Data API");
-    },
-  };
-}
+  );
+});
 
-vi.mock("@asym/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: async () => ({
-    state: "active",
-    userId: USER,
-    sessionId: "session",
-    proof: null,
-  }),
-}));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
-
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ getAll: () => [], set: vi.fn() }),
-  headers: async () => ({ get: () => null }),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "unit-test-public-key",
-  }),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: vi.fn(supabaseClient),
-  parseCookieHeader: () => [],
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: vi.fn(supabaseClient),
-}));
-
-import {
-  authorizeEveAdminRouteRequest,
-  EveRouteAuthError,
-} from "../../../../packages/api/src/eve/session-ownership/route-auth";
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected Eve session transport",
+    );
+  }
+});
 
 function sessionRequest(scope: Record<string, string> = {}): Request {
+  const session = Buffer.from(
+    JSON.stringify({
+      access_token: "cookie-access-token",
+      refresh_token: "refresh-fixture",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      token_type: "bearer",
+      user: { id: USER, email: "owner@example.test" },
+    }),
+  ).toString("base64url");
+
   return new Request("https://admin.example.test/eve/v1/session", {
     method: "POST",
     headers: {
-      cookie: "sb-example-auth-token=cookie-session",
+      cookie: `sb-example-auth-token=cookie-session; __Host-sb-example-auth-token=base64-${session}`,
       "content-type": "application/json",
       ...scope,
     },
@@ -120,16 +185,15 @@ function sessionRequest(scope: Record<string, string> = {}): Request {
 }
 
 async function refusal(request: Request) {
-  const error = await authorizeEveAdminRouteRequest(request).then(
-    () => null,
-    (error_: unknown) => error_,
-  );
+  const error = await authorizeEveAdminRouteRequest(request)
+    .then(() => null)
+    .catch((error_: unknown) => error_);
 
-  expect(error).toBeInstanceOf(EveRouteAuthError);
+  assert.instanceOf(error, EveRouteAuthError);
 
   return {
-    reason: (error as EveRouteAuthError).reason,
-    status: (error as EveRouteAuthError).status,
+    reason: error.reason,
+    status: error.status,
   };
 }
 
@@ -141,10 +205,6 @@ describe("an Eve admin session for a person with two staff rows in one organizat
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.operator = true;
-    mocks.getSession.mockResolvedValue({
-      data: { session: { access_token: "cookie-access-token" } },
-      error: null,
-    });
     mocks.getUser.mockResolvedValue({
       data: { user: { id: USER, email: "owner@example.test" } },
       error: null,
@@ -255,10 +315,6 @@ describe("an Eve admin session for a person with one staff row", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.operator = true;
-    mocks.getSession.mockResolvedValue({
-      data: { session: { access_token: "cookie-access-token" } },
-      error: null,
-    });
     mocks.getUser.mockResolvedValue({
       data: { user: { id: USER, email: "admin@example.test" } },
       error: null,

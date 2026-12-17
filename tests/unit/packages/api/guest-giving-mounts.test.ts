@@ -3,7 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { proxy as adminProxy } from "../../../../apps/admin/proxy";
 import { STAFF_EXEMPT_PATHS } from "../../../../packages/auth/front";
@@ -52,9 +53,13 @@ describe("AL-2681 PR 2a: what is mounted and what is not", () => {
 
     expect(admitted.headers.get("x-middleware-next")).toBe("1");
 
-    const vercel = JSON.parse(read("apps/admin/vercel.json")) as {
-      rewrites: { source: string; destination: string }[];
-    };
+    const vercel = z
+      .object({
+        rewrites: z.array(
+          z.looseObject({ source: z.string(), destination: z.string() }),
+        ),
+      })
+      .parse(JSON.parse(read("apps/admin/vercel.json")));
 
     expect(vercel.rewrites).toContainEqual({
       source: "/api/webhooks/stripe-payment-events",
@@ -88,11 +93,14 @@ describe("AL-2681 PR 2a: what is mounted and what is not", () => {
   it("the money schedule is served once, beside the existing functions (AL-2681 PR 2b, issue 2857 item 39: the array handed to serve lists it exactly once as an element)", () => {
     const serve = read("packages/api/src/workflows/serve.ts");
     const list = /const functions = \[([^\]]*)\]/.exec(serve);
-    expect(list).not.toBeNull();
+    assert.isNotNull(list);
     expect(serve.match(/^\s+functions,$/gm)?.length).toBeGreaterThan(0);
     expect(serve).not.toMatch(/functions:\s*\[/);
 
-    const elements = list![1]!
+    const listed = list[1];
+    assert.isDefined(listed);
+
+    const elements = listed
       .split(",")
       .map((entry) => entry.trim())
       .filter(Boolean);

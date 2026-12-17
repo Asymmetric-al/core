@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   supportHubCollectionQueryKey,
@@ -24,17 +24,6 @@ import {
   fetchSupportSlaPolicies,
   fetchSupportTeams,
 } from "../../../../packages/database/collections/support-hub";
-
-// WP2b, AL-2675: these calls go through the own-API wrapper, whose own suite
-// (tests/unit/packages/database/own-api.test.ts) proves what it adds: the
-// document's tenant and assignment, and no HTTP cache. Here it passes each
-// call through unchanged, so the assertions below still read exactly the
-// request the caller sends.
-vi.mock("@asym/database/own-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/own-api")>()),
-  ownApiFetch: (path: string, init?: RequestInit) =>
-    globalThis.fetch(path, init),
-}));
 
 const collectionsPath = fileURLToPath(
   new URL(
@@ -67,15 +56,24 @@ const automationFormPath = fileURLToPath(
 const ISO = "2026-01-01T00:00:00.000Z";
 
 function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });
 }
 
 function conversationRow(
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> {
+  overrides: Record<
+    string,
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | Record<string, string | null>
+    | string[]
+  > = {},
+) {
   return {
     id: "conv_1",
     tenantId: "tenant_1",
@@ -111,6 +109,15 @@ function conversationRow(
 }
 
 describe("Support Hub route-backed collections", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(() => {
+        throw new Error("Unexpected Support Hub request");
+      }),
+    );
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -177,22 +184,27 @@ describe("Support Hub route-backed collections", () => {
 
   it("fetches conversations from the tenant-scoped conversations route", async () => {
     const fetchMock = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ conversations: [] }));
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ conversations: [] }));
 
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(fetchSupportConversations()).resolves.toEqual([]);
+    const requestSignal: unknown = expect.any(AbortSignal);
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/admin/support/conversations",
       expect.objectContaining({
         cache: "no-store",
         credentials: "same-origin",
-        headers: { Accept: "application/json" },
-        signal: expect.any(AbortSignal),
+        signal: requestSignal,
       }),
     );
+    expect(
+      Object.fromEntries(new Headers(fetchMock.mock.calls[0]?.[1]?.headers)),
+    ).toEqual({
+      accept: "application/json",
+    });
   });
 
   it.each(["a@b", "a@", "a@@b", " a@b "])(
@@ -226,7 +238,7 @@ describe("Support Hub route-backed collections", () => {
       vi.stubGlobal(
         "fetch",
         vi.fn(async (input: RequestInfo | URL) => {
-          switch (String(input)) {
+          switch (input instanceof Request ? input.url : String(input)) {
             case "/api/admin/support/agents": {
               return jsonResponse({ agents: [agent] });
             }
@@ -241,7 +253,7 @@ describe("Support Hub route-backed collections", () => {
 
             default: {
               throw new Error(
-                `Unexpected collection request: ${String(input)}`,
+                `Unexpected collection request: ${input instanceof Request ? input.url : String(input)}`,
               );
             }
           }
@@ -281,7 +293,7 @@ describe("Support Hub route-backed collections", () => {
 
   it("unwraps named keys for the remaining Support Hub lists", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
+      const url = input instanceof Request ? input.url : String(input);
 
       if (url.endsWith("/labels")) {
         return jsonResponse({ labels: [] });
@@ -398,16 +410,18 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
 
+    const expectedContact: unknown = expect.objectContaining({
+      donorId: "donor-1",
+      contactId: null,
+    });
+
     await expect(fetchSupportConversations()).resolves.toEqual([
       valid,
       expect.objectContaining({
         id: "conv_adapter_shaped",
         subject: "(no subject)",
         externalContactEmail: "a@b",
-        contact: expect.objectContaining({
-          donorId: "donor-1",
-          contactId: null,
-        }),
+        contact: expectedContact,
       }),
     ]);
     expect(warn).toHaveBeenCalledWith(
@@ -434,6 +448,7 @@ describe("Support Hub route-backed collections", () => {
       ),
     );
     await expect(fetchSupportConversations()).resolves.toEqual([valid]);
+    const issues: unknown = expect.any(Array);
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "Support Hub dropped invalid collection rows",
       expect.objectContaining({
@@ -443,9 +458,9 @@ describe("Support Hub route-backed collections", () => {
         invalidRows: [
           expect.objectContaining({
             rowId: "invalid-tenant",
-            issues: expect.any(Array),
+            issues,
           }),
-          expect.objectContaining({ rowId: null, issues: expect.any(Array) }),
+          expect.objectContaining({ rowId: null, issues }),
         ],
       }),
     );

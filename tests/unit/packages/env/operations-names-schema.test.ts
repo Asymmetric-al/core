@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { z } from "zod";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const read = (file: string) =>
@@ -77,9 +79,9 @@ describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", (
   });
 
   it("exports the one parser from @asym/env", () => {
-    const manifest = JSON.parse(read("packages/env/package.json")) as {
-      exports: Record<string, string>;
-    };
+    const manifest = z
+      .object({ exports: z.object({ "./operations-names": z.string() }) })
+      .parse(JSON.parse(read("packages/env/package.json")));
 
     expect(manifest.exports["./operations-names"]).toBe(
       "./src/operations-names.ts",
@@ -110,6 +112,8 @@ describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", (
     "a.example,",
   ])("refuses %s at start-up", async (value) => {
     vi.spyOn(console, "error").mockReturnValue(undefined);
-    await expect(parseEnvWith({ OPERATIONS_NAMES: value })).rejects.toThrow();
+    await expect(parseEnvWith({ OPERATIONS_NAMES: value })).rejects.toThrow(
+      /Invalid environment variables/,
+    );
   });
 });

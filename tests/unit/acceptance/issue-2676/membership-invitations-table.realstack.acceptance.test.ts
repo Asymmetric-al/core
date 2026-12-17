@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -10,8 +10,13 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -19,13 +24,13 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676 WP3c item 1: membership_invitations table, field policies, reader and internal issuer",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const as = asRole(db, id);
 
     const hdr = (tenant: string, assignment?: string) => ({
-      "x-asym-tenant": id[tenant]!,
-      ...(assignment ? { "x-asym-assignment": id[assignment]! } : {}),
+      "x-asym-tenant": readText(id[tenant]),
+      ...(assignment && { "x-asym-assignment": readText(id[assignment]) }),
     });
 
     async function tx<T>(body: () => Promise<T>): Promise<T> {
@@ -183,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(issued.rows).toHaveLength(1);
-        const row = issued.rows[0]!;
+        const row = readRequiredRow(issued.rows[0]);
         expect(row.selector).toMatch(/^[A-Za-z0-9_-]{32}$/);
         expect(row.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
         expect(Buffer.from(row.verifier, "base64url").byteLength).toBe(32);
@@ -227,7 +232,9 @@ describe.skipIf(!ADMIN_URL)(
           accepted_at: null,
           revoked_at: null,
         });
-        expect(stored.rows[0].serialized).not.toContain(row.verifier);
+        expect(readColumn(stored.rows[0], "serialized")).not.toContain(
+          row.verifier,
+        );
 
         await expect(
           db.query(
@@ -270,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
           `update public.membership_invitations
               set status = 'revoked', revoked_at = pg_catalog.now(), revoked_by = $2
             where id = $1`,
-          [first.rows[0]!.invitation_id, id.UADM],
+          [readRequiredRow(first.rows[0]).invitation_id, id.UADM],
         );
 
         const replacement = await db.query<{ invitation_id: string }>(
@@ -343,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(allowed.code, allowed.message ?? "").toBeNull();
         expect(allowed.rows).toHaveLength(1);
-        expect(Object.keys(allowed.rows[0]!).sort()).toEqual([
+        expect(Object.keys(readRequiredRow(allowed.rows[0])).sort()).toEqual([
           "created_at",
           "delivery_mode",
           "email",
@@ -357,8 +364,10 @@ describe.skipIf(!ADMIN_URL)(
           "status",
           "tenant_id",
         ]);
-        expect(allowed.rows[0]!.id).toBe(issued.rows[0]!.invitation_id);
-        expect(allowed.rows[0]!.mail_delivery).toBeNull();
+        expect(readColumn(allowed.rows[0], "id")).toBe(
+          readRequiredRow(issued.rows[0]).invitation_id,
+        );
+        expect(readColumn(allowed.rows[0], "mail_delivery")).toBeNull();
 
         for (const [label, role, caller] of [
           [
@@ -407,7 +416,7 @@ describe.skipIf(!ADMIN_URL)(
           "select attname from pg_attribute where attrelid='public.membership_invitations'::regclass and attname in ('dispatch_id','issuance_key','issuance_host','recipient_digest','minted_at') order by attname",
         );
 
-        expect(result.rows.map((r) => r.attname)).toEqual([
+        expect(result.rows.map((r) => readColumn(r, "attname"))).toEqual([
           "dispatch_id",
           "issuance_host",
           "issuance_key",

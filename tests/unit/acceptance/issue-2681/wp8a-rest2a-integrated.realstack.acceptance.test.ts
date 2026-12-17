@@ -1,7 +1,16 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { legacySagaGift } from "./wp8a-p2r1a-harness";
 import { runWorker } from "./wp8a-p2r2a-worker";
@@ -44,9 +53,17 @@ import {
   loseAfterActing,
 } from "../../../fixtures/stripe-provider-fake";
 import type { StripeProviderFake } from "../../../fixtures/stripe-provider-fake";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 function autocommitWorker(
-  client: pg.Client,
+  client: Client,
   operationId: string,
   fake: StripeProviderFake,
 ) {
@@ -54,13 +71,18 @@ function autocommitWorker(
     try {
       const res = await client.query(sql, params);
 
-      return { data: res.rows[0].r as unknown, error: null };
+      return { data: readRow(res.rows[0]).r, error: null };
     } catch (error) {
-      const err = error as { code?: string; message?: string };
+      if (!isRecord(error)) {
+        throw error;
+      }
 
       return {
         data: null,
-        error: { code: err.code, message: err.message ?? "" },
+        error: {
+          code: error.code === undefined ? undefined : readText(error.code),
+          message: readText(error.message ?? ""),
+        },
       };
     }
   };
@@ -70,22 +92,23 @@ function autocommitWorker(
     args:
       | ProviderOperationRpcArgs["claim_provider_operation"]
       | ProviderOperationRpcArgs["record_provider_operation_result"],
-  ) =>
-    fn === "claim_provider_operation" && "p_lease_seconds" in args
-      ? call(
-          "SELECT public.claim_provider_operation($1::uuid, $2::integer) AS r",
-          [args.p_operation_id, args.p_lease_seconds],
-        )
-      : fn === "record_provider_operation_result" && "p_result" in args
-        ? call(
-            "SELECT public.record_provider_operation_result($1::uuid, $2::integer, $3::jsonb) AS r",
-            [
-              args.p_operation_id,
-              args.p_attempt,
-              JSON.stringify(args.p_result),
-            ],
-          )
-        : Promise.reject(new Error(`unexpected RPC ${fn}`));
+  ) => {
+    if (fn === "claim_provider_operation" && "p_lease_seconds" in args) {
+      return call(
+        "SELECT public.claim_provider_operation($1::uuid, $2::integer) AS r",
+        [args.p_operation_id, args.p_lease_seconds],
+      );
+    }
+
+    if (fn === "record_provider_operation_result" && "p_result" in args) {
+      return call(
+        "SELECT public.record_provider_operation_result($1::uuid, $2::integer, $3::jsonb) AS r",
+        [args.p_operation_id, args.p_attempt, JSON.stringify(args.p_result)],
+      );
+    }
+
+    return Promise.reject(new Error(`unexpected RPC ${fn}`));
+  };
 
   return runProviderOperation({
     rpc,
@@ -97,7 +120,7 @@ function autocommitWorker(
   });
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -105,37 +128,40 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2a: the integrated gate (W8-R22, plan :1134, :1135; real stack, the provider fake)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
-    async function legacyGift(client: pg.Client, side: Side) {
+    async function legacyGift(client: Client, side: Side) {
       await grant(client, HOSTED_SERVICE_GRANTS);
 
       return await legacySagaGift(client, side.tenant);
     }
 
-    async function legacyRows(client: pg.Client, tenant: string) {
-      return (
-        await client.query(
-          `SELECT d.id, d.status, d.intake_format, o.status AS outbox_status, o.attempt_count
+    async function legacyRows(client: Client, tenant: string) {
+      return readRows(
+        (
+          await client.query(
+            `SELECT d.id, d.status, d.intake_format, o.status AS outbox_status, o.attempt_count
              FROM public.donations AS d JOIN public.donation_saga_outbox AS o ON o.donation_id = d.id
             WHERE d.tenant_id = $1 AND d.intake_format = 'legacy_header' ORDER BY d.id`,
-          [tenant],
-        )
-      ).rows;
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function effects(
-      client: pg.Client,
+      client: Client,
       tenant: string,
       donationId: string,
       email: string,
     ) {
-      return (
-        await client.query(
-          `SELECT (SELECT count(*)::int FROM public.donations WHERE id = $2) AS intakes,
+      return readRow(
+        (
+          await client.query(
+            `SELECT (SELECT count(*)::int FROM public.donations WHERE id = $2) AS intakes,
                   (SELECT count(*)::int FROM public.donation_saga_outbox WHERE donation_id = $2 AND request_kind = 'create_payment') AS creates,
                   (SELECT count(*)::int FROM public.staged_gifts WHERE donation_id = $2) AS gifts,
                   (SELECT count(*)::int FROM public.payment_observations WHERE tenant_id = $1 AND donation_id = $2) AS observations,
@@ -143,9 +169,10 @@ describe.skipIf(!ADMIN_URL)(
                   (SELECT count(DISTINCT party_id)::int FROM public.donors WHERE tenant_id = $1 AND email = $3) AS parties,
                   (SELECT stripe_payment_intent_id FROM public.donations WHERE id = $2) AS payment,
                   (SELECT status FROM public.donations WHERE id = $2) AS status`,
-          [tenant, donationId, email],
-        )
-      ).rows[0] as Record<string, unknown>;
+            [tenant, donationId, email],
+          )
+        ).rows[0],
+      );
     }
 
     async function expireEventLease(eventId: string) {
@@ -175,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(legacyFirst).toBeDefined();
 
-        const request: GiftRequest = {
+        const request = {
           host: hosts.site,
           key: randomUUID(),
           lines: [{ fund: fx.A.fund, amount: 5000 }],
@@ -216,7 +243,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect("report" in recorded && recorded.report.error).toBeNull();
         expect(fake.objects()).toHaveLength(1);
-        const pi = fake.objects()[0]!.id;
+        const [object] = fake.objects();
+        assert.isDefined(object);
+        const pi = object.id;
 
         const sentCreates = fake
           .requests()
@@ -251,17 +280,21 @@ describe.skipIf(!ADMIN_URL)(
         const stagedCount = async () => {
           await role(db, null);
 
-          return (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
-              [first.donation_id],
-            )
-          ).rows[0].n as number;
+          return readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
+                  [first.donation_id],
+                )
+              ).rows[0],
+            ).n,
+          );
         };
 
         await db.query("SAVEPOINT gate_apply");
         await expect(
-          apply(db, event.id, firstClaim.attempt as number),
+          apply(db, event.id, readInteger(firstClaim.attempt)),
         ).resolves.toMatchObject({ outcome: "applied" });
         await expect(stagedCount()).resolves.toBe(1);
         await db.query("ROLLBACK TO SAVEPOINT gate_apply");
@@ -289,12 +322,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await expect(
-          effects(
-            db,
-            fx.A.tenant,
-            first.donation_id,
-            String(request.contact!.email),
-          ),
+          effects(db, fx.A.tenant, first.donation_id, request.contact.email),
         ).resolves.toEqual({
           intakes: 1,
           creates: 1,
@@ -306,7 +334,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "completed",
         });
         const legacy = await legacyRows(db, fx.A.tenant);
-        expect(legacy.map((r) => r.id).sort()).toEqual(
+        expect(legacy.map(readRowId).sort()).toEqual(
           [legacyBefore.donation_id, legacyBetween.donation_id].sort(),
         );
         expect(legacy).toEqual(legacyWritten);
@@ -341,17 +369,17 @@ describe.skipIf(!ADMIN_URL)(
         expect(begun(await begin(db, request)).outcome).toBe("created");
         expect(begun(await begin(db, request)).outcome).toBe("replayed");
         await expect(intakeCounts(db, fx.A.tenant)).resolves.toMatchObject({
-          intakes: before.intakes! + 1,
-          requests: before.requests! + 1,
-          keys: before.keys! + 1,
+          intakes: readInteger(before.intakes) + 1,
+          requests: readInteger(before.requests) + 1,
+          keys: readInteger(before.keys) + 1,
         });
       }));
 
     describe("committed, removed in finally", () => {
       it("two workers on one request: one claims and sends, the other sends nothing; two sessions claiming one event: one claims", async () => {
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const opened: pg.Client[] = [];
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const opened: Client[] = [];
         let fx: Fixture | undefined;
         let fake: StripeProviderFake | undefined;
         let firstWorker: Promise<unknown> | undefined;
@@ -405,7 +433,9 @@ describe.skipIf(!ADMIN_URL)(
           expect("report" in done && done.report.error).toBeNull();
           expect(fake.objects()).toHaveLength(1);
 
-          const pi = fake.objects()[0]!.id;
+          const [object] = fake.objects();
+          assert.isDefined(object);
+          const pi = object.id;
           await db.query("BEGIN");
 
           const event = await storeEvent(db, fx.A, {
@@ -426,29 +456,36 @@ describe.skipIf(!ADMIN_URL)(
                   "SELECT public.claim_provider_event($1::uuid, 300) AS r",
                   [event.id],
                 )
-                .then((res) => res.rows[0].r as Record<string, unknown>),
+                .then((res) => readCommand(res.rows[0])),
             ),
           );
 
           expect(claims.filter((c) => c.claimed === true)).toHaveLength(1);
-          const winner = claims.find((c) => c.claimed === true)!;
+          const winner = claims.find((c) => c.claimed === true);
+          assert.isDefined(winner);
           const session = claims[0] === winner ? s1 : s2;
 
-          const applied = (
-            await session.query(
-              "SELECT public.apply_payment_outcome($1::uuid, $2) AS r",
-              [event.id, winner.attempt],
-            )
-          ).rows[0].r as Record<string, unknown>;
+          const applied = readCommand(
+            (
+              await session.query(
+                "SELECT public.apply_payment_outcome($1::uuid, $2) AS r",
+                [event.id, winner.attempt],
+              )
+            ).rows[0],
+          );
 
           expect(applied.outcome).toBe("applied");
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
-                [r.donation_id],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.staged_gifts WHERE donation_id = $1",
+                    [r.donation_id],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(1);
         } finally {
           fake?.release();

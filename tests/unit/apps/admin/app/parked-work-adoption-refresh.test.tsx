@@ -1,34 +1,17 @@
-/** @vitest-environment jsdom */
-import { ownApiFetch } from "@asym/database/own-api";
+// @vitest-environment jsdom
+import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
 
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  getQueryClient().clear();
+});
 
-vi.mock("@asym/database/document-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/document-scope")>()),
-  useDocumentScope: () => ({
-    tenantId: "tenant",
-    userId: "staff",
-    assignmentId: "assignment",
-  }),
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-}));
-
-afterEach(cleanup);
-
-it("refreshes contribution lists and needs attention after staff adopt a parked payment", async () => {
+test("refreshes contribution lists and needs attention after staff adopt a parked payment", async () => {
   const client = getQueryClient();
 
   const list = ["admin", "contributions", "page"];
@@ -48,7 +31,7 @@ it("refreshes contribution lists and needs attention after staff adopt a parked 
     requiresLines: false,
   };
 
-  vi.mocked(ownApiFetch).mockImplementation(async (_url, options) =>
+  vi.stubGlobal("fetch", async (_url: string, options: RequestInit) =>
     options?.method === "POST"
       ? Response.json({})
       : Response.json({ items: [item], next: null }),
@@ -56,7 +39,16 @@ it("refreshes contribution lists and needs attention after staff adopt a parked 
 
   const ui = render(
     <QueryProvider>
-      <ParkedWorkQueue />
+      <DocumentScopeProvider
+        scope={{
+          tenantId: "tenant",
+          userId: "staff",
+          assignmentId: "assignment",
+          addressPrefix: "/tenant",
+        }}
+      >
+        <ParkedWorkQueue />
+      </DocumentScopeProvider>
     </QueryProvider>,
   );
 

@@ -1,11 +1,11 @@
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   studioMissionaryContext,
   studioMissionaryOptions,
 } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-missionaries";
 
-it("uses nullable directory context without inventing a location", () => {
+test("uses nullable directory context without inventing a location", () => {
   expect(
     studioMissionaryContext({
       id: "m-1",
@@ -25,7 +25,7 @@ it("uses nullable directory context without inventing a location", () => {
   ).toBeNull();
 });
 
-it("disambiguates repeated names by context, retaining IDs when context is missing or repeated", () => {
+test("disambiguates repeated names by context, retaining IDs when context is missing or repeated", () => {
   expect(
     studioMissionaryOptions([
       {

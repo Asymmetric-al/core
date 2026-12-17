@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -7,7 +7,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 
 import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
 
@@ -30,13 +30,7 @@ vi.mock("@asym/auth/client-session", () => ({
 }));
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 beforeEach(() => {
@@ -45,7 +39,7 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-it("offers explicit account switching without signing out on mount", () => {
+test("offers explicit account switching without signing out on mount", () => {
   render(<NoAccessPage />);
 
   expect(screen.getByRole("heading", { name: "No access" })).toBeTruthy();
@@ -57,7 +51,7 @@ it("offers explicit account switching without signing out on mount", () => {
   expect(session.signOut).not.toHaveBeenCalled();
 });
 
-it("keeps the exit pending, reports failure, and allows a retry", async () => {
+test("keeps the exit pending, reports failure, and allows a retry", async () => {
   const first = deferred<SignOutClientSessionResult>();
   const retry = deferred<SignOutClientSessionResult>();
   session.signOut.mockReturnValueOnce(first.promise);
@@ -76,9 +70,12 @@ it("keeps the exit pending, reports failure, and allows a retry", async () => {
   expect(session.signOut).toHaveBeenCalledOnce();
 
   await act(async () => {
-    session.signOut.mock.calls[0]![0]!.notify!(
-      "Unable to sign out. Try again.",
-    );
+    const firstCall = session.signOut.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [options] = firstCall;
+    assert.isDefined(options);
+    assert.isDefined(options.notify);
+    options.notify("Unable to sign out. Try again.");
     first.resolve({
       ok: false,
       message: "Unable to sign out. Try again.",
@@ -104,17 +101,20 @@ it("keeps the exit pending, reports failure, and allows a retry", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("leaves successful redirect and session cleanup with the existing operation", async () => {
+test("leaves successful redirect and session cleanup with the existing operation", async () => {
   const success = deferred<SignOutClientSessionResult>();
   session.signOut.mockReturnValueOnce(success.promise);
   render(<NoAccessPage />);
 
   fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
-  const options = session.signOut.mock.calls[0]![0]!;
+  const firstCall1 = session.signOut.mock.calls[0];
+  assert.isDefined(firstCall1);
+  const [options] = firstCall1;
+  assert.isDefined(options);
   expect(options.notify).toBeTypeOf("function");
   expect(options.redirect).toBeUndefined();
   expect(options.redirectTo).toBeUndefined();
-  expect(options.createClient).toBeUndefined();
+  expect(options).not.toHaveProperty("createClient");
   expect(options.signOutOnServer).toBeUndefined();
 
   await act(async () => {

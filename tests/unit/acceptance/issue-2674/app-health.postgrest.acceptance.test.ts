@@ -1,16 +1,13 @@
+import { withRequestStore } from "../../../../packages/api/tests/unit/next-request-store";
+import { NextRequest } from "next/server";
 import { createClient } from "@asym/database/supabase/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { createAppHealthHandler } from "../../../../packages/api/src/health/app";
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: "localhost:3000" }),
-  cookies: async () => ({ getAll: () => [] }),
-}));
-
 const url = process.env.APP_HEALTH_IT_SUPABASE_URL;
 
-it.skipIf(!url && process.env.GITHUB_JOB !== "local-supabase")(
+test.skipIf(!url && process.env.GITHUB_JOB !== "local-supabase")(
   "anon cannot read profiles but the app health probe confirms connectivity",
   async () => {
     if (!url || !["127.0.0.1", "localhost"].includes(new URL(url).hostname)) {
@@ -28,17 +25,25 @@ it.skipIf(!url && process.env.GITHUB_JOB !== "local-supabase")(
     vi.stubEnv("SKIP_ENV_VALIDATION", undefined);
 
     try {
-      const anon = await createClient(null);
-      const { error } = await anon.from("profiles").select("id").limit(1);
-      expect(error?.code).toBe("42501");
+      await withRequestStore(
+        new NextRequest("http://localhost:3000/api/health", {
+          headers: { host: "localhost:3000" },
+        }),
+        async () => {
+          const anon = await createClient(null);
+          const { error } = await anon.from("profiles").select("id").limit(1);
+          expect(error?.code).toBe("42501");
 
-      const response = await createAppHealthHandler("admin")();
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({
-        status: "ok",
-        checks: { supabase: "ok" },
-        observability: { supabaseLatencyMs: expect.any(Number) },
-      });
+          const response = await createAppHealthHandler("admin")();
+          expect(response.status).toBe(200);
+          const supabaseLatencyMs: unknown = expect.any(Number);
+          await expect(response.json()).resolves.toMatchObject({
+            status: "ok",
+            checks: { supabase: "ok" },
+            observability: { supabaseLatencyMs },
+          });
+        },
+      );
     } finally {
       vi.unstubAllEnvs();
     }

@@ -15,9 +15,7 @@ import {
 } from "../../../../packages/lib/hooks/use-mobile";
 import { BREAKPOINTS } from "../../../../packages/lib/responsive";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 function ResponsiveProbe() {
   const state = useResponsive();
@@ -65,7 +63,9 @@ describe("useResponsive", () => {
           recoverableErrors.push(error);
         },
       });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
 
     expect(recoverableErrors).toEqual([]);

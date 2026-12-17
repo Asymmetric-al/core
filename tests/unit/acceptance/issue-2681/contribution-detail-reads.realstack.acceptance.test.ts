@@ -1,9 +1,10 @@
+import { readStrings } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -22,20 +23,30 @@ import {
   uniqueEmail,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readBoolean,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 const HOLDS_READER = "public.staff_staged_gift_holds(uuid)";
 
-const GRANTED_HERE: Record<string, string[]> = {
-  contribution_adjustments: [
-    "adjustment_type",
-    "reason",
-    "actor_profile_id",
-    "source_surface",
-  ],
-  staged_gift_allocations: ["line_number"],
-};
+const GRANTED_HERE = new Map(
+  Object.entries({
+    contribution_adjustments: [
+      "adjustment_type",
+      "reason",
+      "actor_profile_id",
+      "source_surface",
+    ],
+    staged_gift_allocations: ["line_number"],
+  }),
+);
 
-const DETAIL_SESSION_READS: Record<string, string[]> = {
+const DETAIL_SESSION_READS = {
   donations: [
     "id",
     "tenant_id",
@@ -224,16 +235,14 @@ const migrationText = () =>
   readFileSync(MIGRATION_PATH, "utf-8").replaceAll("\r\n", "\n");
 
 const downBody = () =>
-  migrationText()
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(migrationText())?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 const HOLDS_SQL =
   "SELECT id, reason, created_at, resolved_at, resolution_reason FROM public.staff_staged_gift_holds($1)";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -241,7 +250,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: the staff gift detail reads on the caller's session, its holds through a caller-checked reader and five more column grants (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -256,12 +265,16 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const readable = async (table: string, column: string) =>
-      (
-        await db.query(
-          "SELECT has_column_privilege('authenticated', $1::regclass, $2, 'SELECT') AS ok",
-          [`public.${table}`, column],
-        )
-      ).rows[0]!.ok as boolean;
+      readBoolean(
+        readRow(
+          (
+            await db.query(
+              "SELECT has_column_privilege('authenticated', $1::regclass, $2, 'SELECT') AS ok",
+              [`public.${table}`, column],
+            )
+          ).rows[0],
+        ).ok,
+      );
 
     async function memberOf(
       side: Side,
@@ -275,13 +288,15 @@ describe.skipIf(!ADMIN_URL)(
         [user, uniqueEmail(membershipRole)],
       );
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
            VALUES ($1, $2, $3, true) RETURNING id`,
-          [user, side.tenant, membershipRole],
-        )
-      ).rows[0]!.id as string;
+            [user, side.tenant, membershipRole],
+          )
+        ).rows[0],
+      );
 
       return { user, assignment, tenant: side.tenant };
     }
@@ -298,16 +313,17 @@ describe.skipIf(!ADMIN_URL)(
 
       await pay(db, intake);
 
-      return (await giftOf(db, intake.donationId))!.id as string;
+      return readStagedGift(await giftOf(db, intake.donationId)).id;
     }
 
     it("the holds reader is a postgres-owned STABLE, PARALLEL UNSAFE, SECURITY DEFINER plpgsql function with an empty search path that authenticated alone may execute", () =>
       inTx(db, async () => {
         await role(db, null);
 
-        const fn = (
-          await db.query(
-            `SELECT p.prosecdef, p.provolatile, p.proparallel, p.proconfig,
+        const fn = readRow(
+          (
+            await db.query(
+              `SELECT p.prosecdef, p.provolatile, p.proparallel, p.proconfig,
                     pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                     l.lanname,
                     pg_catalog.pg_get_function_result(p.oid) AS result,
@@ -323,9 +339,10 @@ describe.skipIf(!ADMIN_URL)(
                FROM pg_catalog.pg_proc AS p
                JOIN pg_catalog.pg_language AS l ON l.oid = p.prolang
               WHERE p.oid = $1::regprocedure`,
-            [HOLDS_READER],
-          )
-        ).rows[0]!;
+              [HOLDS_READER],
+            )
+          ).rows[0],
+        );
 
         expect(fn).toMatchObject({
           prosecdef: true,
@@ -337,19 +354,21 @@ describe.skipIf(!ADMIN_URL)(
           result:
             "TABLE(id uuid, reason text, created_at timestamp with time zone, resolved_at timestamp with time zone, resolution_reason text)",
         });
-        expect([...fn.executors].toSorted()).toEqual([
+        expect(readStrings(fn.executors).toSorted()).toEqual([
           "authenticated",
           "postgres",
         ]);
 
         for (const roleName of ["anon", "service_role", "tenant_guard"]) {
           expect(
-            (
-              await db.query(
-                "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS ok",
-                [roleName, HOLDS_READER],
-              )
-            ).rows[0]!.ok,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_function_privilege($1, $2::regprocedure, 'EXECUTE') AS ok",
+                  [roleName, HOLDS_READER],
+                )
+              ).rows[0],
+            ).ok,
             roleName,
           ).toBe(false);
         }
@@ -372,12 +391,14 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const fn of DETAIL_SESSION_FUNCTIONS) {
           expect(
-            (
-              await db.query(
-                "SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS ok",
-                [fn],
-              )
-            ).rows[0]!.ok,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_function_privilege('authenticated', $1::regprocedure, 'EXECUTE') AS ok",
+                  [fn],
+                )
+              ).rows[0],
+            ).ok,
             fn,
           ).toBe(true);
         }
@@ -414,18 +435,20 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const stored = (
-          await db.query(
-            `SELECT id, reason, resolution_reason FROM public.staged_gift_holds
+        const stored = readRows(
+          (
+            await db.query(
+              `SELECT id, reason, resolution_reason FROM public.staged_gift_holds
               WHERE staged_gift_id = $1 ORDER BY created_at, id`,
-            [gift],
-          )
-        ).rows;
+              [gift],
+            )
+          ).rows,
+        );
 
         expect(stored.length).toBeGreaterThan(0);
-        expect(
-          (await holdsOf(db, gift)).map((hold) => hold.id).toSorted(),
-        ).toEqual(stored.map((hold) => hold.id).toSorted());
+        expect((await holdsOf(db, gift)).map(readRowId).toSorted()).toEqual(
+          stored.map(readRowId).toSorted(),
+        );
 
         const own = await asCaller(db, financeA, HOLDS_SQL, [gift]);
 
@@ -500,7 +523,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!.id as string;
+        const gift = readStagedGift(await giftOf(db, intake.donationId)).id;
 
         await role(db, null);
         await db.query(
@@ -568,26 +591,29 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await role(db, null);
-        await db.query(down!);
+        await db.query(readText(down));
 
         expect(
-          (await db.query("SELECT to_regprocedure($1) AS fn", [HOLDS_READER]))
-            .rows[0]!.fn,
+          readRow(
+            (await db.query("SELECT to_regprocedure($1) AS fn", [HOLDS_READER]))
+              .rows[0],
+          ).fn,
         ).toBeNull();
 
-        for (const [table, columns] of Object.entries(GRANTED_HERE)) {
+        for (const [table, columns] of GRANTED_HERE) {
           for (const column of columns) {
-            expect(await readable(table, column), column).toBe(false);
+            await expect(readable(table, column), column).resolves.toBe(false);
           }
         }
 
         for (const [table, columns] of Object.entries(DETAIL_SESSION_READS)) {
           for (const column of columns.filter(
-            (name) => !GRANTED_HERE[table]?.includes(name),
+            (name) => !GRANTED_HERE.get(table)?.includes(name),
           )) {
-            expect(await readable(table, column), `${table}.${column}`).toBe(
-              true,
-            );
+            await expect(
+              readable(table, column),
+              `${table}.${column}`,
+            ).resolves.toBe(true);
           }
         }
       }));

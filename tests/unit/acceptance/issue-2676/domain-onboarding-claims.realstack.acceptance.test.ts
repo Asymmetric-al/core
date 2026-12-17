@@ -4,15 +4,20 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
 import {
   afterAll,
+  assert,
   beforeAll,
   describe,
   expect,
   it,
   onTestFinished,
+  test,
 } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { Replay } from "../issue-2674/privileges-harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -40,11 +45,32 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
-import type { Caller } from "../issue-2675/harness";
+import type { Caller, Outcome } from "../issue-2675/harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { readMembershipIds } from "./membership-ids";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
+
+function readAttempt(row: unknown) {
+  return readRow(readColumn(row, "result", "attempt"));
+}
+
+function readAttempts(row: unknown) {
+  const attempts = readColumn(row, "result", "attempts");
+  assert(Array.isArray(attempts));
+
+  return readRows(attempts);
+}
 
 function makeChallenge() {
   const hex = randomBytes(32).toString("hex");
@@ -164,8 +190,8 @@ async function runPsqlFileWithDeadline(options: {
 describe.skipIf(!ADMIN_URL)(
   "N5 PR 1 domain onboarding claims and proofs",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const id = fixtureIds();
+    const db = new Client({ connectionString: ADMIN_URL });
+    const id = readMembershipIds(fixtureIds());
 
     for (const key of [
       "UBADM",
@@ -182,17 +208,20 @@ describe.skipIf(!ADMIN_URL)(
 
     const ADM: Caller = {
       sub: "UADM",
-      headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+      headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mAdm },
     };
 
     const DEV: Caller = {
       sub: "UDEV",
-      headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDev! },
+      headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDev },
     };
 
     const BADM: Caller = {
       sub: "UBADM",
-      headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mBAdm! },
+      headers: {
+        "x-asym-tenant": id.TB,
+        "x-asym-assignment": readText(id.mBAdm),
+      },
     };
 
     const OP2: Caller = { sub: "UOP", aal: "aal2" };
@@ -202,8 +231,15 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    async function runAs(role: string, who: Caller, sql: string, keep = false) {
+    async function runAs(
+      role: string,
+      who: Caller,
+      sql: string,
+      keep = false,
+    ): Promise<Outcome> {
       await db.query("savepoint n5_call");
+
+      let rows: unknown[];
 
       try {
         const sessionId = await fixtureSessionId(
@@ -220,7 +256,7 @@ describe.skipIf(!ADMIN_URL)(
               session_id: sessionId,
               sub: id[who.sub],
               role,
-              ...(who.aal ? { aal: who.aal } : {}),
+              aal: who.aal || undefined,
             })
           : "";
 
@@ -230,34 +266,32 @@ describe.skipIf(!ADMIN_URL)(
                 set_config('request.headers', $2, true)`,
           [claims, who.headers ? JSON.stringify(who.headers) : ""],
         );
-        const result = await db.query(sql);
+        rows = (await db.query(sql)).rows;
         await db.query("reset role");
         await db.query("select set_config('app.current_tenant_id', '', true)");
 
-        if (keep) {
-          await db.query("release savepoint n5_call");
-        } else {
-          await db.query("rollback to savepoint n5_call");
-        }
-
-        return {
-          rows: result.rows as Record<string, unknown>[],
-          code: null as string | null,
-          message: "",
-        };
+        await db.query(
+          keep ? "release savepoint n5_call" : "rollback to savepoint n5_call",
+        );
       } catch (error) {
         await db.query("rollback to savepoint n5_call");
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
-          rows: [] as Record<string, unknown>[],
-          code: err.code ?? "?",
-          message: err.message ?? String(error),
+          rows: [],
+          code: readText(err?.code ?? "?"),
+          message: readText(err?.message ?? String(error)),
         };
       }
+
+      return {
+        rows: readRows(rows),
+        code: null,
+        message: "",
+      };
     }
 
-    async function fixture(test: () => Promise<void>) {
+    async function fixture(runCase: () => Promise<void>) {
       await db.query("begin");
 
       try {
@@ -292,7 +326,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("set constraints all immediate");
 
-        await test();
+        await runCase();
       } finally {
         await db.query("rollback");
       }
@@ -304,7 +338,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'claims fixture A'),($2,'claims fixture B')",
           [id.TA, id.TB],
         );
-        const sharedHost = `shared-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const sharedHost = `shared-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const startA = await runAs(
           "authenticated",
@@ -315,9 +349,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startA.code, startA.message).toBeNull();
 
-        const resA = startA.rows[0]!.result as {
-          resumed: boolean;
-          attempt: Record<string, unknown>;
+        const resA = {
+          resumed: readColumn(startA.rows[0], "result", "resumed"),
+          attempt: readAttempt(startA.rows[0]),
         };
 
         expect(resA.resumed).toBe(false);
@@ -340,9 +374,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startB.code, startB.message).toBeNull();
 
-        const resB = startB.rows[0]!.result as {
-          resumed: boolean;
-          attempt: Record<string, unknown>;
+        const resB = {
+          resumed: readColumn(startB.rows[0], "result", "resumed"),
+          attempt: readAttempt(startB.rows[0]),
         };
 
         expect(resB.resumed).toBe(false);
@@ -353,7 +387,7 @@ describe.skipIf(!ADMIN_URL)(
           [sharedHost],
         );
 
-        expect(claimedCount.rows[0]!.n).toBe(0);
+        expect(readInteger(readColumn(claimedCount.rows[0], "n"))).toBe(0);
 
         const readA = await runAs(
           "authenticated",
@@ -363,9 +397,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readA.code, readA.message).toBeNull();
 
-        const onboardingA = readA.rows[0]!.result as {
-          attempts: Record<string, unknown>[];
-        };
+        const onboardingA = { attempts: readAttempts(readA.rows[0]) };
 
         expect(onboardingA.attempts.map((a) => a.id)).toEqual([
           resA.attempt.id,
@@ -382,7 +414,7 @@ describe.skipIf(!ADMIN_URL)(
         const crossCancel = await runAs(
           "authenticated",
           ADM,
-          `select public.cancel_domain_verification('${id.TA}','${resB.attempt.id}') as result`,
+          `select public.cancel_domain_verification('${id.TA}','${readText(resB.attempt.id)}') as result`,
         );
 
         expect(crossCancel.code).toBe("P0002");
@@ -396,9 +428,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(resumeA.code, resumeA.message).toBeNull();
 
-        const resumedA = resumeA.rows[0]!.result as {
-          resumed: boolean;
-          attempt: Record<string, unknown>;
+        const resumedA = {
+          resumed: readColumn(resumeA.rows[0], "result", "resumed"),
+          attempt: readAttempt(resumeA.rows[0]),
         };
 
         expect(resumedA.resumed).toBe(true);
@@ -407,12 +439,14 @@ describe.skipIf(!ADMIN_URL)(
           resA.attempt.challenge_token,
         );
 
-        const secondSiteA = (
-          await db.query(
-            "insert into public.sites(id,tenant_id,name) values (gen_random_uuid(),$1,'Second A') returning id",
-            [id.TA],
-          )
-        ).rows[0]!.id as string;
+        const secondSiteA = readRowId(
+          (
+            await db.query(
+              "insert into public.sites(id,tenant_id,name) values (gen_random_uuid(),$1,'Second A') returning id",
+              [id.TA],
+            )
+          ).rows[0],
+        );
 
         const supersedeA = await runAs(
           "authenticated",
@@ -423,9 +457,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(supersedeA.code, supersedeA.message).toBeNull();
 
-        const supersededRes = supersedeA.rows[0]!.result as {
-          resumed: boolean;
-          attempt: Record<string, unknown>;
+        const supersededRes = {
+          resumed: readColumn(supersedeA.rows[0], "result", "resumed"),
+          attempt: readAttempt(supersedeA.rows[0]),
         };
 
         expect(supersededRes.resumed).toBe(false);
@@ -444,19 +478,19 @@ describe.skipIf(!ADMIN_URL)(
         const cancelA = await runAs(
           "authenticated",
           ADM,
-          `select public.cancel_domain_verification('${id.TA}','${supersededRes.attempt.id}') as result`,
+          `select public.cancel_domain_verification('${id.TA}','${readText(supersededRes.attempt.id)}') as result`,
           true,
         );
 
         expect(cancelA.code, cancelA.message).toBeNull();
-        expect(
-          (cancelA.rows[0]!.result as Record<string, unknown>).attempt_status,
-        ).toBe("cancelled");
+        expect(readColumn(cancelA.rows[0], "result", "attempt_status")).toBe(
+          "cancelled",
+        );
 
         const claimCancelled = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${supersededRes.attempt.id}', now(), '{"source":"test"}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(supersededRes.attempt.id)}', now(), '{"source":"test"}'::jsonb) as result`,
         );
 
         expect(claimCancelled.code).toBe("55000");
@@ -469,7 +503,7 @@ describe.skipIf(!ADMIN_URL)(
         const claimExpired = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${resB.attempt.id}', now(), '{"source":"test"}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(resB.attempt.id)}', now(), '{"source":"test"}'::jsonb) as result`,
         );
 
         expect(claimExpired.code).toBe("55000");
@@ -484,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "insert into private.reserved_domain_hosts(host,reason) values ('ops-custom.hope-missions.org','operations host fixture')",
         );
-        const before = await snapshot(db, [id.TA!]);
+        const before = await snapshot(db, [id.TA]);
 
         const refusedHosts = [
           "asymmetric.al",
@@ -527,14 +561,14 @@ describe.skipIf(!ADMIN_URL)(
           expect(op.code, `operator ${badHost}: ${op.message}`).toBe("22023");
         }
 
-        await expect(snapshot(db, [id.TA!])).resolves.toEqual(before);
+        await expect(snapshot(db, [id.TA])).resolves.toEqual(before);
 
         const attempts = await db.query(
           "select count(*)::int as n from public.site_domain_verification_attempts where tenant_id = $1",
           [id.TA],
         );
 
-        expect(attempts.rows[0]!.n).toBe(0);
+        expect(readInteger(readColumn(attempts.rows[0], "n"))).toBe(0);
       }));
 
     it("keeps site_domains and its sequence owner-only, locks worker RPCs to service_role, and takes no host or tenant args on worker wrappers", () =>
@@ -620,8 +654,12 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         for (const row of wrapperArgs.rows) {
-          expect(String(row.args).toLowerCase()).not.toContain("tenant");
-          expect(String(row.args).toLowerCase()).not.toContain("host");
+          expect(readText(readColumn(row, "args")).toLowerCase()).not.toContain(
+            "tenant",
+          );
+          expect(readText(readColumn(row, "args")).toLowerCase()).not.toContain(
+            "host",
+          );
         }
 
         const nonOperator = await runAs(
@@ -651,7 +689,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("completes the fresh provisioned-tenant journey from empty lookup through proofs 1-6, a refused first-home designation, mail check and activation of a website-only name", () =>
       fixture(async () => {
-        const slug = `fresh-${id.TA!.slice(0, 8)}`;
+        const slug = `fresh-${id.TA.slice(0, 8)}`;
 
         const provision = await runAs(
           "authenticated",
@@ -661,24 +699,26 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(provision.code, provision.message).toBeNull();
-        const provisioned = provision.rows[0]!.result as { tenant_id: string };
-        const freshTenant = provisioned.tenant_id;
+
+        const freshTenant = readText(
+          readColumn(provision.rows[0], "result", "tenant_id"),
+        );
 
         const defaultSiteRow = await db.query(
           "select id, primary_domain from public.sites where tenant_id = $1 and is_default",
           [freshTenant],
         );
 
-        const freshSite = defaultSiteRow.rows[0]!.id as string;
-        expect(defaultSiteRow.rows[0]!.primary_domain).toBeNull();
+        const freshSite = readRowId(defaultSiteRow.rows[0]);
+        expect(readColumn(defaultSiteRow.rows[0], "primary_domain")).toBeNull();
 
         await db.query(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'fresh tenant journey open'),($2,'TA open for cross-tenant attach P0002 check')",
           [freshTenant, id.TA],
         );
 
-        const primaryHost = `ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const secondaryHost = `www.ministry-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const primaryHost = `ministry-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const secondaryHost = `www.ministry-${id.TA.slice(0, 8)}.hope-missions.org`;
         await expect(resolveAsAnon(db, primaryHost)).resolves.toEqual([]);
 
         const blankReason = await runAs(
@@ -698,14 +738,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart.code, opStart.message).toBeNull();
 
-        const attempt1 = (
-          opStart.rows[0]!.result as { attempt: Record<string, unknown> }
-        ).attempt;
+        const attempt1 = readAttempt(opStart.rows[0]);
 
         const backdatedClaim = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${attempt1.id}', '${attempt1.created_at}'::timestamptz - interval '1 minute', '{}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(attempt1.id)}', '${readText(attempt1.created_at)}'::timestamptz - interval '1 minute', '{}'::jsonb) as result`,
         );
 
         expect(backdatedClaim.code).toBe("23514");
@@ -713,32 +751,24 @@ describe.skipIf(!ADMIN_URL)(
         const claim1 = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${attempt1.id}', now(), '{"txt":"matched"}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(attempt1.id)}', now(), '{"txt":"matched"}'::jsonb) as result`,
           true,
         );
 
         expect(claim1.code, claim1.message).toBeNull();
 
-        const claim1Body = claim1.rows[0]!.result as {
-          claimed: boolean;
-          domain: {
-            host: string;
-            generation: number;
-            state: string;
-            claim_attempt_id: string;
-            control_proved_at: string;
-          };
-        };
+        const claim1Body = readRow(readColumn(claim1.rows[0], "result"));
+        const claimedDomain = readRow(claim1Body.domain);
 
         expect(claim1Body.claimed).toBe(true);
-        expect(claim1Body.domain.state).toBe("claimed");
-        expect(claim1Body.domain.claim_attempt_id).toBe(attempt1.id);
-        const gen1 = claim1Body.domain.generation;
+        expect(claimedDomain.state).toBe("claimed");
+        expect(claimedDomain.claim_attempt_id).toBe(attempt1.id);
+        const gen1 = readInteger(claimedDomain.generation);
 
         const replayClaim = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${attempt1.id}', now(), '{}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(attempt1.id)}', now(), '{}'::jsonb) as result`,
         );
 
         expect(replayClaim.code).toBe("55000");
@@ -768,10 +798,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(attach1.code, attach1.message).toBeNull();
 
-        const attachedRow = attach1.rows[0]!.result as {
-          attached_at: string;
-          attached_by: string;
-        };
+        const attachedRow = readRow(readColumn(attach1.rows[0], "result"));
 
         expect(attachedRow.attached_by).toBe(id.UOP);
 
@@ -786,7 +813,7 @@ describe.skipIf(!ADMIN_URL)(
         const backdatedRouting = await runAs(
           "service_role",
           {},
-          `select public.record_domain_check(${gen1},'${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
+          `select public.record_domain_check(${gen1},'${readText(attachedRow.attached_at)}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
         );
 
         expect(backdatedRouting.code).toBe("23514");
@@ -833,14 +860,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(p5.code, p5.message).toBeNull();
-        expect(
-          (p5.rows[0]!.result as { domain: { state: string } }).domain.state,
-        ).toBe("ready");
+        expect(readColumn(p5.rows[0], "result", "domain", "state")).toBe(
+          "ready",
+        );
 
         const recheckBackdated = await runAs(
           "service_role",
           {},
-          `select public.record_domain_check(${gen1},'${attachedRow.attached_at}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
+          `select public.record_domain_check(${gen1},'${readText(attachedRow.attached_at)}'::timestamptz - interval '1 second','operator','${id.UOP}',null,'[{"proof_step":"routing","passed":true,"evidence":{}}]'::jsonb)`,
         );
 
         expect(recheckBackdated.code).toBe("23514");
@@ -853,12 +880,15 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(firstHome.code).toBe("42501");
         expect(
-          (
-            await db.query(
-              "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
-              [freshTenant],
-            )
-          ).rows[0]!.primary_domain,
+          readColumn(
+            (
+              await db.query(
+                "select primary_domain from public.donor_portal_hosts where tenant_id = $1",
+                [freshTenant],
+              )
+            ).rows[0],
+            "primary_domain",
+          ),
         ).toBeNull();
 
         await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
@@ -945,7 +975,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: res.code, message: res.message },
                   }
-                : { data: res.rows[0]!.result, error: null };
+                : { data: readColumn(res.rows[0], "result"), error: null };
             }
 
             if (fn === "activate_domain") {
@@ -961,7 +991,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: res.code, message: res.message },
                   }
-                : { data: res.rows[0]!.result, error: null };
+                : { data: readColumn(res.rows[0], "result"), error: null };
             }
 
             throw new Error(`unexpected admin rpc: ${fn}`);
@@ -983,7 +1013,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: res.code, message: res.message },
                   }
-                : { data: res.rows[0]!.result, error: null };
+                : { data: readColumn(res.rows[0], "result"), error: null };
             }
 
             if (fn === "record_domain_check") {
@@ -1014,7 +1044,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: null,
                     error: { code: res.code, message: res.message },
                   }
-                : { data: res.rows[0]!.result, error: null };
+                : { data: readColumn(res.rows[0], "result"), error: null };
             }
 
             throw new Error(`unexpected worker rpc: ${fn}`);
@@ -1024,7 +1054,7 @@ describe.skipIf(!ADMIN_URL)(
         const journeyTxtByRecord = new Map<string, string[]>([
           [
             `_asym-verify.${primaryHost}`,
-            [String(attempt1.challenge_token ?? "")],
+            [readText(attempt1.challenge_token ?? "")],
           ],
         ]);
 
@@ -1097,7 +1127,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(activateNoMailRoute.status).toBe(409);
-        expect((await activateNoMailRoute.json()).code).toBe(
+        expect(readColumn(await activateNoMailRoute.json(), "code")).toBe(
           "MAIL_SENDER_NOT_READY",
         );
 
@@ -1131,13 +1161,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(activateRouteRes.status).toBe(200);
 
-        const activated = (await activateRouteRes.json()) as {
-          domain: { state: string; activation_proved_by: string };
-          bound_site_primary: boolean;
-        };
+        const activated = readRow(await activateRouteRes.json());
 
-        expect(activated.domain.state).toBe("active");
-        expect(activated.domain.activation_proved_by).toBe(freshAdmin);
+        expect(readColumn(activated, "domain", "state")).toBe("active");
+        expect(readColumn(activated, "domain", "activation_proved_by")).toBe(
+          freshAdmin,
+        );
         expect(activated.bound_site_primary).toBe(true);
 
         const boundSite = await db.query(
@@ -1145,7 +1174,9 @@ describe.skipIf(!ADMIN_URL)(
           [freshSite],
         );
 
-        expect(boundSite.rows[0]!.primary_domain).toBe(primaryHost);
+        expect(readColumn(boundSite.rows[0], "primary_domain")).toBe(
+          primaryHost,
+        );
 
         await expect(resolveAsAnon(db, primaryHost)).resolves.toMatchObject([
           {
@@ -1168,7 +1199,7 @@ describe.skipIf(!ADMIN_URL)(
             website: {
               kind: "admitted",
               tenantId: freshTenant,
-              generation: Number(gen1),
+              generation: gen1,
             },
             donor_account: { kind: "refused" },
             staff: { kind: "refused" },
@@ -1185,24 +1216,22 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(start2.code, start2.message).toBeNull();
 
-        const attempt2 = (
-          start2.rows[0]!.result as { attempt: Record<string, unknown> }
-        ).attempt;
+        const attempt2 = readAttempt(start2.rows[0]);
 
         journeyTxtByRecord.set(`_asym-verify.${secondaryHost}`, [
-          String(attempt2.challenge_token ?? ""),
+          readText(attempt2.challenge_token ?? ""),
         ]);
 
         const claim2 = await runAs(
           "service_role",
           {},
-          `select public.claim_verified_domain('${attempt2.id}', now(), '{}'::jsonb) as result`,
+          `select public.claim_verified_domain('${readText(attempt2.id)}', now(), '{}'::jsonb) as result`,
           true,
         );
 
-        const gen2 = (
-          claim2.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen2 = readInteger(
+          readColumn(claim2.rows[0], "result", "domain", "generation"),
+        );
 
         const att2 = await runAs(
           "authenticated",
@@ -1238,8 +1267,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(activate2Res.status).toBe(200);
         expect(
-          ((await activate2Res.json()) as { bound_site_primary: boolean })
-            .bound_site_primary,
+          readColumn(await activate2Res.json(), "bound_site_primary"),
         ).toBe(false);
 
         const siteAfterSecond = await db.query(
@@ -1247,14 +1275,18 @@ describe.skipIf(!ADMIN_URL)(
           [freshSite],
         );
 
-        expect(siteAfterSecond.rows[0]!.primary_domain).toBe(primaryHost);
+        expect(readColumn(siteAfterSecond.rows[0], "primary_domain")).toBe(
+          primaryHost,
+        );
 
         const evidenceRows = await db.query(
           "select proof_step, evidence from public.site_domain_proof_evidence where tenant_id = $1 and host = $2 order by observed_at, created_at, ctid",
           [freshTenant, primaryHost],
         );
 
-        expect(evidenceRows.rows.map((r) => r.proof_step)).toEqual([
+        expect(
+          evidenceRows.rows.map((r) => readColumn(r, "proof_step")),
+        ).toEqual([
           "control",
           "attachment",
           "routing",
@@ -1266,9 +1298,7 @@ describe.skipIf(!ADMIN_URL)(
           "refusals",
           "activation",
         ]);
-        expect(
-          evidenceRows.rows[evidenceRows.rows.length - 1]!.evidence,
-        ).toMatchObject({
+        expect(readColumn(evidenceRows.rows.at(-1), "evidence")).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
           mail_ready: true,
@@ -1281,7 +1311,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'R1 down guard open')",
           [id.TA],
         );
-        const host = `down-guard-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `down-guard-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -1292,9 +1322,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         const claimed = await runAs(
           "service_role",
@@ -1304,37 +1334,29 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(claimed.code, claimed.message).toBeNull();
-        expect((claimed.rows[0]!.result as { claimed: boolean }).claimed).toBe(
-          true,
-        );
+        expect(readColumn(claimed.rows[0], "result", "claimed")).toBe(true);
 
         const downSql = readRollbackBodySql();
 
         await db.query("savepoint r1_down_check");
 
-        let downErr: {
-          code?: string;
-          message?: string;
-          detail?: string;
-        } | null = null;
+        let downErr: unknown;
 
         try {
           await db.query(downSql);
         } catch (error) {
-          downErr = error as {
-            code?: string;
-            message?: string;
-            detail?: string;
-          };
+          downErr = error;
         } finally {
           await db.query("rollback to savepoint r1_down_check");
         }
 
-        expect(downErr?.code, "way-back Down must refuse with 55000").toBe(
+        assert(isRecord(downErr));
+
+        expect(downErr.code, "way-back Down must refuse with 55000").toBe(
           "55000",
         );
         expect(
-          `${downErr?.message ?? ""} ${downErr?.detail ?? ""}`,
+          `${readText(downErr.message ?? "")} ${readText(downErr.detail ?? "")}`,
           "way-back Down names tables",
         ).toMatch(
           /site_domain_proof_evidence|site_domain_verification_attempts|site_domains/,
@@ -1358,9 +1380,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("R2: tenant domain onboarding is closed by default in every admin command and human claim, isolated per organization, and stops the next act when closed again", () =>
       fixture(async () => {
-        const hostA = `r2-a-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const hostA2 = `r2-a2-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const hostB = `r2-b-${id.TB!.slice(0, 8)}.hope-missions.org`;
+        const hostA = `r2-a-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const hostA2 = `r2-a2-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const hostB = `r2-b-${id.TB.slice(0, 8)}.hope-missions.org`;
 
         const readClosed = await runAs(
           "authenticated",
@@ -1370,8 +1392,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readClosed.code, readClosed.message).toBeNull();
         expect(
-          (readClosed.rows[0]!.result as { onboarding_enabled?: boolean })
-            .onboarding_enabled,
+          readColumn(readClosed.rows[0], "result", "onboarding_enabled"),
         ).toBe(false);
 
         const closedStart = await runAs(
@@ -1382,7 +1403,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(closedStart.code).toBe("42501");
 
-        const readyHost = `r2-ready-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const readyHost = `r2-ready-${id.TA.slice(0, 8)}.hope-missions.org`;
         await db.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
            values ($1,$2,$3,array['website']::text[],'donor',now(),now(),now(),now(),now())`,
@@ -1423,8 +1444,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readOpenA.code, readOpenA.message).toBeNull();
         expect(
-          (readOpenA.rows[0]!.result as { onboarding_enabled?: boolean })
-            .onboarding_enabled,
+          readColumn(readOpenA.rows[0], "result", "onboarding_enabled"),
         ).toBe(true);
 
         const startOpenA = await runAs(
@@ -1436,9 +1456,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startOpenA.code, startOpenA.message).toBeNull();
 
-        const attemptAId = (
-          startOpenA.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptAId = readText(
+          readColumn(startOpenA.rows[0], "result", "attempt", "id"),
+        );
 
         const touchOpenA = await runAs(
           "authenticated",
@@ -1457,8 +1477,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(readClosedB.code, readClosedB.message).toBeNull();
         expect(
-          (readClosedB.rows[0]!.result as { onboarding_enabled?: boolean })
-            .onboarding_enabled,
+          readColumn(readClosedB.rows[0], "result", "onboarding_enabled"),
         ).toBe(false);
 
         const startClosedB = await runAs(
@@ -1498,7 +1517,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startAfterClose.code).toBe("42501");
 
-        const opHost = `r2-op-${id.TB!.slice(0, 8)}.hope-missions.org`;
+        const opHost = `r2-op-${id.TB.slice(0, 8)}.hope-missions.org`;
 
         const opStartClosed = await runAs(
           "authenticated",
@@ -1515,7 +1534,7 @@ describe.skipIf(!ADMIN_URL)(
           `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason) values ($1, 'R3 test open')`,
           [id.TA],
         );
-        const host = `r3-fresh-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `r3-fresh-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -1526,9 +1545,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         const futureClaim = await runAs(
           "service_role",
@@ -1547,9 +1566,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimed.code, claimed.message).toBeNull();
 
-        const gen = (
-          claimed.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen = readInteger(
+          readColumn(claimed.rows[0], "result", "domain", "generation"),
+        );
 
         const attached = await runAs(
           "authenticated",
@@ -1623,7 +1642,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host],
         );
 
-        expect(domainStillReady.rows[0]!.state).toBe("ready");
+        expect(readColumn(domainStillReady.rows[0], "state")).toBe("ready");
 
         const recheckRec = await runAs(
           "service_role",
@@ -1643,8 +1662,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(freshActivate.code, freshActivate.message).toBeNull();
         expect(
-          (freshActivate.rows[0]!.result as { domain: { state: string } })
-            .domain.state,
+          readColumn(freshActivate.rows[0], "result", "domain", "state"),
         ).toBe("active");
 
         const actEvidence = await db.query(
@@ -1653,7 +1671,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(actEvidence.rows[0]!.evidence).toMatchObject({
+        expect(readColumn(actEvidence.rows[0], "evidence")).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
           mail_ready: true,
@@ -1672,8 +1690,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const seededSuffixes = seededRows.rows
-          .filter((row) => row.block_descendants === true)
-          .map((row) => String(row.host));
+          .filter((row) => readColumn(row, "block_descendants") === true)
+          .map((row) => readText(readColumn(row, "host")));
 
         expect(seededSuffixes).toEqual([...RESERVED_DOMAIN_SUFFIXES].sort());
         expect(seededSuffixes).toContain("asymmetrical.org");
@@ -1708,11 +1726,8 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const host of hostsToCheck) {
           const appCheck = validateDomainHostForOnboarding(host, process.env);
-          expect(appCheck.ok, `app validator must refuse ${host}`).toBe(false);
-
-          if (!appCheck.ok) {
-            expect(appCheck.code, host).toBe("RESERVED_HOST");
-          }
+          assert.isFalse(appCheck.ok, `app validator must refuse ${host}`);
+          expect(appCheck.code, host).toBe("RESERVED_HOST");
 
           const sqlCheck = await runAs(
             "authenticated",
@@ -1732,8 +1747,8 @@ describe.skipIf(!ADMIN_URL)(
           `insert into private.domain_onboarding_enabled_tenants(tenant_id, reason) values ($1, 'R7 test open')`,
           [id.TA],
         );
-        const humanHost = `r7-human-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const opHost = `r7-op-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const humanHost = `r7-human-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const opHost = `r7-op-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const humanStart = await runAs(
           "authenticated",
@@ -1744,9 +1759,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(humanStart.code, humanStart.message).toBeNull();
 
-        const humanAttemptId = (
-          humanStart.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const humanAttemptId = readText(
+          readColumn(humanStart.rows[0], "result", "attempt", "id"),
+        );
 
         const opStart = await runAs(
           "authenticated",
@@ -1757,11 +1772,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart.code, opStart.message).toBeNull();
 
-        const opAttemptObj = (
-          opStart.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const opAttemptObj = readAttempt(opStart.rows[0]);
 
         const opAttemptId = opAttemptObj.id;
 
@@ -1773,15 +1784,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opReadLive.code, opReadLive.message).toBeNull();
 
-        const opAttemptsLive = (
-          opReadLive.rows[0]!.result as {
-            attempts: {
-              id: string;
-              attempt_status: string;
-              challenge_token: string | null;
-            }[];
-          }
-        ).attempts;
+        const opAttemptsLive = readAttempts(opReadLive.rows[0]);
 
         const humanInOp = opAttemptsLive.find((a) => a.id === humanAttemptId);
         const opInOp = opAttemptsLive.find((a) => a.id === opAttemptId);
@@ -1804,15 +1807,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(tenantReadExpired.code, tenantReadExpired.message).toBeNull();
 
-        const tenantExpired = (
-          tenantReadExpired.rows[0]!.result as {
-            attempts: {
-              id: string;
-              attempt_status: string;
-              challenge_token: string | null;
-            }[];
-          }
-        ).attempts.find((a) => a.id === humanAttemptId);
+        const tenantExpired = readAttempts(tenantReadExpired.rows[0]).find(
+          (a) => a.id === humanAttemptId,
+        );
 
         expect(tenantExpired).toMatchObject({
           id: humanAttemptId,
@@ -1828,15 +1825,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opReadExpired.code, opReadExpired.message).toBeNull();
 
-        const opExpired = (
-          opReadExpired.rows[0]!.result as {
-            attempts: {
-              id: string;
-              attempt_status: string;
-              challenge_token: string | null;
-            }[];
-          }
-        ).attempts.find((a) => a.id === opAttemptId);
+        const opExpired = readAttempts(opReadExpired.rows[0]).find(
+          (a) => a.id === opAttemptId,
+        );
 
         expect(opExpired).toMatchObject({
           id: opAttemptId,
@@ -1851,7 +1842,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A1 open A'),($2,'A1 open B')",
           [id.TA, id.TB],
         );
-        const host = `a1-db-token-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `a1-db-token-${id.TA.slice(0, 8)}.hope-missions.org`;
         const chosen = makeChallenge();
 
         const oldAdminCall = await runAs(
@@ -1879,11 +1870,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startA.code, startA.message).toBeNull();
 
-        const attemptA = (
-          startA.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const attemptA = readAttempt(startA.rows[0]);
 
         expect(attemptA.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
         expect(attemptA.challenge_token).not.toBe(chosen.token);
@@ -1897,11 +1884,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(startB.code, startB.message).toBeNull();
 
-        const attemptB = (
-          startB.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const attemptB = readAttempt(startB.rows[0]);
 
         expect(attemptB.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
         expect(attemptB.challenge_token).not.toBe(attemptA.challenge_token);
@@ -1912,22 +1895,25 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const byId = Object.fromEntries(
-          hashes.rows.map((r) => [String(r.id), String(r.sha)]),
+          hashes.rows.map((r) => [
+            String(readColumn(r, "id")),
+            String(readColumn(r, "sha")),
+          ]),
         );
 
         const shaA = createHash("sha256")
-          .update(attemptA.challenge_token, "utf-8")
+          .update(readText(attemptA.challenge_token), "utf-8")
           .digest("hex");
 
         const shaB = createHash("sha256")
-          .update(attemptB.challenge_token, "utf-8")
+          .update(readText(attemptB.challenge_token), "utf-8")
           .digest("hex");
 
-        expect(byId[attemptA.id]).toBe(shaA);
-        expect(byId[attemptB.id]).toBe(shaB);
+        expect(byId[readText(attemptA.id)]).toBe(shaA);
+        expect(byId[readText(attemptB.id)]).toBe(shaB);
         expect(shaA).not.toBe(shaB);
 
-        const opHost = `a1-op-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const opHost = `a1-op-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const opStart = await runAs(
           "authenticated",
@@ -1938,9 +1924,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart.code, opStart.message).toBeNull();
 
-        const opAttempt = (
-          opStart.rows[0]!.result as { attempt: { challenge_token: string } }
-        ).attempt;
+        const opAttempt = readAttempt(opStart.rows[0]);
 
         expect(opAttempt.challenge_token).toMatch(/^asym-verify=[0-9a-f]{64}$/);
       }));
@@ -1951,7 +1935,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A2 open')",
           [id.TA],
         );
-        const host = `a2-control-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `a2-control-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -1962,9 +1946,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         const claimed = await runAs(
           "service_role",
@@ -1975,9 +1959,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimed.code, claimed.message).toBeNull();
 
-        const gen = (
-          claimed.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen = readInteger(
+          readColumn(claimed.rows[0], "result", "domain", "generation"),
+        );
 
         const attached = await runAs(
           "authenticated",
@@ -2072,8 +2056,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(okActivate.code, okActivate.message).toBeNull();
         expect(
-          (okActivate.rows[0]!.result as { domain: { state: string } }).domain
-            .state,
+          readColumn(okActivate.rows[0], "result", "domain", "state"),
         ).toBe("active");
 
         const actRow = await db.query(
@@ -2082,14 +2065,13 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(actRow.rows[0]!.evidence).toMatchObject({
+        expect(readColumn(actRow.rows[0], "evidence")).toMatchObject({
           source: "database_verified",
           freshness_window_seconds: 600,
           mail_ready: true,
         });
         expect(
-          (actRow.rows[0]!.evidence as Record<string, unknown>)
-            .control_observed_at,
+          readColumn(actRow.rows[0], "evidence", "control_observed_at"),
         ).toBeTruthy();
       }));
 
@@ -2099,7 +2081,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A3 open')",
           [id.TA],
         );
-        const tenantHost = `a3-tenant-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const tenantHost = `a3-tenant-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -2110,25 +2092,20 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const tenantAttempt = (
-          started.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const tenantAttempt = readAttempt(started.rows[0]);
 
         const opTouchTenant = await runAs(
           "authenticated",
           OP2,
-          `select public.touch_operator_domain_verification_check('${id.TA}','${tenantAttempt.id}') as result`,
+          `select public.touch_operator_domain_verification_check('${id.TA}','${readText(tenantAttempt.id)}') as result`,
           true,
         );
 
         expect(opTouchTenant.code, opTouchTenant.message).toBeNull();
 
-        const touchedPayload = opTouchTenant.rows[0]!.result as Record<
-          string,
-          unknown
-        >;
+        const touchedPayload = readRow(
+          readColumn(opTouchTenant.rows[0], "result"),
+        );
 
         expect(touchedPayload.challenge_token).toBeNull();
         expect(touchedPayload.challenge_sha256).toBeUndefined();
@@ -2141,8 +2118,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opResumeTenant.code).toBe("55000");
 
-        const opHost1 = `a3-op1-${id.TA!.slice(0, 8)}.hope-missions.org`;
-        const opHost2 = `a3-op2-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const opHost1 = `a3-op1-${id.TA.slice(0, 8)}.hope-missions.org`;
+        const opHost2 = `a3-op2-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const opStart1 = await runAs(
           "authenticated",
@@ -2153,11 +2130,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart1.code, opStart1.message).toBeNull();
 
-        const opAttempt1 = (
-          opStart1.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const opAttempt1 = readAttempt(opStart1.rows[0]);
 
         expect(opAttempt1.challenge_token).toMatch(
           /^asym-verify=[0-9a-f]{64}$/,
@@ -2172,11 +2145,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStart2.code, opStart2.message).toBeNull();
 
-        const opAttempt2 = (
-          opStart2.rows[0]!.result as {
-            attempt: { id: string; challenge_token: string };
-          }
-        ).attempt;
+        const opAttempt2 = readAttempt(opStart2.rows[0]);
 
         await db.query(
           `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at)
@@ -2191,20 +2160,19 @@ describe.skipIf(!ADMIN_URL)(
         const opTouchAfterHome = await runAs(
           "authenticated",
           OP2,
-          `select public.touch_operator_domain_verification_check('${id.TA}','${opAttempt2.id}') as result`,
+          `select public.touch_operator_domain_verification_check('${id.TA}','${readText(opAttempt2.id)}') as result`,
           true,
         );
 
         expect(opTouchAfterHome.code, opTouchAfterHome.message).toBeNull();
         expect(
-          (opTouchAfterHome.rows[0]!.result as Record<string, unknown>)
-            .challenge_token,
+          readColumn(opTouchAfterHome.rows[0], "result", "challenge_token"),
         ).toBeNull();
       }));
 
     it("A5: onboarding gate covers every actor including platform operators and operator-lane worker writes", () =>
       fixture(async () => {
-        const opHost = `a5-op-${id.TB!.slice(0, 8)}.hope-missions.org`;
+        const opHost = `a5-op-${id.TB.slice(0, 8)}.hope-missions.org`;
 
         const opReadClosed = await runAs(
           "authenticated",
@@ -2214,8 +2182,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opReadClosed.code, opReadClosed.message).toBeNull();
         expect(
-          (opReadClosed.rows[0]!.result as { onboarding_enabled?: boolean })
-            .onboarding_enabled,
+          readColumn(opReadClosed.rows[0], "result", "onboarding_enabled"),
         ).toBe(false);
 
         const opStartClosed = await runAs(
@@ -2240,9 +2207,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opStartOpen.code, opStartOpen.message).toBeNull();
 
-        const opAttemptId = (
-          opStartOpen.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const opAttemptId = readText(
+          readColumn(opStartOpen.rows[0], "result", "attempt", "id"),
+        );
 
         await db.query(
           "delete from private.domain_onboarding_enabled_tenants where tenant_id = $1",
@@ -2279,9 +2246,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opClaimOpen.code, opClaimOpen.message).toBeNull();
 
-        const opGen = (
-          opClaimOpen.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const opGen = readInteger(
+          readColumn(opClaimOpen.rows[0], "result", "domain", "generation"),
+        );
 
         await db.query(
           "delete from private.domain_onboarding_enabled_tenants where tenant_id = $1",
@@ -2372,8 +2339,8 @@ describe.skipIf(!ADMIN_URL)(
         for (const goodHost of [
           "xn--bcher-kva.org",
           "xn--e1afmkfd.org",
-          `a9-${id.TA!.slice(0, 8)}.co.uk`,
-          `a9-${id.TA!.slice(0, 8)}.org.au`,
+          `a9-${id.TA.slice(0, 8)}.co.uk`,
+          `a9-${id.TA.slice(0, 8)}.org.au`,
         ]) {
           const res = await runAs(
             "authenticated",
@@ -2396,7 +2363,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const badEnv of ["development", "local", "staging"]) {
-          const host = `a8-${badEnv}-${id.TA!.slice(0, 8)}.hope-missions.org`;
+          const host = `a8-${badEnv}-${id.TA.slice(0, 8)}.hope-missions.org`;
 
           const res = await runAs(
             "authenticated",
@@ -2410,7 +2377,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         for (const goodEnv of ["production", "preview"]) {
-          const host = `a8-${goodEnv}-${id.TA!.slice(0, 8)}.hope-missions.org`;
+          const host = `a8-${goodEnv}-${id.TA.slice(0, 8)}.hope-missions.org`;
 
           const res = await runAs(
             "authenticated",
@@ -2431,7 +2398,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'A6 open')",
           [id.TA],
         );
-        const host = `a6-atomic-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const host = `a6-atomic-${id.TA.slice(0, 8)}.hope-missions.org`;
 
         const started = await runAs(
           "authenticated",
@@ -2442,9 +2409,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(started.code, started.message).toBeNull();
 
-        const attemptId = (
-          started.rows[0]!.result as { attempt: { id: string } }
-        ).attempt.id;
+        const attemptId = readText(
+          readColumn(started.rows[0], "result", "attempt", "id"),
+        );
 
         const claimed = await runAs(
           "service_role",
@@ -2455,9 +2422,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(claimed.code, claimed.message).toBeNull();
 
-        const gen = (
-          claimed.rows[0]!.result as { domain: { generation: number } }
-        ).domain.generation;
+        const gen = readInteger(
+          readColumn(claimed.rows[0], "result", "domain", "generation"),
+        );
 
         const attached = await runAs(
           "authenticated",
@@ -2503,7 +2470,9 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host, gen],
         );
 
-        expect(afterBadBatch.rows[0]!.c).toBe(beforeBadBatch.rows[0]!.c);
+        expect(readInteger(readColumn(afterBadBatch.rows[0], "c"))).toBe(
+          readInteger(readColumn(beforeBadBatch.rows[0], "c")),
+        );
 
         const failedRouting = await runAs(
           "service_role",
@@ -2532,8 +2501,10 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, host],
         );
 
-        expect(domainAfterFail.rows[0]!.routing_proved_at).toBeNull();
-        expect(domainAfterFail.rows[0]!.state).toBe("claimed");
+        expect(
+          readColumn(domainAfterFail.rows[0], "routing_proved_at"),
+        ).toBeNull();
+        expect(readColumn(domainAfterFail.rows[0], "state")).toBe("claimed");
 
         const activateAfterFail = await runAs(
           "authenticated",
@@ -2565,11 +2536,7 @@ describe.skipIf(!ADMIN_URL)(
           activateAfterRecover.message,
         ).toBeNull();
         expect(
-          (
-            activateAfterRecover.rows[0]!.result as {
-              domain: { state: string };
-            }
-          ).domain.state,
+          readColumn(activateAfterRecover.rows[0], "result", "domain", "state"),
         ).toBe("active");
       }));
 
@@ -2587,7 +2554,7 @@ describe.skipIf(!ADMIN_URL)(
           /LOCK TABLE private\.reserved_domain_hosts IN ACCESS EXCLUSIVE MODE NOWAIT/i,
         );
 
-        const customReserved = `a11-ops-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const customReserved = `a11-ops-${id.TA.slice(0, 8)}.hope-missions.org`;
         await db.query(
           "insert into private.reserved_domain_hosts(host, reason) values ($1, 'Owner added manual reservation')",
           [customReserved],
@@ -2595,28 +2562,22 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("savepoint a11_down_check");
 
-        let downErr: {
-          code?: string;
-          message?: string;
-          detail?: string;
-        } | null = null;
+        let downErr: unknown;
 
         try {
           await db.query(downSql);
         } catch (error) {
-          downErr = error as {
-            code?: string;
-            message?: string;
-            detail?: string;
-          };
+          downErr = error;
         } finally {
           await db.query("rollback to savepoint a11_down_check");
         }
 
-        expect(downErr?.code, "way-back Down must refuse 55000").toBe("55000");
-        expect(`${downErr?.message ?? ""} ${downErr?.detail ?? ""}`).toMatch(
-          /reserved_domain_hosts/,
-        );
+        assert(isRecord(downErr));
+
+        expect(downErr.code, "way-back Down must refuse 55000").toBe("55000");
+        expect(
+          `${readText(downErr.message ?? "")} ${readText(downErr.detail ?? "")}`,
+        ).toMatch(/reserved_domain_hosts/);
 
         const preserved = await db.query(
           "select host from private.reserved_domain_hosts where host = $1",
@@ -2629,7 +2590,7 @@ describe.skipIf(!ADMIN_URL)(
           "delete from private.reserved_domain_hosts where host = $1",
           [customReserved],
         );
-        const unclaimedHost = `b9-unclaimed-${id.TA!.slice(0, 8)}.hope-missions.org`;
+        const unclaimedHost = `b9-unclaimed-${id.TA.slice(0, 8)}.hope-missions.org`;
         await db.query(
           "insert into private.domain_onboarding_enabled_tenants(tenant_id,reason) values ($1,'B9 T20 open')",
           [id.TA],
@@ -2650,24 +2611,25 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("savepoint b9_unclaimed_down");
 
-        let err: { code?: string; message?: string; detail?: string } | null =
-          null;
+        let err: unknown;
 
         try {
           await db.query(downSql);
         } catch (error) {
-          err = error as { code?: string; message?: string; detail?: string };
+          err = error;
         } finally {
           await db.query("rollback to savepoint b9_unclaimed_down");
         }
 
+        assert(isRecord(err));
+
         expect(
-          err?.code,
+          err.code,
           "way-back Down must refuse 55000 when only an unclaimed attempt exists",
         ).toBe("55000");
-        expect(`${err?.message ?? ""} ${err?.detail ?? ""}`).toMatch(
-          /site_domain_verification_attempts/,
-        );
+        expect(
+          `${readText(err.message ?? "")} ${readText(err.detail ?? "")}`,
+        ).toMatch(/site_domain_verification_attempts/);
       }));
 
     it("B6(T15): SQL onboarding commands refuse hosts over 240 characters so _asym-verify.<host> always fits 253", () =>
@@ -2700,11 +2662,13 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     const sharedDomainCommands = async () =>
-      (
-        await db.query(
-          "select oid::regprocedure::text as signature, prosrc as body from pg_proc where pronamespace='tenant_guard'::regnamespace and (proname like '%domain%' or proname='designate_home') order by 1",
-        )
-      ).rows;
+      readRows(
+        (
+          await db.query(
+            "select oid::regprocedure::text as signature, prosrc as body from pg_proc where pronamespace='tenant_guard'::regnamespace and (proname like '%domain%' or proname='designate_home') order by 1",
+          )
+        ).rows,
+      );
 
     it("G2: executable single-transaction way-back file refuses before changing anything on reserved-host/attempt/claim/later-version, removes both ledger versions, restores pre-N5 state and ACL sets, and lets both Ups reapply cleanly", async () => {
       const originalCommands = await sharedDomainCommands();
@@ -2713,7 +2677,7 @@ describe.skipIf(!ADMIN_URL)(
         await rehearsal.close();
       });
       await rehearsal.build();
-      const db = await rehearsal.db();
+      const rehearsalDb = await rehearsal.db();
 
       const rollbackFile = path.resolve(
         process.cwd(),
@@ -2737,10 +2701,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(rollbackSource).toMatch(/never pasted/i);
       const commitMatch = /^COMMIT;\s*$/m.exec(rollbackSource);
       expect(commitMatch, "missing COMMIT; in rollback file").not.toBeNull();
-      const beforeCommit = rollbackSource.slice(0, commitMatch!.index);
+      assert(commitMatch !== null);
+      const beforeCommit = rollbackSource.slice(0, commitMatch.index);
 
       const afterCommit = rollbackSource
-        .slice(commitMatch!.index + commitMatch![0].length)
+        .slice(commitMatch.index + commitMatch[0].length)
         .trim();
 
       expect(
@@ -2801,7 +2766,7 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       const readFunctionSet = async (signatures: readonly string[]) => {
-        const res = await db.query<{
+        const res = await rehearsalDb.query<{
           sig: string;
           owner: string | null;
           acl: string[] | null;
@@ -2823,7 +2788,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const readTableAclSet = async (rel: string) => {
-        const res = await db.query<{ acl: string[] }>(
+        const res = await rehearsalDb.query<{ acl: string[] }>(
           `select coalesce(array_agg(x::text order by x::text), array[]::text[]) as acl
              from pg_catalog.pg_class as c,
                   unnest(coalesce(c.relacl, pg_catalog.acldefault('r', c.relowner))) as x
@@ -2835,7 +2800,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const readFieldPolicySet = async () => {
-        const res = await db.query<{ row_key: string }>(
+        const res = await rehearsalDb.query<{ row_key: string }>(
           `select record_type || ':' || field_key || ':' || surface || ':' || visible::text || ':' || editable::text || ':' || exportable::text || ':' || sensitivity_category::text as row_key
              from public.field_policies
             where tenant_id is null
@@ -2849,11 +2814,13 @@ describe.skipIf(!ADMIN_URL)(
         return res.rows.map((r) => r.row_key);
       };
 
-      const ledgerExists = (
-        await db.query<{ present: boolean }>(
-          "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
-        )
-      ).rows[0]!.present;
+      const ledgerExists = readRequiredRow(
+        (
+          await rehearsalDb.query<{ present: boolean }>(
+            "select pg_catalog.to_regclass('supabase_migrations.schema_migrations') is not null as present",
+          )
+        ).rows[0],
+      ).present;
 
       let createdLedger = false;
       let originalLedgerRows: string[] = [];
@@ -2871,7 +2838,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         if (ledgerExists) {
-          const inserted = await db.query<{ version: string }>(
+          const inserted = await rehearsalDb.query<{ version: string }>(
             `insert into supabase_migrations.schema_migrations (version, statements, name)
              values ($1, $2::text[], $3)
              on conflict (version) do nothing
@@ -2882,17 +2849,22 @@ describe.skipIf(!ADMIN_URL)(
           seededP5Sentinel = inserted.rows.length > 0;
         }
 
+        let testFailure: { error: unknown } | undefined;
+        let cleanupFailure: Error | undefined;
+
         try {
           if (!ledgerExists) {
-            await db.query("create schema if not exists supabase_migrations");
-            await db.query(
+            await rehearsalDb.query(
+              "create schema if not exists supabase_migrations",
+            );
+            await rehearsalDb.query(
               "create table if not exists supabase_migrations.schema_migrations (version text primary key, statements text[], name text)",
             );
             createdLedger = true;
           }
 
           originalLedgerRows = (
-            await db.query<{ row_json: string }>(
+            await rehearsalDb.query<{ row_json: string }>(
               "select pg_catalog.to_jsonb(sm)::text as row_json from supabase_migrations.schema_migrations as sm order by sm.version",
             )
           ).rows.map((r) => r.row_json);
@@ -2905,13 +2877,15 @@ describe.skipIf(!ADMIN_URL)(
             (v) => v <= "20261201040100",
           );
 
-          await db.query("delete from supabase_migrations.schema_migrations");
-          await db.query(
+          await rehearsalDb.query(
+            "delete from supabase_migrations.schema_migrations",
+          );
+          await rehearsalDb.query(
             "insert into supabase_migrations.schema_migrations (version) select v from unnest($1::text[]) as v on conflict do nothing",
             [appliedUpToN5],
           );
 
-          await db.query(
+          await rehearsalDb.query(
             "insert into supabase_migrations.schema_migrations (version) values ('20991231000000') on conflict do nothing",
           );
 
@@ -2925,11 +2899,11 @@ describe.skipIf(!ADMIN_URL)(
           expect(laterRefusal.stderr).toMatch(
             /n5_1_domain_onboarding_down_refused/,
           );
-          await db.query(
+          await rehearsalDb.query(
             "delete from supabase_migrations.schema_migrations where version = '20991231000000'",
           );
 
-          await db.query(
+          await rehearsalDb.query(
             "insert into private.reserved_domain_hosts (host, reason) values ($1, 'G2 owner reservation')",
             [customReserved],
           );
@@ -2951,7 +2925,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const ledgerAfterRefusal = (
-            await db.query<{ version: string }>(
+            await rehearsalDb.query<{ version: string }>(
               "select version from supabase_migrations.schema_migrations where version in ('20261201040000', '20261201040100') order by version",
             )
           ).rows.map((r) => r.version);
@@ -2960,22 +2934,24 @@ describe.skipIf(!ADMIN_URL)(
             "20261201040000",
             "20261201040100",
           ]);
-          await db.query(
+          await rehearsalDb.query(
             "delete from private.reserved_domain_hosts where host = $1",
             [customReserved],
           );
 
-          await db.query(
+          await rehearsalDb.query(
             "insert into public.tenants (id, name, slug, status) values ($1, 'G2 Temp', $2, 'active')",
             [tempTenant, `g2-temp-${tempTenant.slice(0, 8)}`],
           );
-          await db.query("insert into auth.users (id) values ($1)", [tempUser]);
-          await db.query(
+          await rehearsalDb.query("insert into auth.users (id) values ($1)", [
+            tempUser,
+          ]);
+          await rehearsalDb.query(
             "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Default', true, 'active')",
             [tempSite, tempTenant],
           );
           const token = `asym-verify=${"a".repeat(64)}`;
-          await db.query(
+          await rehearsalDb.query(
             `insert into public.site_domain_verification_attempts
             (tenant_id, environment, host, site_id, surfaces, challenge_record_name, challenge_token, challenge_sha256, started_by_kind, started_by, expires_at)
            values ($1, 'production', $2, $3, array['website']::text[], '_asym-verify.' || $2, $4, pg_catalog.sha256(pg_catalog.convert_to($4, 'UTF8')), 'operator', $5, now() + interval '7 days')`,
@@ -2995,15 +2971,19 @@ describe.skipIf(!ADMIN_URL)(
           expect(attemptRefusal.stderr).toMatch(
             /site_domain_verification_attempts/,
           );
-          await db.query(
+          await rehearsalDb.query(
             "delete from public.site_domain_verification_attempts where tenant_id = $1",
             [tempTenant],
           );
-          await db.query("delete from public.sites where id = $1", [tempSite]);
-          await db.query("delete from public.tenants where id = $1", [
+          await rehearsalDb.query("delete from public.sites where id = $1", [
+            tempSite,
+          ]);
+          await rehearsalDb.query("delete from public.tenants where id = $1", [
             tempTenant,
           ]);
-          await db.query("delete from auth.users where id = $1", [tempUser]);
+          await rehearsalDb.query("delete from auth.users where id = $1", [
+            tempUser,
+          ]);
 
           const beforeFns = await readFunctionSet([
             ...n5Functions,
@@ -3016,11 +2996,11 @@ describe.skipIf(!ADMIN_URL)(
 
           const beforePolicies = await readFieldPolicySet();
 
-          await db.query(
+          await rehearsalDb.query(
             "insert into public.tenants (id, name, slug, status) values ($1, 'P4 Policy Org', $2, 'active')",
             [overrideTenant, `p4-org-${overrideTenant.slice(0, 8)}`],
           );
-          await db.query(
+          await rehearsalDb.query(
             `insert into public.field_policies (record_type, field_key, surface, tenant_id, visible, editable, exportable, sensitivity_category)
            values
              ('site_domains', 'claim_attempt_id', 'mission_control', $1, false, false, false, 'internal'),
@@ -3039,16 +3019,16 @@ describe.skipIf(!ADMIN_URL)(
             }
           };
 
-          db.on("notification", onPgrstNotify);
-          await db.query("listen pgrst");
+          rehearsalDb.on("notification", onPgrstNotify);
+          await rehearsalDb.query("listen pgrst");
           let fullDown: { status: number; stdout: string; stderr: string };
 
           try {
             fullDown = await runPsqlFile(rollbackFile, "full way-back", true);
-            await db.query("select 1");
+            await rehearsalDb.query("select 1");
           } finally {
-            await db.query("unlisten pgrst");
-            db.off("notification", onPgrstNotify);
+            await rehearsalDb.query("unlisten pgrst");
+            rehearsalDb.off("notification", onPgrstNotify);
           }
 
           expect(fullDown.status, fullDown.stderr).toBe(0);
@@ -3058,20 +3038,22 @@ describe.skipIf(!ADMIN_URL)(
           const downFns = await readFunctionSet(n5Functions);
           expect(downFns.every((r) => r.owner === null)).toBe(true);
 
-          const restoredHome = (
-            await db.query<{
-              owner: string;
-              prosrc: string;
-              acl: string[];
-            }>(
-              `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
+          const restoredHome = readRequiredRow(
+            (
+              await rehearsalDb.query<{
+                owner: string;
+                prosrc: string;
+                acl: string[];
+              }>(
+                `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
                     p.prosrc,
                     (select coalesce(array_agg(x::text order by x::text), array[]::text[])
                        from unnest(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) as x) as acl
                from pg_catalog.pg_proc as p
               where p.oid = pg_catalog.to_regprocedure('tenant_guard.designate_home(uuid,text)')`,
-            )
-          ).rows[0]!;
+              )
+            ).rows[0],
+          );
 
           expect(restoredHome.owner).toBe("tenant_guard");
           expect(restoredHome.prosrc).not.toContain(
@@ -3084,7 +3066,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(readFieldPolicySet()).resolves.toEqual([]);
 
           const survivingTenantOverrides = (
-            await db.query<{ key: string }>(
+            await rehearsalDb.query<{ key: string }>(
               `select record_type || ':' || field_key || ':' || surface as key
                from public.field_policies
               where tenant_id = $1
@@ -3101,21 +3083,23 @@ describe.skipIf(!ADMIN_URL)(
             "site_domains:claim_attempt_id:mission_control",
           ]);
 
-          const remainingTables = (
-            await db.query<{ present: boolean }>(
-              `select (
+          const remainingTables = readRequiredRow(
+            (
+              await rehearsalDb.query<{ present: boolean }>(
+                `select (
                pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null
                or pg_catalog.to_regclass('public.site_domain_proof_evidence') is not null
                or pg_catalog.to_regclass('private.reserved_domain_hosts') is not null
                or pg_catalog.to_regclass('private.domain_onboarding_enabled_tenants') is not null
              ) as present`,
-            )
-          ).rows[0]!.present;
+              )
+            ).rows[0],
+          ).present;
 
           expect(remainingTables).toBe(false);
 
           const appliedAfterDown = (
-            await db.query<{ version: string }>(
+            await rehearsalDb.query<{ version: string }>(
               "select version from supabase_migrations.schema_migrations order by version",
             )
           ).rows.map((r) => r.version);
@@ -3160,12 +3144,14 @@ describe.skipIf(!ADMIN_URL)(
             beforeSiteDomainsAcl,
           );
           await expect(readFieldPolicySet()).resolves.toEqual(beforePolicies);
+        } catch (error) {
+          testFailure = { error };
         } finally {
           const cleanupErrors: string[] = [];
 
           const recordCleanup = async (
             step: string,
-            fn: () => Promise<unknown>,
+            fn: () => Promise<QueryResult> | Promise<void>,
           ) => {
             try {
               await fn();
@@ -3203,13 +3189,13 @@ describe.skipIf(!ADMIN_URL)(
 
           await recordCleanup("delete custom reserved host", async () => {
             const exists = (
-              await db.query<{ present: boolean }>(
+              await rehearsalDb.query<{ present: boolean }>(
                 "select pg_catalog.to_regclass('private.reserved_domain_hosts') is not null as present",
               )
             ).rows[0]?.present;
 
             if (exists) {
-              await db.query(
+              await rehearsalDb.query(
                 "delete from private.reserved_domain_hosts where host = $1",
                 [customReserved],
               );
@@ -3217,72 +3203,95 @@ describe.skipIf(!ADMIN_URL)(
           });
           await recordCleanup("delete temp attempt", async () => {
             const exists = (
-              await db.query<{ present: boolean }>(
+              await rehearsalDb.query<{ present: boolean }>(
                 "select pg_catalog.to_regclass('public.site_domain_verification_attempts') is not null as present",
               )
             ).rows[0]?.present;
 
             if (exists) {
-              await db.query(
+              await rehearsalDb.query(
                 "delete from public.site_domain_verification_attempts where tenant_id = $1",
                 [tempTenant],
               );
             }
           });
           await recordCleanup("delete temp site", () =>
-            db.query("delete from public.sites where id = $1", [tempSite]),
-          );
-          await recordCleanup("delete temp tenant", () =>
-            db.query("delete from public.tenants where id = $1", [tempTenant]),
-          );
-          await recordCleanup("delete P4 tenant field_policies overrides", () =>
-            db.query("delete from public.field_policies where tenant_id = $1", [
-              overrideTenant,
+            rehearsalDb.query("delete from public.sites where id = $1", [
+              tempSite,
             ]),
           );
+          await recordCleanup("delete temp tenant", () =>
+            rehearsalDb.query("delete from public.tenants where id = $1", [
+              tempTenant,
+            ]),
+          );
+          await recordCleanup("delete P4 tenant field_policies overrides", () =>
+            rehearsalDb.query(
+              "delete from public.field_policies where tenant_id = $1",
+              [overrideTenant],
+            ),
+          );
           await recordCleanup("delete P4 override tenant", () =>
-            db.query("delete from public.tenants where id = $1", [
+            rehearsalDb.query("delete from public.tenants where id = $1", [
               overrideTenant,
             ]),
           );
           await recordCleanup("delete temp user", () =>
-            db.query("delete from auth.users where id = $1", [tempUser]),
+            rehearsalDb.query("delete from auth.users where id = $1", [
+              tempUser,
+            ]),
           );
 
-          if (createdLedger) {
-            await recordCleanup("drop temp ledger", () =>
-              db.query(
-                "drop table if exists supabase_migrations.schema_migrations",
-              ),
+          const restoreLedger = async () => {
+            await rehearsalDb.query(
+              "delete from supabase_migrations.schema_migrations",
             );
-          } else {
-            await recordCleanup("restore ledger", async () => {
-              await db.query(
-                "delete from supabase_migrations.schema_migrations",
-              );
 
-              if (originalLedgerRows.length > 0) {
-                await db.query(
-                  `insert into supabase_migrations.schema_migrations
+            if (originalLedgerRows.length > 0) {
+              await rehearsalDb.query(
+                `insert into supabase_migrations.schema_migrations
                    select (pg_catalog.jsonb_populate_record(null::supabase_migrations.schema_migrations, raw::jsonb)).*
                      from unnest($1::text[]) as raw
                    on conflict (version) do nothing`,
-                  [originalLedgerRows],
-                );
-              }
-            });
-          }
+                [originalLedgerRows],
+              );
+            }
+          };
+
+          await (createdLedger
+            ? recordCleanup("drop temp ledger", () =>
+                rehearsalDb.query(
+                  "drop table if exists supabase_migrations.schema_migrations",
+                ),
+              )
+            : recordCleanup("restore ledger", restoreLedger));
 
           if (cleanupErrors.length > 0) {
-            throw new Error(
+            cleanupFailure = new Error(
               `G2 way-back cleanup failed: ${cleanupErrors.join("; ")}`,
             );
           }
         }
 
+        if (testFailure && cleanupFailure) {
+          throw new AggregateError(
+            [testFailure.error, cleanupFailure],
+            cleanupFailure.message,
+            { cause: testFailure.error },
+          );
+        }
+
+        if (testFailure) {
+          throw testFailure.error;
+        }
+
+        if (cleanupFailure) {
+          throw cleanupFailure;
+        }
+
         if (seededP5Sentinel) {
           const restored = (
-            await db.query<{
+            await rehearsalDb.query<{
               version: string;
               name: string | null;
               statements: string[] | null;
@@ -3303,7 +3312,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       } finally {
         if (seededP5Sentinel) {
-          await db.query(
+          await rehearsalDb.query(
             "delete from supabase_migrations.schema_migrations where version = $1",
             [p5SentinelVersion],
           );

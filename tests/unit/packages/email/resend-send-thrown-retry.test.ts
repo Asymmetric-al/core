@@ -1,15 +1,37 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   sendEmail,
   verifyResendWebhookSignature,
 } from "../../../../packages/email/resend";
 
-const mockCreateResendClientInstance = vi.hoisted(() => vi.fn());
+const resend = vi.hoisted(() => vi.fn());
 
-vi.mock("../../../../packages/email/resend/sdk", () => ({
-  createResendClientInstance: mockCreateResendClientInstance,
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise a thrown send error carrying Retry-After and specific verified webhook envelopes. The real SDK normalizes transport errors and requires signed provider payloads for verification.
+vi.mock(
+  "../../../../packages/email/node_modules/resend/dist/index.mjs",
+  () => ({
+    Resend: class {
+      readonly key: string;
+
+      constructor(key: string) {
+        this.key = key;
+        Object.assign(this, resend(key));
+      }
+    },
+  }),
+);
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected Resend network access")),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const BASE_SEND = {
   to: { email: "to@example.com" },
@@ -21,7 +43,7 @@ const BASE_SEND = {
 
 describe("Resend send thrown Retry-After", () => {
   beforeEach(() => {
-    mockCreateResendClientInstance.mockReset();
+    resend.mockReset();
   });
 
   it("retries when emails.send throws an error that carries Retry-After headers", async () => {
@@ -37,7 +59,7 @@ describe("Resend send thrown Retry-After", () => {
         error: null,
       });
 
-    mockCreateResendClientInstance.mockReturnValue({
+    resend.mockReturnValue({
       emails: { send },
     });
 
@@ -52,11 +74,11 @@ describe("Resend send thrown Retry-After", () => {
 
 describe("Resend webhook verify envelope", () => {
   beforeEach(() => {
-    mockCreateResendClientInstance.mockReset();
+    resend.mockReset();
   });
 
   it("accepts an unknown event type string from webhooks.verify", () => {
-    mockCreateResendClientInstance.mockReturnValue({
+    resend.mockReturnValue({
       webhooks: {
         verify: vi.fn().mockReturnValue({
           type: "email.suppressed",
@@ -82,7 +104,7 @@ describe("Resend webhook verify envelope", () => {
   });
 
   it("maps a verified payload missing created_at to a validation error", () => {
-    mockCreateResendClientInstance.mockReturnValue({
+    resend.mockReturnValue({
       webhooks: {
         verify: vi.fn().mockReturnValue({
           type: "email.delivered",

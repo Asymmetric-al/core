@@ -43,8 +43,9 @@
  * that job, where it fails. In one transaction that is always rolled back.
  * Callers are emulated as PostgREST does it (../issue-2674).
  */
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, asRole } from "./harness";
 import type { Outcome } from "./harness";
@@ -61,7 +62,7 @@ const SECOND_FUND = "7a000000-0000-4000-8000-000000000001";
 const SECOND_DONOR = "7a000000-0000-4000-8000-000000000002";
 const SECOND_GIFT = "7a000000-0000-4000-8000-000000000003";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -253,15 +254,15 @@ const SURFACES = [
 ] as const;
 
 /** A row as a comparable line: its values, in column order. */
-const lines = (rows: Record<string, unknown>[]) =>
-  rows.map((row) => Object.values(row).map(String).join("|"));
+const lines = (rows: unknown[]) =>
+  readRows(rows).map((row) => Object.values(row).map(String).join("|"));
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 request scope headers on the seeded application (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     /** Seed people by name, for the PostgREST emulation. */
-    const people: Record<string, string> = { OWNER, MORGAN };
+    const people = { OWNER, MORGAN };
     const as = asRole(db, people);
     /** The seed's membership row ids: `${user}:${tenant}:${role}`. */
     const rows = new Map<string, string>();
@@ -282,8 +283,11 @@ describe.skipIf(!ADMIN_URL)(
         [[OWNER, MORGAN]],
       );
 
-      for (const row of found) {
-        rows.set(`${row.user_id}:${row.tenant_id}:${row.role}`, row.id);
+      for (const member of found) {
+        rows.set(
+          `${member.user_id}:${member.tenant_id}:${member.role}`,
+          member.id,
+        );
       }
 
       // The second organization's fixture rows, as its owner would add them.
@@ -332,7 +336,7 @@ describe.skipIf(!ADMIN_URL)(
         `seed row ${role} of ${user} in ${tenant}: apply supabase/seed.sql`,
       ).toBeDefined();
 
-      return id!;
+      return readText(id);
     }
 
     /**
@@ -347,6 +351,11 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       return lines(owned).sort();
+    }
+
+    function expectRefusal(granted: unknown, outcome: Outcome, label: string) {
+      expect(granted, label).toBe(false);
+      expect(outcome.code, label).toBe("42501");
     }
 
     /** Asserts one read as the caller against the owner's rule. */
@@ -365,12 +374,8 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       if (r.refused) {
-        const [{ granted }] = (await db.query(r.rule)).rows as [
-          { granted: boolean },
-        ];
-
-        expect(granted, `${label}: ${r.sql}`).toBe(false);
-        expect(outcome.code, `${label}: ${r.sql}`).toBe("42501");
+        const { granted } = readRow((await db.query(r.rule)).rows[0]);
+        expectRefusal(granted, outcome, `${label}: ${r.sql}`);
 
         return [];
       }
@@ -454,13 +459,19 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, user],
         );
 
+        if (!alone) {
+          throw new TypeError("Expected the tenant resolution row");
+        }
+
+        const resolvedTenant = alone.tenant;
+
         const variants: [
           string,
           Record<string, string> | undefined,
           string | null,
         ][] = [
           ["no headers", undefined, null],
-          ["the tenant alone", { "x-asym-tenant": tenant }, alone!.tenant],
+          ["the tenant alone", { "x-asym-tenant": tenant }, resolvedTenant],
           [
             "another organization's id with the caller's own row",
             { "x-asym-tenant": other, "x-asym-assignment": own },
@@ -472,14 +483,18 @@ describe.skipIf(!ADMIN_URL)(
         // The demo owner holds three live rows in the demo organization, so
         // the tenant alone selects none of them; the second organization's
         // administrator holds one, which the tenant alone selects.
-        expect(alone!.tenant).toBe(sub === "OWNER" ? null : tenant);
+        expect(resolvedTenant).toBe(sub === "OWNER" ? null : tenant);
+
+        function expectNoTenantRows(got: string[], description: string) {
+          expect(got, description).toEqual([]);
+        }
 
         for (const [label, headers, resolvesTo] of variants) {
           for (const r of READS[role]) {
             const got = await pin(r, sub, user, headers, resolvesTo, label);
 
             if (r.tenant && resolvesTo === null) {
-              expect(got, `${label}: ${r.sql}`).toEqual([]);
+              expectNoTenantRows(got, `${label}: ${r.sql}`);
             }
           }
         }

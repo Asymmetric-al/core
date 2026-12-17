@@ -3,7 +3,7 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderScreen,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -21,11 +21,57 @@ import {
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
-const router = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
+import { z } from "zod";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => router,
-}));
+function clearClipboardReset() {
+  const {
+    jsdom: { cookieJar },
+  } = z
+    .object({
+      jsdom: z.object({ cookieJar: z.unknown() }),
+    })
+    .parse(globalThis);
+
+  const { setCookieSync } = z
+    .object({
+      setCookieSync: z.function({
+        input: [
+          z.string(),
+          z.string(),
+          z.strictObject({ http: z.literal(false) }),
+        ],
+      }),
+    })
+    .parse(cookieJar);
+
+  setCookieSync.call(
+    cookieJar,
+    "asym_clipboard_reset=; Path=/; Max-Age=0",
+    document.URL,
+    { http: false },
+  );
+}
+
+const router = {
+  bfcacheId: "auth-screen",
+  back: vi.fn(),
+  forward: vi.fn(),
+  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  prefetch: vi.fn(),
+};
+
+function render(screenElement: React.ReactElement) {
+  return renderScreen(screenElement, {
+    wrapper: ({ children }) => (
+      <AppRouterContext.Provider value={router}>
+        {children}
+      </AppRouterContext.Provider>
+    ),
+  });
+}
 
 let unregister: (() => void) | null = null;
 const navigationsAtCleanup: number[] = [];
@@ -61,13 +107,47 @@ function signInWithPassword() {
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
+const unexpected: string[] = [];
+
+function answerAuth(refuseSignIn = false) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = input instanceof Request ? input.url : String(input);
+      const request = `${init?.method} ${path}`;
+
+      if (refuseSignIn && request === "POST /api/auth/sign-in") {
+        return Response.json(
+          { ok: false, code: "SIGN_IN_REFUSED", error: "Refused." },
+          { status: 401 },
+        );
+      }
+
+      if (
+        ![
+          "POST /api/auth/sign-in",
+          "POST /api/auth/password",
+          "POST /api/auth/demo-account",
+          "GET /api/auth/demo-account",
+          "GET /api/auth/session",
+        ].includes(request)
+      ) {
+        unexpected.push(request);
+        throw new Error(`Unexpected auth request: ${request}`);
+      }
+
+      return Response.json(
+        refuseSignIn ? { user: null, roles: {} } : { ok: true, roles: {} },
+      );
+    }),
+  );
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   navigationsAtCleanup.length = 0;
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ ok: true, roles: {} })),
-  );
+  unexpected.length = 0;
+  answerAuth();
 });
 
 afterEach(() => {
@@ -75,6 +155,10 @@ afterEach(() => {
   unregister = null;
   cleanup();
   vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected auth requests: ${unexpected.join(", ")}`);
+  }
 });
 
 describe("a change of person or organization runs the session-change cleanups when it completes (WP6 rest, pull request 2, round 2, G1)", () => {
@@ -84,7 +168,7 @@ describe("a change of person or organization runs the session-change cleanups wh
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
 
       try {
-        document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
+        clearClipboardReset();
         renderLogin(false, app);
         signInWithPassword();
         await waitFor(() =>
@@ -92,15 +176,15 @@ describe("a change of person or organization runs the session-change cleanups wh
         );
         expect(document.cookie).toContain("asym_clipboard_reset=1");
       } finally {
-        document.cookie = "asym_clipboard_reset=; Path=/; Max-Age=0";
+        clearClipboardReset();
         vi.unstubAllEnvs();
       }
     },
   );
 
   it("runs every registered cleanup, and none once it is unregistered", () => {
-    const first = vi.fn();
-    const second = vi.fn();
+    const first = vi.fn<() => void>();
+    const second = vi.fn<() => void>();
     const dropFirst = registerSessionChangeCleanup(first);
     const dropSecond = registerSessionChangeCleanup(second);
     runSessionChangeCleanups();
@@ -122,17 +206,7 @@ describe("a change of person or organization runs the session-change cleanups wh
   });
 
   it("does not run them when the password sign-in is refused", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) =>
-        String(input).endsWith("/api/auth/sign-in")
-          ? Response.json(
-              { ok: false, code: "SIGN_IN_REFUSED", error: "Refused." },
-              { status: 401 },
-            )
-          : Response.json({ user: null, roles: {} }),
-      ),
-    );
+    answerAuth(true);
     watchCleanups();
     renderLogin(false);
     signInWithPassword();

@@ -2,25 +2,25 @@
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { useDonationMetrics } from "../../../../packages/lib/hooks/use-donation-metrics";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const requestSignal: unknown = expect.any(AbortSignal);
 
 const MISSIONARY_A = "missionary-a";
 const MISSIONARY_B = "missionary-b";
 
 function createDeferred<T>() {
-  let resolve!: (value: T) => void;
+  let settle!: (value: T) => void;
 
-  const promise = new Promise<T>((res) => {
-    resolve = res;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
   });
 
-  return { promise, resolve };
+  return { promise, resolve: settle };
 }
 
 function midMonthIso() {
@@ -68,7 +68,7 @@ describe("useDonationMetrics", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/missionaries/missionary-a/metrics?months=25",
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.monthlyBreakdown).toHaveLength(13);
     expect(result.current.thisMonth.total).toBe(3000);
@@ -78,8 +78,17 @@ describe("useDonationMetrics", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 1, 12));
     const dateConstructor = Date;
+    const now = dateConstructor.now.bind(dateConstructor);
     const renderClockReads: string[] = [];
     let renderingMetrics = false;
+
+    const clock = vi.spyOn(dateConstructor, "now").mockImplementation(() => {
+      if (renderingMetrics) {
+        renderClockReads.push("Date.now()");
+      }
+
+      return now();
+    });
 
     vi.stubGlobal(
       "Date",
@@ -89,20 +98,17 @@ describe("useDonationMetrics", () => {
             renderClockReads.push("new Date()");
           }
 
-          return Reflect.construct(target, argumentsList, newTarget);
-        },
-        get(target, property, receiver) {
-          if (property === "now") {
-            return () => {
-              if (renderingMetrics) {
-                renderClockReads.push("Date.now()");
-              }
+          const instance: unknown = Reflect.construct(
+            target,
+            argumentsList,
+            newTarget,
+          );
 
-              return target.now();
-            };
+          if (!(instance instanceof dateConstructor)) {
+            throw new TypeError("Expected Date instance");
           }
 
-          return Reflect.get(target, property, receiver);
+          return instance;
         },
       }),
     );
@@ -154,6 +160,7 @@ describe("useDonationMetrics", () => {
       });
       expect(renderClockReads).toEqual([]);
     } finally {
+      clock.mockRestore();
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
@@ -174,7 +181,7 @@ describe("useDonationMetrics", () => {
     });
     expect(fetchMock).toHaveBeenCalledWith(
       metricsUrl(MISSIONARY_A),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeInstanceOf(Error);
     expect(result.current.error?.message).toBe(
@@ -274,12 +281,12 @@ describe("useDonationMetrics", () => {
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       metricsUrl(MISSIONARY_A),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: requestSignal }),
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
       metricsUrl(MISSIONARY_B),
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      expect.objectContaining({ signal: requestSignal }),
     );
     expect(result.current.error).toBeNull();
     expect(result.current.thisMonth.total).toBe(20);
@@ -299,7 +306,9 @@ describe("useDonationMetrics", () => {
 
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const missionaryId =
-        String(input).match(/\/api\/missionaries\/([^/]+)\/metrics/)?.[1] ?? "";
+        /\/api\/missionaries\/([^/]+)\/metrics/.exec(
+          input instanceof Request ? input.url : String(input),
+        )?.[1] ?? "";
 
       let deferred = jsonById.get(missionaryId);
 
@@ -324,7 +333,7 @@ describe("useDonationMetrics", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         metricsUrl(MISSIONARY_A),
-        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        expect.objectContaining({ signal: requestSignal }),
       );
     });
     await act(async () => {
@@ -336,7 +345,7 @@ describe("useDonationMetrics", () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         metricsUrl(MISSIONARY_B),
-        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        expect.objectContaining({ signal: requestSignal }),
       );
     });
     await act(async () => {
@@ -377,11 +386,11 @@ describe("donation metrics request cancellation", () => {
       vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
         signals.push(init?.signal);
 
-        return new Promise<Response>((_resolve, reject) =>
+        return new Promise<Response>((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
             reject(new DOMException("Aborted", "AbortError")),
-          ),
-        );
+          );
+        });
       }),
     );
 
@@ -599,7 +608,8 @@ describe("donation metrics gift dates", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const gift = result.current.gifts?.[0];
-    const when = new Date(gift!.date);
+    assert.isDefined(gift);
+    const when = new Date(gift.date);
     expect([when.getFullYear(), when.getMonth(), when.getDate()]).toEqual([
       earlier.getFullYear(),
       earlier.getMonth(),

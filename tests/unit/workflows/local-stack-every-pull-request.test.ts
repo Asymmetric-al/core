@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   LOCAL_SUPABASE_WORKFLOW,
@@ -32,6 +33,20 @@ const PULL_REQUEST_FILTERS = [
   "types",
 ];
 
+const pullRequestTriggerSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.boolean(), z.array(z.string()), z.null()]),
+);
+
+const concurrencyDocSchema = z.object({
+  concurrency: z
+    .object({
+      group: z.string(),
+      "cancel-in-progress": z.union([z.string(), z.boolean()]).optional(),
+    })
+    .optional(),
+});
+
 function expectEveryPullRequestPushAndQueue(workflow: string) {
   const triggers = workflowTriggers(workflow);
   expect(Object.keys(triggers).sort(), workflow).toEqual([
@@ -40,7 +55,10 @@ function expectEveryPullRequestPushAndQueue(workflow: string) {
     "push",
     "workflow_dispatch",
   ]);
-  const pullRequest = (triggers.pull_request ?? {}) as Record<string, unknown>;
+
+  const pullRequest = pullRequestTriggerSchema.parse(
+    triggers.pull_request ?? {},
+  );
 
   for (const filter of PULL_REQUEST_FILTERS) {
     expect(
@@ -49,19 +67,29 @@ function expectEveryPullRequestPushAndQueue(workflow: string) {
     ).not.toHaveProperty(filter);
   }
 
-  expect(triggers.push, workflow).toEqual({ branches: ["develop"] });
   expect(triggers.merge_group, workflow).toEqual({
     types: ["checks_requested"],
   });
+
+  return triggers;
 }
 
 describe("AL-2671 lane A3: the local-stack suites run and report on every pull request, every push to develop and the merge queue", () => {
   it("starts the Local Supabase Stack workflow on every pull request with no path or branch filter, on a push to develop and in the merge group", () => {
-    expectEveryPullRequestPushAndQueue(LOCAL_SUPABASE_WORKFLOW);
+    const triggers = expectEveryPullRequestPushAndQueue(
+      LOCAL_SUPABASE_WORKFLOW,
+    );
+
+    expect(triggers.push, LOCAL_SUPABASE_WORKFLOW).toEqual({
+      branches: ["develop"],
+    });
   });
 
   it("starts the API contract workflow the same way", () => {
-    expectEveryPullRequestPushAndQueue(API_CONTRACT_WORKFLOW);
+    const triggers = expectEveryPullRequestPushAndQueue(API_CONTRACT_WORKFLOW);
+    expect(triggers.push, API_CONTRACT_WORKFLOW).toEqual({
+      branches: ["develop"],
+    });
   });
 
   it.each([
@@ -75,23 +103,23 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
 
   it("cancels an older run only on a pull request, so a push to develop and each merge group run to the end", () => {
     for (const workflow of [LOCAL_SUPABASE_WORKFLOW, API_CONTRACT_WORKFLOW]) {
-      const document = loadWorkflowDocument(workflow) as {
-        concurrency?: Record<string, unknown>;
-      };
+      const document = concurrencyDocSchema.parse(
+        loadWorkflowDocument(workflow),
+      );
 
       expect(document.concurrency?.["cancel-in-progress"], workflow).toBe(
-        "${{ github.event_name == 'pull_request' }}",
+        `\${{ github.event_name == 'pull_request' }}`,
       );
     }
   });
 
   it("gives non-PR local-stack runs a unique group and keeps PR supersession", () => {
-    const { concurrency } = loadWorkflowDocument(LOCAL_SUPABASE_WORKFLOW) as {
-      concurrency: { group: string };
-    };
+    const { concurrency } = concurrencyDocSchema.parse(
+      loadWorkflowDocument(LOCAL_SUPABASE_WORKFLOW),
+    );
 
-    expect(concurrency.group).toBe(
-      "local-supabase-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}",
+    expect(concurrency?.group).toBe(
+      `local-supabase-\${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}`,
     );
   });
 

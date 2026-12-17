@@ -1,8 +1,16 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import { setPlatform } from "@ui-sdk/core/testing";
+import { setPlatform } from "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { MissionControlNavigationSearch } from "../../../../apps/admin/features/mission-control/components/navigation-search";
 import {
@@ -11,27 +19,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
-
-vi.mock("@asym/config/navigation", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@asym/config/navigation")>();
-
-  return {
-    ...actual,
-    getNavItemsByRole: (
-      role: Parameters<typeof actual.getNavItemsByRole>[0],
-      capabilities?: Parameters<typeof actual.getNavItemsByRole>[1],
-    ) =>
-      actual.getNavItemsByRole(role, capabilities).map((item) => ({
-        ...item,
-        keywords: item.id === "contributions" ? ["donations"] : [],
-        items: item.items?.map((sub) => ({
-          ...sub,
-          keywords: sub.href === "/crm/notes" ? ["contact memos"] : [],
-        })),
-      })),
-  };
-});
 
 const scrollDescriptor = Object.getOwnPropertyDescriptor(
   HTMLElement.prototype,
@@ -72,12 +59,18 @@ afterEach(() => {
 describe("Mission Control navigation search", () => {
   it("matches module and page aliases without exposing restricted destinations", async () => {
     const view = render(
-      <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="admin"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
-    );
+    const entry = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry);
+    fireEvent.click(entry);
 
     const input = await view.findByRole("combobox", {
       name: "Search Mission Control pages",
@@ -94,14 +87,18 @@ describe("Mission Control navigation search", () => {
     cleanup();
 
     const restricted = render(
-      <MissionControlNavigationSearch role="staff" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="staff"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
-    fireEvent.click(
-      restricted.getAllByRole("button", {
-        name: "Open Mission Control search",
-      })[0]!,
-    );
+    const entry1 = restricted.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry1);
+    fireEvent.click(entry1);
     fireEvent.change(await restricted.findByRole("combobox"), {
       target: { value: "donations" },
     });
@@ -113,7 +110,10 @@ describe("Mission Control navigation search", () => {
   it("preserves another modal's keyboard ownership", async () => {
     const view = render(
       <>
-        <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />
+        <MissionControlNavigationSearch
+          role="admin"
+          onNavigate={vi.fn<() => void>()}
+        />
         <Dialog open>
           <DialogContent>
             <DialogTitle>Edit record</DialogTitle>
@@ -135,12 +135,18 @@ describe("Mission Control navigation search", () => {
 
   it("toggles an open palette when its non-editing control owns focus", async () => {
     const view = render(
-      <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="admin"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
-    );
+    const entry2 = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry2);
+    fireEvent.click(entry2);
     const close = await view.findByRole("button", { name: "Close" });
     close.focus();
     fireEvent.keyDown(close, { key: "k", ctrlKey: true });
@@ -155,12 +161,17 @@ describe("Mission Control navigation search", () => {
     setPlatform("apple");
 
     const view = render(
-      <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="admin"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
     const trigger = view.getAllByRole("button", {
       name: "Open Mission Control search",
-    })[0]!;
+    })[0];
+
+    assert.isDefined(trigger);
 
     await waitFor(() =>
       expect(trigger.getAttribute("aria-keyshortcuts")).toBe("Meta+K"),
@@ -176,12 +187,17 @@ describe("Mission Control navigation search", () => {
 
   it("opens advertised keyboard search with only the role's permitted routes", async () => {
     const view = render(
-      <MissionControlNavigationSearch role="staff" onNavigate={vi.fn()} />,
+      <MissionControlNavigationSearch
+        role="staff"
+        onNavigate={vi.fn<() => void>()}
+      />,
     );
 
     const trigger = view.getAllByRole("button", {
       name: "Open Mission Control search",
-    })[0]!;
+    })[0];
+
+    assert.isDefined(trigger);
 
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "k", ctrlKey: true });
@@ -193,7 +209,7 @@ describe("Mission Control navigation search", () => {
   });
 
   it("runs a real navigation command and restores trigger focus on dismissal", async () => {
-    const navigate = vi.fn();
+    const navigate = vi.fn<() => void>();
 
     const view = render(
       <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
@@ -201,7 +217,9 @@ describe("Mission Control navigation search", () => {
 
     const trigger = view.getAllByRole("button", {
       name: "Open Mission Control search",
-    })[0]!;
+    })[0];
+
+    assert.isDefined(trigger);
 
     fireEvent.click(trigger);
 
@@ -217,15 +235,18 @@ describe("Mission Control navigation search", () => {
   });
 
   it("finds the pages inside a module", async () => {
-    const navigate = vi.fn();
+    const navigate = vi.fn<() => void>();
 
     const view = render(
       <MissionControlNavigationSearch role="admin" onNavigate={navigate} />,
     );
 
-    fireEvent.click(
-      view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
-    );
+    const entry3 = view.getAllByRole("button", {
+      name: "Open Mission Control search",
+    })[0];
+
+    assert.isDefined(entry3);
+    fireEvent.click(entry3);
 
     const search = await view.findByRole("combobox", {
       name: "Search Mission Control pages",
@@ -240,7 +261,10 @@ describe("Mission Control navigation search", () => {
     const view = render(
       <>
         <input aria-label="Message" />
-        <MissionControlNavigationSearch role="admin" onNavigate={vi.fn()} />
+        <MissionControlNavigationSearch
+          role="admin"
+          onNavigate={vi.fn<() => void>()}
+        />
       </>,
     );
 

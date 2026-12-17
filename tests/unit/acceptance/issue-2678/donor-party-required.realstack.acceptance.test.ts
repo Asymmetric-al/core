@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -15,13 +15,21 @@ import {
   fixtureIds,
   fixtureSql,
   migration,
+  readPgFailure,
 } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
+async function tx<T>(db: Client, fn: () => Promise<T>) {
   await db.query("begin");
 
   try {
@@ -31,7 +39,7 @@ async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   }
 }
 
-async function failure(db: pg.Client, sql: string, params: unknown[] = []) {
+async function failure(db: Client, sql: string, params: unknown[] = []) {
   await db.query("savepoint probe");
 
   try {
@@ -39,7 +47,7 @@ async function failure(db: pg.Client, sql: string, params: unknown[] = []) {
 
     return null;
   } catch (error) {
-    return (error as { code?: string }).code ?? "?";
+    return readPgFailure(error).code ?? "?";
   } finally {
     await db.query("rollback to savepoint probe");
   }
@@ -59,7 +67,7 @@ function transactionBody(sql: string) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 r5b: public.donors.party_id is NOT NULL and the temporary fill trigger is dropped",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const queryAs = asRole(db, id);
     const keep = keepAs(db, id);
@@ -82,7 +90,7 @@ describe.skipIf(!ADMIN_URL)(
           "select tgname from pg_trigger where tgrelid = 'public.donors'::regclass and not tgisinternal order by tgname",
         );
 
-        expect(triggers.rows.map((r) => r.tgname)).toEqual([
+        expect(triggers.rows.map((r) => readColumn(r, "tgname"))).toEqual([
           "donors_donor_giving",
           "donors_donor_giving_delete",
           "import_person_touch_ministry_assignment_id",
@@ -94,7 +102,7 @@ describe.skipIf(!ADMIN_URL)(
           "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
         );
 
-        expect(fn.rows[0].oid).toBeNull();
+        expect(readColumn(fn.rows[0], "oid")).toBeNull();
 
         await expect(
           failure(
@@ -235,7 +243,7 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*)::int as n from public.donors where party_id is null",
         );
 
-        expect(missing.rows[0].n).toBe(0);
+        expect(readInteger(readColumn(missing.rows[0], "n"))).toBe(0);
       }));
 
     it("2. when any donor has no Party, the r5b migration gate refuses with 23502 naming the count and leaves the trigger, function, column and every row unchanged", () =>
@@ -266,21 +274,27 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const readState = async () => ({
-          nullable: (
-            await db.query(
-              "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name = 'party_id'",
-            )
-          ).rows[0].is_nullable,
+          nullable: readColumn(
+            (
+              await db.query(
+                "select is_nullable from information_schema.columns where table_schema = 'public' and table_name = 'donors' and column_name = 'party_id'",
+              )
+            ).rows[0],
+            "is_nullable",
+          ),
           triggers: (
             await db.query(
               "select tgname, tgenabled from pg_trigger where tgrelid = 'public.donors'::regclass and not tgisinternal order by tgname",
             )
           ).rows,
-          fnPresent: (
-            await db.query(
-              "select to_regprocedure('public.donors_fill_party_after_insert_temp()') is not null as present",
-            )
-          ).rows[0].present,
+          fnPresent: readColumn(
+            (
+              await db.query(
+                "select to_regprocedure('public.donors_fill_party_after_insert_temp()') is not null as present",
+              )
+            ).rows[0],
+            "present",
+          ),
           rows: (
             await db.query(
               "select id, tenant_id, party_id, name from public.donors where id = any($1::uuid[]) order by id",
@@ -288,7 +302,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
           committed: Object.values(
-            (await db.query(committedQuery)).rows[0] as Record<string, unknown>,
+            readRow((await db.query(committedQuery)).rows[0]),
           )[0],
         });
 
@@ -302,12 +316,12 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await db.query("savepoint gate_probe");
-        let caught: { code?: string; message?: string } = {};
+        let caught: ReturnType<typeof readPgFailure> = {};
 
         try {
           await db.query(upBody);
         } catch (error) {
-          caught = error as { code?: string; message?: string };
+          caught = readPgFailure(error);
         } finally {
           await db.query("rollback to savepoint gate_probe");
         }
@@ -334,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
           "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
         );
 
-        expect(fill.rows[0].oid).toBeNull();
+        expect(readColumn(fill.rows[0], "oid")).toBeNull();
 
         const writers = await db.query(
           `select n.nspname || '.' || p.proname as fn, p.prosrc
@@ -348,7 +362,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const omitting = writers.rows.filter((row) => {
           const matches = [
-            ...String(row.prosrc).matchAll(
+            ...String(readColumn(row, "prosrc")).matchAll(
               /insert\s+into\s+(?:public\.)?donors\s*\(([^)]*)\)/gi,
             ),
           ];
@@ -359,8 +373,8 @@ describe.skipIf(!ADMIN_URL)(
           );
         });
 
-        expect(omitting.map((r) => r.fn)).toEqual([]);
-        expect(writers.rows.map((r) => r.fn)).toEqual([
+        expect(omitting.map((r) => readColumn(r, "fn"))).toEqual([]);
+        expect(writers.rows.map((r) => readColumn(r, "fn"))).toEqual([
           "private.import_create_person_or_fund",
           "private.insert_giver_donor",
           "tenant_guard.add_partner",
@@ -379,12 +393,12 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(r.rows).toHaveLength(1);
-          expect(r.rows[0].tenant_id).toBe(id.TA);
-          expect(r.rows[0].party_tenant).toBe(id.TA);
-          expect(r.rows[0].party_id).toBeTypeOf("string");
+          expect(readColumn(r.rows[0], "tenant_id")).toBe(id.TA);
+          expect(readColumn(r.rows[0], "party_tenant")).toBe(id.TA);
+          expect(readColumn(r.rows[0], "party_id")).toBeTypeOf("string");
 
           if (expectedParty) {
-            expect(r.rows[0].party_id).toBe(expectedParty);
+            expect(readColumn(r.rows[0], "party_id")).toBe(expectedParty);
           }
         };
 
@@ -396,12 +410,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(partner.code, partner.message).toBeNull();
 
-        const partnerResult = partner.rows[0]?.r as {
-          donorId: string;
-          partyId: string;
-        };
+        const partnerResult = readRow(partner.rows[0]?.r);
 
-        await verifyDonor(partnerResult.donorId, partnerResult.partyId);
+        await verifyDonor(
+          readText(partnerResult.donorId),
+          readText(partnerResult.partyId),
+        );
 
         await db.query("savepoint giver_donor");
         let giverId = "";
@@ -413,18 +427,22 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA],
           );
           await db.query("set local role tenant_guard");
-          giverParty = (
-            await db.query(
-              "select public.donor_party_for_insert($1, null, 'R5B Giver', $2) as id",
-              [id.TA, `r5b-giver-${randomUUID()}@example.test`],
-            )
-          ).rows[0].id as string;
-          giverId = (
-            await db.query(
-              "select private.insert_giver_donor($1, $2, 'R5B Giver', $3, null) as id",
-              [id.TA, giverParty, `r5b-giver-${randomUUID()}@example.test`],
-            )
-          ).rows[0].id as string;
+          giverParty = readRowId(
+            (
+              await db.query(
+                "select public.donor_party_for_insert($1, null, 'R5B Giver', $2) as id",
+                [id.TA, `r5b-giver-${randomUUID()}@example.test`],
+              )
+            ).rows[0],
+          );
+          giverId = readRowId(
+            (
+              await db.query(
+                "select private.insert_giver_donor($1, $2, 'R5B Giver', $3, null) as id",
+                [id.TA, giverParty, `r5b-giver-${randomUUID()}@example.test`],
+              )
+            ).rows[0],
+          );
           await db.query("reset role");
         } finally {
           await db.query("release savepoint giver_donor");

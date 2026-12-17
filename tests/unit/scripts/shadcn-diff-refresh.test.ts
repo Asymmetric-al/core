@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
 
 import { sourceHash } from "../../../scripts/verify/shadcn-diff.mjs";
 import {
@@ -34,6 +34,13 @@ describe("targeted shadcn review refresh", () => {
   });
   afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
+  function registryFile() {
+    const file = input.baseline.files.find((entry) => entry.path === registry);
+    assert.isDefined(file, registry);
+
+    return file;
+  }
+
   it("refreshes all four local forms, including overlapping pins, without constructing a transport", () => {
     const args = [
       "--refresh-local",
@@ -51,10 +58,13 @@ describe("targeted shadcn review refresh", () => {
       entry.sha256 = hash(entry.path);
     }
 
-    input.baseline.protectedSources[0]!.localSha256 = hash(support);
-    input.baseline.localOnly[0]!.localSha256 = hash(`packages/ui/${adapter}`);
-    input.baseline.files.find((entry) => entry.path === registry)!.localSha256 =
-      hash(implementation);
+    const protectedSource = input.baseline.protectedSources[0];
+    assert.isDefined(protectedSource);
+    protectedSource.localSha256 = hash(support);
+    const localOnly1 = input.baseline.localOnly[0];
+    assert.isDefined(localOnly1);
+    localOnly1.localSha256 = hash(`packages/ui/${adapter}`);
+    registryFile().localSha256 = hash(implementation);
     expect(JSON.parse(input.read())).toEqual(input.baseline);
     expect(input.read()).toBe(input.serialize());
     expect(input.run(args).status).toBe(0);
@@ -79,11 +89,14 @@ describe("targeted shadcn review refresh", () => {
     )) {
       const request = `add ${component.name} --dry-run`;
       requests.push(request);
-      component.previewSha256 = sourceHash(input.responses[request]);
+      const preview = input.responses[request];
+      assert.isDefined(preview, request);
+      component.previewSha256 = sourceHash(preview);
     }
 
-    input.baseline.files.find((entry) => entry.path === registry)!.diffSha256 =
-      sourceHash(input.responses[diffRequest]);
+    const diff = input.responses[diffRequest];
+    assert.isDefined(diff, diffRequest);
+    registryFile().diffSha256 = sourceHash(diff);
     expect(JSON.parse(input.read())).toEqual(input.baseline);
     expect(input.read()).toBe(input.serialize());
     expect(
@@ -99,14 +112,20 @@ describe("targeted shadcn review refresh", () => {
     "leaves the original bytes on %s failure",
     (failure) => {
       if (failure === "transport") {
-        delete input.responses[diffRequest];
+        assert.isDefined(input.responses[diffRequest]);
+
+        if (!Reflect.deleteProperty(input.responses, diffRequest)) {
+          throw new Error("Could not remove the fixture diff response");
+        }
       } else if (failure === "inventory") {
-        input.responses["add dialog --dry-run"] = input.responses[
-          "add dialog --dry-run"
-        ]!.replace("overwrite", "create");
+        const preview = input.responses["add dialog --dry-run"];
+        assert.isDefined(preview);
+        input.responses["add dialog --dry-run"] = preview.replace(
+          "overwrite",
+          "create",
+        );
       } else {
-        input.baseline.files.find((entry) => entry.path === registry)!.owners =
-          ["button"];
+        registryFile().owners = ["button"];
         input.reset();
       }
 

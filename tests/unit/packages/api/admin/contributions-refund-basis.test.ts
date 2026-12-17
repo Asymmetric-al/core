@@ -1,3 +1,7 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
 import { parseAdminContributionsParams } from "../../../../../packages/api/src/admin/contributions/query";
@@ -35,7 +39,7 @@ function makeDatabase(amount: number, refunded: number) {
     updated_at: "2026-04-08T12:00:00.000Z",
   };
 
-  const tables: Record<string, unknown[]> = {
+  const tables = {
     donations: [donation],
     staged_gifts: [],
     contribution_corrections: [{ donation_id: donation.id, status: "applied" }],
@@ -55,32 +59,23 @@ function makeDatabase(amount: number, refunded: number) {
     ],
   };
 
-  const database = {
-    rpc: async (fn: string) =>
-      fn === "staff_receipt_delivery_states"
-        ? { data: [], error: null }
-        : { data: null, error: { message: `unexpected rpc ${fn}` } },
-    from(table: string) {
-      if (!(table in tables)) {
-        throw new Error(`Unexpected table ${table}`);
-      }
+  const database = createFakeSupabaseClient(async (input) => {
+    const { pathname } = postgrestRequestUrl(input);
 
-      const result = { data: tables[table], error: null };
+    if (pathname === "/rest/v1/rpc/staff_receipt_delivery_states") {
+      return Response.json([]);
+    }
 
-      const query = {
-        select: () => query,
-        eq: () => query,
-        or: () => query,
-        in: () => query,
-        order: () => query,
-        limit: () => Promise.resolve(result),
-        then: (resolve: (value: typeof result) => unknown) =>
-          Promise.resolve(result).then(resolve),
-      };
+    const rows = Object.entries(tables).find(
+      ([name]) => pathname === `/rest/v1/${name}`,
+    );
 
-      return query;
-    },
-  } as unknown as Parameters<typeof listAdminContributions>[0];
+    if (!rows) {
+      throw new Error(`Unexpected table ${pathname}`);
+    }
+
+    return Response.json(rows[1]);
+  });
 
   return { database, donation };
 }

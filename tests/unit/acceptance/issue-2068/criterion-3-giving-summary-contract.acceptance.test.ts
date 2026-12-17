@@ -110,13 +110,11 @@ function arrayLiterals(block: string, name: string): string[] {
     block,
   );
 
-  if (!match) {
+  if (match?.[1] === undefined) {
     throw new Error(`${name} array not found`);
   }
 
-  return [...(match[1] as string).matchAll(/"([^"]+)"/g)].map(
-    (m) => m[1] as string,
-  );
+  return [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[0].slice(1, -1));
 }
 
 const contract = () => getDocumentPurposeContract(PURPOSE_ID);
@@ -215,7 +213,7 @@ describe("issue #2068 done criterion 3: approved data view (D2a)", () => {
     // Every base field other than period_total is kept under its base name
     // (order is not asserted).
     const kept = base.filter((field) => field !== "period_total");
-    const live = contract().approved_data_view.fields as readonly string[];
+    const live = contract().approved_data_view.fields;
     expect(kept.filter((field) => !live.includes(field))).toEqual([]);
   });
 

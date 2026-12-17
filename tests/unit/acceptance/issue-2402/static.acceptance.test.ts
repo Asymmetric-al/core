@@ -28,16 +28,23 @@ const revoke = (text: string, schema: string, fn: string, roles: string[]) => {
       ),
     ) ?? [];
 
-  const named = statements.flatMap((s) =>
-    s
-      .split(/\bFROM\b/i)[1]!
-      .replace(";", "")
-      .toLowerCase()
-      .split(",")
-      .map((r) => r.trim()),
+  const named = new Set(
+    statements.flatMap((s) => {
+      const [, list] = s.split(/\bFROM\b/i);
+
+      if (list === undefined) {
+        throw new Error("Missing role list in REVOKE");
+      }
+
+      return list
+        .replace(";", "")
+        .toLowerCase()
+        .split(",")
+        .map((r) => r.trim());
+    }),
   );
 
-  return roles.every((r) => named.includes(r));
+  return roles.every((r) => named.has(r));
 };
 
 describe("#2402 static contract", () => {
@@ -81,17 +88,20 @@ describe("#2402 static contract", () => {
         ),
       );
 
-      const definition = sql().match(
-        new RegExp(
-          `CREATE(?:\\s+OR\\s+REPLACE)?\\s+FUNCTION\\s+public\\.${fn}\\s*\\(([^)]*)\\)([\\s\\S]*?)AS\\s+\\$`,
-          "i",
-        ),
-      );
+      const definition = new RegExp(
+        `CREATE(?:\\s+OR\\s+REPLACE)?\\s+FUNCTION\\s+public\\.${fn}\\s*\\(([^)]*)\\)([\\s\\S]*?)AS\\s+\\$`,
+        "i",
+      ).exec(sql());
 
       expect(definition, `public.${fn} wrapper definition`).not.toBeNull();
-      expect(definition![1]).not.toMatch(/profile|actor|user_id|can_manage/i);
-      expect(definition![2]).toMatch(/SECURITY\s+DEFINER/i);
-      expect(definition![2]).toMatch(/SET\s+search_path\s*(?:=|TO)\s*''/i);
+
+      if (!definition) {
+        throw new Error(`Missing wrapper definition for ${fn}`);
+      }
+
+      expect(definition[1]).not.toMatch(/profile|actor|user_id|can_manage/i);
+      expect(definition[2]).toMatch(/SECURITY\s+DEFINER/i);
+      expect(definition[2]).toMatch(/SET\s+search_path\s*(?:=|TO)\s*''/i);
     },
   );
 
@@ -148,9 +158,13 @@ describe("#2402 static contract", () => {
   });
 
   it("16: the tenant isolation migrate step runs the #2402 real-stack file", () => {
-    expectRealstackStep("Verify tenant isolation (real stack)", [REAL], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
-    });
+    const step = expectRealstackStep("Verify tenant isolation (real stack)", [
+      REAL,
+    ]);
+
+    expect(step.env?.TENANT_GUARD_IT_ADMIN_DATABASE_URL).toBe(
+      `\${{ env.DATABASE_URL }}`,
+    );
   });
 
   // Pinned bytes from a1375d46; one file per row for review.

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -18,6 +18,14 @@ import {
 import type { Attempt, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 const requestSql =
   "SELECT public.request_contribution_change($1,$2,$3::jsonb || jsonb_build_object('reviewedRevision',0),$4,$5,$6,$7) AS answer";
@@ -34,22 +42,17 @@ const readSql =
 function answer(result: Attempt) {
   expect(result.ok, result.message).toBe(true);
 
-  return result.rows[0]!.answer as {
-    id: string;
-    status: string;
-    reason?: string;
-    requests: { id: string; canDecide: boolean }[];
-  };
+  return readRow(readRow(result.rows[0]).answer);
 }
 
-async function post(db: pg.Client, side: Side, actor: Staff) {
+async function post(db: Client, side: Side, actor: Staff) {
   const intake = await giftIntake(db, side);
   await pay(db, intake);
-  const stage = await giftOf(db, intake.donationId);
+  const stage = readStagedGift(await giftOf(db, intake.donationId));
 
   const revision = await db.query(
     "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
-    [stage!.id],
+    [stage.id],
   );
 
   const result = await asCaller(
@@ -58,8 +61,8 @@ async function post(db: pg.Client, side: Side, actor: Staff) {
     "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS posted",
     [
       side.tenant,
-      stage!.id,
-      revision.rows[0]!.updated_at,
+      stage.id,
+      readRow(revision.rows[0]).updated_at,
       randomUUID(),
       "Post fixture gift",
     ],
@@ -68,12 +71,12 @@ async function post(db: pg.Client, side: Side, actor: Staff) {
   expect(result.ok, result.message).toBe(true);
 
   return {
-    id: (result.rows[0]!.posted as { posted_gift_id: string }).posted_gift_id,
+    id: readText(readRow(readRow(result.rows[0]).posted).posted_gift_id),
     intake: intake.donationId,
   };
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the real approval database",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -81,7 +84,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "posted gift change approval in the selected assignment",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
     let asker: Staff;
     let admin: Staff;
@@ -110,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
         dualB = {
           user: admin.user,
           tenant: fx.B.tenant,
-          assignment: membership.rows[0]!.id,
+          assignment: readRowId(membership.rows[0]),
         };
         none = await staff(db, fx.A, "finance");
         await db.query(
@@ -196,12 +199,16 @@ describe.skipIf(!ADMIN_URL)(
           ).status,
         ).toBe("approval_required");
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
-              [fx.A.tenant],
-            )
-          ).rows[0]!.n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.contribution_approval_policies WHERE tenant_id=$1",
+                  [fx.A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -269,7 +276,9 @@ describe.skipIf(!ADMIN_URL)(
         const r = answer(await request(admin));
 
         for (const verdict of ["approve", "reject"]) {
-          expect((await decision(admin, r.id, verdict)).code).toBe("42501");
+          expect((await decision(admin, readText(r.id), verdict)).code).toBe(
+            "42501",
+          );
         }
       }));
 
@@ -285,7 +294,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
           [admin.assignment],
         );
-        expect((await decision(second, r.id)).code).toBe("42501");
+        expect((await decision(second, readText(r.id))).code).toBe("42501");
       }));
 
     it("refuses an approver who lost the capability after the request", () =>
@@ -295,7 +304,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE authz.memberships SET is_tenant_admin=false WHERE id=$1",
           [second.assignment],
         );
-        expect((await decision(second, r.id)).code).toBe("42501");
+        expect((await decision(second, readText(r.id))).code).toBe("42501");
       }));
 
     it("requires explicit confirmation on each command", () =>
@@ -313,8 +322,15 @@ describe.skipIf(!ADMIN_URL)(
           ).code,
         ).toBe("22023");
         expect(
-          (await decision(admin, r.id, "approve", "Checked request", false))
-            .code,
+          (
+            await decision(
+              admin,
+              readText(r.id),
+              "approve",
+              "Checked request",
+              false,
+            )
+          ).code,
         ).toBe("22023");
         expect((await policy(admin, "one_approver", [], [], false)).code).toBe(
           "22023",
@@ -374,22 +390,24 @@ describe.skipIf(!ADMIN_URL)(
           ).code,
         ).toBe("23505");
         expect(
-          (
-            await db.query(
-              "SELECT reason FROM public.contribution_correction_requests WHERE id=$1",
-              [r.id],
-            )
-          ).rows[0]!.reason,
+          readRow(
+            (
+              await db.query(
+                "SELECT reason FROM public.contribution_correction_requests WHERE id=$1",
+                [r.id],
+              )
+            ).rows[0],
+          ).reason,
         ).toBe("new value");
       }));
 
     it("answers foreign and absent gift and request IDs alike for a dual member", () =>
       inTx(db, async () => {
         const b = answer(await request(dualB, foreign.id));
-        const foreignDecision = await decision(admin, b.id);
+        const foreignDecision = await decision(admin, readText(b.id));
         const absentDecision = await decision(admin, randomUUID());
         expect(foreignDecision).toEqual(absentDecision);
-        expect((await decision(admin, b.id)).code).toBe("P0002");
+        expect((await decision(admin, readText(b.id))).code).toBe("P0002");
         const foreignRequest = await request(admin, foreign.id);
         const absentRequest = await request(admin, randomUUID());
         expect(foreignRequest).toEqual(absentRequest);
@@ -450,11 +468,13 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rowCount,
         ).toBe(1);
-        await expect(decision(second, r.id)).resolves.toMatchObject({
+        await expect(decision(second, readText(r.id))).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
-        expect(answer(await decision(second, r.id, "reject"))).toMatchObject({
+        expect(
+          answer(await decision(second, readText(r.id), "reject")),
+        ).toMatchObject({
           id: r.id,
           status: "refused",
         });
@@ -511,12 +531,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("binds the selected non-fee allocation before a reviewer sees the proposal", () =>
       inTx(db, async () => {
-        const line = (
-          await db.query(
-            "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
-            [gift.id],
-          )
-        ).rows[0].id;
+        const line = readRowId(
+          (
+            await db.query(
+              "select id from public.posted_gift_lines where posted_gift_id=$1 and not is_fee_cover",
+              [gift.id],
+            )
+          ).rows[0],
+        );
 
         const key = randomUUID();
 
@@ -533,12 +555,14 @@ describe.skipIf(!ADMIN_URL)(
 
         const saved = answer(await submit(line));
         expect(
-          (
-            await db.query(
-              "select payload from public.contribution_correction_requests where id=$1",
-              [saved.id],
-            )
-          ).rows[0].payload,
+          readRow(
+            (
+              await db.query(
+                "select payload from public.contribution_correction_requests where id=$1",
+                [saved.id],
+              )
+            ).rows[0],
+          ).payload,
         ).toEqual({ lineId: line, designation: "Community" });
         expect(answer(await submit(line))).toEqual(saved);
         expect((await submit(randomUUID())).code).toBe("23505");
@@ -599,11 +623,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer(read).requests).toEqual([
           expect.objectContaining({ id: r.id, canDecide: true }),
         ]);
-        await expect(decision(admin, r.id)).resolves.toMatchObject({
+        await expect(decision(admin, readText(r.id))).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
-        expect(answer(await decision(admin, r.id, "reject"))).toMatchObject({
+        expect(
+          answer(await decision(admin, readText(r.id), "reject")),
+        ).toMatchObject({
           status: "refused",
         });
       }));
@@ -629,7 +655,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(entries.rowCount).toBe(8);
 
-      for (const row of entries.rows) {
+      for (const row of readRows(entries.rows)) {
         expect(row).toMatchObject({
           owner: row.nspname === "public" ? "postgres" : "tenant_guard",
           definer: row.nspname === "tenant_guard",
@@ -721,7 +747,9 @@ describe.skipIf(!ADMIN_URL)(
             status: "pending",
           },
         ]);
-        expect((await decision(admin, legacy.rows[0]!.id)).code).toBe("P0002");
+        expect((await decision(admin, readRowId(legacy.rows[0]))).code).toBe(
+          "P0002",
+        );
         await role(db, "service_role");
 
         const changed = await db.query(
@@ -733,7 +761,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("executes the first approval once and returns a conflict to the losing approver", async () => {
-      const right = new pg.Client({ connectionString: ADMIN_URL });
+      const right = new Client({ connectionString: ADMIN_URL });
       await right.connect();
 
       try {
@@ -742,18 +770,20 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("COMMIT");
 
         const counts = async () =>
-          (
-            await db.query(
-              `SELECT (SELECT count(*) FROM public.posted_gift_entries WHERE posted_gift_id=$1) entries,
+          readRow(
+            (
+              await db.query(
+                `SELECT (SELECT count(*) FROM public.posted_gift_entries WHERE posted_gift_id=$1) entries,
                 (SELECT count(*) FROM public.gift_receipt_facts WHERE posted_gift_id=$1) receipts,
                 (SELECT count(*) FROM public.donation_saga_outbox WHERE donation_id=$2) operations`,
-              [gift.id, gift.intake],
-            )
-          ).rows[0];
+                [gift.id, gift.intake],
+              )
+            ).rows[0],
+          );
 
         const before = await counts();
         await db.query("BEGIN");
-        const first = answer(await decision(admin, r.id));
+        const first = answer(await decision(admin, readText(r.id)));
         expect(first.status).toBe("approved");
         await right.query("BEGIN");
         const rivalPid = await pidOf(right);
@@ -774,7 +804,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(Number(after.entries)).toBe(Number(before.entries) + 1);
         expect(after.operations).toBe(before.operations);
         await db.query("BEGIN");
-        expect(answer(await decision(admin, r.id)).status).toBe("approved");
+        expect(answer(await decision(admin, readText(r.id))).status).toBe(
+          "approved",
+        );
         await expect(counts()).resolves.toEqual(after);
         expect(
           (

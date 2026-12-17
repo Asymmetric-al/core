@@ -26,7 +26,7 @@ export const CI_STEP_FILE =
 /** Samson's CI-step ruling: #2255's own migrate step (#2706: its position is not pinned). */
 export const CI_STEP = {
   name: "Verify claim tables (real stack)",
-  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+  env: { TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}` },
 };
 
 export const CLAIMS = "account_claim_requests";
@@ -80,7 +80,7 @@ const common = (head: Col[], tail: Col[]): Col[] => [
   ["updated_at", TS, true, "now()", null],
 ];
 
-export const COLUMNS: Record<string, Col[]> = {
+export const COLUMNS = {
   [CLAIMS]: common(
     [["donor_id", "uuid", false, null, null]],
     [
@@ -113,7 +113,7 @@ export const COLUMNS: Record<string, Col[]> = {
 };
 
 /** Spec §1 indexes, as `pg_get_indexdef` text after the index name. */
-export const INDEXES: Record<string, string[]> = {
+export const INDEXES = {
   [CLAIMS]: [
     "INDEX ON public.account_claim_requests USING btree (id)",
     "INDEX ON public.account_claim_requests USING btree (requested_by) WHERE (requested_by IS NOT NULL)",

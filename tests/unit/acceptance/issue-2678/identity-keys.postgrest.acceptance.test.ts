@@ -1,7 +1,9 @@
+import { z } from "zod";
+import type { Database } from "@asym/database/types";
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   anon,
@@ -18,38 +20,7 @@ import {
 } from "../../../../packages/api/src/missionary-portal/service";
 import { donorActivitySchema } from "../../../../packages/database/collections/schemas/giving";
 
-import type * as AuthModule from "../../../../packages/auth/context";
-
-const s = vi.hoisted(() => ({
-  auth: null as unknown,
-}));
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  return {
-    getAdminClient: () => {
-      client ??= createClient(
-        process.env.WP5_IDENTITY_IT_URL ?? "http://127.0.0.1:1",
-        process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
-        { auth: { persistSession: false, autoRefreshToken: false } },
-      );
-
-      return { client, error: null };
-    },
-  };
-});
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
+import { fixtureSetting, readResponseRows, readResponse } from "./harness";
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "AL-2678 identity keys through PostgREST with real tokens",
@@ -58,22 +29,26 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const { TA, TB, ids, user, token, api, as, body } = fx;
 
     it("the running build's task statements work on the new keys: the donor embed resolves through missionary_tasks_donor_id_fkey, and integer and fractional sort keys come back as JSON numbers", async () => {
-      const client = createClient(url!, anon!, {
-        auth: { persistSession: false, autoRefreshToken: false },
-        global: {
-          headers: {
-            Authorization: `Bearer ${token.missionary}`,
-            "x-asym-tenant": TA,
-            "x-asym-assignment": ids.mMissionary!,
+      const client = createClient<Database>(
+        fixtureSetting(url),
+        fixtureSetting(anon),
+        {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: {
+            headers: {
+              Authorization: `Bearer ${token.missionary}`,
+              "x-asym-tenant": TA,
+              "x-asym-assignment": ids.mMissionary,
+            },
           },
         },
-      });
+      );
 
       const scope = {
-        sessionClient: client as never,
+        sessionClient: client,
         profileId: user.missionary,
         tenantId: TA,
-        assignmentId: ids.mMissionary!,
+        assignmentId: ids.mMissionary,
       };
 
       await writeMissionaryTask(scope, "create", null, {
@@ -104,13 +79,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       );
 
-      const rows = await body(raw);
+      const rows = readResponseRows(await body(raw));
       expect(raw.status, JSON.stringify(rows)).toBe(200);
-      expect(rows.map((r: { sort_key: unknown }) => typeof r.sort_key)).toEqual(
-        ["number", "number"],
+      expect(rows.map((r) => z.number().safeParse(r.sort_key).success)).toEqual(
+        [true, true],
       );
       expect(
-        rows.map((r: { donor: { id: string } | null }) => r.donor?.id ?? null),
+        rows.map((r) =>
+          r.donor === null || r.donor === undefined
+            ? null
+            : (readResponse(r.donor).id ?? null),
+        ),
       ).toEqual([null, ids.dDonor]);
     });
 
@@ -130,17 +109,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
 
       const hinted = await read("donors!donor_id");
-      const refused = await body(hinted);
+      const refused = readResponse(await body(hinted));
       expect([hinted.status, refused?.code], JSON.stringify(refused)).toEqual([
         400,
         "PGRST200",
       ]);
       const named = await read("donors!follower_requests_donor_id_fkey");
-      const rows = await body(named);
+      const rows = readResponseRows(await body(named));
       expect(named.status, JSON.stringify(rows)).toBe(200);
-      expect(rows.map((r: { donor: { id: string } }) => r.donor.id)).toEqual([
-        ids.dDonor,
-      ]);
+      expect(rows.map((r) => readResponse(r.donor).id)).toEqual([ids.dDonor]);
     });
 
     it("the old activity read parses with the running build's schema", async () => {
@@ -155,7 +132,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       });
 
-      const rows = await body(response);
+      const rows = readResponseRows(await body(response));
       expect(response.status, JSON.stringify(rows)).toBe(200);
       expect(rows).toHaveLength(1);
       expect(donorActivitySchema.parse(rows[0]).id).toBe(ids.aDonor);
@@ -178,7 +155,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
           expect(response.status).toBe(200);
           expect(
-            (await body(response)).map((r: { id: string }) => r.id),
+            readResponseRows(await body(response)).map((r) => r.id),
           ).toEqual([expected]);
         }
       }
@@ -189,7 +166,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       expect(
-        (await body(missionaryGifts)).map((r: { id: string }) => r.id),
+        readResponseRows(await body(missionaryGifts)).map((r) => r.id),
       ).toEqual([ids.gDonor, ids.gClaimed]);
 
       const otherTenant = await as(
@@ -215,11 +192,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         `rest/v1/donors?select=*&id=eq.${ids.dDonor}`,
       );
 
-      const rows = await body(whole);
+      const rows = readResponseRows(await body(whole));
       expect(whole.status, JSON.stringify(rows)).toBe(200);
-      expect(rows.map((r: { id: string }) => r.id)).toEqual([ids.dDonor]);
+      expect(rows.map((r) => r.id)).toEqual([ids.dDonor]);
       expect(
-        Object.keys(rows[0]).filter((k) =>
+        Object.keys(readResponse(rows[0])).filter((k) =>
           ["email_source", "email_revision"].includes(k),
         ),
       ).toEqual([]);
@@ -240,7 +217,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       expect(
         (
-          await fx.db!.query(
+          await fx.db.query(
             "select email_source, email_revision::int as revision from private.donor_email_provenance where tenant_id = $1 and donor_id = $2",
             [TA, ids.dDonor],
           )
@@ -301,9 +278,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         `rest/v1/donor_feed_preferences?select=*&donor_id=eq.${ids.dDonor}&tenant_id=eq.${TA}`,
       );
 
-      expect(
-        (await body(read)).map((r: { donor_id: string }) => r.donor_id),
-      ).toEqual([ids.dDonor]);
+      expect(readResponseRows(await body(read)).map((r) => r.donor_id)).toEqual(
+        [ids.dDonor],
+      );
 
       const foreign = await as(
         "claimed",
@@ -370,7 +347,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ] as Person[]) {
         const refused = await reveal(who);
         expect(refused.status, who).toBe(403);
-        const error = await body(refused);
+        const error = readResponse(await body(refused));
         expect(error.code, who).toBe("42501");
         expect(JSON.stringify(error)).not.toContain("Legal Worker");
       }
@@ -415,7 +392,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ],
       ] as const) {
         const response = await as("admin", path, { method, body: payload });
-        const error = await body(response);
+        const error = readResponse(await body(response));
         expect(response.status, `${method} ${JSON.stringify(payload)}`).toBe(
           403,
         );
@@ -498,7 +475,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("WP5 rest 2 item zero (b) through the Data API: a login already tied by its own donor to another Party of the organization redeems a valid claim token and gets the uniform refusal; nothing is linked (its one link stays on its own Party), the claimed donor is untouched, the refusal is audited as caller_already_linked and the pair is recorded once (red: linked) (D-18, AL-2678 WP5-Expand: the tie to its own donor is the login's account link, not donors.profile_id, and the audited reason is the one the function gives a caller who already holds a link, as in party-lock)", async () => {
-      const db = fx.db!;
+      const db = fx.db;
       const mail = `wp5-plain-${TA}@example.test`;
       const own = randomUUID();
       const ownDonor = randomUUID();
@@ -585,7 +562,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("each claim entry binds the organization it names to the request's header through the Data API (finding B3; confirmation half B: the lane's exact message, blank and malformed headers, and a caller who holds a redeemed request): start and redeem answer 403 (42501) to a missing, blank, malformed or other organization's header, and the status read answers the redeemed request only under the right header", async () => {
       const mail = `wp5-c-${ids.dClaimed}@example.test`;
-      await fx.db!.query(
+      await fx.db.query(
         `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, status, token_sha256, token_expires_at, token_redeemed_at, donor_email_at_issue, resolved_at)
          values ($1, $2, $3, $4, 'verified', $5, now() + interval '1 hour', now(), $3, now())`,
         [TA, ids.dClaimed, mail, user.claimed, randomBytes(32)],
@@ -600,22 +577,24 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const right = await statusAs({ "x-asym-tenant": TA });
       expect(right.status).toBe(200);
-      const rows = await body(right);
+      const rows = readResponseRows(await body(right));
       expect(rows).toHaveLength(1);
-      expect(Object.keys(rows[0]).sort()).toEqual([
+      expect(Object.keys(readResponse(rows[0])).sort()).toEqual([
         "created_at",
         "resolved_at",
         "status",
         "updated_at",
       ]);
-      expect(rows[0].status).toBe("verified");
+      expect(readResponse(rows[0]).status).toBe("verified");
 
-      for (const headers of [
+      const mismatchedHeaders: Record<string, string>[] = [
         {},
         { "x-asym-tenant": "" },
         { "x-asym-tenant": "not-a-uuid" },
         { "x-asym-tenant": TB },
-      ]) {
+      ];
+
+      for (const headers of mismatchedHeaders) {
         for (const [path, payload] of [
           ["rest/v1/rpc/start_account_claim", { p_tenant_id: TA }],
           [
@@ -632,7 +611,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(refused.status, `${path} ${JSON.stringify(headers)}`).toBe(
             403,
           );
-          const error = await body(refused);
+          const error = readResponse(await body(refused));
           expect(error.code).toBe("42501");
           expect(error.message, `${path} ${JSON.stringify(headers)}`).toBe(
             "tenant_guard: request tenant scope is required and must match command tenant",

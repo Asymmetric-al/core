@@ -19,7 +19,13 @@ const filterPage = await SupportTicketsPage({
 
 const layout = new URLSearchParams(window.location.search).get("layout");
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(
   layout ? (
     <SupportControlLayouts surface={layout} />
   ) : (

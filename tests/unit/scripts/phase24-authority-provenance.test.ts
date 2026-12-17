@@ -14,7 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
+import { z } from "zod";
 
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const runner = "scripts/cms/run-local-e2e.mjs";
@@ -49,12 +50,16 @@ function checkout() {
   const root = mkdtempSync(path.join(tmpdir(), "phase24-provenance-"));
   roots.push(root);
 
-  const catalog = JSON.parse(
-    readFileSync(
-      path.join(repository, base, "phase-24-authority-contract.json"),
-      "utf-8",
-    ),
-  ) as { authorities: Record<string, string> };
+  const catalog = z
+    .looseObject({ authorities: z.record(z.string(), z.string()) })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          path.join(repository, base, "phase-24-authority-contract.json"),
+          "utf-8",
+        ),
+      ),
+    );
 
   const files = new Set([
     runner,
@@ -125,11 +130,14 @@ afterEach(() => {
   }
 });
 
-it("accepts clean committed proof bytes without modifying the Git index", () => {
+test("accepts clean committed proof bytes without modifying the Git index", () => {
   const { root, sha } = checkout();
   const before = readFileSync(path.join(root, ".git/index"));
   const result = run(root, sha);
-  expect(result.status, result.stderr || result.stdout).toBe(0);
+  expect(
+    result.status,
+    result.stderr === "" ? result.stdout : result.stderr,
+  ).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({
     candidateSha: sha,
     outcome: "passed",
@@ -159,7 +167,7 @@ cases.push({
   replacement: " with a Git replacement blob",
 });
 
-it.each(cases)(
+test.each(cases)(
   "rejects changed $file bytes hidden by $flag ($replacement) without refreshing the index",
   ({ flag, file, replacement }) => {
     const { root, sha } = checkout();
@@ -181,16 +189,20 @@ it.each(cases)(
     expect(result.error).toBeUndefined();
     expect(result.status, result.stdout).not.toBe(0);
 
-    const report = JSON.parse(result.stdout) as {
-      outcome: string;
-      candidateSha: string;
-      diagnostics: {
-        file: string;
-        owner: string;
-        token: string;
-        correction: string;
-      }[];
-    };
+    const report = z
+      .looseObject({
+        outcome: z.string(),
+        candidateSha: z.string(),
+        diagnostics: z.array(
+          z.looseObject({
+            file: z.string(),
+            owner: z.string(),
+            token: z.string(),
+            correction: z.string(),
+          }),
+        ),
+      })
+      .parse(JSON.parse(result.stdout));
 
     expect(report).toMatchObject({ candidateSha: sha, outcome: "failed" });
     expect(
@@ -208,7 +220,7 @@ it.each(cases)(
   },
 );
 
-it.skipIf(process.platform === "win32")(
+test.skipIf(process.platform === "win32")(
   "uses Git from the supplied PATH while excluding caller Git overrides and credentials",
   () => {
     const { root, sha } = checkout();
@@ -252,7 +264,10 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
         timeout: 20_000,
       });
 
-      expect(rejected.status, rejected.stderr || rejected.stdout).toBe(91);
+      expect(
+        rejected.status,
+        rejected.stderr === "" ? rejected.stdout : rejected.stderr,
+      ).toBe(91);
       expect(existsSync(marker)).toBe(false);
     }
 
@@ -280,7 +295,10 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
       },
     );
 
-    expect(result.status, result.stderr || result.stdout).toBe(0);
+    expect(
+      result.status,
+      result.stderr === "" ? result.stdout : result.stderr,
+    ).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       candidateSha: sha,
       outcome: "passed",
@@ -293,7 +311,11 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
     const calls = readFileSync(marker, "utf-8")
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line) as { path: string; isolated: boolean });
+      .map((line) =>
+        z
+          .looseObject({ path: z.string(), isolated: z.boolean() })
+          .parse(JSON.parse(line)),
+      );
 
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((call) => call.path === bin && call.isolated)).toBe(

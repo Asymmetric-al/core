@@ -1,7 +1,9 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { isObjectValue } from "../../../../packages/ui/lib/guards";
 
 import {
   PUBLIC_BLOCK_TYPES,
@@ -24,13 +26,15 @@ const surface: PublicBlockSurface = {
       {label}
     </a>
   ),
-  renderMedia: ({ media, slot }) =>
-    media && typeof media === "object" ? (
-      <img
-        alt={String((media as { alt?: unknown }).alt ?? "")}
-        data-slot={slot}
-      />
-    ) : null,
+  renderMedia: ({ media, slot }) => {
+    if (!isObjectValue(media)) {
+      return null;
+    }
+
+    const alt = "alt" in media ? media.alt : undefined;
+
+    return <img alt={z.coerce.string().parse(alt ?? "")} data-slot={slot} />;
+  },
 };
 
 function richText(text: string) {
@@ -111,7 +115,7 @@ describe("public block registry", () => {
     expect(new Set(PUBLIC_BLOCK_TYPES).size).toBe(PUBLIC_BLOCK_TYPES.length);
   });
 
-  it.each(Object.keys(EXAMPLE_BLOCKS) as (keyof typeof EXAMPLE_BLOCKS)[])(
+  it.each(Object.values(EXAMPLE_BLOCKS).map((block) => block.blockType))(
     "renders a %s block through the registry",
     (type) => {
       render(

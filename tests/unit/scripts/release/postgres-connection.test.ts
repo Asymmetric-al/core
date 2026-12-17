@@ -214,13 +214,13 @@ describe("the release builder on an older psql (review N6)", () => {
   });
 
   it("runs on psql 16, and asks nothing for a loopback address", () => {
-    const hosted = fake("psql (PostgreSQL) 16.4\n");
+    const hostedRun = fake("psql (PostgreSQL) 16.4\n");
     expect(
       runPsql({
         databaseUrl:
           "postgresql://postgres.abcdefghijklmnopqrst:pw@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt",
         sql: "select 1",
-        run: hosted,
+        run: hostedRun,
       }),
     ).toBe("1\n");
     const loopback = fake("psql (PostgreSQL) 15.8\n");

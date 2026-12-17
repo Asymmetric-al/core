@@ -1,5 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { toast } from "../../../../packages/ui/node_modules/sonner";
 import {
   cleanup,
   fireEvent,
@@ -8,27 +9,56 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
 const boundary = vi.hoisted(() => ({
-  fetch: vi.fn(),
-  success: vi.fn(),
-  error: vi.fn(),
+  fetch: vi.fn<(path: string, init?: RequestInit) => Promise<Response>>(),
 }));
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "missionary-test" } }),
-}));
+const unexpected: string[] = [];
 
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: boundary.fetch }));
+function offlineRequest(path: string, init?: RequestInit) {
+  const request = `${init?.method ?? "GET"} ${path}`;
 
-vi.mock("sonner", () => ({
-  toast: { success: boundary.success, error: boundary.error },
-}));
+  if (request === "GET /api/auth/session?profile=1") {
+    return Response.json({
+      user: { id: "user-fixture", email: null },
+      profile: {
+        id: "missionary-test",
+        user_id: "user-fixture",
+        email: null,
+        first_name: null,
+        last_name: null,
+        display_name: null,
+        avatar_url: null,
+      },
+    });
+  }
+
+  if (
+    request === "GET /api/missionary/donors?limit=100&offset=0" ||
+    request === "PATCH /api/missionary/tasks/task-dialog-fixture" ||
+    request === "POST /api/missionary/tasks"
+  ) {
+    return boundary.fetch(path, init);
+  }
+
+  unexpected.push(request);
+  throw new Error(request);
+}
+
+let toastStart = 0;
+
+function errorToasts() {
+  return toast
+    .getHistory()
+    .slice(toastStart)
+    .filter((item) => "type" in item && item.type === "error");
+}
 
 const NOT_SET_UP = {
   error:
@@ -50,8 +80,7 @@ const task: Task = {
 
 const reads = () =>
   boundary.fetch.mock.calls.filter(
-    ([, init]) =>
-      ((init as RequestInit | undefined)?.method ?? "GET") === "GET",
+    ([, init]) => (init?.method ?? "GET") === "GET",
   );
 
 function Page({ task: edited }: { task?: Task }) {
@@ -78,15 +107,25 @@ function Page({ task: edited }: { task?: Task }) {
 }
 
 beforeEach(() => {
+  toastStart = toast.getHistory().length;
+  vi.stubGlobal(
+    "fetch",
+    async (path: string, init?: RequestInit) =>
+      await offlineRequest(path, init),
+  );
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   boundary.fetch.mockReset();
-  boundary.success.mockReset();
-  boundary.error.mockReset();
 });
 
 const saveRefused = () =>
@@ -96,11 +135,11 @@ const saveRefused = () =>
       : Response.json(NOT_SET_UP, { status: 409 }),
   );
 
-it("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed for the same task (red: the dialog closed itself, so the page could not bring it back)", async () => {
+test("2884 F5: a save refused as not set up hands the answer to the page with no toast; under the notice the dialog is gone, and when the page comes back it shows what was typed for the same task (red: the dialog closed itself, so the page could not bring it back)", async () => {
   saveRefused();
   render(<Page task={task} />);
   const title = await screen.findByRole("textbox", { name: /Title/ });
-  expect((title as HTMLInputElement).value).toBe("Call partner");
+  expect(title).toHaveProperty("value", "Call partner");
   fireEvent.change(title, { target: { value: "Call the Lees" } });
   const save = screen.getByRole("button", { name: "Update Task" });
   await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
@@ -109,16 +148,17 @@ it("2884 F5: a save refused as not set up hands the answer to the page with no t
     expect(screen.getByTestId("page-notice").textContent).toBe("not set up"),
   );
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(boundary.error).not.toHaveBeenCalled();
+  expect(errorToasts()).toEqual([]);
   fireEvent.click(screen.getByRole("button", { name: "Repair" }));
   const back = await screen.findByRole("dialog", { name: "Edit Task" });
   expect(back).toBeTruthy();
-  expect(
-    (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value,
-  ).toBe("Call the Lees");
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveProperty(
+    "value",
+    "Call the Lees",
+  );
 });
 
-it("2884 F5: a new task's typed title comes back with the page, and only Cancel empties it (red: opening reset the form)", async () => {
+test("2884 F5: a new task's typed title comes back with the page, and only Cancel empties it (red: opening reset the form)", async () => {
   saveRefused();
   render(<Page />);
   const title = await screen.findByRole("textbox", { name: /Title/ });
@@ -129,19 +169,21 @@ it("2884 F5: a new task's typed title comes back with the page, and only Cancel 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Repair" }));
   await screen.findByRole("dialog", { name: "Create Task" });
-  expect(
-    (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value,
-  ).toBe("Thank the Lees");
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveProperty(
+    "value",
+    "Thank the Lees",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Open the dialog" }));
   await screen.findByRole("dialog", { name: "Create Task" });
-  expect(
-    (screen.getByRole("textbox", { name: /Title/ }) as HTMLInputElement).value,
-  ).toBe("");
+  expect(screen.getByRole("textbox", { name: /Title/ })).toHaveProperty(
+    "value",
+    "",
+  );
 });
 
-it("2884 F4: the dialog's read of partners refused as not set up reaches the page's notice once and is not asked again (red: the read was asked again and again with the dialog open)", async () => {
+test("2884 F4: the dialog's read of partners refused as not set up reaches the page's notice once and is not asked again (red: the read was asked again and again with the dialog open)", async () => {
   boundary.fetch.mockImplementation(async () =>
     Response.json(NOT_SET_UP, { status: 409 }),
   );
@@ -149,18 +191,22 @@ it("2884 F4: the dialog's read of partners refused as not set up reaches the pag
   await waitFor(() =>
     expect(screen.getByTestId("page-notice").textContent).toBe("not set up"),
   );
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect(reads()).toHaveLength(1);
 });
 
-it("2884 F4: any other failure of that read is shown in the dialog with a way to try again, and is not retried by itself (red: retried in a loop and said nothing)", async () => {
+test("2884 F4: any other failure of that read is shown in the dialog with a way to try again, and is not retried by itself (red: retried in a loop and said nothing)", async () => {
   boundary.fetch.mockImplementation(async () =>
     Response.json({ error: "down" }, { status: 500 }),
   );
   render(<Page />);
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.getByText("Couldn’t load your partners.")).toBeTruthy();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
   expect(reads()).toHaveLength(1);
   boundary.fetch.mockImplementation(async () =>
     Response.json({ donors: [], hasMore: false }),
@@ -172,7 +218,7 @@ it("2884 F4: any other failure of that read is shown in the dialog with a way to
   );
 });
 
-it("2884 F4: the read is abandoned when the dialog closes (red: it ran on with nothing to show it)", async () => {
+test("2884 F4: the read is abandoned when the dialog closes (red: it ran on with nothing to show it)", async () => {
   let signal: AbortSignal | undefined;
   boundary.fetch.mockImplementation(
     (_path: string, init?: RequestInit) =>

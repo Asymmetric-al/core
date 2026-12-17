@@ -3,12 +3,24 @@ import { randomBytes } from "node:crypto";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
   it,
   vi,
 } from "vitest";
+import {
+  FRONT_ORIGIN_HEADER,
+  FRONT_STAMP_HEADER,
+  signFrontStamp,
+} from "../../packages/auth/front";
+import {
+  requestOrigin,
+  trustedMutationSource,
+} from "../../packages/auth/request-headers";
+import { EveRouteAuthError } from "@asym/api/eve/session-ownership";
+import { adminEveRouteAuth } from "../../packages/eve-runtime/src/admin-session-auth";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
@@ -24,16 +36,8 @@ const network = vi.hoisted(() => {
 });
 
 const sessionOwnership = vi.hoisted(() => {
-  class EveRouteAuthError extends Error {
-    constructor(
-      readonly reason: string,
-      readonly status: 401 | 403 | 503,
-    ) {
-      super(reason);
-    }
-  }
-
-  const authorizeEveAdminRouteRequest = vi.fn();
+  const authorizeEveAdminRouteRequest =
+    vi.fn<(request: Request) => Promise<object>>();
 
   return {
     authorizeEveAdminRouteRequest,
@@ -42,25 +46,16 @@ const sessionOwnership = vi.hoisted(() => {
       sessionClient: undefined,
     }),
     claimEveSessionFromAuthSnapshot: vi.fn(),
-    EveRouteAuthError,
     getEveSessionIdFromRoute: vi.fn(() => null),
     identityFromEveSessionAuthSnapshot: vi.fn(() => null),
     toEveSessionAuthSnapshot: vi.fn(),
   };
 });
 
-vi.mock("@asym/api/eve/session-ownership", () => sessionOwnership);
-
-import {
-  FRONT_ORIGIN_HEADER,
-  FRONT_STAMP_HEADER,
-  signFrontStamp,
-} from "../../packages/auth/front";
-import {
-  requestOrigin,
-  trustedMutationSource,
-} from "../../packages/auth/request-headers";
-import { adminEveRouteAuth } from "../../packages/eve-runtime/src/admin-session-auth";
+vi.mock("@asym/api/eve/session-ownership", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@asym/api/eve/session-ownership")>()),
+  ...sessionOwnership,
+}));
 
 const FRONT = "https://front.test";
 const STAFF_SESSION_URL = "https://staff.example.test/eve/v1/session";
@@ -92,6 +87,12 @@ async function frontWrite(options: {
         )
       : options.stamp;
 
+  const stampHeaders: Record<string, string> = {};
+
+  if (stamp !== null) {
+    stampHeaders[FRONT_STAMP_HEADER] = stamp;
+  }
+
   return new Request(STAFF_SESSION_URL, {
     method: options.method ?? "POST",
     headers: {
@@ -100,7 +101,7 @@ async function frontWrite(options: {
       "content-type": "application/json",
       origin: options.origin ?? FRONT,
       [FRONT_ORIGIN_HEADER]: stampOrigin,
-      ...(stamp === null ? {} : { [FRONT_STAMP_HEADER]: stamp }),
+      ...stampHeaders,
       ...options.headers,
     },
     body: WRITE_BODY,
@@ -126,7 +127,7 @@ afterAll(() => {
 });
 
 describe("Eve runtime admin session auth", () => {
-  it.each([
+  it.each<Record<string, string>>([
     { origin: "https://admin.example.test", "content-type": "text/plain" },
     { "content-type": "application/json" },
   ])("checks cookie writes before session ownership: %j", async (headers) => {
@@ -136,7 +137,7 @@ describe("Eve runtime admin session auth", () => {
         host: "admin.example.test",
         ...headers,
         cookie: "session=fixture",
-      } as Record<string, string>,
+      },
     });
 
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
@@ -210,7 +211,7 @@ describe("Eve runtime admin session auth", () => {
   it("does not trust a spoofed loopback Host outside the local eval process", async () => {
     process.argv = ["node", "eve", "dev"];
     sessionOwnership.authorizeEveAdminRouteRequest.mockRejectedValue(
-      new sessionOwnership.EveRouteAuthError("unauthenticated", 401),
+      new EveRouteAuthError("unauthenticated", 401),
     );
 
     const request = new Request("https://localhost/eve/v1/session", {
@@ -219,7 +220,7 @@ describe("Eve runtime admin session auth", () => {
 
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
-      response: expect.objectContaining({ status: 403 }),
+      response: { status: 403 },
     });
     expect(
       sessionOwnership.authorizeEveAdminRouteRequest,
@@ -268,7 +269,7 @@ describe("Eve runtime admin session auth", () => {
   it("still requires app auth for non-loopback requests during an eval", async () => {
     process.argv = ["node", "eve", "eval"];
     sessionOwnership.authorizeEveAdminRouteRequest.mockRejectedValue(
-      new sessionOwnership.EveRouteAuthError("unauthenticated", 401),
+      new EveRouteAuthError("unauthenticated", 401),
     );
 
     await expect(
@@ -410,16 +411,20 @@ describe("Human Eve sessions require the direct operations host and retain only 
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("FRONT_STAMP_KEY", key);
 
-      const request = new Request(STAFF_SESSION_URL, {
-        method,
-        headers: {
-          host: "staff.example.test",
-          cookie: "session=fixture",
-          origin: "https://staff.example.test",
-          ...(method === "POST" ? { "content-type": "application/json" } : {}),
-        },
-        ...(method === "POST" ? { body: WRITE_BODY } : {}),
+      const headers = new Headers({
+        host: "staff.example.test",
+        cookie: "session=fixture",
+        origin: "https://staff.example.test",
       });
+
+      const init: RequestInit = { method, headers };
+
+      if (method === "POST") {
+        headers.set("content-type", "application/json");
+        init.body = WRITE_BODY;
+      }
+
+      const request = new Request(STAFF_SESSION_URL, init);
 
       await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
         name: "ForbiddenError",
@@ -495,8 +500,11 @@ describe("Human Eve sessions require the direct operations host and retain only 
       sessionOwnership.authorizeEveAdminRouteRequest,
     ).toHaveBeenCalledOnce();
 
-    const forwarded = sessionOwnership.authorizeEveAdminRouteRequest.mock
-      .calls[0]![0] as Request;
+    const call = sessionOwnership.authorizeEveAdminRouteRequest.mock.calls[0];
+
+    assert.isDefined(call);
+
+    const [forwarded] = call;
 
     expect(forwarded.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
     expect(forwarded.headers.has(FRONT_STAMP_HEADER)).toBe(false);

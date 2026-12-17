@@ -1,9 +1,17 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import {
+  readBoolean,
+  readCommand,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { expect } from "vitest";
 
-export type Answer = Record<string, unknown>;
+export type Answer = ReturnType<typeof readCommand>;
 
 export type Login = { user: string; email: string };
 
@@ -16,13 +24,6 @@ export type StoredLink = {
   seal_version: number | null;
 };
 
-type StoredRow = {
-  status: unknown;
-  landing_digest: unknown;
-  sealed_credential: unknown;
-  seal_version: unknown;
-};
-
 export const CORE = 0;
 
 export type Surface = "staff" | "missionary" | "donor_account";
@@ -32,6 +33,10 @@ const DEFAULT_CORE_HOSTS: Record<Surface, string> = {
   missionary: "field.asymmetric.al",
   donor_account: "give.asymmetric.al",
 };
+
+function isSurface(value: string): value is Surface {
+  return Object.hasOwn(DEFAULT_CORE_HOSTS, value);
+}
 
 export const digest = (text: string) =>
   createHash("sha256").update(text).digest();
@@ -53,16 +58,26 @@ function bytesOf(value: unknown, column: string): Buffer | null {
   throw new TypeError(`${column} is not a byte column`);
 }
 
-function storedLinkOf(row: StoredRow | undefined): StoredLink {
-  if (!row) {
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNumber(value: unknown): value is number {
+  return typeof value === "number";
+}
+
+function storedLinkOf(value: unknown): StoredLink {
+  if (value === undefined) {
     throw new TypeError("no stored link");
   }
 
-  if (typeof row.status !== "string") {
+  const row = readRow(value);
+
+  if (!isString(row.status)) {
     throw new TypeError("status is not text");
   }
 
-  if (row.seal_version !== null && typeof row.seal_version !== "number") {
+  if (row.seal_version !== null && !isNumber(row.seal_version)) {
     throw new TypeError("seal_version is not a number");
   }
 
@@ -74,8 +89,19 @@ function storedLinkOf(row: StoredRow | undefined): StoredLink {
   };
 }
 
+export function compareStatus(left: unknown, right: unknown) {
+  const a = String(left);
+  const b = String(right);
+
+  if (a === b) {
+    return 0;
+  }
+
+  return a < b ? -1 : 1;
+}
+
 export function protectedLinkFixtures(adminUrl: string, label: string) {
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   const tenantA = randomUUID();
   const tenantB = randomUUID();
   const tenantC = randomUUID();
@@ -91,7 +117,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   const g = { A: 0, A2: 0, B: 0, C: 0, claimed: 0 };
   const core: Record<Surface, string> = { ...DEFAULT_CORE_HOSTS };
 
-  const sites: Record<string, string> = {
+  const sites = {
     [tenantA]: randomUUID(),
     [tenantB]: randomUUID(),
     [tenantC]: randomUUID(),
@@ -128,7 +154,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       );
     }
 
-    return Number(row.rows[0].generation);
+    return Number(readRow(row.rows[0]).generation);
   }
 
   async function login(options: { confirmed?: boolean } = {}): Promise<Login> {
@@ -163,18 +189,23 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
 
   const staff = async (tenant = tenantA) => await member(await login(), tenant);
 
-  async function assignmentOf(who: Login, tenant = tenantA): Promise<string> {
+  async function assignmentOf(
+    who: Login,
+    tenant: string = tenantA,
+  ): Promise<string> {
     const { rows } = await admin.query(
       `select id from authz.memberships where user_id = $1 and tenant_id = $2
         order by is_active desc, created_at desc limit 1`,
       [who.user, tenant],
     );
 
-    return (rows[0]?.id as string | undefined) ?? randomUUID();
+    const id = readRows(rows)[0]?.id;
+
+    return id === null || id === undefined ? randomUUID() : readText(id);
   }
 
-  async function asService<T>(run: (c: pg.Client) => Promise<T>) {
-    const c = new pg.Client({ connectionString: adminUrl });
+  async function asService<T>(run: (c: Client) => Promise<T>) {
+    const c = new Client({ connectionString: adminUrl });
     await c.connect();
 
     try {
@@ -187,7 +218,12 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   }
 
   const call = (sql: string, params: unknown[]) =>
-    asService(async (c) => (await c.query(sql, params)).rows[0].r as Answer);
+    asService(async (c) => readCommand((await c.query(sql, params)).rows[0]));
+
+  const callAdmission = (sql: string, params: unknown[]) =>
+    asService(async (c) =>
+      readBoolean(readRow((await c.query(sql, params)).rows[0]).r),
+    );
 
   const callCode = (sql: string, params: unknown[]) =>
     asService(async (c) => {
@@ -196,7 +232,13 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
 
         return null;
       } catch (error) {
-        return (error as { code?: string }).code ?? "unknown";
+        if (error === null || error === undefined) {
+          throw new TypeError("Missing link query error", { cause: error });
+        }
+
+        const code = isRecord(error) ? error.code : undefined;
+
+        return code ?? "unknown";
       }
     });
 
@@ -288,7 +330,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
   const stored = async (link: Link): Promise<StoredLink> =>
     storedLinkOf(
       (
-        await admin.query<StoredRow>(
+        await admin.query(
           "select status, landing_digest, sealed_credential, seal_version from public.protected_action_links where selector = $1",
           [link.selector],
         )
@@ -370,11 +412,13 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     const epoch =
       options.epoch ??
       Number(
-        (
-          await asService((c) =>
-            c.query("select public.login_link_epoch($1) as r", [who.user]),
-          )
-        ).rows[0].r,
+        readRow(
+          (
+            await asService((c) =>
+              c.query("select public.login_link_epoch($1) as r", [who.user]),
+            )
+          ).rows[0],
+        ).r,
       );
 
     const surface = options.surface ?? "staff";
@@ -460,14 +504,17 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     surface: Surface = "staff",
     kind = "recovery",
   ) =>
-    asService(
-      async (c) =>
-        (
-          await c.query(
-            "select public.admit_site_link_recipient($1, $2, $3, $4) as r",
-            [sites[tenant] ?? randomUUID(), surface, kind, email],
-          )
-        ).rows[0].r as boolean,
+    asService(async (c) =>
+      readBoolean(
+        readRow(
+          (
+            await c.query(
+              "select public.admit_site_link_recipient($1, $2, $3, $4) as r",
+              [sites[tenant] ?? randomUUID(), surface, kind, email],
+            )
+          ).rows[0],
+        ).r,
+      ),
     );
 
   async function redeemedAndSealed(who: Login) {
@@ -519,7 +566,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       ],
     );
 
-    return rows[0].selector as string;
+    return readText(readRow(rows[0]).selector);
   }
 
   const trackWindowKey = (key: string) => windowKeys.add(key.trim());
@@ -595,8 +642,14 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
       "select surface, host from private.core_surface_hosts",
     );
 
-    for (const row of mapped.rows) {
-      core[row.surface as Surface] = row.host;
+    for (const row of readRows(mapped.rows)) {
+      const surface = readText(row.surface);
+
+      if (!isSurface(surface)) {
+        throw new TypeError("Unexpected core surface");
+      }
+
+      core[surface] = readText(row.host);
     }
   }
 
@@ -680,6 +733,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     staff,
     asService,
     call,
+    callAdmission,
     callCode,
     issue,
     redeem,

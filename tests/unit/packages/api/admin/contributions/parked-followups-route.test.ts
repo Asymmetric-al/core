@@ -1,25 +1,43 @@
+import {
+  administrator,
+  callerHeaders,
+  rpcFetch,
+} from "../organization-funds-fixture";
 import { NextRequest } from "next/server";
-import { expect, it, vi } from "vitest";
-
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
-
-vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation:
-    (handler: (ctx: unknown) => Promise<Response>) => (request: Request) =>
-      handler({ request, requestId: "parked", sessionClient: { rpc } }),
-}));
-
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 import {
   parkedGET,
   parkedPOST,
 } from "../../../../../../packages/api/src/admin/contribution-operations/parked";
+
+const refusalAnswer = z.looseObject({
+  code: z.string().optional(),
+  error: z.string().optional(),
+});
+
+const rpc =
+  vi.fn<
+    (
+      name: string,
+      args: import("@asym/database/types").JsonObject,
+    ) => Promise<{ data: unknown; error: unknown }>
+  >();
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", rpcFetch(administrator, rpc));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const endpoint = "http://localhost/api/admin/contribution-operations/parked";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const event = "00000000-0000-4000-8000-000000000002";
 
-it("passes the decision and bounded directory candidates through the staff session", async () => {
+test("passes the decision and bounded directory candidates through the staff session", async () => {
   rpc.mockResolvedValueOnce({ data: [id], error: null });
 
   const res = await parkedGET(
@@ -32,6 +50,7 @@ it("passes the decision and bounded directory candidates through the staff sessi
         target: "fund",
         candidates: id,
       })}`,
+      { headers: callerHeaders(administrator) },
     ),
   );
 
@@ -46,7 +65,7 @@ it("passes the decision and bounded directory candidates through the staff sessi
   });
 });
 
-it.each([
+test.each([
   ["PARKED_GENERATION_CHANGED", "Item changed"],
   ["PARKED_GENERATION_CHANGED", "Item already decided"],
   ["PARKED_BINDING_INACTIVE", "blocked binding"],
@@ -62,7 +81,10 @@ it.each([
     const res = await parkedPOST(
       new NextRequest(endpoint, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          ...callerHeaders(administrator),
+          "content-type": "application/json",
+        },
         body: JSON.stringify({
           kind: "operation",
           id,
@@ -75,16 +97,27 @@ it.each([
     );
 
     expect(res.status).toBe(409);
-    const answer = await res.json();
+    const answer = refusalAnswer.parse(await res.json());
     expect(answer.code).toBe(
       hint === "PARKED_GENERATION_CHANGED" ? hint : undefined,
     );
 
-    if (hint === "PARKED_BINDING_INACTIVE") {
-      expect(answer.error).toBe(
+    const messages = new Map([
+      [
+        "PARKED_BINDING_INACTIVE",
         "The original payment account cannot retry this operation in its current state.",
-      );
-    }
+      ],
+      [
+        "PARKED_GENERATION_CHANGED",
+        "This payment changed. Review its latest details.",
+      ],
+      [
+        "unrelated",
+        "The item changed or the evidence does not support this decision. Refresh and review it.",
+      ],
+    ]);
+
+    expect(answer.error).toBe(messages.get(hint));
 
     expect(JSON.stringify(answer)).not.toContain(message);
   },

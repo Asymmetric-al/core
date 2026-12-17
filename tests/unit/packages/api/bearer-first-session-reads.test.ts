@@ -40,17 +40,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: "no service key here" }),
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
-  },
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The cookie-only and mixed requests need the other person's cookie in the Next request jar, which Vitest does not provide.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -59,8 +49,7 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The bearer precedence check inspects the headers and cookie callback at client construction, before a handler can skip I/O.
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof SupabaseSsr>()),
   createServerClient: (
@@ -68,7 +57,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
     _key: string,
     options: {
       global?: { headers?: Record<string, string> };
-      cookies: { getAll(): { name: string; value: string }[] };
+      cookies: { getAll: () => { name: string; value: string }[] };
     },
   ) => {
     h.clients.push({
@@ -78,7 +67,9 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
     // Every read answers nothing; the handler's own outcome is not under test.
     const answer = { data: null, error: null, count: 0 };
 
-    const query: unknown = new Proxy(() => query, {
+    type EmptyQuery = () => EmptyQuery;
+
+    const query: EmptyQuery = new Proxy(() => query, {
       get: (_target, key) =>
         key === "then"
           ? (resolve: (value: typeof answer) => void) => resolve(answer)
@@ -96,6 +87,16 @@ vi.mock("@supabase/ssr", async (importOriginal) => ({
   },
 }));
 
+const ASSIGNMENT: NonNullable<AuthContext["assignment"]> = {
+  assignmentId: ROW,
+  userId: USER,
+  tenantId: TENANT,
+  revision: "1",
+  membershipRole: "staff",
+  staffRole: "development",
+  isTenantAdmin: true,
+};
+
 const RESOLVED: AuthContext = {
   isAuthenticated: true,
   userId: USER,
@@ -112,21 +113,13 @@ const RESOLVED: AuthContext = {
       isTenantAdmin: true,
     },
   ],
-  assignment: {
-    assignmentId: ROW,
-    userId: USER,
-    tenantId: TENANT,
-    revision: "1",
-    membershipRole: "staff",
-    staffRole: "development",
-    isTenantAdmin: true,
-  },
+  assignment: ASSIGNMENT,
   assignmentDenial: null,
 };
 
 const POST_ID = "11111111-2222-4333-8444-555555555555";
 
-type Call = (headers: Record<string, string>) => Promise<unknown>;
+type Call = (headers: Record<string, string>) => Promise<Response | undefined>;
 
 const handlers: [string, Call][] = [
   [
@@ -145,7 +138,7 @@ const handlers: [string, Call][] = [
           },
         ],
         assignment: {
-          ...RESOLVED.assignment!,
+          ...ASSIGNMENT,
           membershipRole: "donor",
           staffRole: null,
           isTenantAdmin: false,
@@ -180,12 +173,11 @@ const handlers: [string, Call][] = [
       const { createReactionRouteHandlers } =
         await import("../../../../packages/api/src/posts/reaction-route-handlers");
 
-      const config = {
-        kind: "like",
-        failureMessage: "failed",
-      } as unknown as Parameters<
-        typeof createReactionRouteHandlers
-      >[0]["apply"];
+      const config: Parameters<typeof createReactionRouteHandlers>[0]["apply"] =
+        {
+          kind: "like",
+          failureMessage: "failed",
+        };
 
       const { POST } = createReactionRouteHandlers({
         apply: config,

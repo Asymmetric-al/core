@@ -221,7 +221,11 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
         { encoding: "utf-8" },
       );
     } catch (error) {
-      if ((error as { status?: number }).status !== 1) {
+      if (!(
+        error instanceof Error &&
+        "status" in error &&
+        error.status === 1
+      )) {
         throw error;
       }
     }
@@ -328,7 +332,13 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     ]) {
       const calls = callObjects(bad, name);
       expect(calls, bad).toHaveLength(1);
-      expect(namesStatus(calls[0]!), bad).toBe(false);
+      const [call] = calls;
+
+      if (call === undefined) {
+        throw new TypeError("Expected one allocation call");
+      }
+
+      expect(namesStatus(call), bad).toBe(false);
     }
 
     expect(callObjects(good, name).map(namesStatus)).toEqual([true]);
@@ -354,7 +364,11 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
         { encoding: "utf-8" },
       );
     } catch (error) {
-      if ((error as { status?: number }).status !== 1) {
+      if (!(
+        error instanceof Error &&
+        "status" in error &&
+        error.status === 1
+      )) {
         throw error;
       }
     }

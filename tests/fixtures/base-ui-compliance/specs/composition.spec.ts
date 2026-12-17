@@ -1,4 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
+import assert from "node:assert/strict";
+
+import { AxeBuilder } from "@axe-core/playwright";
 
 import { test, expect } from "./test";
 
@@ -8,11 +10,9 @@ async function expectTooltipVisibilityForViewport(
   page: Page,
   tooltip: Locator,
 ) {
-  if ((page.viewportSize()?.width ?? 1280) < 768) {
-    await expect(tooltip).toBeHidden();
-  } else {
-    await expect(tooltip).toBeVisible();
-  }
+  await ((page.viewportSize()?.width ?? 1280) < 768
+    ? expect(tooltip).toBeHidden()
+    : expect(tooltip).toBeVisible());
 }
 
 test("CRM view actions stay inside a 320px dialog", async ({ page }) => {
@@ -29,15 +29,17 @@ test("CRM view actions stay inside a 320px dialog", async ({ page }) => {
   await expect(dialog).toBeVisible();
   const dialogBounds = await dialog.boundingBox();
   expect(dialogBounds).not.toBeNull();
+  assert.ok(dialogBounds);
 
   for (const name of ["Cancel", "Set organization default"]) {
     const action = dialog.getByRole("button", { name, exact: true });
     await expect(action).toBeVisible();
     const actionBounds = await action.boundingBox();
     expect(actionBounds).not.toBeNull();
-    expect(actionBounds!.x).toBeGreaterThanOrEqual(dialogBounds!.x);
-    expect(actionBounds!.x + actionBounds!.width).toBeLessThanOrEqual(
-      dialogBounds!.x + dialogBounds!.width,
+    assert.ok(actionBounds);
+    expect(actionBounds.x).toBeGreaterThanOrEqual(dialogBounds.x);
+    expect(actionBounds.x + actionBounds.width).toBeLessThanOrEqual(
+      dialogBounds.x + dialogBounds.width,
     );
   }
 
@@ -72,9 +74,13 @@ test("CRM view names retain distinct unbroken suffixes", async ({ page }) => {
   // The long name wraps inside the item instead of overflowing the menu.
   expect(
     await rename.locator("span").evaluate((element) => {
-      const item = element
-        .closest('[role="menuitem"]')!
-        .getBoundingClientRect();
+      const menuItem = element.closest('[role="menuitem"]');
+
+      if (!menuItem) {
+        throw new Error("Missing menu item");
+      }
+
+      const item = menuItem.getBoundingClientRect();
 
       const text = element.getBoundingClientRect();
 

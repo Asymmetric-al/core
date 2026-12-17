@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -10,20 +10,32 @@ import {
 } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { isCallable, isObjectValue } from "../../../../packages/ui/lib/guards";
+import { registerSessionEndCleanup } from "../../../../packages/auth/client-session";
+import {
+  lastSentAt,
+  STAFF_ACTIVITY_SENT_KEY,
+  StaffIdleLimit,
+} from "../../../../packages/ui/components/staff-idle-limit";
 
 const h = vi.hoisted(() => ({
-  ownApiFetch: vi.fn(),
+  activity:
+    vi.fn<(path: string, init: RequestInit) => Response | Promise<Response>>(),
   reloadDocument: vi.fn(),
   requestDocumentReload: vi.fn(),
   signOutOnServer: vi.fn(),
 }));
 
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
-
-vi.mock("@asym/database/document-reload", () => ({
-  reloadDocument: h.reloadDocument,
-}));
+const unexpectedRequests: string[] = [];
 
 vi.mock("@asym/database/document-reload-claim", () => ({
   requestDocumentReload: h.requestDocumentReload,
@@ -33,18 +45,30 @@ vi.mock("@asym/auth/client-signout", () => ({
   signOutOnServer: h.signOutOnServer,
 }));
 
-import { registerSessionEndCleanup } from "../../../../packages/auth/client-session";
-import {
-  lastSentAt,
-  STAFF_ACTIVITY_SENT_KEY,
-  StaffIdleLimit,
-} from "../../../../packages/ui/components/staff-idle-limit";
-
 const START = Date.parse("2026-12-05T10:00:00Z");
 const MINUTE = 60_000;
 
 const at = (minutes: number) =>
   new Date(START + minutes * MINUTE).toISOString();
+
+function pendingResponse() {
+  let respond: (response: Response) => void;
+
+  const promise = new Promise<Response>((resolve) => {
+    respond = resolve;
+  });
+
+  return {
+    promise,
+    resolve(response: Response) {
+      respond(response);
+    },
+  };
+}
+
+function expired() {
+  return Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
+}
 
 function answer(
   idleEndsAt: string,
@@ -61,10 +85,6 @@ function answer(
   return Response.json({ idleEndsAt, endsAt, checkedAt });
 }
 
-function expired() {
-  return Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
-}
-
 function clockTime(time: number) {
   return new Intl.DateTimeFormat(undefined, {
     hour: "numeric",
@@ -73,7 +93,7 @@ function clockTime(time: number) {
 }
 
 function calls(method: string) {
-  return h.ownApiFetch.mock.calls.filter(
+  return h.activity.mock.calls.filter(
     ([path, init]) => path === "/api/auth/activity" && init?.method === method,
   );
 }
@@ -84,32 +104,39 @@ async function advance(ms: number) {
   });
 }
 
-function person(type: string, init: Record<string, unknown> = {}) {
+function person(type: string, init: { key?: string; repeat?: boolean } = {}) {
   const add = vi.mocked(window.addEventListener);
   const remove = vi.mocked(window.removeEventListener);
 
   const order = [
-    ...add.mock.calls.map(
-      (call, i) => [add.mock.invocationCallOrder[i]!, true, call] as const,
-    ),
-    ...remove.mock.calls.map(
-      (call, i) => [remove.mock.invocationCallOrder[i]!, false, call] as const,
-    ),
+    ...add.mock.calls.map((call, i) => {
+      const sequence = add.mock.invocationCallOrder[i];
+      assert.isDefined(sequence);
+
+      return [sequence, true, call] as const;
+    }),
+    ...remove.mock.calls.map((call, i) => {
+      const sequence = remove.mock.invocationCallOrder[i];
+      assert.isDefined(sequence);
+
+      return [sequence, false, call] as const;
+    }),
   ].sort((a, b) => a[0] - b[0]);
 
   const live = new Set<EventListener>();
 
   for (const [, added, [name, listener, options]] of order) {
-    if (name !== type || typeof listener !== "function") {
+    if (name !== type || !isCallable(listener)) {
       continue;
     }
 
     if (!added) {
       live.delete(listener);
     } else if (
-      typeof options === "object" &&
-      options.capture &&
-      options.passive
+      isObjectValue(options) &&
+      options.capture === true &&
+      "passive" in options &&
+      options.passive === true
     ) {
       live.add(listener);
     }
@@ -128,7 +155,9 @@ async function closed(name?: string) {
 
   for (let frame = 0; frame < 30 && open(); frame++) {
     await act(async () => {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      });
       await vi.advanceTimersByTimeAsync(50);
     });
   }
@@ -153,7 +182,9 @@ async function initialFocusIn(dialog: HTMLElement) {
     frame++
   ) {
     await act(async () => {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => {
+        requestAnimationFrame(resolve);
+      });
     });
   }
 
@@ -168,7 +199,28 @@ beforeEach(() => {
   vi.spyOn(window, "addEventListener");
   vi.spyOn(window, "removeEventListener");
   window.localStorage.clear();
-  h.ownApiFetch.mockReset().mockImplementation(async () => answer(at(60)));
+  unexpectedRequests.length = 0;
+  vi.stubGlobal(
+    "location",
+    Object.assign(new URL(window.location.href), { reload: h.reloadDocument }),
+  );
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (
+        input !== "/api/auth/activity" ||
+        (init?.method !== "GET" && init?.method !== "POST")
+      ) {
+        unexpectedRequests.push(
+          input instanceof Request ? input.url : String(input),
+        );
+        throw new Error("Unexpected idle limit request");
+      }
+
+      return await h.activity(input, init);
+    },
+  );
+  h.activity.mockReset().mockImplementation(async () => answer(at(60)));
   h.reloadDocument.mockReset();
   h.requestDocumentReload.mockReset().mockImplementation(() => {
     h.reloadDocument();
@@ -182,6 +234,13 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  if (unexpectedRequests.length > 0) {
+    throw new Error(
+      `Unexpected idle limit requests: ${unexpectedRequests.join(", ")}`,
+    );
+  }
 });
 
 describe("the staff idle limit on a page", () => {
@@ -194,7 +253,7 @@ describe("the staff idle limit on a page", () => {
     );
     await advance(54 * MINUTE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(h.ownApiFetch).not.toHaveBeenCalled();
+    expect(h.activity).not.toHaveBeenCalled();
   });
 
   it("sends no activity signal for input a script made", async () => {
@@ -223,9 +282,12 @@ describe("the staff idle limit on a page", () => {
     expect(calls("POST")).toEqual([]);
     const dialog = screen.getByRole("alertdialog");
 
-    const description = dialog.querySelector(
+    const descriptionNode = dialog.querySelector(
       "[data-slot=alert-dialog-description]",
-    )!.textContent;
+    );
+
+    assert.isNotNull(descriptionNode);
+    const description = descriptionNode.textContent;
 
     expect(description).toContain("Mission Control");
     expect(description).toContain("60 minutes without activity");
@@ -237,13 +299,17 @@ describe("the staff idle limit on a page", () => {
     expect(countdown.getAttribute("role")).toBeNull();
     await advance(MINUTE);
     expect(countdown.textContent).toBe("4 minutes left");
-    expect(
-      dialog.querySelector("[data-slot=alert-dialog-description]")!.textContent,
-    ).toBe(description);
+
+    const updatedDescription = dialog.querySelector(
+      "[data-slot=alert-dialog-description]",
+    );
+
+    assert.isNotNull(updatedDescription);
+    expect(updatedDescription.textContent).toBe(description);
   });
 
   it("does not warn when the re-read finds work in another tab moved the deadline", async () => {
-    h.ownApiFetch.mockImplementation(async () => answer(at(90)));
+    h.activity.mockImplementation(async () => answer(at(90)));
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -270,11 +336,12 @@ describe("the staff idle limit on a page", () => {
     );
     await advance(55 * MINUTE);
     screen.getByRole("alertdialog");
-    h.ownApiFetch.mockImplementation(async () => answer(at(115)));
+    h.activity.mockImplementation(async () => answer(at(115)));
     fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
     await advance(1000);
     const [post] = calls("POST");
-    expect(new Headers(post![1].headers).get("x-asym-activity")).toBe("1");
+    assert.isDefined(post);
+    expect(new Headers(post[1].headers).get("x-asym-activity")).toBe("1");
     await expect(closed()).resolves.toBeNull();
     expect(document.activeElement).toBe(before);
     await advance(10 * MINUTE);
@@ -297,7 +364,7 @@ describe("the staff idle limit on a page", () => {
   });
 
   it("warns of the 12-hour limit without offering to stay, and reloads at it", async () => {
-    h.ownApiFetch.mockImplementation(async () => answer(at(60), at(30)));
+    h.activity.mockImplementation(async () => answer(at(60), at(30)));
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -395,7 +462,7 @@ describe("the staff idle limit on a page", () => {
     h.signOutOnServer.mockResolvedValue({ ok: false });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
-    h.ownApiFetch.mockImplementation(async () => answer(at(115)));
+    h.activity.mockImplementation(async () => answer(at(115)));
     fireEvent.click(screen.getByRole("button", { name: "Stay signed in" }));
     await advance(1000);
     expect(calls("POST")).toHaveLength(1);
@@ -407,7 +474,7 @@ describe("the staff idle limit on a page", () => {
 
 describe("what the ended session left in the browser", () => {
   it("is removed at the deadline, before the reload", async () => {
-    const ended = vi.fn();
+    const ended = vi.fn<() => void>();
     const stop = registerSessionEndCleanup(ended);
     render(
       <StaffIdleLimit
@@ -419,9 +486,9 @@ describe("what the ended session left in the browser", () => {
     expect(ended).not.toHaveBeenCalled();
     await advance(MINUTE);
     expect(ended).toHaveBeenCalledWith();
-    expect(ended.mock.invocationCallOrder[0]).toBeLessThan(
-      h.reloadDocument.mock.invocationCallOrder[0]!,
-    );
+    const callOrder = h.reloadDocument.mock.invocationCallOrder[0];
+    assert.isDefined(callOrder);
+    expect(ended.mock.invocationCallOrder[0]).toBeLessThan(callOrder);
     stop();
   });
 
@@ -434,7 +501,7 @@ describe("what the ended session left in the browser", () => {
   ])(
     "is removed when Sign out is pressed and the server %s",
     async (_case, reply) => {
-      const ended = vi.fn();
+      const ended = vi.fn<() => void>();
       const stop = registerSessionEndCleanup(ended);
       render(
         <StaffIdleLimit
@@ -502,12 +569,12 @@ describe("a renewal", () => {
   it("that failed does not hold back the next one", async () => {
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     await advance(10 * MINUTE);
-    h.ownApiFetch.mockImplementation(
+    h.activity.mockImplementation(
       async () => new Response(null, { status: 503 }),
     );
     person("pointerdown");
     await advance(0);
-    h.ownApiFetch.mockImplementation(async () => answer(at(71)));
+    h.activity.mockImplementation(async () => answer(at(71)));
     await advance(MINUTE);
     person("pointerdown");
     await advance(0);
@@ -517,7 +584,7 @@ describe("a renewal", () => {
   it("is told to other tabs only once it succeeded", async () => {
     let renew: (response: Response) => void = () => {};
 
-    h.ownApiFetch.mockImplementation(
+    h.activity.mockImplementation(
       () =>
         new Promise<Response>((resolve) => {
           renew = resolve;
@@ -531,16 +598,16 @@ describe("a renewal", () => {
     expect(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)).toBeNull();
     renew(answer(at(70)));
     await advance(0);
-    expect(
-      JSON.parse(window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY)!),
-    ).toEqual({
+    const stored = window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY);
+    assert.isNotNull(stored);
+    expect(JSON.parse(stored)).toEqual({
       at: START + 10 * MINUTE,
       deadlines: { idleEndsAt: at(70), endsAt: at(600), checkedAt: at(10) },
     });
   });
 
   it("that failed is told to no other tab", async () => {
-    h.ownApiFetch.mockImplementation(
+    h.activity.mockImplementation(
       async () => new Response(null, { status: 503 }),
     );
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
@@ -554,7 +621,7 @@ describe("a renewal", () => {
   it("is not undone by an answer the server gave before it", async () => {
     let answerRead: (response: Response) => void = () => {};
 
-    h.ownApiFetch.mockImplementation(async (_path, init) =>
+    h.activity.mockImplementation(async (_path, init) =>
       init?.method === "GET"
         ? await new Promise<Response>((resolve) => {
             answerRead = resolve;
@@ -578,7 +645,7 @@ describe("a renewal", () => {
     expect(calls("POST")).toHaveLength(1);
     answerRead(answer(at(60), at(600), at(50)));
     await advance(0);
-    h.ownApiFetch.mockImplementation(async () => {
+    h.activity.mockImplementation(async () => {
       throw new TypeError("offline");
     });
     await advance(11 * MINUTE);
@@ -590,7 +657,7 @@ describe("a renewal", () => {
 describe("a device whose clock differs from the server's", () => {
   it("10 minutes fast: warns 5 minutes before the server's deadline, names it on the device's clock, and reloads once", async () => {
     vi.setSystemTime(START + 10 * MINUTE);
-    h.ownApiFetch.mockImplementation(async () =>
+    h.activity.mockImplementation(async () =>
       answer(at(60), at(600), new Date(Date.now() - 10 * MINUTE).toISOString()),
     );
     render(
@@ -601,7 +668,7 @@ describe("a device whose clock differs from the server's", () => {
     );
     await advance(54 * MINUTE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(h.ownApiFetch).not.toHaveBeenCalled();
+    expect(h.activity).not.toHaveBeenCalled();
     await advance(MINUTE);
     expect(screen.getByRole("alertdialog").textContent).toContain(
       `You will be signed out at ${clockTime(START + 70 * MINUTE)}.`,
@@ -619,7 +686,7 @@ describe("a device whose clock differs from the server's", () => {
 
   it("10 minutes slow: still warns 5 minutes before the server's deadline", async () => {
     vi.setSystemTime(START - 10 * MINUTE);
-    h.ownApiFetch.mockImplementation(async () =>
+    h.activity.mockImplementation(async () =>
       answer(at(60), at(600), new Date(Date.now() + 10 * MINUTE).toISOString()),
     );
     render(
@@ -647,9 +714,18 @@ describe("confirming a staff session", () => {
         value: START - lag * MINUTE,
         configurable: true,
       });
+
+      const entry = {
+        entryType: "navigation",
+        name: document.URL,
+        startTime: 0,
+        duration: 0,
+        requestStart: 20,
+      };
+
       vi.spyOn(performance, "getEntriesByType").mockReturnValue([
-        { requestStart: 20 },
-      ] as PerformanceNavigationTiming[]);
+        { ...entry, toJSON: () => entry },
+      ]);
       const deadlines = { ...due, idleEndsAt: at(60) };
       const container = document.createElement("div");
       container.innerHTML = renderToString(
@@ -670,7 +746,7 @@ describe("confirming a staff session", () => {
 
       try {
         await advance(0);
-        expect(h.ownApiFetch).not.toHaveBeenCalled();
+        expect(h.activity).not.toHaveBeenCalled();
         expect(h.reloadDocument).not.toHaveBeenCalled();
         expect(document.body.textContent).not.toContain(
           "Your session has ended",
@@ -687,9 +763,9 @@ describe("confirming a staff session", () => {
     const marker = () =>
       document.querySelector("[data-staff-session-concealed]") !== null;
 
-    const pending = Promise.withResolvers<Response>();
+    const pending = pendingResponse();
     const observations: [string, boolean][] = [];
-    h.ownApiFetch.mockImplementationOnce(() => {
+    h.activity.mockImplementationOnce(() => {
       observations.push(["deadline GET", marker()]);
 
       return pending.promise;
@@ -717,7 +793,7 @@ describe("confirming a staff session", () => {
     const field = screen.getByRole("textbox", { name: "Draft" });
     field.focus();
     const nextAnswer = () => answer(at(60));
-    h.ownApiFetch
+    h.activity
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockImplementationOnce(nextAnswer);
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
@@ -751,8 +827,8 @@ describe("confirming a staff session", () => {
 
     stay.focus();
     expect(document.activeElement).toBe(stay);
-    const renewal = Promise.withResolvers<Response>();
-    h.ownApiFetch.mockReturnValueOnce(renewal.promise);
+    const renewal = pendingResponse();
+    h.activity.mockReturnValueOnce(renewal.promise);
     await advance(4 * MINUTE + 50_000);
     expect(calls("GET")).toHaveLength(2);
 
@@ -769,7 +845,7 @@ describe("confirming a staff session", () => {
   });
 
   it("says once, inside the dialog, that the session could not be verified, and leaves focus on its button through the retries", async () => {
-    const first = Promise.withResolvers<Response>();
+    const first = pendingResponse();
 
     const delayedUnavailable = () =>
       new Promise<Response>((resolve) => {
@@ -779,7 +855,7 @@ describe("confirming a staff session", () => {
         );
       });
 
-    h.ownApiFetch
+    h.activity
       .mockReturnValueOnce(first.promise)
       .mockImplementation(delayedUnavailable);
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
@@ -844,7 +920,7 @@ describe("confirming a staff session", () => {
   ] as const)(
     "announces the %s return once, only after concealment lifts",
     async (_state, reply) => {
-      h.ownApiFetch
+      h.activity
         .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockImplementationOnce(reply);
       render(
@@ -857,15 +933,16 @@ describe("confirming a staff session", () => {
       );
 
       expect(region).not.toBeNull();
-      expect(region!.textContent).toBe("");
+      assert.isNotNull(region);
+      expect(region.textContent).toBe("");
       const events: string[] = [];
 
       const observer = new MutationObserver((records) => {
         for (const record of records) {
           if (record.type === "attributes") {
             events.push("concealment lifted");
-          } else if (region!.contains(record.target) && region!.textContent) {
-            events.push(region!.textContent);
+          } else if (region.contains(record.target) && region.textContent) {
+            events.push(region.textContent);
           }
         }
       });
@@ -907,10 +984,10 @@ describe("confirming a staff session", () => {
   });
 
   it("ends once on a server refusal and respects an already claimed reload", async () => {
-    const clean = vi.fn();
+    const clean = vi.fn<() => void>();
     const unregister = registerSessionEndCleanup(clean);
     h.requestDocumentReload.mockReturnValue(false);
-    h.ownApiFetch.mockResolvedValue(expired());
+    h.activity.mockResolvedValue(expired());
 
     try {
       render(
@@ -939,7 +1016,7 @@ describe("confirming a staff session", () => {
   ] as const)(
     "locks the page on an unavailable check and restores a %s session without renewing",
     async (_state, reply) => {
-      h.ownApiFetch
+      h.activity
         .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockImplementationOnce(reply);
       render(
@@ -966,7 +1043,7 @@ describe("confirming a staff session", () => {
   );
 
   it("keeps checking when a 401 does not confirm session expiry", async () => {
-    h.ownApiFetch.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+    h.activity.mockResolvedValueOnce(Response.json({}, { status: 401 }));
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);
     expect(
@@ -978,7 +1055,7 @@ describe("confirming a staff session", () => {
   });
 
   it("requires both null deadlines to treat a session as unrestricted", async () => {
-    h.ownApiFetch
+    h.activity
       .mockResolvedValueOnce(
         Response.json({ idleEndsAt: null, endsAt: at(600) }),
       )
@@ -1004,7 +1081,7 @@ describe("confirming a staff session", () => {
       />,
     );
     await advance(50 * MINUTE);
-    h.ownApiFetch.mockImplementation(async () => answer(at(110)));
+    h.activity.mockImplementation(async () => answer(at(110)));
     person("click");
     await advance(0);
     await advance(11 * MINUTE);
@@ -1014,7 +1091,7 @@ describe("confirming a staff session", () => {
   });
 
   it("keeps a restored page locked until the server answers even if the wall clock moves back", async () => {
-    h.ownApiFetch.mockResolvedValue(new Response(null, { status: 503 }));
+    h.activity.mockResolvedValue(new Response(null, { status: 503 }));
     render(
       <StaffIdleLimit
         deadlines={{ ...due, idleEndsAt: at(60) }}
@@ -1033,7 +1110,7 @@ describe("confirming a staff session", () => {
   });
 
   it("ends at once on a refused activity signal before the estimated deadline", async () => {
-    h.ownApiFetch.mockResolvedValue(expired());
+    h.activity.mockResolvedValue(expired());
     render(
       <StaffIdleLimit
         deadlines={{ ...due, idleEndsAt: at(60) }}
@@ -1061,7 +1138,7 @@ describe("closing the warning", () => {
   ])(
     "acknowledges the 12-hour notice with %s: it does not open again for that end time, and the page still leaves then",
     async (_label, close) => {
-      h.ownApiFetch.mockImplementation(async () => answer(at(60), at(30)));
+      h.activity.mockImplementation(async () => answer(at(60), at(30)));
       render(
         <StaffIdleLimit
           appName="Mission Control"
@@ -1090,12 +1167,14 @@ describe("closing the warning", () => {
     );
     await advance(55 * MINUTE);
     screen.getByRole("alertdialog");
-    h.ownApiFetch.mockImplementation(async () => answer(at(115)));
+    h.activity.mockImplementation(async () => answer(at(115)));
     fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
     await advance(1000);
     const posts = calls("POST");
     expect(posts).toHaveLength(1);
-    expect(new Headers(posts[0]![1].headers).get("x-asym-activity")).toBe("1");
+    const post1 = posts[0];
+    assert.isDefined(post1);
+    expect(new Headers(post1[1].headers).get("x-asym-activity")).toBe("1");
     await expect(closed()).resolves.toBeNull();
     await advance(10 * MINUTE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -1106,7 +1185,7 @@ describe("closing the warning", () => {
 describe("a re-read of the deadlines that never answers", () => {
   it("still warns and blocks further work while the expiry check is pending, abandons the check at its time limit, and a new check restores the page", async () => {
     let answering = false;
-    h.ownApiFetch.mockImplementation(
+    h.activity.mockImplementation(
       (_path: string, init?: RequestInit) =>
         new Promise<Response>((resolve, reject) => {
           if (answering) {
@@ -1162,9 +1241,7 @@ describe("the time an answer took to arrive", () => {
         setTimeout(() => resolve(answer(at(60), at(600), at(55))), 6 * MINUTE);
       });
 
-    h.ownApiFetch
-      .mockImplementationOnce(lateAnswer)
-      .mockResolvedValue(expired());
+    h.activity.mockImplementationOnce(lateAnswer).mockResolvedValue(expired());
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -1178,7 +1255,7 @@ describe("the time an answer took to arrive", () => {
   });
 
   it("counts the page's own deadlines from when the page was asked for, not from when it arrived", async () => {
-    h.ownApiFetch.mockResolvedValue(expired());
+    h.activity.mockResolvedValue(expired());
 
     const element = (
       <StaffIdleLimit
@@ -1191,9 +1268,25 @@ describe("the time an answer took to arrive", () => {
       value: START,
       configurable: true,
     });
-    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
-      { entryType: "navigation", requestStart: 1000 },
-    ] as unknown as PerformanceEntryList);
+
+    const navigation = {
+      entryType: "navigation",
+      name: document.URL,
+      startTime: 0,
+      duration: 0,
+      requestStart: 1000,
+      toJSON() {
+        return {
+          entryType: this.entryType,
+          name: this.name,
+          startTime: this.startTime,
+          duration: this.duration,
+          requestStart: this.requestStart,
+        };
+      },
+    };
+
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([navigation]);
     const container = document.createElement("div");
     container.innerHTML = renderToString(element);
     document.body.append(container);
@@ -1241,7 +1334,7 @@ describe("a device clock moved back while the page is open", () => {
   });
 
   it("still warns 5 minutes before the server's deadline and reloads at it", async () => {
-    h.ownApiFetch.mockImplementation(async () =>
+    h.activity.mockImplementation(async () =>
       answer(at(60), at(600), new Date(Date.now() + 3 * HOURS).toISOString()),
     );
     render(
@@ -1296,14 +1389,14 @@ describe("round 2 of the reporter's notes", () => {
   });
 
   it("a tab told of a renewal takes the deadlines it was told, though its own re-read fails", async () => {
-    h.ownApiFetch.mockImplementation(async () => answer(at(110)));
+    h.activity.mockImplementation(async () => answer(at(110)));
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     await advance(50 * MINUTE);
     person("pointerdown");
     await advance(0);
     const told = window.localStorage.getItem(STAFF_ACTIVITY_SENT_KEY);
     cleanup();
-    h.ownApiFetch.mockImplementation(async () => {
+    h.activity.mockImplementation(async () => {
       throw new TypeError("offline");
     });
     render(
@@ -1326,7 +1419,7 @@ describe("round 2 of the reporter's notes", () => {
   });
 
   it("in flight in one tab, holds back another tab's renewal for the same activity", async () => {
-    h.ownApiFetch.mockReturnValue(new Promise<Response>(() => {}));
+    h.activity.mockReturnValue(new Promise<Response>(() => {}));
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     render(
       <StaffIdleLimit appName="Mission Control" deadlines={{ ...deadlines }} />,
@@ -1376,7 +1469,7 @@ describe("round 2 of the reporter's notes", () => {
   });
 
   it("does not show an acknowledged 12-hour notice again for the same end time after a reload", async () => {
-    h.ownApiFetch.mockImplementation(async () => answer(at(60), at(30)));
+    h.activity.mockImplementation(async () => answer(at(60), at(30)));
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -1415,7 +1508,7 @@ describe("round 2 of the reporter's notes", () => {
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
     await advance(55 * MINUTE);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    h.ownApiFetch.mockImplementation(async () => answer(at(115)));
+    h.activity.mockImplementation(async () => answer(at(115)));
     act(() => {
       window.dispatchEvent(
         new StorageEvent("storage", {
@@ -1437,7 +1530,7 @@ describe("round 2 of the reporter's notes", () => {
   });
 
   it("a tab mounted before the device clock moved times another tab's renewal by its own clock, and leaves at the deadline it was told", async () => {
-    h.ownApiFetch.mockImplementation(async () => {
+    h.activity.mockImplementation(async () => {
       throw new TypeError("offline");
     });
     render(<StaffIdleLimit appName="Mission Control" deadlines={deadlines} />);
@@ -1461,7 +1554,7 @@ describe("round 2 of the reporter's notes", () => {
     await advance(35 * MINUTE);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(h.reloadDocument).not.toHaveBeenCalled();
-    h.ownApiFetch.mockResolvedValue(expired());
+    h.activity.mockResolvedValue(expired());
     await advance(25 * MINUTE);
     expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
@@ -1527,9 +1620,13 @@ describe("a session the server has ended", () => {
 
   async function offersBothActions() {
     const dialog = endedDialog();
-    expect(
-      dialog.querySelector("[data-slot=alert-dialog-description]")!.textContent,
-    ).toBe(ENDED);
+
+    const descriptionNode = dialog.querySelector(
+      "[data-slot=alert-dialog-description]",
+    );
+
+    assert.isNotNull(descriptionNode);
+    expect(descriptionNode.textContent).toBe(ENDED);
 
     const signIn = within(dialog).getByRole("button", {
       name: "Sign in again",
@@ -1540,7 +1637,7 @@ describe("a session the server has ended", () => {
   }
 
   async function endIt() {
-    h.ownApiFetch.mockImplementation(async () => expired());
+    h.activity.mockImplementation(async () => expired());
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);
 
@@ -1556,21 +1653,19 @@ describe("a session the server has ended", () => {
     "a 401 SESSION_EXPIRED to %s, with the reload claim %s, keeps the page hidden through the cleanups and the reload request and offers both actions",
     async (way, claim) => {
       const { seen, stop } = watchTheEnd(claim);
-      h.ownApiFetch.mockImplementation(async () => expired());
+      h.activity.mockImplementation(async () => expired());
 
       try {
-        if (way === "the deadline check") {
-          render(
-            <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
-          );
-        } else {
-          render(
-            <StaffIdleLimit
-              deadlines={{ ...due, idleEndsAt: at(60) }}
-              appName="Mission Control"
-            />,
-          );
-          expect(concealed()).toBe(false);
+        const onInput = way === "an activity signal";
+        render(
+          <StaffIdleLimit
+            deadlines={onInput ? { ...due, idleEndsAt: at(60) } : { ...due }}
+            appName="Mission Control"
+          />,
+        );
+        expect(concealed()).toBe(!onInput);
+
+        if (onInput) {
           person("click");
         }
 
@@ -1623,58 +1718,67 @@ describe("a session the server has ended", () => {
     },
   );
 
-  it.each(["confirmed", "refused", "rejected"] as const)(
+  async function finishPendingSignOut(
+    outcome: "confirmed" | "refused" | "rejected",
+  ) {
+    const confirmed = outcome === "confirmed";
+    const signOut = Promise.withResolvers<{ ok: true } | { ok: false }>();
+    h.signOutOnServer.mockReturnValueOnce(signOut.promise);
+    render(
+      <StaffIdleLimit
+        deadlines={{ ...due, idleEndsAt: at(60) }}
+        appName="Mission Control"
+      />,
+    );
+    await advance(55 * MINUTE);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const renewal = pendingResponse();
+    h.activity.mockReturnValueOnce(renewal.promise);
+    await advance(5 * MINUTE);
+    expect(calls("GET")).toHaveLength(2);
+    await act(async () => renewal.resolve(answer(at(120))));
+    await advance(0);
+    expect(concealed()).toBe(true);
+    expect(screen.getByText("Signing out…").getAttribute("role")).toBe(
+      "status",
+    );
+    expect(
+      screen.queryByText("Session verified. You can continue working."),
+    ).toBeNull();
+    screen.getByRole("alertdialog", { name: "Are you still there?" });
+    expect(h.requestDocumentReload).not.toHaveBeenCalled();
+
+    await act(async () => {
+      if (outcome === "rejected") {
+        signOut.reject(new Error("Request failed"));
+      } else {
+        signOut.resolve(confirmed ? { ok: true } : { ok: false });
+      }
+    });
+    await advance(0);
+    expect(concealed()).toBe(confirmed);
+    expect(concealedInPrint()).toBe(confirmed);
+  }
+
+  it.each(["confirmed"] as const)(
     "keeps the page hidden through a verified renewal while Sign out is pending (%s)",
     async (outcome) => {
-      const confirmed = outcome === "confirmed";
-      const signOut = Promise.withResolvers<{ ok: true } | { ok: false }>();
-      h.signOutOnServer.mockReturnValueOnce(signOut.promise);
-      render(
-        <StaffIdleLimit
-          deadlines={{ ...due, idleEndsAt: at(60) }}
-          appName="Mission Control"
-        />,
+      await finishPendingSignOut(outcome);
+      expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith(
+        "refused",
       );
-      await advance(55 * MINUTE);
-      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-      const renewal = Promise.withResolvers<Response>();
-      h.ownApiFetch.mockReturnValueOnce(renewal.promise);
-      await advance(5 * MINUTE);
-      expect(calls("GET")).toHaveLength(2);
-      await act(async () => renewal.resolve(answer(at(120))));
-      await advance(0);
-      expect(concealed()).toBe(true);
-      expect(screen.getByText("Signing out…").getAttribute("role")).toBe(
-        "status",
+      await offersBothActions();
+    },
+  );
+
+  it.each(["refused", "rejected"] as const)(
+    "keeps the page hidden through a verified renewal while Sign out is pending (%s)",
+    async (outcome) => {
+      await finishPendingSignOut(outcome);
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Unable to sign out",
       );
-      expect(
-        screen.queryByText("Session verified. You can continue working."),
-      ).toBeNull();
-      screen.getByRole("alertdialog", { name: "Are you still there?" });
       expect(h.requestDocumentReload).not.toHaveBeenCalled();
-
-      await act(async () => {
-        if (outcome === "rejected") {
-          signOut.reject(new Error("Request failed"));
-        } else {
-          signOut.resolve(confirmed ? { ok: true } : { ok: false });
-        }
-      });
-      await advance(0);
-      expect(concealed()).toBe(confirmed);
-      expect(concealedInPrint()).toBe(confirmed);
-
-      if (confirmed) {
-        expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith(
-          "refused",
-        );
-        await offersBothActions();
-      } else {
-        expect(screen.getByRole("alert").textContent).toContain(
-          "Unable to sign out",
-        );
-        expect(h.requestDocumentReload).not.toHaveBeenCalled();
-      }
     },
   );
 
@@ -1694,7 +1798,7 @@ describe("a session the server has ended", () => {
       );
       await advance(55 * MINUTE);
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-      h.ownApiFetch
+      h.activity
         .mockResolvedValueOnce(new Response(null, { status: 503 }))
         .mockImplementationOnce(retry);
       await advance(5 * MINUTE);
@@ -1718,12 +1822,15 @@ describe("a session the server has ended", () => {
   );
 
   it("hides the page while Sign out waits for the server, and shows it again with the warning when the server refuses", async () => {
-    let answer: (result: { ok: false; message: string }) => void = () => {};
+    let answerSignOut: (result: {
+      ok: false;
+      message: string;
+    }) => void = () => {};
 
     h.signOutOnServer.mockImplementation(
       () =>
         new Promise((resolve) => {
-          answer = resolve;
+          answerSignOut = resolve;
         }),
     );
     render(
@@ -1737,7 +1844,10 @@ describe("a session the server has ended", () => {
     expect(concealed()).toBe(true);
     screen.getByRole("alertdialog", { name: "Are you still there?" });
     await act(async () =>
-      answer({ ok: false, message: "Unable to sign out. Please try again." }),
+      answerSignOut({
+        ok: false,
+        message: "Unable to sign out. Please try again.",
+      }),
     );
     await advance(0);
     expect(concealed()).toBe(false);
@@ -1752,7 +1862,7 @@ describe("a session the server has ended", () => {
     const field = screen.getByRole("textbox", { name: "Draft" });
     field.focus();
     const dialog = await endIt();
-    h.ownApiFetch.mockClear();
+    h.activity.mockClear();
     h.reloadDocument.mockClear();
     h.requestDocumentReload.mockClear();
     fireEvent.click(
@@ -1776,7 +1886,7 @@ describe("a session the server has ended", () => {
     await advance(61 * MINUTE);
     expect(concealed()).toBe(false);
     expect(concealedInPrint()).toBe(true);
-    expect(h.ownApiFetch).not.toHaveBeenCalled();
+    expect(h.activity).not.toHaveBeenCalled();
     expect(h.signOutOnServer).not.toHaveBeenCalled();
     expect(h.requestDocumentReload).not.toHaveBeenCalled();
     expect(h.reloadDocument).not.toHaveBeenCalled();
@@ -1784,7 +1894,7 @@ describe("a session the server has ended", () => {
       within(notice).getByRole("button", { name: "Sign in again" }),
     );
     expect(h.reloadDocument).toHaveBeenCalledOnce();
-    expect(h.ownApiFetch).not.toHaveBeenCalled();
+    expect(h.activity).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1844,7 +1954,9 @@ describe("a session the server has ended", () => {
       async () => {
         const backdrop = document.querySelector(
           "[data-slot=alert-dialog-overlay]",
-        )!;
+        );
+
+        assert.isNotNull(backdrop);
 
         fireEvent.pointerDown(backdrop);
         fireEvent.mouseDown(backdrop);
@@ -1856,7 +1968,7 @@ describe("a session the server has ended", () => {
     "after the end, %s leaves the page hidden and sends nothing",
     async (_event, happen) => {
       await endIt();
-      h.ownApiFetch.mockClear();
+      h.activity.mockClear();
       h.reloadDocument.mockClear();
       h.requestDocumentReload.mockClear();
       await happen();
@@ -1864,7 +1976,7 @@ describe("a session the server has ended", () => {
       expect(concealedInPrint()).toBe(true);
       endedDialog();
       expect(screen.queryByRole("alert")).toBeNull();
-      expect(h.ownApiFetch).not.toHaveBeenCalled();
+      expect(h.activity).not.toHaveBeenCalled();
       expect(h.signOutOnServer).not.toHaveBeenCalled();
       expect(h.requestDocumentReload).not.toHaveBeenCalled();
       expect(h.reloadDocument).not.toHaveBeenCalled();
@@ -1882,7 +1994,7 @@ describe("a session the server has ended", () => {
       async () => Response.json({}, { status: 401 }),
     ],
   ] as const)("%s, the page is never offered", async (_state, reply) => {
-    h.ownApiFetch.mockImplementation(reply);
+    h.activity.mockImplementation(reply);
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
 
     for (const wait of [0, 10_000, 10_000]) {

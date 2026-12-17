@@ -1,30 +1,19 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    rpc: async () => ({ data: { state: "active" }, error: null }),
-    auth: {
-      getUser: async () => ({ data: { user: { id: "user" } } }),
-      signOut: async () => ({ error: null }),
-    },
-  }),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-  }),
-}));
-
-const bearer = vi.hoisted(() => vi.fn());
-
-vi.mock("../../../packages/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: bearer,
-}));
+const bearer = vi.fn();
 
 const tenant = "00000000-0000-0000-0000-000000000001";
 
@@ -39,9 +28,46 @@ const token = `fixture.${Buffer.from(
   JSON.stringify({ role: "authenticated" }),
 ).toString("base64url")}.signature`;
 
-beforeEach(() => bearer.mockReset());
+const unexpected: string[] = [];
 
-afterEach(() => vi.unstubAllEnvs());
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      if (
+        request.method !== "POST" ||
+        request.url !==
+          "http://local-db.example/rest/v1/rpc/check_staff_session"
+      ) {
+        unexpected.push(request.url);
+        throw new Error("Unexpected staff session request");
+      }
+
+      const accessToken = request.headers
+        .get("authorization")
+        ?.replace(/^Bearer /, "");
+
+      const args = z
+        .object({ p_tenant_id: z.string().nullable(), p_touch: z.boolean() })
+        .parse(await request.json());
+
+      return Response.json(
+        await bearer(accessToken, args.p_tenant_id, args.p_touch),
+      );
+    },
+  );
+  stubSupabasePublicEnv("http://local-db.example", "fixture");
+
+  bearer.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
+});
 
 describe.each([false, true])(
   "staff session limits on the admin and assistant APIs (AL-2671 N5 part 2 PR 1b, test 10), paths=%s",

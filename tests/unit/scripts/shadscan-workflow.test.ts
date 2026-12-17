@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   evaluateExpression,
@@ -7,7 +8,7 @@ import {
   unwrapExpression,
   usesStatusFunction,
 } from "../helpers/github-expression";
-import type { ExprValue } from "../helpers/github-expression";
+import { isString } from "../helpers/workflow-values";
 import { loadWorkflowDocument } from "../helpers/workflow-yaml";
 import type { WorkflowJob, WorkflowStep } from "../helpers/workflow-yaml";
 
@@ -18,8 +19,12 @@ const { jobs: reportJobs = {} } = loadWorkflowDocument(
   ".github/workflows/shadscan.yml",
 );
 
-const scanJob = reportJobs.report!;
-const publishJob = reportJobs.publish!;
+assert.isDefined(reportJobs.report);
+
+assert.isDefined(reportJobs.publish);
+
+const scanJob = reportJobs.report;
+const publishJob = reportJobs.publish;
 
 function steps(job: WorkflowJob = scanJob): WorkflowStep[] {
   return job.steps ?? [];
@@ -32,10 +37,13 @@ function stepWith(
   const found = steps(job).filter(predicate);
   expect(found).toHaveLength(1);
 
-  return found[0]!;
+  const [step] = found;
+  assert.isDefined(step);
+
+  return step;
 }
 
-const text = (value: unknown) => (typeof value === "string" ? value : "");
+const text = (value: unknown) => (isString(value) ? value : "");
 const run = (step: WorkflowStep) => text(step.run);
 const uses = (step: WorkflowStep) => text(step.uses);
 
@@ -70,7 +78,7 @@ function context(
       needs: { report: { result: scan } },
       runner: { temp: "/runner/temp" },
       env: {},
-    } as Record<string, ExprValue>,
+    },
   };
 }
 
@@ -129,7 +137,7 @@ function simulate(
       }),
     );
 
-    const id = typeof step.id === "string" ? step.id : null;
+    const id = isString(step.id) ? step.id : null;
 
     if (!shouldRun) {
       if (id) {
@@ -243,14 +251,17 @@ describe("Shadscan reporting workflow", () => {
     );
 
     expect(checkouts).toHaveLength(1);
-    const checkout = checkouts[0]!;
-    const options = checkout.with as Record<string, unknown>;
+    const checkout = checkouts[0];
+    assert.isDefined(checkout);
+    const options = checkout.with;
+    assert.isDefined(options);
     // A second checkout inside the workspace would add duplicate projects.
     expect(options.path).toBeUndefined();
     expect(options["persist-credentials"]).toBe(false);
-    expect(evaluate(String(options.ref), {})).toBe(HEAD);
+    assert(isString(options.ref));
+    expect(evaluate(options.ref, {})).toBe(HEAD);
     expect(
-      evaluateExpression(parseExpression(String(options.ref)), {
+      evaluateExpression(parseExpression(options.ref), {
         contexts: {
           ...context({}, false).contexts,
         },
@@ -279,18 +290,20 @@ describe("Shadscan reporting workflow", () => {
       uses(step).startsWith("actions/upload-artifact@"),
     );
 
-    const options = upload.with as Record<string, unknown>;
+    const options = upload.with;
+    assert.isDefined(options);
     expect(options.name).toBe("shadscan-audit");
-    expect(String(options.path).trim().split("\n")).toEqual([
-      "${{ runner.temp }}/shadscan/shadscan.raw.json",
-      "${{ runner.temp }}/shadscan/shadscan.summary.json",
+    assert(isString(options.path));
+    expect(options.path.trim().split("\n")).toEqual([
+      `\${{ runner.temp }}/shadscan/shadscan.raw.json`,
+      `\${{ runner.temp }}/shadscan/shadscan.summary.json`,
     ]);
     expect(options["if-no-files-found"]).toBe("error");
     const download = stepWith((step) => step.id === "download", publishJob);
     expect(uses(download)).toMatch(/^actions\/download-artifact@[a-f0-9]{40}$/);
     expect(download.with).toEqual({
       name: options.name,
-      path: "${{ runner.temp }}/shadscan",
+      path: `\${{ runner.temp }}/shadscan`,
     });
   });
 
@@ -316,14 +329,13 @@ describe("Shadscan reporting workflow", () => {
 
       const scan = simulate(scanJob, [failedStep]);
       expect(scan.failed).toBe(true);
-      expect(scan.outcomes.unavailable).toBe("success");
 
-      if (failing === "oven-sh/setup-bun") {
-        expect(scan.outcomes).toMatchObject({
-          install: "skipped",
-          audit: "skipped",
-        });
-      }
+      const expected =
+        failing === "oven-sh/setup-bun"
+          ? { unavailable: "success", install: "skipped", audit: "skipped" }
+          : { unavailable: "success" };
+
+      expect(scan.outcomes).toMatchObject(expected);
 
       const condition = unwrapExpression(String(publishJob.if));
       expect(usesStatusFunction(parseExpression(condition))).toBe(true);
@@ -398,20 +410,14 @@ describe("Shadscan reporting workflow", () => {
 
   it("gives both publishers the reporting token and the head commit", () => {
     const job = publishJob;
-    expect(
-      evaluate(
-        String((job.env as Record<string, unknown>).SHADSCAN_HEAD_SHA),
-        {},
-      ),
-    ).toBe(HEAD);
+    const env = z.object({ SHADSCAN_HEAD_SHA: z.string() }).parse(job.env);
+    expect(evaluate(env.SHADSCAN_HEAD_SHA, {})).toBe(HEAD);
 
     for (const step of [
       stepWith(publishScores, publishJob),
       stepWith(publishUnavailable, publishJob),
     ]) {
-      expect((step.env as Record<string, unknown>).GH_TOKEN).toBe(
-        "${{ github.token }}",
-      );
+      expect(step.env?.GH_TOKEN).toBe(`\${{ github.token }}`);
     }
 
     expect(job.permissions).toEqual({
@@ -422,9 +428,11 @@ describe("Shadscan reporting workflow", () => {
   });
 
   it("names which step failed in unavailable evidence", () => {
-    const reason = String(
-      stepWith((step) => step.id === "unavailable").env?.UNAVAILABLE_REASON,
-    );
+    const reason = z
+      .string()
+      .parse(
+        stepWith((step) => step.id === "unavailable").env?.UNAVAILABLE_REASON,
+      );
 
     expect(evaluate(reason, { install: "failure", audit: "skipped" })).toMatch(
       /installation/i,
@@ -434,9 +442,8 @@ describe("Shadscan reporting workflow", () => {
     );
 
     // A failed setup step skips installation; it did not fail.
-    const skipped = String(
-      evaluate(reason, { install: "skipped", audit: "skipped" }),
-    );
+    const skipped = evaluate(reason, { install: "skipped", audit: "skipped" });
+    assert.isString(skipped);
 
     expect(skipped).toMatch(/setup/i);
     expect(skipped).not.toMatch(/installation failed/i);
@@ -455,7 +462,8 @@ describe("CI keeps Shadscan off the required path", () => {
   const jobs = ci.jobs ?? {};
 
   it("runs the reusable report job without waiting for integrity", () => {
-    const report = jobs["shadscan-report"]!;
+    const report = jobs["shadscan-report"];
+    assert.isDefined(report);
     expect(report.uses).toBe("./.github/workflows/shadscan.yml");
     expect(report.needs).toBeUndefined();
   });
@@ -465,7 +473,8 @@ describe("CI keeps Shadscan off the required path", () => {
   });
 
   it("runs no Shadscan step in integrity", () => {
-    const integrity = (jobs.integrity?.steps ?? []) as WorkflowStep[];
+    const integrity = jobs.integrity?.steps;
+    assert.isDefined(integrity);
     expect(integrity.length).toBeGreaterThan(0);
 
     for (const step of integrity) {

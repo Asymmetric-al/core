@@ -1,7 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import packageJson from "../../../package.json" with { type: "json" };
+import evePackage from "../../../packages/eve-runtime/package.json" with { type: "json" };
 
 // Repairs from the 2026-11-18 skill-quality pass (AL-2715). Each case pins a
 // defect found in a skill Core keeps: a command that does not exist, a branch
@@ -36,9 +40,7 @@ function overlay(source: string) {
   return start === -1 || end < start ? "" : source.slice(start, end);
 }
 
-const packageScripts = (
-  JSON.parse(read("package.json")) as { scripts: Record<string, string> }
-).scripts;
+const packageScripts = packageJson.scripts;
 
 /**
  * The reviewed post-refresh replacements for one canonical skill, read from
@@ -53,10 +55,15 @@ function refreshReplacements(skillName: string) {
     "g",
   );
 
-  return [...script.matchAll(entry)].map((match) => ({
-    search: JSON.parse(match[1]!) as string,
-    replace: JSON.parse(match[2]!) as string,
-  }));
+  return [...script.matchAll(entry)].map(([, search, replace]) => {
+    assert.isDefined(search);
+    assert.isDefined(replace);
+
+    return {
+      search: z.string().parse(JSON.parse(search)),
+      replace: z.string().parse(JSON.parse(replace)),
+    };
+  });
 }
 
 /** Rebuild the upstream text a refresh starts from, then reapply Core's. */
@@ -89,7 +96,11 @@ describe("skill-quality repairs", () => {
     const skill = read("docs/ai/skills/run-smoke-tests/SKILL.md");
 
     const named = [...skill.matchAll(/\bbun run ([a-z0-9:-]+)/g)].map(
-      (match) => match[1]!,
+      ([, name]) => {
+        assert.isDefined(name);
+
+        return name;
+      },
     );
 
     expect(skill).not.toMatch(/\bnpm run\b/);
@@ -133,11 +144,7 @@ describe("skill-quality repairs", () => {
   it("points eve and create-agent at Core's installed eve through bun", () => {
     const docs = "packages/eve-runtime/node_modules/eve/docs/README.md";
 
-    const installed = (
-      JSON.parse(read("packages/eve-runtime/package.json")) as {
-        dependencies: Record<string, string>;
-      }
-    ).dependencies.eve;
+    const installed = evePackage.dependencies.eve;
 
     expect(installed).toMatch(/^\d+\.\d+\.\d+$/);
 

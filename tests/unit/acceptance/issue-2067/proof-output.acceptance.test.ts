@@ -17,8 +17,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+
+import { isObject } from "../../helpers/workflow-values";
 
 import {
   LOCAL_TARGET_ENV,
@@ -45,6 +47,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Collision and digest checks require two clean runs against identical census data. No stable external reader is available.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -69,7 +72,8 @@ describe("issue #2067 — DC1 append-only proof files under docs/ops/document-cu
     await recordNoGo(marker);
     const afterFirst = newProofFiles(before, marker);
     expect(afterFirst).toHaveLength(1);
-    const firstName = afterFirst[0] as string;
+    const firstName = afterFirst[0];
+    assert.isDefined(firstName);
     const firstBytes = readFileSync(path.join(PROOFS_DIR, firstName));
 
     await recordNoGo(marker);
@@ -107,7 +111,8 @@ describe("issue #2067 — DC1 append-only proof files under docs/ops/document-cu
     await recordNoGo(firstMarker);
     const first = newProofFiles(before, firstMarker);
     expect(first).toHaveLength(1);
-    const firstName = first[0] as string;
+    const firstName = first[0];
+    assert.isDefined(firstName);
     const firstPath = path.join(PROOFS_DIR, firstName);
     const firstBytes = readFileSync(firstPath);
     expect(firstBytes.toString("utf-8")).toContain(firstMarker);
@@ -147,7 +152,8 @@ describe("issue #2067 — DC2 provenance replaces attestation", () => {
     await recordNoGo(marker);
     const [name] = newProofFiles(before, marker);
     expect(name).toBeDefined();
-    const proof = readProofFile(name as string);
+    assert.isDefined(name);
+    const proof = readProofFile(name);
     const keys = collectKeys(proof);
 
     expect(proof.outcome).toBe("stop_the_line");
@@ -172,7 +178,8 @@ describe("issue #2067 — DC2 digest rule (addendum 2 item 2)", () => {
     await recordNoGo(marker);
     const [name] = newProofFiles(before, marker);
     expect(name).toBeDefined();
-    const proof = readProofFile(name as string);
+    assert.isDefined(name);
+    const proof = readProofFile(name);
     expect(proof.digest).toBe(await expectedDigest(proof));
   });
 });
@@ -189,7 +196,7 @@ describe("issue #2067 — spec §2 proof output: --out default and .gitignore", 
       ]);
     } catch (error) {
       // `git check-ignore` exits 1 when the path is not ignored.
-      if ((error as { status?: number }).status !== 1) {
+      if (!isObject(error) || !("status" in error) || error.status !== 1) {
         throw error;
       }
 

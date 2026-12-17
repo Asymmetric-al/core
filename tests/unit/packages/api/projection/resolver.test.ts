@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import { fixture, policies } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
@@ -54,7 +54,8 @@ describe("static ceiling and immutable floors", () => {
     { exportable: 1 },
   ])("omits malformed or denying individual policy %j", (patch) => {
     const x = fixture();
-    const baseline = x.policies.get("amount")!;
+    const baseline = x.policies.get("amount");
+    assert.exists(baseline);
     expect(
       resolveProjection({
         ...x,
@@ -136,7 +137,7 @@ describe("static ceiling and immutable floors", () => {
         ).toEqual({ kind: "allowed", projection: {} });
       });
 
-      it.each(["internal", "care", "security"])(
+      it.each(["internal", "care", "security"] as const)(
         `${surface} denies category %s despite positive flags`,
         (sensitivityCategory) => {
           const x = fixture(surface);
@@ -146,7 +147,7 @@ describe("static ceiling and immutable floors", () => {
               policies: policies(surface, x.recordType, [
                 {
                   fieldKey: "amount",
-                  sensitivityCategory: sensitivityCategory as "internal",
+                  sensitivityCategory,
                 },
               ]),
             }),
@@ -244,17 +245,29 @@ describe("value and authority preservation", () => {
   it("never exposes inherited row or policy properties", () => {
     const x = fixture();
 
-    const row = Object.assign(
-      Object.create({ inherited_secret: "hidden" }),
-      x.row,
-    );
+    const row = { ...x.row };
+    Object.setPrototypeOf(row, { inherited_secret: "hidden" });
 
-    const positive = x.policies.get("amount")!;
+    const positive = x.policies.get("amount");
+    assert.exists(positive);
+
+    const inheritedPolicy = () => {
+      const inherited = { ...positive };
+      Object.setPrototypeOf(inherited, positive);
+
+      for (const key of Object.keys(positive)) {
+        Reflect.deleteProperty(inherited, key);
+      }
+
+      return inherited;
+    };
+
+    expect(Object.keys(inheritedPolicy())).toEqual([]);
     expect(
       resolveProjection({
         ...x,
         row,
-        policies: { ...x.policies, get: () => Object.create(positive) },
+        policies: { ...x.policies, get: inheritedPolicy },
       }),
     ).toEqual({ kind: "allowed", projection: {} });
   });
@@ -363,26 +376,28 @@ describe("value and authority preservation", () => {
   });
 });
 
-it("refuses inherited policy-set bindings rather than treating prototype metadata as a ceiling", () => {
+test("refuses inherited policy-set bindings rather than treating prototype metadata as a ceiling", () => {
   const x = fixture();
 
-  const inherited = Object.assign(
-    Object.create({ surface: x.surface, recordType: x.recordType }),
-    { get: x.policies.get },
-  );
+  const inherited = { ...x.policies };
+  Object.setPrototypeOf(inherited, {
+    surface: x.surface,
+    recordType: x.recordType,
+  });
+  Reflect.deleteProperty(inherited, "surface");
+  Reflect.deleteProperty(inherited, "recordType");
+  expect(Object.keys(inherited)).toEqual(["get"]);
 
   expect(resolveProjection({ ...x, policies: inherited })).toEqual({
     kind: "refused",
   });
 });
 
-it("refuses a non-data whole-container prototype instead of serializing inherited private content", () => {
+test("refuses a non-data whole-container prototype instead of serializing inherited private content", () => {
   const x = fixture();
 
-  const address = Object.assign(
-    Object.create({ toJSON: () => ({ secret: "inherited" }) }),
-    { city: "London" },
-  );
+  const address = { city: "London" };
+  Object.setPrototypeOf(address, { toJSON: () => ({ secret: "inherited" }) });
 
   expect(
     resolveProjection({

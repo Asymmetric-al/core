@@ -5,8 +5,9 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
-import pg from "pg";
+import * as pg from "pg";
 import { expect } from "vitest";
+import { z } from "zod";
 
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 
@@ -49,10 +50,14 @@ export class Stack {
     this.db = new pg.Client({ connectionString: this.url.toString() });
   }
   q(k: string) {
-    return literal(this.id[k]!);
+    return literal(z.string().parse(this.id[k]));
   }
   async rows(sql: string, params: unknown[] = []) {
-    return (await this.db.query(sql, params)).rows as Record<string, unknown>[];
+    const result = await this.db.query(sql, params);
+
+    return z
+      .array(z.looseObject({ id: z.string().optional() }))
+      .parse(result.rows);
   }
   async open() {
     await this.admin.connect();
@@ -136,10 +141,10 @@ export class Stack {
       ["pO", "other", "A"],
       ["pS", "staff", "A"],
       ["pB", "foreign", "B"],
-    ]) {
+    ] as const) {
       await this.db.query(
         "insert into public.profiles(id,user_id,tenant_id,role) values($1,$2,$3,'donor')",
-        [this.id[p!], this.id[user!], this.id[tenant!]],
+        [this.id[p], this.id[user], this.id[tenant]],
       );
     }
 
@@ -147,15 +152,19 @@ export class Stack {
       .query(`insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active) values
       (${q("staff")},${q("A")},'staff','finance',true),(${q("missionary")},${q("A")},'missionary',null,true);`);
 
-    const spine = (
-      await this.db.query(
-        "select to_regclass('public.parties') is not null as present",
-      )
-    ).rows[0].present as boolean;
+    const spine = z
+      .object({ present: z.boolean() })
+      .parse(
+        (
+          await this.db.query(
+            "select to_regclass('public.parties') is not null as present",
+          )
+        ).rows[0],
+      ).present;
 
-    if (spine) {
-      await this.db
-        .query(`insert into public.parties(id,tenant_id,display_name) values
+    await this.db.query(
+      spine
+        ? `insert into public.parties(id,tenant_id,display_name) values
       (${q("mA")},${q("A")},'Fixture'),(${q("mOther")},${q("A")},'Fixture'),(${q("mB")},${q("B")},'Fixture');
       insert into public.missionaries(id,tenant_id,profile_id,party_id) values
       (${q("mA")},${q("A")},${q("pM")},${q("mA")}),(${q("mOther")},${q("A")},${q("pO")},${q("mOther")}),(${q("mB")},${q("B")},${q("pB")},${q("mB")});
@@ -164,14 +173,12 @@ export class Stack {
       insert into public.account_links(tenant_id,user_id,party_id,linked_via)
       select distinct tenant_id, profile_id, party_id, 'profile_backfill' from (
         select tenant_id, profile_id, party_id from public.donors where id in (${q("dD")},${q("dO")},${q("dB")})
-        union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("mA")},${q("mOther")},${q("mB")})) as linked;`);
-    } else {
-      await this.db
-        .query(`insert into public.donors(id,tenant_id,profile_id) values
+        union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("mA")},${q("mOther")},${q("mB")})) as linked;`
+        : `insert into public.donors(id,tenant_id,profile_id) values
       (${q("dD")},${q("A")},${q("pD")}),(${q("dO")},${q("A")},${q("pO")}),(${q("dB")},${q("B")},${q("pB")});
       insert into public.missionaries(id,tenant_id,profile_id) values
-      (${q("mA")},${q("A")},${q("pM")}),(${q("mOther")},${q("A")},${q("pO")}),(${q("mB")},${q("B")},${q("pB")});`);
-    }
+      (${q("mA")},${q("A")},${q("pM")}),(${q("mOther")},${q("A")},${q("pO")}),(${q("mB")},${q("B")},${q("pB")});`,
+    );
 
     for (const table of ["donations", "donor_pledges"]) {
       for (const [gift, donor, missionary, tenant] of [
@@ -179,15 +186,10 @@ export class Stack {
         ["giftM", "dO", "mA", "A"],
         ["giftOther", "dO", "mOther", "A"],
         ["giftB", "dB", "mB", "B"],
-      ]) {
+      ] as const) {
         await this.db.query(
           `insert into public.${table}(id,donor_id,missionary_id,tenant_id,amount) values($1,$2,$3,$4,10000)`,
-          [
-            this.id[gift!],
-            this.id[donor!],
-            this.id[missionary!],
-            this.id[tenant!],
-          ],
+          [this.id[gift], this.id[donor], this.id[missionary], this.id[tenant]],
         );
       }
     }
@@ -238,9 +240,15 @@ export class Stack {
 
       return { rows: await this.rows(sql), code: null };
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
       return {
         rows: [],
-        code: (error as { code?: string }).code ?? "unexpected error",
+        code:
+          z.object({ code: z.string().nullish() }).safeParse(error).data
+            ?.code ?? "unexpected error",
       };
     } finally {
       await this.db.query(

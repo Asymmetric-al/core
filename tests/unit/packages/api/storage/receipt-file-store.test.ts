@@ -1,6 +1,10 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { createHash } from "node:crypto";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   RECEIPT_FILE_BUCKET,
@@ -9,46 +13,99 @@ import {
   receiptFileSha256,
   storeReceiptFileIfAbsent,
 } from "../../../../../packages/api/src/storage/receipt-file-store";
-import type { ReceiptFileStoreClient } from "../../../../../packages/api/src/storage/receipt-file-store";
 
 const KEY =
   "11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222.pdf";
 
 const BYTES = new TextEncoder().encode("%PDF-1.7 stored");
 
+const transports: ReturnType<typeof vi.fn<typeof fetch>>[] = [];
+
+interface StorageRefusal {
+  message: string;
+  status?: number;
+  statusCode?: string;
+}
+
 function client(answer: {
-  upload?: { data: unknown; error: unknown };
-  download?: { data: unknown; error: unknown };
-  stream?: { data: unknown; error: unknown };
+  upload?: { data: null; error: StorageRefusal };
+  download?: { data: Blob | null; error: StorageRefusal | null };
+  stream?: {
+    data: ReadableStream<Uint8Array | string> | null;
+    error: StorageRefusal | null;
+  };
 }) {
   const buckets: string[] = [];
-  const upload = vi.fn(async () => answer.upload ?? { data: {}, error: null });
 
-  const download = vi.fn(() =>
-    Object.assign(
-      Promise.resolve(answer.download ?? { data: null, error: null }),
-      {
-        asStream: () =>
-          Promise.resolve(answer.stream ?? { data: null, error: null }),
-      },
-    ),
-  );
+  const transport = vi.fn<typeof fetch>(async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+    const path = `/storage/v1/object/gift-files/${KEY}`;
 
-  return {
-    buckets,
-    upload,
-    download,
-    client: {
-      storage: {
-        from: (bucket: string) => {
-          buckets.push(bucket);
+    if (
+      url.origin !== FAKE_SUPABASE_URL ||
+      url.pathname !== path ||
+      url.search
+    ) {
+      throw new Error(`Unexpected storage request ${url}`);
+    }
 
-          return { upload, download };
-        },
-      },
-    } as unknown as ReceiptFileStoreClient,
-  };
+    if (call.method === "POST" && !answer.download && !answer.stream) {
+      if (answer.upload) {
+        const { error } = answer.upload;
+
+        return Response.json(error, {
+          status:
+            error.status ??
+            (error.statusCode === undefined ? 400 : Number(error.statusCode)),
+        });
+      }
+
+      return Response.json({ Key: KEY });
+    }
+
+    const read = answer.download ?? answer.stream;
+
+    if (call.method === "GET" && read) {
+      if (read.error) {
+        return Response.json(read.error, {
+          status: read.error.status ?? Number(read.error.statusCode),
+        });
+      }
+
+      return new Response(read.data);
+    }
+
+    throw new Error(`Unexpected storage operation ${call.method}`);
+  });
+
+  transports.push(transport);
+  const { storage } = createFakeSupabaseClient(transport);
+  const files = storage.from(RECEIPT_FILE_BUCKET);
+  const upload = vi.spyOn(files, "upload");
+  const download = vi.spyOn(files, "download");
+  vi.spyOn(storage, "from").mockImplementation((bucket) => {
+    buckets.push(bucket);
+
+    if (bucket !== RECEIPT_FILE_BUCKET) {
+      throw new Error(`Unexpected receipt bucket ${bucket}`);
+    }
+
+    return files;
+  });
+
+  return { buckets, upload, download, client: { storage } };
 }
+
+afterEach(() => {
+  for (const transport of transports.splice(0)) {
+    for (const result of transport.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  }
+});
 
 describe("AL-2681 WP8b P4a: the receipt file store", () => {
   it("stores in the private gift-files bucket as a PDF and never overwrites", async () => {

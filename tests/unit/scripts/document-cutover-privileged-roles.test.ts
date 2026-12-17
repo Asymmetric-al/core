@@ -19,15 +19,14 @@ const fakePg = vi.hoisted(() => ({
   queries: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The reader gate must detect both direct and inherited roles. A scripted pg catalog answers only the roles the gate queries without granting real database privileges.
 vi.mock("pg", () => {
   /** Every role `role` belongs to, directly or through inheritance. */
   const closure = (role: string): Set<string> => {
     const seen = new Set<string>();
     const stack = [...(fakePg.memberOf.get(role) ?? [])];
 
-    while (stack.length > 0) {
-      const next = stack.pop() as string;
-
+    for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
       if (seen.has(next)) {
         continue;
       }
@@ -65,14 +64,14 @@ vi.mock("pg", () => {
           ...(/rolname in \(([^)]*)\)/.exec(text)?.[1] ?? "").matchAll(
             /'([^']+)'/g,
           ),
-        ].map((match) => match[1] as string);
+        ].map((match) => match[0].slice(1, -1));
 
         const held = closure(READER);
 
         return {
-          rows: asked
-            .filter((role) => held.has(role))
-            .map((rolname) => ({ rolname })),
+          rows: asked.flatMap((rolname) =>
+            held.has(rolname) ? [{ rolname }] : [],
+          ),
         };
       }
 

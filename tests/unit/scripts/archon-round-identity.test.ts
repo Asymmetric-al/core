@@ -10,13 +10,10 @@ const binding = {
   profileDigest: digest,
 };
 
-type Dependencies = NonNullable<Parameters<typeof inheritRoundIdentity>[2]>;
-
-type BindIdentity = NonNullable<Dependencies["bindIdentity"]>;
-
-type BindInput = BindIdentity extends (input: infer Input) => object
-  ? Input
-  : never;
+type BindInput = {
+  runId: string;
+  binding: typeof binding & { runId?: string; v?: number };
+};
 
 type RunEvent = {
   event_type: string;
@@ -87,7 +84,12 @@ describe("round native identity inheritance", () => {
       return { ...binding, v: 1, runId };
     });
 
-    const bind = vi.fn((input: BindInput) => input.binding);
+    const bind = vi.fn(({ runId, binding: identity }: BindInput) => ({
+      ...identity,
+      runId,
+      v: 1,
+    }));
+
     await inheritRoundIdentity(round, binding, {
       readIdentity: read,
       bindIdentity: bind,
@@ -101,14 +103,9 @@ describe("round native identity inheritance", () => {
         }),
       },
     });
-    expect(bind).toHaveBeenCalledWith(
-      expect.objectContaining({
-        binding: expect.objectContaining({
-          runId: "parent-run000",
-          profileDigest: digest,
-        }),
-      }),
-    );
+    expect(bind.mock.calls).toMatchObject([
+      [{ binding: { runId: "parent-run000", profileDigest: digest } }],
+    ]);
   });
 
   // Observed on the pinned engine (delivery run 10e8844c, 12 November 2026):
@@ -154,7 +151,12 @@ describe("round native identity inheritance", () => {
       });
     };
 
-    const bind = vi.fn((input: BindInput) => input.binding);
+    const bind = vi.fn(({ runId, binding: identity }: BindInput) => ({
+      ...identity,
+      runId,
+      v: 1,
+    }));
+
     const verify = vi.fn(async () => binding);
 
     const run = () =>
@@ -187,12 +189,9 @@ describe("round native identity inheritance", () => {
     expect(verify).toHaveBeenCalledWith(
       expect.objectContaining({ expectedDigest: digest }),
     );
-    expect(bind).toHaveBeenCalledWith(
-      expect.objectContaining({
-        runId: round.runId,
-        binding: expect.objectContaining({ profileDigest: digest }),
-      }),
-    );
+    expect(bind.mock.calls).toMatchObject([
+      [{ runId: round.runId, binding: { profileDigest: digest } }],
+    ]);
   });
 
   it.each([
@@ -239,7 +238,13 @@ describe("round native identity inheritance", () => {
   it("copies immutable parent binding and verifies the same digest before binding child", async () => {
     const round = fixture();
     const read = vi.fn(() => ({ ...binding, runId: "parent-run000", v: 1 }));
-    const bind = vi.fn((input: BindInput) => input.binding);
+
+    const bind = vi.fn(({ runId, binding: identity }: BindInput) => ({
+      ...identity,
+      runId,
+      v: 1,
+    }));
+
     const verify = vi.fn(async () => binding);
     await inheritRoundIdentity(round, binding, {
       readIdentity: read,
@@ -253,18 +258,19 @@ describe("round native identity inheritance", () => {
     expect(verify).toHaveBeenCalledWith(
       expect.objectContaining({ owner: "fixture", expectedDigest: digest }),
     );
-    expect(bind).toHaveBeenCalledWith(
-      expect.objectContaining({
-        runId: round.runId,
-        binding: expect.objectContaining(binding),
-      }),
-    );
+    expect(bind.mock.calls).toMatchObject([[{ runId: round.runId, binding }]]);
   });
 
   it("binds a root only to the explicit assignment digest", async () => {
     const round = fixture(null);
     const read = () => ({ ...binding, runId: round.runId, v: 1 });
-    const bind = vi.fn((input: BindInput) => input.binding);
+
+    const bind = vi.fn(({ runId, binding: identity }: BindInput) => ({
+      ...identity,
+      runId,
+      v: 1,
+    }));
+
     const verify = vi.fn(async () => binding);
     await inheritRoundIdentity(round, binding, {
       readIdentity: read,
@@ -289,7 +295,7 @@ describe("round native identity inheritance", () => {
         bindIdentity: bind,
         verifyIdentity: vi.fn(),
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/^identity-(?:assignment-invalid|run-binding-drift)$/);
     expect(bind).not.toHaveBeenCalled();
   });
 
@@ -299,7 +305,7 @@ describe("round native identity inheritance", () => {
     const verify = vi.fn();
     await expect(
       inheritRoundIdentity(round, binding, { verifyIdentity: verify }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/^identity-run-invalid$/);
     expect(verify).not.toHaveBeenCalled();
   });
 });

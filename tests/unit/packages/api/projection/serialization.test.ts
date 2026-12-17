@@ -146,7 +146,12 @@ describe("serialization of the validated supplied data graph", () => {
       throw new Error("Expected qualified plain data");
     }
 
-    const supplied = result.projection.address as unknown[];
+    const supplied = result.projection.address;
+
+    if (!Array.isArray(supplied)) {
+      throw new TypeError("Expected the supplied address array");
+    }
+
     expect({
       length: supplied.length,
       hasHole: Object.hasOwn(supplied, "3"),

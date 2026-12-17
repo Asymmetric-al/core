@@ -1,5 +1,31 @@
+import { getCurrentScope } from "@sentry/nextjs";
+
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import type { MockInstance } from "vitest";
+import { z } from "zod";
+import { POST as brandPOST } from "../../../../../packages/api/src/admin/sites/brand";
+import {
+  createSitePost,
+  GET as settingsGET,
+  POST as createPOST,
+} from "../../../../../packages/api/src/admin/sites/settings";
+import type { SiteCreatedStep } from "../../../../../packages/api/src/admin/sites/settings";
+import { POST as statusPOST } from "../../../../../packages/api/src/admin/sites/status";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
+import type { Json } from "@asym/database/types";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
@@ -15,17 +41,6 @@ const h = vi.hoisted(() => ({
   auth: vi.fn(),
   session: vi.fn(),
   serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
-  auditLog: vi.fn(),
-}));
-
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -48,13 +63,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: h.auditLog })),
-}));
+const captured = vi.spyOn(getCurrentScope(), "captureException");
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
+afterAll(() => captured.mockRestore());
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
@@ -63,18 +74,6 @@ vi.mock(
     createRequestSessionClient: h.session,
   }),
 );
-
-import { POST as brandPOST } from "../../../../../packages/api/src/admin/sites/brand";
-import {
-  createSitePost,
-  GET as settingsGET,
-  POST as createPOST,
-} from "../../../../../packages/api/src/admin/sites/settings";
-import { POST as statusPOST } from "../../../../../packages/api/src/admin/sites/status";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 type Handler = (request: NextRequest) => Promise<Response>;
 
@@ -130,6 +129,8 @@ function postRequest(
   body: unknown,
   contentType = "application/json",
 ) {
+  const text = z.string().safeParse(body);
+
   return new NextRequest(`${URL_BASE}${path}`, {
     method: "POST",
     headers: {
@@ -137,11 +138,11 @@ function postRequest(
       authorization: "Bearer sites-fixture",
       "x-asym-tenant": OTHER_TENANT,
     },
-    body: typeof body === "string" ? body : JSON.stringify(body),
+    body: text.success ? text.data : JSON.stringify(body),
   });
 }
 
-function siteRow(overrides: Record<string, unknown> = {}) {
+function siteRow(overrides: Record<string, Json> = {}) {
   return {
     id: SITE,
     tenant_id: TENANT,
@@ -165,14 +166,14 @@ const WRITES: Route[] = [
   {
     label: "create",
     operation: "admin.sites.create",
-    handler: createPOST as Handler,
+    handler: createPOST,
     request: () => postRequest("/api/admin/sites", { name: "Spanish site" }),
     rpcName: "create_site",
   },
   {
     label: "status",
     operation: "admin.sites.status",
-    handler: statusPOST as Handler,
+    handler: statusPOST,
     request: () =>
       postRequest("/api/admin/sites/status", {
         siteId: SITE,
@@ -183,7 +184,7 @@ const WRITES: Route[] = [
   {
     label: "brand",
     operation: "admin.sites.brand",
-    handler: brandPOST as Handler,
+    handler: brandPOST,
     request: () =>
       postRequest("/api/admin/sites/brand", { displayName: "Hope Givers" }),
     rpcName: "set_account_brand",
@@ -194,22 +195,57 @@ const ROUTES: Route[] = [
   {
     label: "read",
     operation: "admin.sites.read",
-    handler: settingsGET as Handler,
+    handler: settingsGET,
     request: getRequest,
     rpcName: "tenant_site_settings_v2",
   },
   ...WRITES,
 ];
 
-function sessionAnswering(answer: (fn: string, args: unknown) => unknown) {
+type RpcAnswer = {
+  data: unknown;
+  error: {
+    code: string;
+    message: string;
+    details?: string;
+    hint?: string;
+  } | null;
+};
+
+function sessionAnswering(answer: (fn: string, args: unknown) => RpcAnswer) {
   const rpc = vi.fn(async (fn: string, args: unknown) => answer(fn, args));
-  h.session.mockResolvedValue({ rpc });
+  h.session.mockResolvedValue({
+    rpc: (name: string, args: unknown) =>
+      name === "check_staff_session"
+        ? Promise.resolve({
+            data: {
+              state: "active",
+              user_id: "00000000-0000-4000-9000-000000000001",
+              session_id: "session",
+              proof: "password",
+            },
+            error: null,
+          })
+        : rpc(name, args),
+  });
 
   return rpc;
 }
 
+const responseBody = z.looseObject({
+  code: z.string().optional(),
+  error: z.string().optional(),
+});
+
 async function bodyOf(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
+  return responseBody.parse(await response.json());
+}
+
+function routeIn(routes: readonly Route[], label: string): Route {
+  const route = routes.find((r) => r.label === label);
+  assert.isDefined(route, `the ${label} route`);
+
+  return route;
 }
 
 function expectNoStore(response: Response, label: string) {
@@ -220,7 +256,7 @@ function serializedForLogs(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
     item instanceof Error
       ? {
-          ...item,
+          ...Object.fromEntries(Object.entries(item)),
           name: item.name,
           message: item.message,
           stack: item.stack,
@@ -230,14 +266,13 @@ function serializedForLogs(value: unknown): string {
   );
 }
 
-let consoleError: ReturnType<typeof vi.spyOn>;
+let consoleError: MockInstance<typeof console.error>;
 
 beforeEach(() => {
   h.auth.mockReset();
   h.session.mockReset();
   h.serviceKeyUsed.mockReset();
-  h.captureError.mockReset();
-  h.auditLog.mockReset();
+  captured.mockClear();
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -449,7 +484,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     async (label, path, body) => {
       h.auth.mockResolvedValue(makeAuth("staff", true));
       const rpc = sessionAnswering(() => ({ data: null, error: null }));
-      const route = WRITES.find((r) => r.label === label)!;
+      const route = routeIn(WRITES, label);
       const response = await route.handler(postRequest(path, body));
       expect(response.status).toBe(400);
       expectNoStore(response, label);
@@ -505,7 +540,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     async (label, _what, body) => {
       h.auth.mockResolvedValue(makeAuth("staff", true));
       const rpc = sessionAnswering(() => ({ data: null, error: null }));
-      const route = WRITES.find((r) => r.label === label)!;
+      const route = routeIn(WRITES, label);
       const path = new URL(route.request().url).pathname;
       const response = await route.handler(postRequest(path, body));
       expect(response.status).toBe(400);
@@ -544,7 +579,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
         : { data: { tenant_id: TENANT, display_name: value }, error: null },
     );
 
-    const route = WRITES.find((r) => r.label === label)!;
+    const route = routeIn(WRITES, label);
     const path = new URL(route.request().url).pathname;
 
     const response = await route.handler(
@@ -555,11 +590,25 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     );
 
     expect(response.status).toBe(label === "create" ? 201 : 200);
-    const args = rpc.mock.calls[0]![1] as Record<string, unknown>;
-    expect(args[label === "create" ? "p_name" : "p_display_name"]).toBe(value);
+    const firstCall = rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[1]).toHaveProperty(
+      label === "create" ? "p_name" : "p_display_name",
+      value,
+    );
   });
 
-  const ERROR_MAP: [string, string, number, string | null][] = [
+  const TEXTS = {
+    NOT_PERMITTED: "You can't manage Sites in this organization.",
+    SITE_NOT_FOUND:
+      "This Site isn't in this organization any more. Reload to see the current list.",
+    DEFAULT_SITE_ALWAYS_ACTIVE: "The default Site is always active.",
+    INVALID_NAME:
+      "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
+    SITES_UNAVAILABLE: "Sites can't be loaded or changed right now. Try again.",
+  };
+
+  const ERROR_MAP: [string, string, number, keyof typeof TEXTS][] = [
     ["read", "42501", 403, "NOT_PERMITTED"],
     ["read", "22004", 500, "SITES_UNAVAILABLE"],
     ["read", "PGRST202", 500, "SITES_UNAVAILABLE"],
@@ -580,16 +629,6 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     ["brand", "XX000", 500, "SITES_UNAVAILABLE"],
   ];
 
-  const TEXTS: Record<string, string> = {
-    NOT_PERMITTED: "You can't manage Sites in this organization.",
-    SITE_NOT_FOUND:
-      "This Site isn't in this organization any more. Reload to see the current list.",
-    DEFAULT_SITE_ALWAYS_ACTIVE: "The default Site is always active.",
-    INVALID_NAME:
-      "Use 1 to 160 characters, with nothing invisible and no spaces at the start or end.",
-    SITES_UNAVAILABLE: "Sites can't be loaded or changed right now. Try again.",
-  };
-
   it.each(ERROR_MAP)(
     "%s: answers SQLSTATE %s with %i %s and a fixed text, never the database's",
     async (label, sqlstate, status, code) => {
@@ -603,7 +642,7 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
           hint: "tenant_guard: hint",
         },
       }));
-      const route = ROUTES.find((r) => r.label === label)!;
+      const route = routeIn(ROUTES, label);
       const response = await route.handler(route.request());
       expect(response.status).toBe(status);
       expectNoStore(response, label);
@@ -611,33 +650,27 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
       expect(text).not.toContain("tenant_guard:");
       const body = await bodyOf(response);
       expect(body.code).toBe(code);
-      expect(body.error).toBe(TEXTS[code!]);
+      expect(body.error).toBe(TEXTS[code]);
 
       const logged = serializedForLogs([
         consoleError.mock.calls,
-        h.captureError.mock.calls,
+        captured.mock.calls,
       ]);
 
       expect(logged).not.toContain("tenant_guard:");
+      expect(captured).toHaveBeenCalledTimes(status === 500 ? 1 : 0);
 
-      if (status === 500) {
-        expect(h.captureError).toHaveBeenCalledOnce();
+      expect(
+        captured.mock.calls.map((call) => call[1]?.captureContext),
+      ).toMatchObject(
+        status === 500 ? [{ extra: { code: sqlstate, status: 500 } }] : [],
+      );
 
-        const diagnostic = h.captureError.mock.calls[0]![1] as {
-          code: string | null;
-          status: number;
-        };
-
-        expect(diagnostic.code).toBe(sqlstate);
-        expect(diagnostic.status).toBe(500);
-        expect(
-          consoleError.mock.calls.filter((call: unknown[]) =>
-            String(call[0]).startsWith(`[${route.operation}]`),
-          ),
-        ).toHaveLength(1);
-      } else {
-        expect(h.captureError).not.toHaveBeenCalled();
-      }
+      expect(
+        consoleError.mock.calls.filter((call: unknown[]) =>
+          String(call[0]).startsWith(`[${route.operation}]`),
+        ),
+      ).toHaveLength(status === 500 ? 1 : 0);
     },
   );
 
@@ -654,12 +687,12 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
 
       const logged = serializedForLogs([
         consoleError.mock.calls,
-        h.captureError.mock.calls,
+        captured.mock.calls,
       ]);
 
       expect(logged).not.toContain("Spanish site");
       expect(logged).not.toContain("Hope Givers");
-      expect(h.captureError).toHaveBeenCalledOnce();
+      expect(captured).toHaveBeenCalledOnce();
     },
   );
 
@@ -734,14 +767,14 @@ describe("AL-2676 WP3b part 3: the Sites and brand routes (T3)", () => {
     async (_what, label, data) => {
       h.auth.mockResolvedValue(makeAuth("staff", true));
       sessionAnswering(() => ({ data, error: null }));
-      const route = ROUTES.find((r) => r.label === label)!;
+      const route = routeIn(ROUTES, label);
       const response = await route.handler(route.request());
       expect(response.status).toBe(500);
       expectNoStore(response, label);
       const body = await bodyOf(response);
       expect(body.code).toBe("SITES_UNAVAILABLE");
       expect(JSON.stringify(body)).not.toContain(OTHER_TENANT);
-      expect(h.captureError).toHaveBeenCalledOnce();
+      expect(captured).toHaveBeenCalledOnce();
     },
   );
 
@@ -772,8 +805,14 @@ describe("AL-2676 WP3b part 3, last round: the privacy assertions read an Error'
     const seen = serializedForLogs(logged);
     expect(seen).toContain("tenant_guard: Spanish site");
     expect(seen).toContain("Hope Givers");
-    expect(seen).toContain(planted.stack!.split("\n")[1]!.trim());
-    expect(() => expect(seen).not.toContain("tenant_guard:")).toThrow();
+    const { stack } = planted;
+    assert.isDefined(stack, "the planted Error has a stack");
+    const entry = stack.split("\n")[1];
+    assert.isDefined(entry);
+    expect(seen).toContain(entry.trim());
+    expect(() => expect(seen).not.toContain("tenant_guard:")).toThrow(
+      /tenant_guard:/,
+    );
     expect(serializedForLogs({ plain: "value", count: 1 })).toBe(
       JSON.stringify({ plain: "value", count: 1 }),
     );
@@ -816,18 +855,12 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     const rpc = answering();
     const seen: unknown[] = [];
 
-    const step = vi.fn(
-      async ({
-        readSite,
-      }: {
-        readSite: (siteId: string) => Promise<unknown>;
-      }) => {
-        seen.push(
-          await readSite(SITE.toUpperCase()),
-          await readSite(OTHER_TENANT),
-        );
-      },
-    );
+    const step = vi.fn<SiteCreatedStep>(async ({ readSite }) => {
+      seen.push(
+        await readSite(SITE.toUpperCase()),
+        await readSite(OTHER_TENANT),
+      );
+    });
 
     const response = await createSitePost(step)(
       postRequest("/api/admin/sites", { name: "Spanish site" }),
@@ -875,7 +908,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     await expect(bodyOf(response)).resolves.toMatchObject({
       site: { id: SITE },
     });
-    expect(h.captureError).toHaveBeenCalledOnce();
+    expect(captured).toHaveBeenCalledOnce();
     expect(
       consoleError.mock.calls.filter((call: unknown[]) =>
         String(call[0]).startsWith("[admin.sites.create.presentation]"),
@@ -884,7 +917,7 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
 
     const logged = serializedForLogs([
       consoleError.mock.calls,
-      h.captureError.mock.calls,
+      captured.mock.calls,
     ]);
 
     expect(logged).not.toContain("could not be presented");
@@ -929,11 +962,11 @@ describe("AL-2679 WP6 rest: a created Site is handed to the CMS step", () => {
     })(postRequest("/api/admin/sites", { name: "Spanish site" }));
 
     expect(response.status).toBe(201);
-    await expect(read).rejects.toThrow();
+    await expect(read).rejects.toThrow("Core could not read the Sites.");
   });
 });
 
-it.each([
+test.each([
   ["SESSION_EXPIRED", 401, null],
   ["FRESH_PROOF_REQUIRED", 403, "required"],
 ] as const)(

@@ -5,6 +5,13 @@ import { readFileSync, readdirSync } from "node:fs";
 import type pg from "pg";
 
 import type { Caller, Outcome } from "../issue-2674/harness";
+import {
+  readColumn,
+  readInteger,
+  readText,
+  readBoolean,
+} from "../../../fixtures/pg-results";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 export {
   ADMIN_URL,
@@ -13,6 +20,77 @@ export {
   type Caller,
   type Outcome,
 } from "../issue-2674/harness";
+
+function optionalPgText(value: unknown) {
+  return value === null || value === undefined ? undefined : readText(value);
+}
+
+export function readPgFailure(error: unknown) {
+  if (!isRecord(error)) {
+    return {};
+  }
+
+  const { code, message, hint, detail, constraint, where } = error;
+
+  return {
+    code: optionalPgText(code),
+    message: optionalPgText(message),
+    hint: optionalPgText(hint),
+    detail: optionalPgText(detail),
+    where: optionalPgText(where),
+    constraint: optionalPgText(constraint),
+  };
+}
+
+export function readResponse(value: unknown) {
+  if (!isRecord(value)) {
+    throw new TypeError("Expected a JSON object in the response");
+  }
+
+  return value;
+}
+
+function isResponseText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+export function readResponseText(value: unknown, key: string) {
+  const field = readResponse(value)[key];
+
+  if (!isResponseText(field)) {
+    throw new TypeError(`Expected text in response field ${key}`);
+  }
+
+  return field;
+}
+
+export function readResponseRows(value: unknown) {
+  if (
+    !Array.isArray(value) ||
+    value.includes(undefined) ||
+    !value.every(isRecord)
+  ) {
+    throw new TypeError("Expected JSON objects in the response");
+  }
+
+  return value;
+}
+
+export function fixtureSetting(value: string | undefined) {
+  if (value === undefined) {
+    throw new Error("Missing local Supabase fixture setting");
+  }
+
+  return value;
+}
+
+export function compareText(left: string, right: string) {
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
 
 export const MIG = "supabase/migrations";
 
@@ -66,7 +144,11 @@ export function downSql(file: string) {
       const include = /^\\lines (\d+)-(\d+) of (\S+)$/.exec(line);
 
       return include
-        ? migrationLines(include[3]!, Number(include[1]), Number(include[2]))
+        ? migrationLines(
+            readText(include[3]),
+            Number(include[1]),
+            Number(include[2]),
+          )
         : line;
     })
     .join("\n");
@@ -147,7 +229,60 @@ export const KEYS = [
 export type Ids = Record<(typeof KEYS)[number], string>;
 
 export function fixtureIds(): Ids {
-  return Object.fromEntries(KEYS.map((k) => [k, randomUUID()])) as Ids;
+  return {
+    TA: randomUUID(),
+    TB: randomUUID(),
+    UDA: randomUUID(),
+    UDC: randomUUID(),
+    UD2: randomUUID(),
+    UM: randomUUID(),
+    UM2: randomUUID(),
+    US: randomUUID(),
+    UBS: randomUUID(),
+    mDA: randomUUID(),
+    mDAB: randomUUID(),
+    mDC: randomUUID(),
+    mD2: randomUUID(),
+    mM: randomUUID(),
+    mMB: randomUUID(),
+    mM2: randomUUID(),
+    mS: randomUUID(),
+    mBS: randomUUID(),
+    pDA: randomUUID(),
+    pDAB: randomUUID(),
+    pDC: randomUUID(),
+    pD2: randomUUID(),
+    pMA: randomUUID(),
+    pMB: randomUUID(),
+    pM2: randomUUID(),
+    dA: randomUUID(),
+    dAB: randomUUID(),
+    dC: randomUUID(),
+    d2: randomUUID(),
+    mA: randomUUID(),
+    mB: randomUUID(),
+    m2: randomUUID(),
+    gA: randomUUID(),
+    gC: randomUUID(),
+    g2: randomUUID(),
+    gB: randomUUID(),
+    plA: randomUUID(),
+    plC: randomUUID(),
+    pl2: randomUUID(),
+    plB: randomUUID(),
+    aA: randomUUID(),
+    aC: randomUUID(),
+    a2: randomUUID(),
+    aB: randomUUID(),
+    fA: randomUUID(),
+    fC: randomUUID(),
+    f2: randomUUID(),
+    fB: randomUUID(),
+    pfA: randomUUID(),
+    pfC: randomUUID(),
+    pf2: randomUUID(),
+    pfB: randomUUID(),
+  };
 }
 
 export const USERS = ["UDA", "UDC", "UD2", "UM", "UM2", "US", "UBS"] as const;
@@ -247,7 +382,7 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
       );
 
       await db.query(`set local role ${role}`);
-      const sub = who.sub ? id[who.sub]! : "";
+      const sub = who.sub ? id[who.sub] : "";
       await db.query(
         `select set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
@@ -258,13 +393,13 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
                 session_id: sessionId,
                 sub,
                 role,
-                ...(who.aal ? { aal: who.aal } : {}),
+                aal: who.aal || undefined,
               })
             : "",
           who.headers ? JSON.stringify(who.headers) : "",
         ],
       );
-      const r = await db.query(sql);
+      const r = await db.query<Outcome["rows"][number]>(sql);
       await db.query("reset role");
       await db.query(
         "select set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
@@ -272,13 +407,13 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
       await db.query("release savepoint keep_as");
 
       return {
-        rows: r.rows as Record<string, unknown>[],
+        rows: r.rows,
         code: null,
         message: "",
       };
     } catch (error) {
       await db.query("rollback to savepoint keep_as");
-      const err = error as { code?: string; message?: string };
+      const err = readPgFailure(error);
 
       return {
         rows: [],
@@ -292,11 +427,18 @@ export function keepAs(db: pg.Client, id: Record<string, string>) {
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 25));
+const tick = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 25);
+  });
 
 export async function backendPid(client: pg.Client) {
-  return (await client.query("select pg_catalog.pg_backend_pid() as pid"))
-    .rows[0].pid as number;
+  return readInteger(
+    readColumn(
+      (await client.query("select pg_catalog.pg_backend_pid() as pid")).rows[0],
+      "pid",
+    ),
+  );
 }
 
 export async function waitsOn(
@@ -310,7 +452,7 @@ export async function waitsOn(
   for (;;) {
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
       return;
     }
 
@@ -332,14 +474,11 @@ export async function waitsOrSettles(
   ms = 10_000,
 ) {
   let settled = false;
-  void call.then(
-    () => {
+  void call
+    .finally(() => {
       settled = true;
-    },
-    () => {
-      settled = true;
-    },
-  );
+    })
+    .catch(() => undefined);
   const end = Date.now() + ms;
 
   for (;;) {
@@ -349,7 +488,7 @@ export async function waitsOrSettles(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
       return "waiting" as const;
     }
 
@@ -386,7 +525,7 @@ export async function settlesWithoutWaiting<T>(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
       throw new Error(`backend ${waiter} waited on backend ${holder}`);
     }
 

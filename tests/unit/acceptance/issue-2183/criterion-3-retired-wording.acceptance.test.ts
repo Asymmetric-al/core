@@ -66,7 +66,7 @@ function prLoopClaimsNegated(text: string, negation: RegExp): boolean {
   }));
 
   return [...text.matchAll(new RegExp(PR_LOOP.source, "gi"))].every((match) => {
-    const before = boundaries.filter((b) => b.end <= match.index).at(-1);
+    const before = boundaries.findLast((b) => b.end <= match.index);
 
     const after = boundaries.find(
       (b) => b.start >= match.index + match[0].length,
@@ -135,8 +135,8 @@ describe("issue #2183 done criterion 3", () => {
         const then = /\*\*THEN\*\*([\s\S]*?)(?=\n- \*\*|\n#|$)/.exec(scenario);
 
         return (
-          then !== null &&
-          /\baccept/i.test(then[1] as string) &&
+          then?.[1] !== undefined &&
+          /\baccept/i.test(then[1]) &&
           scenario
             .split(/\n- \*\*/)
             .some(
@@ -146,7 +146,7 @@ describe("issue #2183 done criterion 3", () => {
             )
         );
       })
-      .map((scenario) => (scenario.split("\n")[0] as string).trim());
+      .map((scenario) => scenario.replace(/\n[\s\S]*/, "").trim());
 
     expect(
       offenders,
@@ -188,9 +188,9 @@ describe("issue #2183 done criterion 3", () => {
         blocksOf(file).filter((block) => PR_LOOP.test(block.text)),
       ),
       ...blocksOf(IN_FILES.design).filter((block) => FASTPR.test(block.text)),
-    ]
-      .filter((block) => !saysRetiredWithMonth(block.text))
-      .map(describeBlock);
+    ].flatMap((block) =>
+      saysRetiredWithMonth(block.text) ? [] : [describeBlock(block)],
+    );
 
     expect(
       [...new Set(offenders)],

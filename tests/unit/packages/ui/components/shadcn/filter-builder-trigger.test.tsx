@@ -21,7 +21,7 @@ describe("FilterBuilder trigger", () => {
       <FilterBuilder
         fields={fields}
         value={createEmptyFilterState()}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         variant="popover"
       />,
     );
@@ -43,7 +43,7 @@ describe("FilterBuilder trigger", () => {
       <FilterBuilder
         fields={fields}
         value={createEmptyFilterState()}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         variant="sheet"
       />,
     );

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   countProjectionLookups,
@@ -14,6 +15,17 @@ import {
   scanText,
   triggerRowFindings,
 } from "../../../scripts/verify/wp5-column-references.mjs";
+
+const evaluated = z.object({
+  stale: z.array(z.looseObject({ path: z.string() })),
+  unallowed: z.array(
+    z.looseObject({
+      kind: z.string(),
+      table: z.string(),
+      line: z.number().optional(),
+    }),
+  ),
+});
 
 const kinds = (path: string, text: string) =>
   scanText(path, text).map((finding: { kind: string }) => finding.kind);
@@ -191,7 +203,10 @@ SELECT m.profile_id FROM m;`;
       eve_ai_settings_grants: ["id", "tenant_id", "party_id", "profile_id"],
     };
 
-    const found = (text: string, columns: object | null = catalog) =>
+    const found = (
+      text: string,
+      columns: Record<string, string[]> | null = catalog,
+    ) =>
       scanText("function.sql", text, { columns }).map(
         (finding: { kind: string; line: number; table: string }) =>
           `${finding.kind}@${finding.line} ${finding.table}`,
@@ -1122,15 +1137,19 @@ SELECT m.profile_id FROM m;`;
   });
 
   it("fails a retirement entry that no longer matches anything", () => {
-    const { stale, unallowed } = evaluate(
-      [],
-      [
-        {
-          path: "packages/x.ts",
-          references: [{ kind: "chain", table: "donors", text: "x", uses: [] }],
-          reason: "test",
-        },
-      ],
+    const { stale, unallowed } = evaluated.parse(
+      evaluate(
+        [],
+        [
+          {
+            path: "packages/x.ts",
+            references: [
+              { kind: "chain", table: "donors", text: "x", uses: [] },
+            ],
+            reason: "test",
+          },
+        ],
+      ),
     );
 
     expect(unallowed).toEqual([]);
@@ -1164,7 +1183,9 @@ SELECT m.profile_id FROM m;`;
       entries,
     );
 
-    expect(described(added.unallowed)).toEqual(["1 chain profiles"]);
+    expect(described(evaluated.parse(added).unallowed)).toEqual([
+      "1 chain profiles",
+    ]);
     expect(added.stale).toEqual([]);
 
     const gone = evaluate(
@@ -1237,7 +1258,9 @@ SELECT m.profile_id FROM m;`;
       entries,
     );
 
-    expect(described(grown.unallowed)).toEqual(["chain missionaries"]);
+    expect(described(evaluated.parse(grown).unallowed)).toEqual([
+      "chain missionaries",
+    ]);
     expect(described(grown.stale)).toEqual(["chain missionaries"]);
 
     const moved = evaluate(
@@ -1261,20 +1284,24 @@ SELECT m.profile_id FROM m;`;
         ") VALUES ($1, $2, $3, $4);",
       ].join("\n");
 
-    const pinToday = scanText(seed, insert(["role"])).map(
-      ({ kind, table, text, uses }: Record<string, unknown>) => ({
-        kind,
-        table,
-        text,
-        uses,
-      }),
-    );
+    const pinToday = z
+      .array(
+        z.object({
+          kind: z.string(),
+          table: z.string(),
+          text: z.string(),
+          uses: z.array(z.string()),
+        }),
+      )
+      .parse(scanText(seed, insert(["role"])));
 
     const written = evaluate(scanText(seed, insert(["role", "tenant_id"])), [
       { path: seed, reason: "test", references: pinToday },
     ]);
 
-    expect(described(written.unallowed)).toEqual(["sql-write profiles"]);
+    expect(described(evaluated.parse(written).unallowed)).toEqual([
+      "sql-write profiles",
+    ]);
   });
 
   it("finds no legacy read in scripts/cms/verify-local.mjs, which reads only the seed profile's email, and keeps no retirement entry for it (ruling of 11 Dec on T-A4)", () => {
@@ -1303,8 +1330,13 @@ SELECT m.profile_id FROM m;`;
           "text",
           "uses",
         ]);
-        expect(reference.text.length).toBeGreaterThan(10);
-        expect(reference.uses.length).toBeGreaterThan(0);
+
+        const { text, uses } = z
+          .object({ text: z.string(), uses: z.array(z.string()) })
+          .parse(reference);
+
+        expect(text.length).toBeGreaterThan(10);
+        expect(uses.length).toBeGreaterThan(0);
       }
     }
   });
@@ -1545,11 +1577,18 @@ SELECT m.profile_id FROM m;`;
   });
 
   it("leaves no live reference in the repository outside the retirement list", () => {
-    const { stale, unallowed } = evaluate(scanRepository());
+    const { stale, unallowed } = z
+      .object({
+        stale: evaluated.shape.stale,
+        unallowed: z.array(
+          z.object({ path: z.string(), line: z.number(), kind: z.string() }),
+        ),
+      })
+      .parse(evaluate(scanRepository()));
+
     expect(
       unallowed.map(
-        (finding: { path: string; line: number; kind: string }) =>
-          `${finding.path}:${finding.line} ${finding.kind}`,
+        (finding) => `${finding.path}:${finding.line} ${finding.kind}`,
       ),
     ).toEqual([]);
     expect(stale).toEqual([]);

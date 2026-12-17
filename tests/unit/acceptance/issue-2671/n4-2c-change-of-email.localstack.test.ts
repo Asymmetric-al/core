@@ -1,7 +1,24 @@
+import {
+  authRequest,
+  captureAuthMail,
+} from "../issue-2678/worker-record.postgrest-fixture";
+import { z } from "zod";
+import { readOptionalColumn } from "../../../fixtures/pg-results";
+import { readInteger, readRow } from "../issue-2681/postgres-result";
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 
 import { createClient as createSupabase } from "@supabase/supabase-js";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { protectedLinkFixtures } from "./protected-links-fixtures";
 
@@ -20,71 +37,23 @@ const REQUIRED =
 
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
 
-it.runIf(REQUIRED && !READY)(
+test.runIf(REQUIRED && !READY)(
   "the local-supabase job supplies N4_SIGN_IN_IT_* (fails, never skips)",
   () => expect(READY).toBe(true),
 );
 
-const h = vi.hoisted(() => ({
+const h = {
   jar: new Map<string, string>(),
   tasks: [] as (() => Promise<void> | void)[],
   sent: [] as { to: string; subject: string; text: string }[],
-}));
+};
 
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    get: (name: string) =>
-      h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
-    set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) {
-        h.jar.delete(name);
-      } else {
-        h.jar.set(name, value);
-      }
-    },
-  }),
-  headers: async () => new Headers(),
-}));
-
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  after: (task: () => Promise<void>) => {
-    h.tasks.push(task);
-  },
-}));
-
-vi.mock(
-  "../../../../packages/api/src/auth/auth-mail",
-  async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
-    readAuthSender: async () => ({
-      apiKey: "re_never_used",
-      fromEmail: "accounts@d3.example.test",
-      fromName: "D3 Organization",
-      replyTo: null,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../packages/api/src/identity/auth-mail-store",
-  async (importActual) => ({
-    ...(await importActual<Record<string, unknown>>()),
-    deliverAuthMail: async (
-      request: { recipient: { email: string } },
-      mail: { subject: string; text: string },
-    ) => {
-      h.sent.push({
-        to: request.recipient.email,
-        subject: mail.subject,
-        text: mail.text,
-      });
-
-      return { status: "sent", called: true };
-    },
-  }),
-);
+function inRequest<Args extends unknown[], Result>(
+  operation: (...args: Args) => Promise<Result>,
+) {
+  return async (...args: Args) =>
+    await authRequest(h, () => operation(...args));
+}
 
 type Route = { params: Promise<{ selector: string }> };
 
@@ -116,6 +85,7 @@ describe.skipIf(!READY)(
     let serverClient: typeof ServerClient.createClient;
     let links: typeof AuthLinks;
 
+    let mailbox: Awaited<ReturnType<typeof captureAuthMail>>;
     beforeAll(async () => {
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON);
@@ -125,6 +95,18 @@ describe.skipIf(!READY)(
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("CORE_APP_BASE_PATH", "");
       await f.setup();
+      mailbox = await captureAuthMail(
+        API,
+        SERVICE,
+        {
+          key: "re_never_used",
+          email: "accounts@d3.example.test",
+          name: "D3 Organization",
+        },
+        (mail) => {
+          h.sent.push(mail);
+        },
+      );
       ({ POST: register } =
         await import("../../../../packages/api/src/auth/registration-request"));
       ({ POST: askChange } =
@@ -139,6 +121,8 @@ describe.skipIf(!READY)(
         await import("@asym/database/supabase/server"));
       links = await import("../../../../packages/api/src/auth/auth-links");
     });
+
+    afterEach(() => mailbox.verify());
 
     afterAll(async () => {
       await f.admin.query(
@@ -171,17 +155,20 @@ describe.skipIf(!READY)(
     const entrySite = () => `asym-entry-site=v1.${f.sites[f.tenantA]}.`;
 
     async function login(email: string) {
-      const { rows } = await f.admin.query<{
-        id: string;
-        email: string;
-        confirmed: boolean;
-        hash: string;
-      }>(
+      const { rows } = await f.admin.query(
         "select id, email, email_confirmed_at is not null as confirmed, encrypted_password as hash from auth.users where email = $1",
         [email],
       );
 
-      const row = rows[0];
+      const row = z
+        .looseObject({
+          id: z.string(),
+          email: z.string(),
+          confirmed: z.boolean(),
+          hash: z.string().nullable(),
+        })
+        .optional()
+        .parse(rows[0]);
 
       if (row && !f.users.includes(row.id)) {
         f.users.push(row.id);
@@ -191,12 +178,12 @@ describe.skipIf(!READY)(
     }
 
     async function emailOf(user: string) {
-      const { rows } = await f.admin.query<{ email: string }>(
+      const { rows } = await f.admin.query(
         "select email from auth.users where id = $1",
         [user],
       );
 
-      return rows[0]?.email;
+      return readOptionalColumn(rows[0], "email");
     }
 
     async function staffWithPassword() {
@@ -215,11 +202,12 @@ describe.skipIf(!READY)(
 
       expect(created.status).toBe(200);
       const row = await login(email);
-      await f.member({ user: row!.id, email });
+      assert.isNotNull(row);
+      await f.member({ user: row.id, email });
       f.trackWindowKey(accountKey(email));
       f.trackLeaseAccount(email);
 
-      return { user: row!.id, email, password };
+      return { user: row.id, email, password };
     }
 
     async function confirmElsewhere(user: string) {
@@ -238,14 +226,16 @@ describe.skipIf(!READY)(
 
     async function signIn(who: Browser, email: string, password: string) {
       h.jar = who.jar;
-      const client = await serverClient(null);
+      await authRequest(h, async () => {
+        const client = await serverClient(null);
 
-      const { error } = await client.auth.signInWithPassword({
-        email,
-        password,
+        const { error } = await client.auth.signInWithPassword({
+          email,
+          password,
+        });
+
+        expect(error).toBeNull();
       });
-
-      expect(error).toBeNull();
     }
 
     async function signsIn(email: string, password: string) {
@@ -258,16 +248,20 @@ describe.skipIf(!READY)(
         password,
       });
 
-      return !error && !!data.session;
+      return !error && Boolean(data.session);
     }
 
     const sessions = async (user: string) =>
-      (
-        await f.admin.query<{ n: number }>(
-          "select count(*)::int as n from auth.sessions where user_id = $1",
-          [user],
-        )
-      ).rows[0]!.n;
+      readInteger(
+        readRow(
+          (
+            await f.admin.query(
+              "select count(*)::int as n from auth.sessions where user_id = $1",
+              [user],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     function mailed(email: string): (Link & { subject: string })[] {
       return h.sent
@@ -279,10 +273,14 @@ describe.skipIf(!READY)(
             return { selector: "", verifier: "", subject: mail.subject };
           }
 
-          const url = new URL(found[1]!);
+          assert.isDefined(found[1]);
+          const url = new URL(found[1]);
+
+          const selector = url.pathname.split("/").pop();
+          assert.isDefined(selector);
 
           return {
-            selector: url.pathname.split("/").pop()!,
+            selector,
             verifier: url.hash.replace(/^#v1\./, ""),
             subject: mail.subject,
           };
@@ -292,9 +290,10 @@ describe.skipIf(!READY)(
     function keep(who: Browser, response: Response) {
       for (const line of response.headers.getSetCookie()) {
         const [pair] = line.split(";");
-        const at = pair!.indexOf("=");
-        const name = pair!.slice(0, at).trim();
-        const value = pair!.slice(at + 1);
+        assert.isDefined(pair);
+        const at = pair.indexOf("=");
+        const name = pair.slice(0, at).trim();
+        const value = pair.slice(at + 1);
 
         if (
           !value ||
@@ -321,7 +320,7 @@ describe.skipIf(!READY)(
       if (!who.cookies.has(csrfCookie)) {
         keep(
           who,
-          await doorwayGet(
+          await inRequest(doorwayGet)(
             new Request(`${origin(base)}${base}/auth/link/${link.selector}`, {
               headers: names(base),
             }),
@@ -332,7 +331,7 @@ describe.skipIf(!READY)(
 
       h.jar = who.jar;
 
-      const response = await doorwayPost(
+      const response = await inRequest(doorwayPost)(
         new Request(`${origin(base)}${base}/auth/link/${link.selector}`, {
           method: "POST",
           headers: {
@@ -347,7 +346,7 @@ describe.skipIf(!READY)(
               .join("; "),
           },
           body: new URLSearchParams({
-            csrf: who.cookies.get(csrfCookie)!,
+            csrf: String(who.cookies.get(csrfCookie)),
             ...fields,
           }).toString(),
         }),
@@ -360,22 +359,28 @@ describe.skipIf(!READY)(
     }
 
     const linkStatus = async (link: Link) =>
-      (
-        await f.admin.query<{ status: string }>(
-          "select status from public.protected_action_links where selector = $1",
-          [link.selector],
-        )
-      ).rows[0]?.status;
+      readOptionalColumn(
+        (
+          await f.admin.query(
+            "select status from public.protected_action_links where selector = $1",
+            [link.selector],
+          )
+        ).rows[0],
+        "status",
+      );
 
     const requestStatus = async (link: Link) =>
-      (
-        await f.admin.query<{ status: string }>(
-          `select c.status from private.login_address_changes c
+      readOptionalColumn(
+        (
+          await f.admin.query(
+            `select c.status from private.login_address_changes c
              join public.protected_action_links l on l.id in (c.current_link_id, c.new_link_id)
             where l.selector = $1`,
-          [link.selector],
-        )
-      ).rows[0]?.status;
+            [link.selector],
+          )
+        ).rows[0],
+        "status",
+      );
 
     async function requestChange(
       who: Browser,
@@ -386,7 +391,7 @@ describe.skipIf(!READY)(
       h.jar = who.jar;
       h.sent.length = 0;
 
-      const answer = await askChange(
+      const answer = await inRequest(askChange)(
         new Request(`${origin("/admin")}/admin/api/auth/email-change`, {
           method: "POST",
           headers: {
@@ -405,7 +410,9 @@ describe.skipIf(!READY)(
       expect(answer.status, await answer.clone().text()).toBe(200);
 
       while (h.tasks.length) {
-        await h.tasks.shift()!();
+        const run = h.tasks.shift();
+        assert.isDefined(run);
+        await run();
       }
 
       const [toCurrent] = mailed(person.email);
@@ -413,7 +420,10 @@ describe.skipIf(!READY)(
       expect(toCurrent?.selector, "a link to the current address").toBeTruthy();
       expect(toNew?.selector, "a link to the new address").toBeTruthy();
 
-      return { current: toCurrent!, fresh: toNew! };
+      assert.isDefined(toCurrent);
+      assert.isDefined(toNew);
+
+      return { current: toCurrent, fresh: toNew };
     }
 
     const press = (who: Browser, link: Link) =>
@@ -427,15 +437,17 @@ describe.skipIf(!READY)(
       const direct = address("token");
       const token = await links.generateProviderToken("signup", direct, null);
       expect(token).toMatchObject({ email: direct });
+
+      if (token === null || token === "unavailable") {
+        throw new Error("No sign-up token was issued");
+      }
+
       const made = await login(direct);
       expect(made).toMatchObject({ confirmed: false });
-      await confirmElsewhere(made!.id);
+      assert.isNotNull(made);
+      await confirmElsewhere(made.id);
       await expect(
-        links.redeemProviderToken(
-          "signup",
-          (token as { tokenHash: string }).tokenHash,
-          null,
-        ),
+        links.redeemProviderToken("signup", token.tokenHash, null),
       ).resolves.toBe("refused");
 
       const email = address("reg");
@@ -455,31 +467,35 @@ describe.skipIf(!READY)(
       f.trackWindowKey(accountKey(email));
       f.trackLeaseAccount(email);
       h.sent.length = 0;
-      expect((await register(request)).status).toBe(200);
+      expect((await inRequest(register)(request)).status).toBe(200);
 
       while (h.tasks.length) {
-        await h.tasks.shift()!();
+        const run = h.tasks.shift();
+        assert.isDefined(run);
+        await run();
       }
 
       const [link] = mailed(email);
       expect(link?.selector).toBeTruthy();
+      assert.isDefined(link);
       const before = await login(email);
       expect(before).toMatchObject({ confirmed: false });
-      await confirmElsewhere(before!.id);
+      assert.isNotNull(before);
+      await confirmElsewhere(before.id);
       const pressing = browser();
 
       const pressed = await post(
         pressing,
-        link!,
-        { step: "redeem", verifier: link!.verifier },
+        link,
+        { step: "redeem", verifier: link.verifier },
         "",
       );
 
       expect(pressed.status).toBe(410);
-      await expect(linkStatus(link!)).resolves.toBe("issued");
+      await expect(linkStatus(link)).resolves.toBe("issued");
       await expect(login(email)).resolves.toMatchObject({
         confirmed: true,
-        hash: before!.hash,
+        hash: before.hash,
       });
       expect(
         [...pressing.jar.keys()].some((name) => name.includes("auth-token")),
@@ -546,7 +562,7 @@ describe.skipIf(!READY)(
           "Your sign-in e-mail is changed",
         );
       } finally {
-        vi.unstubAllGlobals();
+        vi.stubGlobal("fetch", realFetch);
       }
 
       await expect(sessions(person.user)).resolves.toBe(before);
@@ -558,7 +574,9 @@ describe.skipIf(!READY)(
       expect((await f.press(earlier, f.landing())).status).toBe("refused");
 
       while (h.tasks.length) {
-        await h.tasks.shift()!();
+        const run = h.tasks.shift();
+        assert.isDefined(run);
+        await run();
       }
 
       const notice = h.sent.filter((mail) => mail.to === person.email);

@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { BLANK_ALIASES, REAL_ALIAS, codePoints } from "./blank-aliases";
 import {
@@ -17,6 +17,7 @@ import {
   fixtureSql,
   keepAs,
   migration,
+  readPgFailure,
 } from "./harness";
 import type { Caller } from "./harness";
 import { normalizesToNothing } from "../../../../packages/api/src/admin/workers/safety-text";
@@ -25,8 +26,16 @@ import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
+import {
+  readBoolean,
+  readColumn,
+  readRows,
+  readRequiredRow,
+  readRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -138,52 +147,28 @@ function downSql(file: string) {
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r2b1: the worker's record, the audited reveal and the narrowed grants (plan lines 984, 1004, 1006; R2B-Q1, R-P7, Q6)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     const id = {
       ...fixtureIds(),
-      ...(Object.fromEntries(
-        [
-          "UP",
-          "mP",
-          "UDS",
-          "mDSA",
-          "mDSB",
-          "UOP",
-          "UN",
-          "pU",
-          "wU",
-          "pK",
-          "wK",
-          "pV",
-          "wV",
-          "pZ",
-          "wZ",
-          "pS",
-          "pX",
-          "pY",
-        ].map((k) => [k, randomUUID()]),
-      ) as Record<
-        | "UP"
-        | "mP"
-        | "UDS"
-        | "mDSA"
-        | "mDSB"
-        | "UOP"
-        | "UN"
-        | "pU"
-        | "wU"
-        | "pK"
-        | "wK"
-        | "pV"
-        | "wV"
-        | "pZ"
-        | "wZ"
-        | "pS"
-        | "pX"
-        | "pY",
-        string
-      >),
+      UP: randomUUID(),
+      mP: randomUUID(),
+      UDS: randomUUID(),
+      mDSA: randomUUID(),
+      mDSB: randomUUID(),
+      UOP: randomUUID(),
+      UN: randomUUID(),
+      pU: randomUUID(),
+      wU: randomUUID(),
+      pK: randomUUID(),
+      wK: randomUUID(),
+      pV: randomUUID(),
+      wV: randomUUID(),
+      pZ: randomUUID(),
+      wZ: randomUUID(),
+      pS: randomUUID(),
+      pX: randomUUID(),
+      pY: randomUUID(),
     };
 
     const run = asRole(db, id);
@@ -234,11 +219,11 @@ describe.skipIf(!ADMIN_URL)(
 
     const audits = async (party: string) =>
       (
-        await db.query(
+        await db.query<{ action: string; details: unknown }>(
           "select action, details from public.audit_logs where resource_type = 'party' and resource_id = $1 order by created_at, id",
           [party],
         )
-      ).rows as { action: string; details: Record<string, unknown> }[];
+      ).rows;
 
     beforeAll(async () => {
       await db.connect();
@@ -311,7 +296,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(all.code, all.message).toBeNull();
 
       const byAssignment = Object.fromEntries(
-        all.rows.map((row) => [row.assignment_id as string, row]),
+        all.rows.map((row) => [readText(row.assignment_id), row]),
       );
 
       expect(Object.keys(byAssignment).sort()).toEqual(
@@ -352,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
     it("plain staff read the same workers with has_legal_identity NULL on every row, recorded identity included (R-P7)", async () => {
       const all = await records(plain);
       expect(all.code, all.message).toBeNull();
-      expect(all.rows.map((row) => row.assignment_id).sort()).toEqual(
+      expect(all.rows.map((row) => readText(row.assignment_id)).sort()).toEqual(
         [id.mA, id.m2, id.wU, id.wK, id.wV].sort(),
       );
 
@@ -366,19 +351,26 @@ describe.skipIf(!ADMIN_URL)(
     it("another organization's administrator, with its own header or a forged one, gets none of the organization's workers; a person with staff rows in both gets each organization's under its own header, never both", async () => {
       const b = await records(adminB);
       expect(b.code, b.message).toBeNull();
-      expect(b.rows.map((row) => row.assignment_id).sort()).toEqual(
+      expect(b.rows.map((row) => readText(row.assignment_id)).sort()).toEqual(
         [id.mB, id.wZ].sort(),
       );
       expect(b.rows.find((row) => row.assignment_id === id.wZ)).toMatchObject({
         has_legal_identity: true,
       });
       expect((await records(adminBforgedA)).rows).toEqual([]);
-      const inA = (await records(dualA)).rows.map((r) => r.assignment_id);
-      const inB = (await records(dualB)).rows.map((r) => r.assignment_id);
+
+      const inA = (await records(dualA)).rows.map((r) =>
+        readText(r.assignment_id),
+      );
+
+      const inB = (await records(dualB)).rows.map((r) =>
+        readText(r.assignment_id),
+      );
+
       expect(inA.sort()).toEqual([id.mA, id.m2, id.wU, id.wK, id.wV].sort());
       expect(inB.sort()).toEqual([id.mB, id.wZ].sort());
 
-      for (const row of [...(await records(dualA)).rows]) {
+      for (const row of (await records(dualA)).rows) {
         expect(row.has_legal_identity).toBeNull();
       }
     });
@@ -428,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
         const before = await audits(id.pK);
         const result = await reveal(admin, id.pK, "  Field visit\u00A0check ");
         expect(result.code, result.message).toBeNull();
-        expect(result.rows[0]!.r).toEqual({
+        expect(readColumn(result.rows[0], "r")).toEqual({
           party_id: id.pK,
           legal_name: "Legal Kestrel",
           real_country: "Country Kestrel",
@@ -436,7 +428,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const after = await audits(id.pK);
         expect(after.length - before.length).toBe(1);
-        const row = after.at(-1)!;
+        const row = readRequiredRow(after.at(-1));
         expect(row.action).toBe("worker_identity_revealed");
         expect(row.details).toEqual({
           reason: "Field visit check",
@@ -454,12 +446,15 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const count = async () =>
           Number(
-            (
-              await db.query(
-                "select count(*) as n from public.audit_logs where action = 'worker_identity_revealed' and tenant_id = any($1::uuid[])",
-                [[id.TA, id.TB]],
-              )
-            ).rows[0].n,
+            readColumn(
+              (
+                await db.query(
+                  "select count(*) as n from public.audit_logs where action = 'worker_identity_revealed' and tenant_id = any($1::uuid[])",
+                  [[id.TA, id.TB]],
+                )
+              ).rows[0],
+              "n",
+            ),
           );
 
         const start = await count();
@@ -525,11 +520,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("read_party_restricted has no signed-in grantee: every caller, the administrator included, is refused (R2B-Q1)", async () => {
       expect(
-        (
-          await db.query(
-            "select has_function_privilege('authenticated', 'public.read_party_restricted(uuid)', 'EXECUTE') as x",
-          )
-        ).rows[0].x,
+        readColumn(
+          (
+            await db.query(
+              "select has_function_privilege('authenticated', 'public.read_party_restricted(uuid)', 'EXECUTE') as x",
+            )
+          ).rows[0],
+          "x",
+        ),
       ).toBe(false);
 
       for (const who of [admin, plain, adminB, donor]) {
@@ -556,7 +554,7 @@ describe.skipIf(!ADMIN_URL)(
 
           return { code: null as string | null, message: "", rows: r.rows };
         } catch (error) {
-          const err = error as { code?: string; message?: string };
+          const err = readPgFailure(error);
 
           return {
             code: err.code ?? "?",
@@ -638,11 +636,14 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(
-        (
-          await db.query(
-            "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
-          )
-        ).rows[0].oid,
+        readColumn(
+          (
+            await db.query(
+              "select to_regprocedure('public.donors_fill_party_after_insert_temp()') as oid",
+            )
+          ).rows[0],
+          "oid",
+        ),
       ).toBeNull();
       expect(
         (
@@ -677,12 +678,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const partyRow = async (party: string) =>
-      (
-        await db.query(
-          "select security_level, public_alias, do_not_publish from public.parties where id = $1",
-          [party],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await db.query(
+            "select security_level, public_alias, do_not_publish from public.parties where id = $1",
+            [party],
+          )
+        ).rows,
+      )[0];
 
     const inSavepoint = async (body: () => Promise<void>) => {
       await db.query("savepoint s");
@@ -698,12 +701,15 @@ describe.skipIf(!ADMIN_URL)(
       for (const alias of BLANK_ALIASES) {
         expect(normalizesToNothing(alias), codePoints(alias)).toBe(true);
         expect(
-          (
-            await db.query(
-              "select private.normalize_safety_text($1) is null as blank",
-              [alias],
-            )
-          ).rows[0].blank,
+          readColumn(
+            (
+              await db.query(
+                "select private.normalize_safety_text($1) is null as blank",
+                [alias],
+              )
+            ).rows[0],
+            "blank",
+          ),
           codePoints(alias),
         ).toBe(true);
       }
@@ -791,7 +797,7 @@ describe.skipIf(!ADMIN_URL)(
               "select details->'alias_changed' as changed from public.audit_logs where resource_id = $1 and action = 'worker_publication_restricted' and details->>'reason' = 'audit (e)' order by created_at, id",
               [id.pS],
             )
-          ).rows.map((r) => r.changed as boolean),
+          ).rows.map((r) => readBoolean(readColumn(r, "changed"))),
         ).toEqual(BLANK_ALIASES.map(() => false));
       }));
   },
@@ -801,8 +807,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 part 2-r2b1, the migration on a scratch database: the committed check, a second run and the Down",
   () => {
     const name = `acc2678r2b1_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
     let file = "";
@@ -829,9 +835,9 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const committed = async () =>
-      (await db.query(COMMITTED)).rows[0].committed as boolean;
+      readBoolean(readColumn((await db.query(COMMITTED)).rows[0], "committed"));
 
-    beforeAll(async () => {
+    async function prepareMigrationDatabase() {
       file = migration(SUFFIX);
       const version = path.basename(file).slice(0, 14);
       const target = new URL(ADMIN_URL);
@@ -855,9 +861,11 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(0);
       }
 
-      db = new pg.Client({ connectionString: url });
+      db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {
@@ -883,10 +891,10 @@ describe.skipIf(!ADMIN_URL)(
       const applied = captureFingerprint({ databaseUrl: url });
       expect(diffFingerprints(base, applied)).toMatchObject({ equal: false });
 
-      const again = await db.query(readFileSync(file, "utf-8")).then(
-        () => null,
-        (error: { code?: string; message?: string }) => error,
-      );
+      const again = await db
+        .query(readFileSync(file, "utf-8"))
+        .then(() => null)
+        .catch((error: unknown) => error);
 
       await db.query("rollback");
       expect(again).toMatchObject({
@@ -944,17 +952,19 @@ describe.skipIf(!ADMIN_URL)(
       expect(functionText(down, downAt)).toBe(written);
 
       const catalog = async () =>
-        (
-          await db.query(
-            `select pg_get_functiondef(p.oid) as def, pg_get_userbyid(p.proowner) as owner, p.prosecdef, p.proconfig,
+        readRow(
+          (
+            await db.query(
+              `select pg_get_functiondef(p.oid) as def, pg_get_userbyid(p.proowner) as owner, p.prosecdef, p.proconfig,
                     p.proacl::text[] as acl, obj_description(p.oid, 'pg_proc') as comment
                from pg_proc as p where p.oid = '${RESTRICT}(uuid,uuid,text,text,boolean,text)'::regprocedure`,
-          )
-        ).rows[0] as Record<string, unknown>;
+            )
+          ).rows[0],
+        );
 
       const schemasWithCreate = async () =>
         (
-          await db.query(
+          await db.query<{ nspname: string }>(
             "select n.nspname from pg_namespace as n where has_schema_privilege('tenant_guard', n.oid, 'CREATE') order by 1",
           )
         ).rows;

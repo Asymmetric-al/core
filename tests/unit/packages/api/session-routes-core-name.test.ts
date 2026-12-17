@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const provider = vi.hoisted(() => ({
-  createClient: vi.fn(async () => {
+  cookies: vi.fn(async () => {
     throw new Error("the provider was reached");
   }),
   createServerClient: vi.fn(() => {
@@ -9,10 +9,12 @@ const provider = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: provider.createClient,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect cookie access before any session provider can start on an organization name.
+vi.mock("next/headers", () => ({
+  cookies: provider.cookies,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Catch direct SSR client construction even if a rejected session route never sends a request.
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@supabase/ssr")>()),
   createServerClient: provider.createServerClient,
@@ -27,65 +29,55 @@ const ROUTES: readonly (readonly [string, string, () => Promise<Handler>])[] = [
   [
     "/api/auth/session",
     "GET",
-    async () =>
-      (await import("../../../../packages/api/src/auth/session"))
-        .GET as Handler,
+    async () => (await import("../../../../packages/api/src/auth/session")).GET,
   ],
   [
     "/api/auth/sign-in",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/sign-in"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/sign-in")).POST,
   ],
   [
     "/api/auth/password",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/password"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/password")).POST,
   ],
   [
     "/api/auth/signout",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/signout"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/signout")).POST,
   ],
   [
     "/api/auth/other-sessions",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/other-sessions"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/other-sessions")).POST,
   ],
   [
     "/api/auth/demo-account",
     "GET",
     async () =>
-      (await import("../../../../packages/api/src/auth/demo-account"))
-        .GET as Handler,
+      (await import("../../../../packages/api/src/auth/demo-account")).GET,
   ],
   [
     "/api/auth/demo-account",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/demo-account"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/demo-account")).POST,
   ],
   [
     "/api/auth/activity",
     "GET",
     async () =>
-      (await import("../../../../packages/api/src/auth/activity"))
-        .GET as Handler,
+      (await import("../../../../packages/api/src/auth/activity")).GET,
   ],
   [
     "/api/auth/activity",
     "POST",
     async () =>
-      (await import("../../../../packages/api/src/auth/activity"))
-        .POST as Handler,
+      (await import("../../../../packages/api/src/auth/activity")).POST,
   ],
 ];
 
@@ -100,14 +92,14 @@ function requestOn(host: string, path: string, method: string, headers = {}) {
       cookie: "sb-local-db-auth-token=fixture",
       ...headers,
     },
-    ...(method === "POST"
-      ? { body: JSON.stringify({ email: "a@example.test", password: "x" }) }
-      : {}),
+    ...(method === "POST" && {
+      body: JSON.stringify({ email: "a@example.test", password: "x" }),
+    }),
   });
 }
 
 afterEach(() => {
-  provider.createClient.mockClear();
+  provider.cookies.mockClear();
   provider.createServerClient.mockClear();
   vi.unstubAllEnvs();
 });
@@ -124,7 +116,7 @@ describe("n5 part 2 carry, item 6: each session route refuses a name that is not
 
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toContain("no-store");
-      expect(provider.createClient).not.toHaveBeenCalled();
+      expect(provider.cookies).not.toHaveBeenCalled();
       expect(provider.createServerClient).not.toHaveBeenCalled();
     },
   );
@@ -143,7 +135,7 @@ describe("n5 part 2 carry, item 6: each session route refuses a name that is not
 
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toContain("no-store");
-      expect(provider.createClient).not.toHaveBeenCalled();
+      expect(provider.cookies).not.toHaveBeenCalled();
       expect(provider.createServerClient).not.toHaveBeenCalled();
     },
   );

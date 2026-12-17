@@ -48,10 +48,12 @@ import {
 
 import type { FakePgRoute } from "./fake-postgres";
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Criterion 2 forbids constructing a PostgREST client even when both keys are present. Network interception would miss construction without a request.
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Identity, privilege and deadline checks need scripted role membership, empty reads and stalled queries without a live PostgreSQL session.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -96,10 +98,20 @@ async function goRun(
 }
 
 function expectRejected(run: GoRun, blocker: RegExp): void {
-  expect(run.exitCode, run.output).not.toBe(0);
   expect(run.output).toMatch(blocker);
   expect(run.stored).toEqual([]);
   expect(run.files).toEqual([]);
+}
+
+function compareNames(a: unknown, b: unknown) {
+  const left = String(a);
+  const right = String(b);
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
 }
 
 /** A connection-identity blocker (wording not pinned by the spec). */
@@ -110,7 +122,7 @@ const IDENTITY_BLOCKER =
 const INCOMPLETE_READ_BLOCKER =
   /indeterminate|unknown|empty|no rows?|missing|incomplete|row[- ]level security|rls|stop_the_line/i;
 
-function withDatabaseUrl(url: string): Record<string, string> {
+function withDatabaseUrl(url: string) {
   return { ...LOCAL_TARGET_ENV, DOCUMENT_CUTOVER_DATABASE_URL: url };
 }
 
@@ -140,8 +152,8 @@ describe("issue #2067 addendum 4 — criterion 1: the restricted role works", ()
         .map((query) => query.fn),
     );
 
-    expect([...called].sort()).toEqual(
-      [...DOCUMENT_CUTOVER_FUNCTION_NAMES].sort(),
+    expect([...called].sort(compareNames)).toEqual(
+      [...DOCUMENT_CUTOVER_FUNCTION_NAMES].sort(compareNames),
     );
 
     const tables = new Set(
@@ -150,8 +162,8 @@ describe("issue #2067 addendum 4 — criterion 1: the restricted role works", ()
         .map((query) => query.args?.[0]),
     );
 
-    expect([...tables].sort()).toEqual(
-      [...PHASE_18_PROTOTYPE_DOCUMENT_TABLES].sort(),
+    expect([...tables].sort(compareNames)).toEqual(
+      [...PHASE_18_PROTOTYPE_DOCUMENT_TABLES].sort(compareNames),
     );
   });
 
@@ -215,6 +227,7 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
     async (user) => {
       cleanTarget();
       const run = await goRun(withDatabaseUrl(fakeDatabaseUrl(user)));
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejected(run, IDENTITY_BLOCKER);
     },
   );
@@ -226,6 +239,7 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
       withDatabaseUrl(fakeDatabaseUrl("postgres", "acceptance2067ref")),
     );
 
+    expect(run.exitCode, run.output).not.toBe(0);
     expectRejected(run, IDENTITY_BLOCKER);
   });
 
@@ -239,6 +253,7 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
 
     reader.rolsuper = true;
     const run = await goRun();
+    expect(run.exitCode, run.output).not.toBe(0);
     expectRejected(run, IDENTITY_BLOCKER);
   });
 
@@ -252,6 +267,7 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
 
     reader.rolbypassrls = true;
     const run = await goRun();
+    expect(run.exitCode, run.output).not.toBe(0);
     expectRejected(run, IDENTITY_BLOCKER);
   });
 
@@ -261,6 +277,7 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
       cleanTarget();
       fakePg.roles.get(READER_ROLE)?.memberOf.push(privileged);
       const run = await goRun();
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejected(run, IDENTITY_BLOCKER);
     },
   );
@@ -280,6 +297,7 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
         .get(READER_ROLE)
         ?.memberOf.push("acceptance_2067_intermediate");
       const run = await goRun();
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejected(run, IDENTITY_BLOCKER);
     },
   );
@@ -296,6 +314,7 @@ describe("issue #2067 addendum 4 — criterion 6 / 10 item 2: RLS returning empt
       cleanTarget();
       fakePg.rlsEmpty.add(table);
       const run = await goRun();
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejected(run, INCOMPLETE_READ_BLOCKER);
       expect(
         fakePg.queries.some(
@@ -319,6 +338,7 @@ describe("issue #2067 addendum 4 — criterion 6 / 10 item 2: RLS returning empt
       cleanTarget();
       fakePg.rlsEmpty.add(route);
       const run = await goRun();
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejected(run, INCOMPLETE_READ_BLOCKER);
       expect(fakePg.queries.some((query) => query.route === route)).toBe(true);
     },
@@ -328,6 +348,7 @@ describe("issue #2067 addendum 4 — criterion 6 / 10 item 2: RLS returning empt
     cleanTarget();
     fakePg.rlsEmpty.add("*");
     const run = await goRun();
+    expect(run.exitCode, run.output).not.toBe(0);
     expectRejected(run, INCOMPLETE_READ_BLOCKER);
   });
 });
@@ -343,27 +364,27 @@ describe("issue #2067 addendum 4 — criterion 7 (m1): census and schema-version
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
     });
-    let settled = false;
+    const progress = { settled: false };
 
     const pending = goRun().finally(() => {
-      settled = true;
+      progress.settled = true;
     });
 
     let elapsed = 0;
 
     // Advance fake time in 1s steps, past the deadline plus a margin.
-    while (!settled && elapsed < DETECTOR_DEADLINE_MS + 5000) {
+    while (!progress.settled && elapsed < DETECTOR_DEADLINE_MS + 5000) {
       await vi.advanceTimersByTimeAsync(1000);
       elapsed += 1000;
     }
 
-    for (let i = 0; i < 50 && !settled; i += 1) {
+    for (let i = 0; i < 50 && !progress.settled; i += 1) {
       await vi.advanceTimersByTimeAsync(0);
     }
 
     vi.useRealTimers();
 
-    return { settled, elapsed, pending };
+    return { settled: progress.settled, elapsed, pending };
   }
 
   it.each<FakePgRoute>(["schema_version", "users", "table"])(
@@ -377,6 +398,7 @@ describe("issue #2067 addendum 4 — criterion 7 (m1): census and schema-version
       expect(settled, "the run did not finish within the deadline").toBe(true);
       expect(elapsed).toBeLessThanOrEqual(DETECTOR_DEADLINE_MS + 1000);
       const run = await pending;
+      expect(run.exitCode, run.output).not.toBe(0);
       expectRejected(run, /time(d)? ?out|timeout|exceeded|deadline/i);
     },
     20_000,
@@ -391,18 +413,12 @@ describe("issue #2067 addendum 4 — criterion 10 item 1: the fakes model only t
   it("fake: PostgREST .schema('supabase_migrations') errors (PGRST106), as the committed config.toml does not expose it", async () => {
     cleanTarget();
 
-    const client = makeFakeClient("restricted") as {
-      schema: (name: string) => {
-        from: (table: string) => {
-          select: (c: string) => PromiseLike<unknown>;
-        };
-      };
-    };
+    const client = makeFakeClient("restricted");
 
-    const read = (await client
+    const read = await client
       .schema("supabase_migrations")
       .from("schema_migrations")
-      .select("version")) as { error: { code: string } | null };
+      .select("version");
 
     expect(read.error?.code).toBe("PGRST106");
   });
@@ -410,18 +426,12 @@ describe("issue #2067 addendum 4 — criterion 10 item 1: the fakes model only t
   it("fake: PostgREST .schema('document_cutover') errors (PGRST106); the schema is reachable only over the reader connection", async () => {
     cleanTarget();
 
-    const client = makeFakeClient("restricted") as {
-      schema: (name: string) => {
-        from: (table: string) => {
-          select: (c: string) => PromiseLike<unknown>;
-        };
-      };
-    };
+    const client = makeFakeClient("restricted");
 
-    const read = (await client
+    const read = await client
       .schema("document_cutover")
       .from("anything")
-      .select("*")) as { error: { code: string } | null };
+      .select("*");
 
     expect(read.error?.code).toBe("PGRST106");
   });
@@ -429,9 +439,7 @@ describe("issue #2067 addendum 4 — criterion 10 item 1: the fakes model only t
   it("fake: auth.admin.listUsers with a non-service-role key fails (403 User not allowed)", async () => {
     cleanTarget();
 
-    const client = makeFakeClient("restricted") as {
-      auth: { admin: { listUsers: () => Promise<{ error: unknown }> } };
-    };
+    const client = makeFakeClient("restricted");
 
     expect((await client.auth.admin.listUsers()).error).toMatchObject({
       status: 403,
@@ -439,12 +447,7 @@ describe("issue #2067 addendum 4 — criterion 10 item 1: the fakes model only t
   });
 
   async function connectAs(user: string) {
-    const pg = createFakePgModule(fakePg) as {
-      Client: new (config: string) => {
-        connect: () => Promise<void>;
-        query: (text: string) => Promise<{ rows: unknown[] }>;
-      };
-    };
+    const pg = createFakePgModule(fakePg);
 
     const client = new pg.Client(fakeDatabaseUrl(user));
     await client.connect();
@@ -468,6 +471,24 @@ describe("issue #2067 addendum 4 — criterion 10 item 1: the fakes model only t
     },
   );
 
+  it("fake: reads the session role from a user query parameter without falling back to PGUSER", async () => {
+    cleanTarget();
+    const pg = createFakePgModule(fakePg);
+    const url = new URL(fakeDatabaseUrl(READER_ROLE));
+    url.username = "";
+    url.password = "";
+    url.searchParams.set("user", READER_ROLE);
+    const client = new pg.Client(url.toString());
+    await client.connect();
+
+    const result = await client.query(
+      "select * from document_cutover.table_census('pdf_templates')",
+    );
+
+    expect(result.rows).toEqual([{ row_count: "0", tenant_count: "0" }]);
+    expect(fakePg.fallbackAttempts).toBe(0);
+  });
+
   it("fake: document_cutover_reader can call a document_cutover function", async () => {
     cleanTarget();
     const client = await connectAs(READER_ROLE);
@@ -486,12 +507,7 @@ describe("issue #2067 addendum 4 — criterion 10 item 3: anon and authenticated
     async (user) => {
       cleanTarget();
 
-      const pg = createFakePgModule(fakePg) as {
-        Client: new (config: string) => {
-          connect: () => Promise<void>;
-          query: (text: string) => Promise<unknown>;
-        };
-      };
+      const pg = createFakePgModule(fakePg);
 
       const client = new pg.Client(fakeDatabaseUrl(user));
       await client.connect();

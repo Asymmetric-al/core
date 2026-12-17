@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { evaluateReadiness } from "../../../scripts/archon-factory/pack/.shared/readiness.mjs";
 import {
@@ -94,7 +95,9 @@ describe("acceptance repair progress is independent of source-head progress (F1)
       head: HEAD,
     });
 
-    expect(plan.blocked?.code).toBe("acceptance-revision-unavailable");
+    expect(plan.blocked).toMatchObject({
+      code: "acceptance-revision-unavailable",
+    });
     expect(plan.actions).toBeUndefined();
   });
 
@@ -123,7 +126,9 @@ describe("acceptance repair progress is independent of source-head progress (F1)
       acceptanceRevision: BEFORE,
     });
 
-    expect(plan.actions[0].record).toMatchObject({
+    expect(
+      z.array(z.object({ record: z.unknown() })).parse(plan.actions)[0]?.record,
+    ).toMatchObject({
       head: HEAD,
       acceptanceRevision: BEFORE,
       status: "fix-pending",
@@ -144,13 +149,25 @@ describe("acceptance repair progress is independent of source-head progress (F1)
     expect(closures[0]).toMatchObject({ id: "PRRT_1", fixed: true });
     expect(closures[0].body).toContain(AFTER);
 
-    const resolved = markResolved(input.dispositions, {
-      resolved: [thread.id],
-      fixed: [thread.id],
-      head: HEAD,
-      acceptanceRevision: AFTER,
-      at: "2026-11-12T10:00:00Z",
-    });
+    const resolved = z
+      .looseObject({
+        PRRT_1: z.looseObject({
+          action: z.string(),
+          head: z.string(),
+          acceptanceRevision: z.string(),
+          lastComment: z.string(),
+          status: z.string(),
+        }),
+      })
+      .parse(
+        markResolved(input.dispositions, {
+          resolved: [thread.id],
+          fixed: [thread.id],
+          head: HEAD,
+          acceptanceRevision: AFTER,
+          at: "2026-11-12T10:00:00Z",
+        }),
+      );
 
     expect(resolved.PRRT_1).toMatchObject({
       acceptanceRevision: BEFORE,
@@ -262,7 +279,11 @@ describe("acceptance repair progress is independent of source-head progress (F1)
       ).toEqual([]);
       const decision = evaluateReadiness(input);
       expect(decision.verdict).toBe("REPAIR");
-      expect(decision.repair.implementation).toHaveLength(1);
+      expect(
+        z
+          .object({ implementation: z.array(z.unknown()) })
+          .parse(decision.repair).implementation,
+      ).toHaveLength(1);
     },
   );
 });

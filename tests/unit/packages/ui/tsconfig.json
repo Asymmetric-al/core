@@ -2,10 +2,24 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "../../../../packages/ui/tsconfig.json",
   "compilerOptions": {
+    "lib": [
+      "DOM",
+      "DOM.Iterable",
+      "ES2022",
+      "ES2023.Intl",
+      "ES2023.Array",
+      "ES2024.Promise"
+    ],
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "incremental": false,
-    "rootDir": "../../../.."
+    "rootDir": "../../../..",
+    "paths": {
+      "@/*": ["../../../../packages/ui/*"],
+      "@ui-sdk/core/testing": [
+        "../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.d.ts"
+      ]
+    }
   },
   "include": ["**/*.ts", "**/*.tsx"],
   "exclude": []

@@ -1,7 +1,17 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import type { TablesInsert } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -24,8 +34,9 @@ import {
   seedTwoTenants,
 } from "./wp8a-p2r2a-harness";
 import type { Side } from "./wp8a-p2r2a-harness";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -49,7 +60,7 @@ const flatten = (text: string) =>
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the schema of the paid intake (index sections 3.1 and 3.2; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -63,7 +74,7 @@ describe.skipIf(!ADMIN_URL)(
     const LINE_BALANCE =
       "public.donation_intake_lines_balance, public.donations_intake_lines_balance";
 
-    const atCommit = async (fn: () => Promise<unknown>) => {
+    const atCommit = async (fn: () => Promise<void>) => {
       await db.query("SAVEPOINT r2a_commit");
 
       try {
@@ -79,9 +90,12 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT r2a_commit");
         await db.query(`SET CONSTRAINTS ${LINE_BALANCE} DEFERRED`);
-        const e = error as { code?: string; message?: string };
 
-        return `${e.code} ${e.message}`;
+        if (!isRecord(error)) {
+          throw error;
+        }
+
+        return `${String(error.code)} ${String(error.message)}`;
       }
 
       await db.query(`SET CONSTRAINTS ${LINE_BALANCE} DEFERRED`);
@@ -107,13 +121,14 @@ describe.skipIf(!ADMIN_URL)(
     it("A0: the five migrations exist once each by suffix, each header carries its committed check, and each check is true here", async () => {
       for (const [i, name] of R2A_FILES.entries()) {
         const file = r2aMigration(name);
-        const check = COMMITTED_CHECKS[i]!;
+        const check = COMMITTED_CHECKS[i];
+        assert.isDefined(check);
         expect(flatten(file.text)).toContain(check.replace(/^SELECT /, ""));
         expect(file.text).toMatch(/^BEGIN;\nSET LOCAL lock_timeout = '5s';\n/m);
         expect(file.text).toMatch(
           /\nCOMMIT;\n\nSELECT pg_notify\('pgrst', 'reload schema'\);\n$/,
         );
-        expect((await db.query(`${check} AS v`)).rows[0].v).toBe(true);
+        expect(readRow((await db.query(`${check} AS v`)).rows[0]).v).toBe(true);
       }
     });
 
@@ -156,21 +171,26 @@ describe.skipIf(!ADMIN_URL)(
 
         const text = r2aMigration("fee_cover_key").text;
 
-        const backfill =
+        const backfill = readText(
           /INSERT INTO public\.funds \(tenant_id[\s\S]*?DO NOTHING;/.exec(
             text,
-          )![0];
+          )?.[0],
+        );
 
         const first = await db.query(backfill);
 
         const without = async () =>
-          (
-            await db.query(
-              `SELECT count(*)::int AS n FROM public.legal_entities AS e
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  `SELECT count(*)::int AS n FROM public.legal_entities AS e
                 WHERE (SELECT count(*) FROM public.funds AS f
                         WHERE f.legal_entity_id = e.id AND f.is_reserved_fee_cover) <> 1`,
-            )
-          ).rows[0].n as number;
+                )
+              ).rows[0],
+            ).n,
+          );
 
         expect(first.rowCount).toBeGreaterThanOrEqual(3);
         await expect(without()).resolves.toBe(0);
@@ -185,8 +205,11 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ name: "Fee cover", currency: "usd", tenant: true }]);
 
-        const preflight =
-          /DO \$\$\nDECLARE\n  v_inactive[\s\S]*?\nEND\n\$\$;/.exec(text)![0];
+        const preflight = readText(
+          /DO \$\$\nDECLARE\n {2}v_inactive[\s\S]*?\nEND\n\$\$;/.exec(
+            text,
+          )?.[0],
+        );
 
         await expect(code(preflight)).resolves.toBe("ok");
         await db.query(
@@ -200,9 +223,13 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await db.query("SAVEPOINT detail");
 
-        const detail = await db
-          .query(preflight)
-          .catch((error: { detail?: string }) => error.detail);
+        const detail = await db.query(preflight).catch((error: unknown) => {
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return error.detail;
+        });
 
         await db.query("ROLLBACK TO SAVEPOINT detail");
         expect(detail).toMatch(
@@ -225,7 +252,7 @@ describe.skipIf(!ADMIN_URL)(
         const id = await bareIntake(fx.A, 1000);
 
         const line = (
-          over: Record<string, unknown>,
+          over: Partial<TablesInsert<"donation_intake_lines">>,
           as: "tenant_guard" | "postgres" = "tenant_guard",
         ) => {
           const v = {
@@ -241,11 +268,9 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           return (async () => {
-            if (as === "tenant_guard") {
-              await enterAs(db, "tenant_guard", fx.A.tenant);
-            } else {
-              await role(db, null);
-            }
+            await (as === "tenant_guard"
+              ? enterAs(db, "tenant_guard", fx.A.tenant)
+              : role(db, null));
 
             const names = Object.keys(v);
 
@@ -462,12 +487,14 @@ describe.skipIf(!ADMIN_URL)(
         const user = randomUUID();
         await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
 
-        const donor = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
-            [fx.A.tenant, `${user}@example.org`],
-          )
-        ).rows[0].id as string;
+        const donor = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
+              [fx.A.tenant, `${user}@example.org`],
+            )
+          ).rows[0],
+        );
 
         await role(db, "service_role");
         await expect(
@@ -541,19 +568,23 @@ describe.skipIf(!ADMIN_URL)(
         await grant(db, HOSTED_SERVICE_GRANTS);
         await role(db, null);
 
-        const legacy = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const legacy = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        const donor = (
-          await db.query(
-            "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
-            [fx.A.tenant, `${randomUUID()}@example.org`],
-          )
-        ).rows[0].id as string;
+        const donor = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
+              [fx.A.tenant, `${randomUUID()}@example.org`],
+            )
+          ).rows[0],
+        );
 
         const legacyOutbox = `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key)
                VALUES ($1, $2, $3, 999, 'eur', $4)`;

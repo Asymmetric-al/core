@@ -1,25 +1,23 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({
-  fetch: vi.fn(),
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: h.fetch,
-}));
-
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
-}));
-
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 import { DomainOnboardingSection } from "../../../../apps/admin/app/(app)/settings/sites/domain-onboarding-section";
 import { OperatorDomainsPanel } from "../../../../apps/admin/app/(operator)/operator/operator-domains-panel";
 import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+const send = vi.fn<(path: string, init: RequestInit) => Promise<Response>>();
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const SITE_ID = "00000000-0000-4000-8000-00000000c0c1";
@@ -32,11 +30,7 @@ function futureIso(daysFromNow: number): string {
 }
 
 function jsonResponse(body: unknown, status = 200) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  };
+  return Response.json(body, { status });
 }
 
 function attempt(id: string, host: string, surfaces: string[]) {
@@ -56,7 +50,7 @@ function attempt(id: string, host: string, surfaces: string[]) {
   };
 }
 
-function withoutProject(record: Record<string, unknown>) {
+function withoutProject(record: ReturnType<typeof attempt>) {
   return Object.fromEntries(
     Object.entries(record).filter(([key]) => key !== "expected_project"),
   );
@@ -106,11 +100,31 @@ const STATE = {
   omitted_rows: { domains: 0, attempts: 0 },
 };
 
+beforeEach(() => {
+  send.mockReset();
+
+  const request: typeof fetch = (input, init) => {
+    const path = z.string().parse(input);
+
+    if (
+      !/^\/api\/(?:admin|operator)\/domains(?:\?|$)/.test(path) ||
+      init?.cache !== "no-store"
+    ) {
+      throw new Error("Unexpected domain request");
+    }
+
+    return send(path, init);
+  };
+
+  vi.stubGlobal("fetch", request);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
 describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, test 9)", () => {
   let client: QueryClient;
 
   beforeEach(() => {
-    h.fetch.mockReset();
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
 
@@ -120,7 +134,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
   });
 
   function showSection(state: unknown = STATE) {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
         return jsonResponse(state);
       }
@@ -138,6 +152,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
               is_default: true,
               status: "active",
               primary_domain: null,
+              footer_credit: false,
             },
           ]}
           onSettled={async () => {}}
@@ -155,17 +170,19 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     });
     fireEvent.click(view.getByRole("button", { name: /add domain/i }));
     await vi.waitFor(() =>
-      expect(h.fetch).toHaveBeenCalledWith(
+      expect(send).toHaveBeenCalledWith(
         "/api/admin/domains",
         expect.objectContaining({ method: "POST" }),
       ),
     );
 
-    const [, init] = h.fetch.mock.calls.find(
+    const request = send.mock.calls.find(
       ([url, call]) => url === "/api/admin/domains" && call?.method === "POST",
-    )!;
+    );
 
-    expect(JSON.parse(String(init.body)).surfaces).toEqual(["website"]);
+    assert.isDefined(request);
+    const body = z.string().parse(request[1].body);
+    expect(JSON.parse(body)).toHaveProperty("surfaces", ["website"]);
   });
 
   it("Sites shows no home designation, even for a ready name that serves every surface", async () => {
@@ -230,7 +247,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
   });
 
   it("Mission Control's operator panel disables Check TXT for a website attempt whose project the read does not show", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -315,7 +332,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
   });
 
   it("Mission Control's operator panel starts a first name for the website only and shows no first-home designation", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -350,7 +367,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
   });
 
   it("Mission Control's operator panel sends website-only surfaces when it starts the first challenge, and disables Check TXT for an unsupported attempt", async () => {
-    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    send.mockImplementation(async (url: string, init?: RequestInit) => {
       if (
         (init?.method ?? "GET") === "GET" &&
         url === `/api/operator/domains?tenantId=${TENANT_A}`
@@ -396,17 +413,19 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
       view.getByRole("button", { name: /start first challenge/i }),
     );
     await vi.waitFor(() =>
-      expect(h.fetch).toHaveBeenCalledWith(
+      expect(send).toHaveBeenCalledWith(
         "/api/operator/domains",
         expect.objectContaining({ method: "POST" }),
       ),
     );
 
-    const [, init] = h.fetch.mock.calls.find(
+    const request = send.mock.calls.find(
       ([url, call]) =>
         url === "/api/operator/domains" && call?.method === "POST",
-    )!;
+    );
 
-    expect(JSON.parse(String(init.body)).surfaces).toEqual(["website"]);
+    assert.isDefined(request);
+    const body = z.string().parse(request[1].body);
+    expect(JSON.parse(body)).toHaveProperty("surfaces", ["website"]);
   });
 });

@@ -1,6 +1,7 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
@@ -9,6 +10,7 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -25,47 +27,25 @@ import {
 } from "./wp8a-p2r2a-harness";
 import { attempt, refusal } from "./wp8a-p2r1a-harness";
 
-import type * as AuthContext from "@asym/auth/context";
+import { readRow, readRows } from "./postgres-result";
 
-vi.mock("@asym/database/supabase/admin", () => ({ getAdminClient: vi.fn() }));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    log: vi.fn(),
-    logDonation: vi.fn(),
-    logPost: vi.fn(),
-    logRoleChange: vi.fn(),
-  })),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: vi.fn(),
-  requireAuth: vi.fn(),
-}));
-
-vi.mock("../../../../packages/api/src/stripe/tenant-client", () => ({
-  resolveTenantStripe: vi.fn(),
-}));
-
-vi.mock("../../../../packages/api/src/money/settlement", () => ({
-  resolveTenantSettlementCurrency: vi.fn(),
-}));
+const unexpectedFetch = vi.fn(() => {
+  throw new Error("a test of the live build tried to reach the network");
+});
 
 beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => {
-      throw new Error("a test of the live build tried to reach the network");
-    }),
-  );
+  vi.stubGlobal("fetch", unexpectedFetch);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+
+  if (unexpectedFetch.mock.calls.length > 0) {
+    throw new Error("the live build attempted an external request");
+  }
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -73,13 +53,13 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the live build (index section 2, Q10 (a)) and the replayed key (real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
     const one = async (sql: string, params: unknown[] = []) =>
-      (await db.query(sql, params)).rows[0] as Record<string, unknown>;
+      readRow((await db.query(sql, params)).rows[0]);
 
     it("E1 (guard): each live statement of index section 2 that meets a new object runs once, unchanged, is not refused and changes the row it names: fund writers and readers, the legacy staging writers on a legacy gift stored as its owner (D-18, AL-2681 WP8b: service_role's legacy intake and staging inserts are refused, 23514, and the three-argument replace is dropped, 42883), part 1's event store; service_role, anon and authenticated hold nothing on the two new tables, on the table or on any column", () =>
       inTx(db, async () => {
@@ -116,12 +96,14 @@ describe.skipIf(!ADMIN_URL)(
         );
         await role(db, "service_role");
 
-        const listed = (
-          await db.query(
-            "SELECT id, name FROM public.funds WHERE tenant_id = $1 AND system_purpose IS NULL ORDER BY name",
-            [fx.A.tenant],
-          )
-        ).rows.map((r) => r.name);
+        const listed = readRows(
+          (
+            await db.query(
+              "SELECT id, name FROM public.funds WHERE tenant_id = $1 AND system_purpose IS NULL ORDER BY name",
+              [fx.A.tenant],
+            )
+          ).rows,
+        ).map((r) => r.name);
 
         expect(listed).toEqual(["R1a fund", "Water Project"]);
 
@@ -184,11 +166,14 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, donation.id],
             ),
           )
-          .then(
-            () => "ok",
-            (error: { code?: string; constraint?: string }) =>
-              `${error.code} ${error.constraint}`,
-          );
+          .then(() => "ok")
+          .catch((error: unknown) => {
+            if (!isRecord(error)) {
+              throw error;
+            }
+
+            return `${String(error.code)} ${String(error.constraint)}`;
+          });
 
         await db.query("ROLLBACK TO SAVEPOINT dup");
         expect(duplicate).toBe("23505 staged_gifts_donation_unique");
@@ -216,7 +201,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const rowsOf = async (sql: string, params: unknown[]) =>
-          (await db.query(sql, params)).rows;
+          readRows((await db.query(sql, params)).rows);
 
         await expect(
           rowsOf(

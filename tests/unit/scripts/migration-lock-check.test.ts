@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   DONORS,
@@ -14,7 +15,7 @@ import {
 import { tableName } from "../../../scripts/lib/migration-lock-state.mjs";
 import {
   LARGE_TABLES,
-  findLockHazards,
+  findLockHazards as scanLockHazards,
 } from "../../../scripts/lib/migration-locks.mjs";
 import {
   ALTER_TABLE_RE,
@@ -26,6 +27,21 @@ import {
   splitTopLevelCommas,
 } from "../../../scripts/lib/sql-signature.mjs";
 
+const lockFindings = z.array(
+  z.looseObject({
+    kind: z.string(),
+    line: z.number().int(),
+    table: z.string().nullable().optional(),
+    detail: z.string(),
+  }),
+);
+
+function findLockHazards(...args: Parameters<typeof scanLockHazards>) {
+  return lockFindings.parse(scanLockHazards(...args));
+}
+
+const statementsWithText = z.array(z.object({ text: z.string() }));
+
 describe("the large-table list", () => {
   afterEach(removeTempDirs);
 
@@ -34,7 +50,7 @@ describe("the large-table list", () => {
 
     for (const [table, reason] of Object.entries(LARGE_TABLES)) {
       expect(table, table).toMatch(/^public\.[a-z_]+$/);
-      expect(String(reason).split(/\s+/).length, table).toBeGreaterThan(3);
+      expect(reason.split(/\s+/).length, table).toBeGreaterThan(3);
     }
   });
 
@@ -71,7 +87,7 @@ describe("the large-table list", () => {
         stripCommentsAndLiteralsFromSql(sql),
       );
 
-      for (const { text } of statements) {
+      for (const { text } of statementsWithText.parse(statements)) {
         const statement = text.trim();
         const create = createTable.exec(statement);
 
@@ -92,7 +108,13 @@ describe("the large-table list", () => {
 
         const alter = ALTER_TABLE_RE.exec(statement);
 
-        if (alter && /^RENAME\s+TO\b/i.test(alter[2]!)) {
+        if (!alter) {
+          continue;
+        }
+
+        assert.isDefined(alter[2]);
+
+        if (/^RENAME\s+TO\b/i.test(alter[2])) {
           renamed.push(tableName(alter[1]));
         }
       }
@@ -760,7 +782,10 @@ describe("a function the same file defines and calls at top level", () => {
     expect(findings.map((f) => [f.line, f.kind, f.table])).toEqual([
       [8, "UPDATE_IN_MIGRATION", DONORS],
     ]);
-    expect(findings[0]!.detail).toContain("public.backfill_donor_status");
+    expect(findings[0]).toHaveProperty(
+      "detail",
+      expect.stringContaining("public.backfill_donor_status"),
+    );
   });
 
   it.each([

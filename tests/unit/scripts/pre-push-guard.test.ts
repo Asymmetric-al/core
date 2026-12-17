@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   EMERGENCY_BYPASS_ENV,
@@ -8,9 +9,22 @@ import {
   parsePrePushUpdates,
 } from "../../../scripts/git/pre-push-guard.mjs";
 
+const updatesSchema = z.array(
+  z.strictObject({
+    localRef: z.string(),
+    localSha: z.string(),
+    remoteRef: z.string(),
+    remoteSha: z.string(),
+  }),
+);
+
+function parseUpdates(input: string) {
+  return updatesSchema.parse(parsePrePushUpdates(input));
+}
+
 describe("production pre-push guard", () => {
   it("blocks direct pushes to production outside the release command", () => {
-    const updates = parsePrePushUpdates(
+    const updates = parseUpdates(
       "refs/heads/production abc123 refs/heads/production def456\n",
     );
 
@@ -21,7 +35,7 @@ describe("production pre-push guard", () => {
   });
 
   it("allows production pushes from the release command with a reason", () => {
-    const updates = parsePrePushUpdates(
+    const updates = parseUpdates(
       "refs/heads/develop abc123 refs/heads/production def456\n",
     );
 
@@ -40,7 +54,7 @@ describe("production pre-push guard", () => {
   });
 
   it("allows non-production branch pushes", () => {
-    const updates = parsePrePushUpdates(
+    const updates = parseUpdates(
       "refs/heads/feature/test abc123 refs/heads/feature/test def456\n",
     );
 
@@ -51,7 +65,7 @@ describe("production pre-push guard", () => {
   });
 
   it("requires a concrete emergency bypass reason", () => {
-    const updates = parsePrePushUpdates(
+    const updates = parseUpdates(
       "refs/heads/production abc123 refs/heads/production def456\n",
     );
 

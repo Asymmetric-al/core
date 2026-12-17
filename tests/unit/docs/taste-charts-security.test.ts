@@ -2,50 +2,77 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 const source = readFileSync(
   "docs/ai/skills/design-taste-frontend/assets/charts.js",
   "utf-8",
 );
 
-type ChartApi = {
-  line: (
-    el: HTMLElement,
-    options: {
-      labels: string[];
-      series: { name: string; values: (number | null)[] }[];
-      format: (value: number) => string;
-      tickFormat: (value: number) => string;
-    },
-  ) => unknown;
-  ring: (
-    el: HTMLElement,
-    options: { value: number; label: string; sub: string },
-  ) => void;
-  plan: (
-    el: HTMLElement,
-    rows: {
-      label: string;
-      planned: number;
-      spent: number;
-      committed?: number;
-    }[],
-    options: {
-      format: (value: number) => string;
-      note: () => string;
-      scale?: "row" | "plan";
-    },
-  ) => void;
-  bullet: (
-    el: HTMLElement,
-    rows: { label: string; value: number; target: number }[],
-    options: { format: (value: number) => string; max?: number },
-  ) => void;
-};
+const element = z.instanceof(HTMLElement);
+const format = z.function({ input: [z.number()], output: z.string() });
+
+const planRow = z.object({
+  label: z.string(),
+  planned: z.number(),
+  spent: z.number(),
+  committed: z.number().optional(),
+});
+
+const chartApi = z.object({
+  Charts: z.object({
+    line: z.function({
+      input: [
+        element,
+        z.object({
+          labels: z.array(z.string()),
+          series: z.array(
+            z.object({
+              name: z.string(),
+              values: z.array(z.number().nullable()),
+            }),
+          ),
+          format,
+          tickFormat: format,
+        }),
+      ],
+    }),
+    ring: z.function({
+      input: [
+        element,
+        z.object({ value: z.number(), label: z.string(), sub: z.string() }),
+      ],
+    }),
+    plan: z.function({
+      input: [
+        element,
+        z.array(planRow),
+        z.object({
+          format,
+          note: z.function({ input: [planRow], output: z.string() }),
+          scale: z.enum(["row", "plan"]).optional(),
+        }),
+      ],
+    }),
+    bullet: z.function({
+      input: [
+        element,
+        z.array(
+          z.object({
+            label: z.string(),
+            value: z.number(),
+            target: z.number(),
+          }),
+        ),
+        z.object({ format, max: z.number().optional() }),
+      ],
+    }),
+  }),
+});
 
 function chart() {
-  const chartWindow: { Charts?: ChartApi } = {};
+  const chartWindow = {};
   // Run only the reviewed asset in a synthetic DOM, without Node or network APIs.
   runInNewContext(source, {
     document,
@@ -54,15 +81,17 @@ function chart() {
     Intl,
   });
 
-  if (!chartWindow.Charts) {
+  const api = chartApi.safeParse(chartWindow);
+
+  if (!api.success) {
     throw new Error("Charts public API missing");
   }
 
   const el = document.createElement("div");
-  document.body.appendChild(el);
+  document.body.append(el);
   Object.defineProperty(el, "clientWidth", { value: 600 });
 
-  return { charts: chartWindow.Charts, el };
+  return { charts: api.data.Charts, el };
 }
 
 function expectLiteralText(el: Element, values: string[]) {
@@ -163,6 +192,8 @@ describe("Taste chart untrusted text rendering", () => {
     expectLiteralText(el, [label, value, name]);
     const rows = el.querySelectorAll("li");
     expect(rows).toHaveLength(2);
+    assert.isDefined(rows[0]);
+    assert.isDefined(rows[1]);
     expect(rows[0].querySelector("b")?.textContent).toBe(value);
     const firstTrack = rows[0].querySelector("[role=img]");
     const overTrack = rows[1].querySelector("[role=img]");
@@ -187,7 +218,10 @@ describe("Taste chart untrusted text rendering", () => {
     expectLiteralText(el, [label, value, name]);
     const rows = el.querySelectorAll("li");
     expect(rows).toHaveLength(2);
+    assert.isDefined(rows[0]);
+    assert.isDefined(rows[1]);
     expect(rows[0].children).toHaveLength(3);
+    assert.isDefined(rows[0].children[1]);
     expect(rows[0].children[1].children).toHaveLength(2);
     expect(rows[0].querySelector("b")?.textContent).toBe(value);
     expect(rows[0].lastElementChild?.textContent).toBe(

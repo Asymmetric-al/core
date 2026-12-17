@@ -1,6 +1,15 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
+import type { JsonObject } from "@asym/database/types";
+import { isNumber, isString } from "../../../helpers/workflow-values";
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   EMAIL_INBOUND_PROCESS_EVENT,
@@ -13,6 +22,7 @@ import {
   dispatchLedgerRequest,
   dispatchWithWorkClaim,
   mapWorkflowDispatchRequestRow,
+  workflowDispatchRequestRowSchema,
   requestWorkflowDispatch,
 } from "../../../../../packages/api/src/workflows/ledger";
 import type {
@@ -143,34 +153,6 @@ function heldSend() {
   return { dispatcher, started, answer };
 }
 
-function storageCallsAfter(table: WorkflowLedgerTable, sent: () => boolean) {
-  const inner = table.client() as unknown as {
-    from(name: string): unknown;
-    rpc(name: string, args: unknown): unknown;
-  };
-
-  const calls: string[] = [];
-
-  const client = {
-    from: (name: string) => {
-      if (sent()) {
-        calls.push(`from:${name}`);
-      }
-
-      return inner.from(name);
-    },
-    rpc: (name: string, args: unknown) => {
-      if (sent()) {
-        calls.push(`rpc:${name}`);
-      }
-
-      return inner.rpc(name, args);
-    },
-  } as never;
-
-  return { client, calls };
-}
-
 interface LedgerClientMockOptions {
   upsertData?: WorkflowDispatchRequestRow | null;
   existingData?: WorkflowDispatchRequestRow | null;
@@ -179,27 +161,10 @@ interface LedgerClientMockOptions {
 }
 
 function createLedgerClientMock(options: LedgerClientMockOptions) {
-  const upsert = vi.fn().mockReturnValue({
-    select: vi.fn().mockReturnValue({
-      maybeSingle: vi
-        .fn()
-        .mockResolvedValue({ data: options.upsertData ?? null, error: null }),
-    }),
-  });
+  const upsert = vi.fn();
+  const from = vi.fn();
 
-  const existingSingle = vi
-    .fn()
-    .mockResolvedValue({ data: options.existingData ?? null, error: null });
-
-  const select = vi.fn().mockReturnValue({
-    eq: vi.fn().mockReturnValue({
-      eq: vi.fn().mockReturnValue({ single: existingSingle }),
-    }),
-  });
-
-  const from = vi.fn().mockReturnValue({ upsert, select });
-
-  const rpc = vi.fn().mockResolvedValue({
+  const rpc = vi.fn(async (_name: string, _args: JsonObject) => ({
     data: options.outcomeRow
       ? {
           outcome: options.outcome ?? "recorded",
@@ -208,9 +173,36 @@ function createLedgerClientMock(options: LedgerClientMockOptions) {
         }
       : null,
     error: null,
+  }));
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      const body = await parsePostgrestJsonBody(init, jsonObjectSchema);
+      const result = await rpc(pathname.slice(13), body);
+
+      return Response.json(result.data);
+    }
+
+    from(pathname.slice(9));
+
+    if (init?.method === "POST") {
+      const body = await parsePostgrestJsonBody(init, jsonObjectSchema);
+      upsert(body, {
+        onConflict: searchParams.get("on_conflict"),
+        ignoreDuplicates: new Headers(init.headers)
+          .get("prefer")
+          ?.includes("resolution=ignore-duplicates"),
+      });
+
+      return Response.json(options.upsertData ? [options.upsertData] : []);
+    }
+
+    return Response.json(options.existingData ?? null);
   });
 
-  return { client: { from, rpc } as never, from, upsert, select, rpc };
+  return { client, from, upsert, rpc };
 }
 
 describe("workflow event envelope context safety (#288)", () => {
@@ -428,14 +420,17 @@ describe("workflow dispatch ledger (#288)", () => {
     );
 
     expect(result.outcome).toBe("dispatched");
+
+    const expectedEnvelope: unknown = expect.objectContaining({
+      tenantId: TENANT_ID,
+      dispatchRequestId: REQUEST_ID,
+    });
+
     expect(dispatcher).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "donations/saga.recovery.requested",
         dedupeId: `donations/saga.recovery.requested:${REQUEST_ID}`,
-        envelope: expect.objectContaining({
-          tenantId: TENANT_ID,
-          dispatchRequestId: REQUEST_ID,
-        }),
+        envelope: expectedEnvelope,
       }),
     );
     expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(OUTCOME_COMMAND, {
@@ -674,8 +669,13 @@ describe("workflow dispatch ledger (#288)", () => {
       const { table, client } = ledgerTable();
       let landed = 0;
       table.beforeWrite = () => {
-        if (landed < 6 && table.refusedElsewhere(table.rows[0]!.id, 1, false)) {
-          landed += 1;
+        if (landed < 6) {
+          const first = table.rows[0];
+          assert.isDefined(first);
+
+          if (table.refusedElsewhere(first.id, 1, false)) {
+            landed += 1;
+          }
         }
       };
 
@@ -700,7 +700,9 @@ describe("workflow dispatch ledger (#288)", () => {
   it("parks a request at its tenth refusal when five other senders refuse while a sixth records its own (#3013)", async () => {
     const { table, client } = ledgerTable();
     await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
-    const id = table.rows[0]!.id;
+    const row1 = table.rows[0];
+    assert.isDefined(row1);
+    const id = row1.id;
     table.refusedElsewhere(id, 4, false);
     let others = 5;
     table.beforeWrite = () => {
@@ -754,7 +756,9 @@ describe("workflow dispatch ledger (#288)", () => {
         DISPATCH_INPUT,
       );
 
-      table.refusedElsewhere(table.rows[0]!.id, 3, false);
+      const row2 = table.rows[0];
+      assert.isDefined(row2);
+      table.refusedElsewhere(row2.id, 3, false);
       expect(request.dispatchAttempts).toBe(0);
 
       const result = await dispatchLedgerRequest(
@@ -777,12 +781,13 @@ describe("workflow dispatch ledger (#288)", () => {
   ])(
     "records a send that was %s with one storage call and no read",
     async (_own, answer) => {
-      const { table } = ledgerTable();
-      let sent = false;
-      const { client, calls } = storageCallsAfter(table, () => sent);
+      const { client } = ledgerTable();
+      const from = vi.spyOn(client, "from");
+      const rpc = vi.spyOn(client, "rpc");
 
       const dispatcher = vi.fn(async () => {
-        sent = true;
+        from.mockClear();
+        rpc.mockClear();
 
         return answer;
       });
@@ -790,7 +795,11 @@ describe("workflow dispatch ledger (#288)", () => {
       await requestWorkflowDispatch({ client, dispatcher }, DISPATCH_INPUT);
 
       expect(dispatcher).toHaveBeenCalledOnce();
-      expect(calls).toEqual([`rpc:${OUTCOME_COMMAND}`]);
+      expect(from).not.toHaveBeenCalled();
+      expect(rpc).toHaveBeenCalledExactlyOnceWith(
+        OUTCOME_COMMAND,
+        expect.anything(),
+      );
     },
   );
 
@@ -817,7 +826,9 @@ describe("workflow dispatch ledger (#288)", () => {
   it("backs a refusal off by one minute for each attempt the row has stored, from the database's clock", async () => {
     const { table, client } = ledgerTable();
     await createOrReuseDispatchRequest(client, DISPATCH_INPUT);
-    table.refusedElsewhere(table.rows[0]!.id, 2, false);
+    const row3 = table.rows[0];
+    assert.isDefined(row3);
+    table.refusedElsewhere(row3.id, 2, false);
 
     const result = await atInstant(SENT_AT, () =>
       requestWorkflowDispatch(
@@ -845,7 +856,9 @@ describe("workflow dispatch ledger (#288)", () => {
     async (_own, answer) => {
       const { table, client } = ledgerTable();
       table.beforeWrite = () => {
-        Object.assign(table.rows[0]!, {
+        const first = table.rows[0];
+        assert.isDefined(first);
+        Object.assign(first, {
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: ["evt-other"],
@@ -876,7 +889,9 @@ describe("workflow dispatch ledger (#288)", () => {
   it("leaves a request parked just before its refused send is recorded, with no thrown error and no count", async () => {
     const { table, client } = ledgerTable();
     table.beforeWrite = () => {
-      table.refusedElsewhere(table.rows[0]!.id, 1, true);
+      const row4 = table.rows[0];
+      assert.isDefined(row4);
+      table.refusedElsewhere(row4.id, 1, true);
       table.beforeWrite = null;
     };
 
@@ -901,7 +916,9 @@ describe("workflow dispatch ledger (#288)", () => {
   it("records an accepted send on a request parked just before the record, and counts it", async () => {
     const { table, client } = ledgerTable();
     table.beforeWrite = () => {
-      table.refusedElsewhere(table.rows[0]!.id, 1, true);
+      const row5 = table.rows[0];
+      assert.isDefined(row5);
+      table.refusedElsewhere(row5.id, 1, true);
       table.beforeWrite = null;
     };
 
@@ -933,7 +950,9 @@ describe("workflow dispatch ledger (#288)", () => {
     async (_own, answer, error) => {
       const { table, client } = ledgerTable();
       table.beforeWrite = () => {
-        Object.assign(table.rows[0]!, {
+        const first = table.rows[0];
+        assert.isDefined(first);
+        Object.assign(first, {
           status: "processing",
           dispatch_attempts: 1,
         });
@@ -1011,8 +1030,10 @@ describe("workflow dispatch ledger (#288)", () => {
       idempotencyKey: "donation-saga/outbox-2",
     });
     const [later, longest] = table.rows;
-    Object.assign(later!, { next_attempt_at: "2026-06-11T00:10:00.000Z" });
-    Object.assign(longest!, { next_attempt_at: "2026-06-11T00:05:00.000Z" });
+    assert.isDefined(later);
+    assert.isDefined(longest);
+    Object.assign(later, { next_attempt_at: "2026-06-11T00:10:00.000Z" });
+    Object.assign(longest, { next_attempt_at: "2026-06-11T00:05:00.000Z" });
     const dispatcher = vi.fn(async () => ACCEPTED);
 
     const scan = await runDispatchRecoveryScan(
@@ -1021,13 +1042,18 @@ describe("workflow dispatch ledger (#288)", () => {
     );
 
     expect(scan).toMatchObject({ scanned: 1, dispatched: 1 });
+
+    const longestEnvelope: unknown = expect.objectContaining({
+      dispatchRequestId: longest.id,
+    });
+
     expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        envelope: expect.objectContaining({ dispatchRequestId: longest!.id }),
+        envelope: longestEnvelope,
       }),
     );
-    expect(longest!.status).toBe("dispatched");
-    expect(later!.status).toBe("pending");
+    expect(longest.status).toBe("dispatched");
+    expect(later.status).toBe("pending");
   });
 
   it("refuses dispatch when the envelope would carry sensitive context", async () => {
@@ -1061,6 +1087,27 @@ describe("workflow dispatch ledger (#288)", () => {
   });
 });
 
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+afterEach(() => {
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
 describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
   const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
   const INVITATION_ID = "66666666-6666-4666-8666-666666666666";
@@ -1081,7 +1128,18 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     const queriedTables: string[] = [];
 
     const rpc = vi.fn(
-      async (name: string, args: Record<string, unknown> = {}) => {
+      async (
+        name: string,
+        args: {
+          p_attempt_already_counted?: boolean;
+          p_dispatched?: boolean;
+          p_error_code?: unknown;
+          p_error_message?: unknown;
+          p_event_ids?: string[];
+          p_request_id?: string;
+          p_retry_backoff_seconds?: unknown;
+        } = {},
+      ) => {
         if (name === "acquire_workflow_work_claim") {
           return {
             data: {
@@ -1143,7 +1201,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 status: "dispatched",
                 dispatch_attempts: attempts,
                 event_ids: Array.isArray(args.p_event_ids)
-                  ? [...(args.p_event_ids as string[])]
+                  ? [...args.p_event_ids]
                   : [],
                 dispatched_at: nowIso,
                 last_error_code: null,
@@ -1154,17 +1212,15 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 ...currentRow,
                 status: "failed",
                 dispatch_attempts: attempts,
-                last_error_code:
-                  typeof args.p_error_code === "string"
-                    ? args.p_error_code
-                    : null,
-                last_error_message:
-                  typeof args.p_error_message === "string"
-                    ? args.p_error_message
-                    : null,
+                last_error_code: isString(args.p_error_code)
+                  ? args.p_error_code
+                  : null,
+                last_error_message: isString(args.p_error_message)
+                  ? args.p_error_message
+                  : null,
                 next_attempt_at: new Date(
                   Date.now() +
-                    (typeof args.p_retry_backoff_seconds === "number"
+                    (isNumber(args.p_retry_backoff_seconds)
                       ? args.p_retry_backoff_seconds
                       : 0) *
                       1000 *
@@ -1183,123 +1239,114 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
           };
         }
 
-        return { data: null, error: { message: `unexpected rpc ${name}` } };
+        throw new Error(`Unexpected claim RPC ${name}`);
       },
     );
 
-    const from = vi.fn((table: string) => {
-      queriedTables.push(table);
+    const client = createFakeSupabaseClient(
+      checkedFetch(async (input, init) => {
+        const { pathname, searchParams } = postgrestRequestUrl(input);
 
-      if (table === "workflow_dispatch_requests") {
-        return {
-          select: () => {
-            const filters: [string, unknown][] = [];
+        if (pathname.startsWith("/rest/v1/rpc/") && init?.method === "POST") {
+          const args = await parsePostgrestJsonBody(
+            init,
+            z.looseObject({
+              p_request_id: z.string().optional(),
+              p_attempt_already_counted: z.boolean().optional(),
+              p_dispatched: z.boolean().optional(),
+              p_event_ids: z.array(z.string()).optional(),
+            }),
+          );
 
-            const chain = {
-              eq: (col: string, val: unknown) => {
-                filters.push([col, val]);
+          const result = await rpc(pathname.slice(13), args);
 
-                return chain;
-              },
-              single: async () => {
-                if (options.rereadAnswer) {
-                  return options.rereadAnswer;
-                }
+          return Response.json(result.data);
+        }
 
-                const matches = filters.every(
-                  ([col, val]) =>
-                    (currentRow as unknown as Record<string, unknown>)[col] ===
-                    val,
-                );
+        const table = pathname.slice(9);
+        queriedTables.push(table);
 
-                return matches
-                  ? { data: { ...currentRow }, error: null }
-                  : { data: null, error: { message: "missing row" } };
-              },
-            };
+        if (
+          !pathname.startsWith("/rest/v1/") ||
+          !searchParams.has("id") ||
+          !searchParams.has("tenant_id")
+        ) {
+          throw new Error(`Unscoped claim query on ${table}`);
+        }
 
-            return chain;
-          },
-          update: (patch: Partial<WorkflowDispatchRequestRow>) => {
-            const eqFilters: [string, unknown][] = [];
-            let inFilter: [string, unknown[]] | null = null;
+        function matches(
+          row: Pick<WorkflowDispatchRequestRow, "id" | "tenant_id"> &
+            Partial<
+              Pick<WorkflowDispatchRequestRow, "status" | "dispatch_attempts">
+            >,
+        ) {
+          for (const [key, filter] of searchParams) {
+            if (key === "select") {
+              continue;
+            }
 
-            const chain = {
-              eq: (col: string, val: unknown) => {
-                eqFilters.push([col, val]);
+            if (key === "status" && filter.startsWith("in.(") && row.status) {
+              if (!filter.slice(4, -1).split(",").includes(row.status)) {
+                return false;
+              }
+            } else if (
+              (key === "tenant_id" ||
+                key === "id" ||
+                key === "status" ||
+                key === "dispatch_attempts") &&
+              filter.startsWith("eq.")
+            ) {
+              if (filter !== `eq.${row[key]}`) {
+                return false;
+              }
+            } else {
+              throw new Error(`Unexpected claim filter ${key}`);
+            }
+          }
 
-                return chain;
-              },
-              in: (col: string, vals: unknown[]) => {
-                inFilter = [col, vals];
+          return true;
+        }
 
-                return chain;
-              },
-              select: () => ({
-                maybeSingle: async () => {
-                  const rowRecord = currentRow as unknown as Record<
-                    string,
-                    unknown
-                  >;
+        if (table === "email_inbound_messages" && init?.method === "GET") {
+          return Response.json(inboundRows.filter(matches));
+        }
 
-                  const eqMatches = eqFilters.every(
-                    ([col, val]) => rowRecord[col] === val,
-                  );
+        if (table !== "workflow_dispatch_requests") {
+          throw new Error(`Unexpected claim table ${table}`);
+        }
 
-                  const inMatches =
-                    !inFilter || inFilter[1].includes(rowRecord[inFilter[0]]);
+        if (init?.method === "GET") {
+          if (options.rereadAnswer) {
+            const { error } = options.rereadAnswer;
 
-                  if (!eqMatches || !inMatches) {
-                    return { data: null, error: null };
-                  }
+            return Response.json(error, { status: error ? 400 : 200 });
+          }
 
-                  currentRow = { ...currentRow, ...patch };
+          return matches(currentRow)
+            ? Response.json(currentRow)
+            : Response.json({ message: "missing row" }, { status: 406 });
+        }
 
-                  return { data: { ...currentRow }, error: null };
-                },
-              }),
-            };
+        if (init?.method !== "PATCH") {
+          throw new Error("Unexpected claim operation");
+        }
 
-            return chain;
-          },
-        };
-      }
+        if (!matches(currentRow)) {
+          return Response.json([]);
+        }
 
-      if (table === "email_inbound_messages") {
-        return {
-          select: () => {
-            const filters: [string, unknown][] = [];
+        const patch = await parsePostgrestJsonBody(init, jsonObjectSchema);
+        currentRow = workflowDispatchRequestRowSchema.parse({
+          ...currentRow,
+          ...patch,
+        });
 
-            const chain = {
-              eq: (col: string, val: unknown) => {
-                filters.push([col, val]);
-
-                return chain;
-              },
-              maybeSingle: async () => {
-                const found =
-                  inboundRows.find((row) =>
-                    filters.every(
-                      ([col, val]) =>
-                        (row as unknown as Record<string, unknown>)[col] ===
-                        val,
-                    ),
-                  ) ?? null;
-
-                return { data: found, error: null };
-              },
-            };
-
-            return chain;
-          },
-        };
-      }
-
-      throw new Error(`unexpected table ${table}`);
-    });
+        return Response.json([currentRow]);
+      }),
+    );
 
     return {
-      client: { from, rpc } as never,
+      client,
       queriedTables,
       getRow: () => currentRow,
       rpc,
@@ -1338,16 +1385,19 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(result.request.eventIds).toEqual(["evt-invite-1"]);
     expect(fake.getRow().last_error_code).toBeNull();
     expect(fake.queriedTables).not.toContain("email_inbound_messages");
+
+    const invitationEnvelope: unknown = expect.objectContaining({
+      tenantId: TENANT_ID,
+      workflowName: MEMBER_INVITATION_EVENT,
+      dispatchRequestId: REQUEST_ID,
+      subject: { type: "membership_invitation", id: INVITATION_ID },
+    });
+
     expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         name: MEMBER_INVITATION_EVENT,
         dedupeId: `${MEMBER_INVITATION_EVENT}:${REQUEST_ID}`,
-        envelope: expect.objectContaining({
-          tenantId: TENANT_ID,
-          workflowName: MEMBER_INVITATION_EVENT,
-          dispatchRequestId: REQUEST_ID,
-          subject: { type: "membership_invitation", id: INVITATION_ID },
-        }),
+        envelope: invitationEnvelope,
       }),
     );
   });
@@ -1568,13 +1618,14 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     expect(fake.getRow().status).toBe("dispatched");
     expect(fake.getRow().event_ids).toEqual(["evt-route-resume"]);
     expect(fake.queriedTables).not.toContain("email_inbound_messages");
+
+    const inboundEnvelope: unknown = expect.objectContaining({
+      dispatchRequestId: REQUEST_ID,
+      subject: { type: "email_inbound_message", id: INBOUND_ID },
+    });
+
     expect(dispatcher).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        envelope: expect.objectContaining({
-          dispatchRequestId: REQUEST_ID,
-          subject: { type: "email_inbound_message", id: INBOUND_ID },
-        }),
-      }),
+      expect.objectContaining({ envelope: inboundEnvelope }),
     );
   });
 
@@ -1664,24 +1715,32 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     const blockedDispatcher = vi.fn(async () => ACCEPTED);
     table.beforeWrite = () => {
       table.beforeWrite = null;
-      table.rows[0]!.dispatch_attempts = 1;
+      const row6 = table.rows[0];
+      assert.isDefined(row6);
+      row6.dispatch_attempts = 1;
     };
 
     const fenced = await dispatchWithWorkClaim(
       { client, dispatcher: blockedDispatcher },
-      mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
+      mapWorkflowDispatchRequestRow(
+        workflowDispatchRequestRowSchema.parse(seeded),
+      ),
       "inbound-email-resume",
     );
 
     expect(fenced.outcome).toBe("pending");
     expect(blockedDispatcher).not.toHaveBeenCalled();
 
-    table.rows[0]!.dispatch_attempts = 0;
+    const row7 = table.rows[0];
+    assert.isDefined(row7);
+    row7.dispatch_attempts = 0;
     const acceptedDispatcher = vi.fn(async () => ACCEPTED);
 
     const delivered = await dispatchWithWorkClaim(
       { client, dispatcher: acceptedDispatcher },
-      mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
+      mapWorkflowDispatchRequestRow(
+        workflowDispatchRequestRowSchema.parse(seeded),
+      ),
       "inbound-email-resume",
     );
 
@@ -1722,7 +1781,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
 
       const handoff = dispatchWithWorkClaim(
         { client, dispatcher },
-        mapWorkflowDispatchRequestRow(earlier as WorkflowDispatchRequestRow),
+        mapWorkflowDispatchRequestRow(
+          workflowDispatchRequestRowSchema.parse(earlier),
+        ),
         "dispatch-recovery-scan",
         "donation-saga/outbox-1/resume",
       );

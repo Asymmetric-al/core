@@ -1,5 +1,17 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DELETE as unfirePost,
+  POST as firePost,
+} from "../../packages/api/src/posts/fire";
+import {
+  DELETE as unlikePost,
+  POST as likePost,
+} from "../../packages/api/src/posts/like";
+import {
+  DELETE as unprayForPost,
+  POST as prayForPost,
+} from "../../packages/api/src/posts/prayer";
 
 /**
  * Rewritten by the WP2a sweep (AL-2675; plan 7.1, NR-68): the routes took
@@ -34,22 +46,10 @@ vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
   getAdminClient: getAdminClientMock,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record exact post tag and profile invalidations, including zero calls on denial and no-op writes, without a live Next incremental cache.
 vi.mock("next/cache", () => ({
   revalidateTag: revalidateTagMock,
 }));
-
-import {
-  DELETE as unfirePost,
-  POST as firePost,
-} from "../../packages/api/src/posts/fire";
-import {
-  DELETE as unlikePost,
-  POST as likePost,
-} from "../../packages/api/src/posts/like";
-import {
-  DELETE as unprayForPost,
-  POST as prayForPost,
-} from "../../packages/api/src/posts/prayer";
 
 const POST_ID = "00000000-0000-4000-8000-000000000001";
 const TENANT_ID = "tenant-1";
@@ -234,11 +234,16 @@ describe("donor reaction route handlers", () => {
       });
       expect(response.status).toBe(200);
       expect(getAuthContextMock).toHaveBeenCalledOnce();
+
+      const cookieName: unknown = expect.stringMatching(
+        /^(?:__Host-)?sb-[^.]+-auth-token$/,
+      );
+
       expect(createClientMock).toHaveBeenCalledWith(
         { tenantId: TENANT_ID, assignmentId: DONOR_ASSIGNMENT_ID },
         {},
         expect.objectContaining({
-          name: expect.stringMatching(/^(?:__Host-)?sb-[^.]+-auth-token$/),
+          name: cookieName,
         }),
       );
       expect(requestClient.from).not.toHaveBeenCalled();

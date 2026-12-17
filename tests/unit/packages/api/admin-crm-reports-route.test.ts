@@ -1,22 +1,35 @@
+import type { AuthenticatedContext } from "@asym/auth/context";
+import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
+import { GET } from "../../../../packages/api/src/admin/crm/reports";
 
-const { buildReport } = vi.hoisted(() => ({
+const { auth, buildReport } = vi.hoisted(() => ({
+  auth: vi.fn<() => AuthenticatedContext>(),
   buildReport: vi.fn(),
 }));
 
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-}));
-
-vi.mock("../../../../packages/api/src/crm/auth/access", () => ({
-  requireCrmAccess: () => ({ tenantId: "tenant-1", userId: "user-1" }),
+  withOperation:
+    (
+      handler: (context: {
+        auth: AuthenticatedContext;
+        request: NextRequest;
+        requestId: string;
+        sessionClient: { kind: string };
+      }) => Promise<Response>,
+    ) =>
+    (request: NextRequest) =>
+      handler({
+        auth: auth(),
+        request,
+        requestId: "req-1",
+        sessionClient: { kind: "session" },
+      }),
 }));
 
 vi.mock("../../../../packages/api/src/admin/crm/reports/service", () => ({
   buildAdminCrmReport: buildReport,
 }));
-
-import { GET } from "../../../../packages/api/src/admin/crm/reports";
 
 describe("GET /api/admin/crm/reports audience threading", () => {
   it.each([
@@ -77,19 +90,29 @@ describe("GET /api/admin/crm/reports audience threading", () => {
         audit: { exportRequired: true, loggedEvents: [] },
       });
 
-      const response = await GET({
-        auth: {
-          isAuthenticated: true,
-          tenantId: "tenant-1",
-          userId: "user-1",
-          assignment,
-        },
-        request: new Request(
-          "http://localhost/api/admin/crm/reports?slice=donors",
-        ),
-        requestId: "req-1",
-        sessionClient: { kind: "session" },
-      } as never);
+      auth.mockReturnValue({
+        isAuthenticated: true,
+        tenantId: "tenant-1",
+        userId: "user-1",
+        profileId: "profile-1",
+        email: null,
+        role: assignment?.isTenantAdmin ? "admin" : "staff",
+        memberships: [
+          {
+            tenantId: "tenant-1",
+            role: "staff",
+            isActive: true,
+            staffRole:
+              assignment === null ? "development" : assignment.staffRole,
+            isTenantAdmin: assignment !== null && assignment.isTenantAdmin,
+          },
+        ],
+        assignment,
+      });
+
+      const response = await GET(
+        new NextRequest("http://localhost/api/admin/crm/reports?slice=donors"),
+      );
 
       expect(response.status).toBe(200);
       expect(buildReport).toHaveBeenCalledWith(

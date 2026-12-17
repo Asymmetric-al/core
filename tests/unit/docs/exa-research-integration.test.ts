@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
+
+import { isString } from "../helpers/workflow-values";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
@@ -59,12 +61,10 @@ const skillAuditSchema = z.looseObject({
 });
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }
 
-function parseTomlMcpServers(
-  toml: string,
-): Record<string, Record<string, unknown>> {
+function parseTomlMcpServers(toml: string) {
   const stdout = execFileSync(
     "bun",
     [
@@ -80,9 +80,7 @@ function parseTomlMcpServers(
 }
 
 function assertCuratedExaUrl(rawUrl: unknown, label: string): void {
-  if (typeof rawUrl !== "string") {
-    expect.fail(`${label}: expected string URL, got ${typeof rawUrl}`);
-  }
+  assert(isString(rawUrl), label);
 
   const parsed = new URL(rawUrl);
   expect(parsed.protocol, label).toBe("https:");
@@ -181,7 +179,7 @@ describe("Exa external research integration", () => {
       "Standalone Claude Code url",
     );
     expect(claudeConfig.mcpServers.exa.headers["x-api-key"]).toBe(
-      "${EXA_API_KEY}",
+      `\${EXA_API_KEY}`,
     );
 
     const cursorConfig = jsonClientExampleSchema.parse(
@@ -193,7 +191,7 @@ describe("Exa external research integration", () => {
       "Standalone Cursor url",
     );
     expect(cursorConfig.mcpServers.exa.headers["x-api-key"]).toBe(
-      "${env:EXA_API_KEY}",
+      `\${env:EXA_API_KEY}`,
     );
 
     const codexBlock = extractClientBlock(exaGuide, "Standalone Codex", "toml");
@@ -332,7 +330,7 @@ describe("Exa external research integration", () => {
 
     const uncommentedExample = exampleToml
       .slice(exaExampleStart)
-      .split(/\r?\n\r?\n/)[0]!
+      .replace(/\r?\n\r?\n.*$/su, "")
       .replaceAll(/^#\s?/gm, "");
 
     const parsedExampleServers = parseTomlMcpServers(uncommentedExample);
@@ -375,6 +373,6 @@ describe("Exa external research integration", () => {
 
     expect(() =>
       parseTomlMcpServers('mcp_servers = { other = "local-wrapper" }'),
-    ).toThrow();
+    ).toThrow(z.ZodError);
   });
 });

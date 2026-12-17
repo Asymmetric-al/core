@@ -11,7 +11,15 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   DOCUMENT_CUTOVER_PROOFS_DIR,
@@ -25,12 +33,16 @@ import {
   buildAssessmentInput,
 } from "../packages/api/document-cutover-test-fixture";
 
+import type { PgClientConfig } from "../../../scripts/document-cutover/assess-document-cutover";
+
 const TEST_DEADLINE_MS = 200;
 
 vi.mock(
   "../../../packages/api/src/document-cutover",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../packages/api/src/document-cutover")
+    >()),
     DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS: 200,
   }),
 );
@@ -41,13 +53,14 @@ const fakePg = vi.hoisted(() => ({
   /** Queries matching this never settle. */
   stallOn: null as RegExp | null,
   queries: [] as string[],
-  configs: [] as Record<string, unknown>[],
+  configs: new Array<PgClientConfig>(),
   ended: 0,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The reader must connect and then stall on the selected query so its deadline and close behavior can be checked without opening a database connection.
 vi.mock("pg", () => {
   class Client {
-    constructor(config: Record<string, unknown>) {
+    constructor(config: PgClientConfig) {
       fakePg.configs.push(config);
     }
     on() {
@@ -58,7 +71,7 @@ vi.mock("pg", () => {
       fakePg.queries.push(text);
 
       if (fakePg.stallOn?.test(text)) {
-        return new Promise(() => undefined);
+        return new Promise(() => {});
       }
 
       if (/\bsession_user\b/.test(text) && /\brolsuper\b/.test(text)) {
@@ -176,11 +189,10 @@ async function cleanProofOnDisk(): Promise<string> {
 describe("#2067 review r4340210576 — the reader setup and every read are bounded", () => {
   it("the pg client gets a client-side query_timeout past statement_timeout", async () => {
     await runDocumentCutoverCommand({ argv: [], env: LOCAL_ENV });
-    const config = fakePg.configs[0] ?? {};
+    const [config] = fakePg.configs;
+    assert.isDefined(config);
     expect(config.query_timeout).toBe(TEST_DEADLINE_MS + 5000);
-    expect(Number(config.query_timeout)).toBeGreaterThan(
-      Number(config.statement_timeout),
-    );
+    expect(config.query_timeout).toBeGreaterThan(config.statement_timeout);
   });
 
   it("assess: a read-only setup query that never replies stops the line at the deadline and closes the reader", async () => {

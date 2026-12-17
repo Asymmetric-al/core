@@ -1,6 +1,7 @@
+import { readOptionalColumn } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { z } from "zod";
 
 import { refusalOf } from "./money-rules-cases";
@@ -38,7 +39,7 @@ const LINES = `
     FROM public.%TABLE% WHERE %KEY% = $1 ORDER BY line_number`;
 
 export function moneyFixture() {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   let world: World;
 
   async function footprint() {
@@ -77,7 +78,18 @@ export function moneyFixture() {
 
       return null;
     } catch (error) {
-      return refusalOf(error as { code?: string; message?: string });
+      const refusal = z
+        .looseObject({
+          code: z.string().optional(),
+          message: z.string().optional(),
+        })
+        .safeParse(error);
+
+      if (!refusal.success) {
+        throw error;
+      }
+
+      return refusalOf(refusal.data);
     } finally {
       await db.query(
         "ROLLBACK TO money_commit; RELEASE SAVEPOINT money_commit",
@@ -128,7 +140,7 @@ export function moneyFixture() {
         [w.A.tenant, entity, name, visibility, worker, purpose],
       );
 
-      return z.guid().parse(result.rows[0]?.id);
+      return z.guid().parse(readOptionalColumn(result.rows[0], "id"));
     };
 
     const secondFee = await insertFund(

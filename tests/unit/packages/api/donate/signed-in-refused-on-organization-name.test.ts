@@ -1,3 +1,4 @@
+import type { Json } from "@asym/database/types";
 import { describe, expect, it, vi } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
@@ -6,7 +7,7 @@ import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate
 const ORGANIZATION = "www.hope-mission.org";
 const CORE_DONOR = "give.asymmetric.al";
 
-function intake(host: string, payload: Record<string, unknown>) {
+function intake(host: string, payload: Record<string, Json>) {
   return new Request(`https://${host}/api/donate`, {
     method: "POST",
     headers: {
@@ -38,7 +39,7 @@ function setup() {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge,
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     sendFirst: vi.fn(),
     clientSecret: vi.fn(),
     resolveActor,

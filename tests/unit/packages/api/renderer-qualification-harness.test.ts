@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   buildFixtureContestInput,
@@ -144,18 +144,19 @@ describe("loadCandidateWorkPacket", () => {
   it("rejects unknown candidates and never leaks expectations through errors", () => {
     const charter = frozenCharter();
 
+    let caught: unknown;
+
     try {
       loadCandidateWorkPacket(charter, "P18-R-X", "operator-prince");
       expect.unreachable("unknown candidate must throw");
     } catch (error) {
-      expect(error).toBeInstanceOf(QualificationHarnessError);
-      expect((error as QualificationHarnessError).code).toBe(
-        "candidate_unknown",
-      );
-      expect((error as Error).message).not.toContain(
-        syntheticDigest("sealed-H01"),
-      );
+      caught = error;
     }
+
+    assert.instanceOf(caught, QualificationHarnessError);
+    expect(caught).toBeInstanceOf(QualificationHarnessError);
+    expect(caught.code).toBe("candidate_unknown");
+    expect(caught.message).not.toContain(syntheticDigest("sealed-H01"));
   });
 });
 
@@ -820,7 +821,9 @@ describe("remediation accounting hardening", () => {
     const charterA = frozenCharter();
     await sealInitialSubmission(charterA, store, "P18-R-T");
 
-    for (const cycle of [1, 2]) {
+    const cycles: (1 | 2)[] = [1, 2];
+
+    for (const cycle of cycles) {
       await recordRemediationCycle({
         charter: charterA,
         candidate_id: "P18-R-T",
@@ -837,7 +840,7 @@ describe("remediation accounting hardening", () => {
         actor: "operator-typst",
         source_digest: syntheticDigest(`typst-cycle-${cycle}-source`),
         output_digest: syntheticDigest(`typst-cycle-${cycle}-output`),
-        remediation_cycle_ordinal: cycle as 1 | 2,
+        remediation_cycle_ordinal: cycle,
         store,
       });
     }

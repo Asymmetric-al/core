@@ -30,12 +30,23 @@ async function listener(): Promise<Listener> {
     socket.destroy();
   });
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+
+  const address = server.address();
+
+  if (!(address instanceof Object)) {
+    throw new TypeError("Expected a TCP listener");
+  }
 
   return {
-    port: (server.address() as { port: number }).port,
+    port: address.port,
     accepted: () => accepted,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      }),
   };
 }
 
@@ -47,7 +58,7 @@ afterEach(() => {
 
   for (const key of Object.keys(process.env)) {
     if (!(key in savedEnv)) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     }
   }
 

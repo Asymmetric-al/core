@@ -1,4 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+import { GET } from "../../../packages/api/src/auth/session";
 
 const USER = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -34,27 +45,72 @@ const ROW = {
 
 const h = vi.hoisted(() => ({ select: vi.fn() }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: USER }, error: null }),
-    },
-    from: () => ({
-      select: (columns: string) => {
-        h.select(columns);
-
-        return {
-          eq: () => ({ maybeSingle: async () => ({ data: ROW, error: null }) }),
-        };
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The profile projection runs through the real server client. Supply its project cookie and host outside Next so the offline provider receives the session token on the profiles read.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({
+    getAll: () => [
+      {
+        name: "sb-session-fixture-auth-token",
+        value: `base64-${Buffer.from(
+          JSON.stringify({
+            access_token: "fixture-access-token",
+            refresh_token: "fixture-refresh",
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+            user: USER,
+          }),
+        ).toString("base64url")}`,
       },
-    }),
+    ],
   }),
 }));
 
-import { GET } from "../../../packages/api/src/auth/session";
+const unexpected: string[] = [];
 
 beforeEach(() => {
   h.select.mockReset();
+
+  const restore = stubSupabasePublicEnv(
+    "https://session-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+
+      if (
+        request.method === "GET" &&
+        url.origin === "https://session-fixture.supabase.co" &&
+        request.headers.get("authorization") === "Bearer fixture-access-token"
+      ) {
+        if (url.pathname === "/auth/v1/user") {
+          return Response.json(USER);
+        }
+
+        if (
+          url.pathname === "/rest/v1/profiles" &&
+          url.searchParams.get("user_id") === `eq.${USER.id}`
+        ) {
+          h.select(url.searchParams.get("select"));
+
+          return Response.json([ROW]);
+        }
+      }
+
+      unexpected.push(request.url);
+      throw new Error("Unexpected session read");
+    },
+  );
+
+  return restore;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile fields it returns", () => {
@@ -62,7 +118,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile f
     await GET(new Request("http://localhost:3000/api/auth/session?profile=1"));
     expect(h.select).toHaveBeenCalledOnce();
 
-    const columns = String(h.select.mock.calls[0]![0])
+    const firstCall = h.select.mock.calls[0];
+    assert.isDefined(firstCall);
+
+    const columns = String(firstCall[0])
       .split(",")
       .map((column) => column.trim())
       .sort();
@@ -75,9 +134,9 @@ describe("AL-2671 N6 PR 1 fix round 1, R4: the session route names the profile f
       new Request("http://localhost:3000/api/auth/session?profile=1"),
     );
 
-    const body = (await response.json()) as {
-      profile: Record<string, unknown>;
-    };
+    const body = z
+      .object({ profile: z.record(z.string(), z.string().nullable()) })
+      .parse(await response.json());
 
     expect(Object.keys(body.profile).sort()).toEqual(NAMED);
     expect(body.profile).not.toHaveProperty("tenant_id");

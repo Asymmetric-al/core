@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, rmdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { createStorageGuard } from "../../../scripts/archon-factory/pack/.shared/storage.mjs";
 
@@ -107,9 +107,18 @@ function fixture() {
 
       return info(node);
     }),
-    statfs: vi.fn(async (_filename: string, _options: unknown) => ({
-      ...stats,
-    })),
+    statfs: vi.fn(
+      async (
+        _filename: string,
+        _options: unknown,
+      ): Promise<
+        Partial<Omit<typeof stats, "bavail">> & {
+          bavail?: bigint | number | string;
+        }
+      > => ({
+        ...stats,
+      }),
+    ),
     open: vi.fn(async (filename: string, flags: number, _mode?: number) => {
       const located = locate(filename);
       let node = located.node;
@@ -240,7 +249,8 @@ function onOpen(
   current: Fixture,
   configure: (handle: Handle, filename: string, flags: number) => void,
 ) {
-  const original = current.io.open.getMockImplementation()!;
+  const original = current.io.open.getMockImplementation();
+  assert.isDefined(original);
   current.io.open.mockImplementation(async (filename, flags, mode) => {
     const handle = await original(filename, flags, mode);
     configure(handle, filename, flags);
@@ -477,9 +487,7 @@ describe("factory storage guard", () => {
     { files: 1n << 64n, ffree: 20n },
   ])("refuses invalid or unknown statfs counters: %s", async (patch) => {
     const current = fixture();
-    current.io.statfs.mockResolvedValue(
-      Object.assign({}, current.stats, patch),
-    );
+    current.io.statfs.mockResolvedValue({ ...current.stats, ...patch });
 
     await expect(current.checkStorage(current.request)).resolves.toEqual({
       ok: false,
@@ -584,8 +592,9 @@ describe("factory storage guard", () => {
     }
 
     const creation = calls.find(([, flags]) => flags & LINUX.O_CREAT);
-    expect(creation?.[1] && creation[1] & LINUX.O_EXCL).toBe(LINUX.O_EXCL);
-    expect(creation?.[2]).toBe(0o600);
+    assert.isDefined(creation);
+    expect(creation[1] & LINUX.O_EXCL).toBe(LINUX.O_EXCL);
+    expect(creation[2]).toBe(0o600);
   });
 
   it("refuses an unsupported platform instead of using a following fallback", async () => {
@@ -619,14 +628,14 @@ describe("factory storage guard", () => {
         ],
       });
 
-      if (process.platform === "linux") {
-        expect(result.ok).toBe(true);
-      } else {
-        expect(result).toEqual({
-          ok: false,
-          code: "STORAGE_NOFOLLOW_UNAVAILABLE",
-        });
-      }
+      expect(process.platform === "linux" ? result.ok : result).toEqual(
+        process.platform === "linux"
+          ? true
+          : {
+              ok: false,
+              code: "STORAGE_NOFOLLOW_UNAVAILABLE",
+            },
+      );
 
       expect(readdirSync(directory)).toEqual([]);
     } finally {
@@ -695,7 +704,8 @@ describe("factory storage guard", () => {
 
   it("checks the root, each intermediate directory and an actual descriptor", async () => {
     const current = fixture();
-    const original = current.io.lstat.getMockImplementation()!;
+    const original = current.io.lstat.getMockImplementation();
+    assert.isDefined(original);
     current.io.lstat.mockImplementation(async (filename) => {
       const before = await original(filename);
 
@@ -767,7 +777,8 @@ describe("factory storage guard", () => {
       });
 
       if (stage === "reopen") {
-        const original = current.io.open.getMockImplementation()!;
+        const original = current.io.open.getMockImplementation();
+        assert.isDefined(original);
         current.io.open.mockImplementation(async (filename, flags, mode) => {
           if (
             filename.includes(".archon-storage-") &&
@@ -793,8 +804,10 @@ describe("factory storage guard", () => {
   it("supports short writes and reads without accepting incomplete persistence", async () => {
     const current = fixture();
     onOpen(current, (handle) => {
-      const originalWrite = handle.write.getMockImplementation()!;
-      const originalRead = handle.read.getMockImplementation()!;
+      const originalWrite = handle.write.getMockImplementation();
+      assert.isDefined(originalWrite);
+      const originalRead = handle.read.getMockImplementation();
+      assert.isDefined(originalRead);
       handle.write.mockImplementation((buffer, offset, length, position) =>
         originalWrite(buffer, offset, Math.min(7, length), position),
       );
@@ -864,7 +877,8 @@ describe("factory storage guard", () => {
           return;
         }
 
-        const original = handle.read.getMockImplementation()!;
+        const original = handle.read.getMockImplementation();
+        assert.isDefined(original);
         handle.read.mockImplementation(
           async (buffer, offset, length, position) => {
             if (kind === "short") {
@@ -916,7 +930,8 @@ describe("factory storage guard", () => {
     "refuses a replaced %s probe without deleting the replacement",
     async (kind) => {
       const current = fixture();
-      const original = current.io.lstat.getMockImplementation()!;
+      const original = current.io.lstat.getMockImplementation();
+      assert.isDefined(original);
       let replacement: Entry | undefined;
       current.io.lstat.mockImplementation(async (filename) => {
         if (filename.includes(".archon-storage-") && !replacement) {
@@ -926,7 +941,8 @@ describe("factory storage guard", () => {
             replacement.nlink = 2n;
           }
 
-          current.state.children.set(filename.split("/").at(-1)!, replacement);
+          const basename = filename.slice(filename.lastIndexOf("/") + 1);
+          current.state.children.set(basename, replacement);
         }
 
         return await original(filename);
@@ -1196,7 +1212,8 @@ describe("factory storage guard", () => {
         return;
       }
 
-      const original = handle.stat.getMockImplementation()!;
+      const original = handle.stat.getMockImplementation();
+      assert.isDefined(original);
       handle.stat.mockImplementationOnce(async () => ({
         ...(await original()),
         nlink: 2n,
@@ -1221,7 +1238,8 @@ describe("factory storage guard", () => {
           return;
         }
 
-        const original = handle.stat.getMockImplementation()!;
+        const original = handle.stat.getMockImplementation();
+        assert.isDefined(original);
 
         if (stage === "readback") {
           handle.stat.mockImplementationOnce(original);

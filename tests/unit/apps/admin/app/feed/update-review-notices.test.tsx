@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, test, vi } from "vitest";
 import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { getQueryClient } from "../../../../../../packages/database/providers/query-client";
 import {
@@ -12,7 +12,17 @@ import {
   WORKER,
 } from "./review-queue-fixture";
 
-it("keeps the notice that a rejection could not be confirmed on the page when the refresh removes its update from the queue (WP7 1b fix round, V3)", async () => {
+function holdDecision() {
+  let release: () => void;
+
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  return { wait, release: () => release() };
+}
+
+test("keeps the notice that a rejection could not be confirmed on the page when the refresh removes its update from the queue (WP7 1b fix round, V3)", async () => {
   const { faults, queue } = stubServer();
   faults.push("lost");
   mount();
@@ -302,9 +312,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
   });
 
   it("announces an earlier lost approval after the later rejection was refused", async () => {
-    const gate = Promise.withResolvers<void>();
+    const gate = holdDecision();
     const { faults } = stubServer();
-    faults.push({ wait: gate.promise, then: "dropped" }, "fail");
+    faults.push({ wait: gate.wait, outcome: "dropped" }, "fail");
     mount();
     await screen.findByText("Waiting update");
     fireEvent.click(
@@ -313,7 +323,7 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     const dialog = await rejectWaiting();
     await within(dialog).findByText(NOTHING_CHANGED);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    gate.resolve();
+    gate.release();
     await expect(
       screen.findByText(unconfirmed("Clinic opens")),
     ).resolves.toBeTruthy();
@@ -321,9 +331,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
 
   it("announces an earlier lost policy change after a later change was refused", async () => {
     identity.capabilities.push("safety.restrict_publication");
-    const gate = Promise.withResolvers<void>();
+    const gate = holdDecision();
     const { faults, queue, sent } = stubServer();
-    faults.push({ wait: gate.promise, then: "dropped" }, "fail");
+    faults.push({ wait: gate.wait, outcome: "dropped" }, "fail");
 
     const save = async () => {
       fireEvent.click(
@@ -352,16 +362,16 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     const dialog = await save();
     await within(dialog).findByText(NOTHING_CHANGED);
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    gate.resolve();
+    gate.release();
     await expect(
       screen.findByText(/Couldn’t confirm whether your change to Lee/),
     ).resolves.toBeTruthy();
   });
 
   it("lets only the latest decision sent on an update speak for it: an earlier approval lost after a later rejection was answered says nothing (fix round F5)", async () => {
-    const gate = Promise.withResolvers<void>();
+    const gate = holdDecision();
     const { faults, fetcher } = stubServer();
-    faults.push({ wait: gate.promise, then: "dropped" });
+    faults.push({ wait: gate.wait, outcome: "dropped" });
     mount();
     await screen.findByText("Waiting update");
     fireEvent.click(
@@ -370,7 +380,7 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
     await rejectWaiting();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const before = fetcher.mock.calls.length;
-    gate.resolve();
+    gate.release();
     await waitFor(() =>
       expect(fetcher.mock.calls.length).toBeGreaterThan(before),
     );
@@ -378,9 +388,9 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
   });
 
   it("lets only the latest decision sent on an update speak for it: an earlier approval that succeeds after a later rejection was lost leaves the notice (fix round F5)", async () => {
-    const gate = Promise.withResolvers<void>();
+    const gate = holdDecision();
     const { faults, fetcher } = stubServer();
-    faults.push({ wait: gate.promise }, "dropped");
+    faults.push({ wait: gate.wait }, "dropped");
     mount();
     await screen.findByText("Waiting update");
     fireEvent.click(
@@ -391,7 +401,7 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
       screen.findByText(unconfirmed("Clinic opens")),
     ).resolves.toBeTruthy();
     const before = fetcher.mock.calls.length;
-    gate.resolve();
+    gate.release();
     await waitFor(() =>
       expect(fetcher.mock.calls.length).toBeGreaterThan(before),
     );
@@ -399,7 +409,7 @@ describe("an unconfirmed decision (WP7 1c, items 19, 20, 21 and 22)", () => {
   });
 });
 
-it.each([
+test.each([
   ["Don’t approve Clinic opens", "Don’t approve", false],
   ["Withdraw Term two begins", "Withdraw update", true],
   ["Publication policy for Lee", "Save policy", false],
@@ -421,11 +431,11 @@ it.each([
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {
       target: { value: "Field review" },
     });
-    const release = Promise.withResolvers<void>();
+    const refresh = holdDecision();
 
     const reload = vi
       .spyOn(getQueryClient(), "invalidateQueries")
-      .mockReturnValueOnce(release.promise);
+      .mockReturnValueOnce(refresh.wait);
 
     try {
       fireEvent.click(within(dialog).getByRole("button", { name: submit }));
@@ -435,7 +445,7 @@ it.each([
       expect(screen.getByRole("dialog")).toBe(dialog);
       expect(screen.queryByText("Not confirmed")).toBeNull();
     } finally {
-      release.resolve();
+      refresh.release();
       reload.mockRestore();
     }
 
@@ -467,9 +477,8 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
   const down = () => Response.json({ error: "Down" }, { status: 500 });
 
   async function heldNotice(text: string) {
-    const alert = (await screen.findByText(text)).closest(
-      "[role='alert']",
-    ) as HTMLElement;
+    const alert = (await screen.findByText(text)).closest("[role='alert']");
+    assert.instanceOf(alert, HTMLElement);
 
     await expect(
       within(alert).findByText(READ_FAILED_TOO),
@@ -623,6 +632,9 @@ describe("an unconfirmed decision holds its item until a read shows it (note 7)"
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Don’t approve" }),
     );
-    await heldNotice(unconfirmed("Clinic opens"));
+    const alert = await heldNotice(unconfirmed("Clinic opens"));
+    expect(
+      within(alert).getByRole("button", { name: "Read again" }),
+    ).toBeTruthy();
   });
 });

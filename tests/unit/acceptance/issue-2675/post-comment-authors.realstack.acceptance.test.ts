@@ -11,10 +11,11 @@
  * without it, except in CI's `migrate` job, where it fails. Every check runs
  * in one transaction that is always rolled back.
  */
+import { readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -24,7 +25,7 @@ import {
   fixtureSql,
 } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -32,7 +33,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 the commenters' names on a post (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const as = asRole(db, id);
     const post = randomUUID();
@@ -73,22 +74,22 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     /** What `sub` gets for the post, ordered by commenter. */
-    const SCOPES: Record<string, [keyof typeof id, keyof typeof id]> = {
+    const SCOPES = {
       UDON: ["TA", "mDonA"],
       UB: ["TB", "mB"],
       UREV: ["TA", "mRev"],
-    };
+    } satisfies Record<string, [keyof typeof id, keyof typeof id]>;
 
-    const call = (sub = "UDON") => {
-      const [tenant, assignment] = SCOPES[sub]!;
+    const call = (sub: keyof typeof SCOPES = "UDON") => {
+      const [tenant, assignment] = SCOPES[sub];
 
       return as(
         "authenticated",
         {
           sub,
           headers: {
-            "x-asym-tenant": id[tenant]!,
-            "x-asym-assignment": id[assignment]!,
+            "x-asym-tenant": readText(id[tenant]),
+            "x-asym-assignment": readText(id[assignment]),
           },
         },
         `select * from public.post_comment_authors('${post}') order by user_id`,
@@ -111,12 +112,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(r.rows).toEqual(
           byUser([
             {
-              user_id: id.UADM!,
+              user_id: readText(id.UADM),
               display_name: "Blair Admin",
               avatar_url: "https://example.org/a.png",
             },
             {
-              user_id: id.UFC!,
+              user_id: readText(id.UFC),
               display_name: "Avery Finance-Care",
               avatar_url: null,
             },
@@ -145,7 +146,7 @@ describe.skipIf(!ADMIN_URL)(
     it("gives a signed-in person outside the post's organization no commenter at all (AL-2680, WP7 pull request 1 fix round S7: it answers only for an approved post of the request's organization)", () =>
       tx(async () => {
         // UB is finance staff in TB only; UREV's row in TA is revoked.
-        for (const sub of ["UB", "UREV"]) {
+        for (const sub of ["UB", "UREV"] satisfies (keyof typeof SCOPES)[]) {
           const r = await call(sub);
           expect(r.code, r.message).toBeNull();
           expect(r.rows, sub).toEqual([]);

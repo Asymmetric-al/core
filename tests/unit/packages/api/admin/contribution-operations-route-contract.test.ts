@@ -1,7 +1,13 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { JsonObject } from "@asym/database/types";
 import { readFileSync } from "node:fs";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
@@ -14,7 +20,6 @@ import { projectContributionDetailForViewer } from "../../../../../packages/api/
 import { GET as crmExportGET } from "../../../../../packages/api/src/admin/crm/reports/export";
 import { GET as donorStatementGET } from "../../../../../packages/api/src/donor-portal/statements";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
-import { policies } from "../projection/fixtures";
 
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 
@@ -208,12 +213,8 @@ describe("admin/contribution-operations GET payload projections", () => {
 });
 
 const mocks = vi.hoisted(() => ({
-  loadReceiptDeliveryContext: vi.fn(),
-  loadContributionDetailFromSupabase: vi.fn(),
   sendStagedGiftReceipt: vi.fn(),
-  loadFieldPolicies: vi.fn(),
-  buildAdminCrmExportGroups: vi.fn(),
-  resolveDonorPortalContext: vi.fn(),
+  getAdminClient: vi.fn(),
   getAuthContext: vi.fn(),
   createRequestSessionClient: vi.fn(),
 }));
@@ -232,113 +233,79 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/store",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    loadContributionDetailFromSupabase:
-      mocks.loadContributionDetailFromSupabase,
-  }),
-);
-
-vi.mock(
   "../../../../../packages/api/src/giving/receipts",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/giving/receipts")
+    >()),
     sendStagedGiftReceipt: mocks.sendStagedGiftReceipt,
   }),
 );
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
 vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({ from: () => ({ insert: vi.fn() }) }),
-  getAdminClient: () => ({ client: {}, error: null }),
-}));
-
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-  withPlatformOperation: (handler: unknown) => handler,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/operations",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-
-    return {
-      ...actual,
-      loadReceiptDeliveryContext: mocks.loadReceiptDeliveryContext,
-    };
-  },
-);
-
-vi.mock("../../../../../packages/api/src/field-policies/reader", () => ({
-  loadFieldPolicies: mocks.loadFieldPolicies,
-}));
-
-vi.mock("../../../../../packages/api/src/admin/crm/reports/service", () => ({
-  buildAdminCrmExportGroups: mocks.buildAdminCrmExportGroups,
-}));
-
-vi.mock("../../../../../packages/api/src/crm/auth/access", () => ({
-  requireCrmAccess: () => ({ tenantId: "tenant-1", userId: "user-1" }),
-}));
-
-vi.mock("../../../../../packages/api/src/donor-portal/route-helpers", () => ({
-  runDonorPortalOperation: async (
-    _request: NextRequest,
-    handler: (ctx: {
-      supabaseAdmin: object;
-      auth: { profileId: string; tenantId: string };
-    }) => Promise<Response>,
-  ) =>
-    await handler({
-      supabaseAdmin: {},
-      auth: { profileId: "profile-1", tenantId: "tenant-1" },
-    }),
-}));
-
-vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
-  resolveDonorPortalContext: mocks.resolveDonorPortalContext,
+  createAdminClient: () => ({ rpc: async () => ({ data: null, error: null }) }),
+  getAdminClient: mocks.getAdminClient,
 }));
 
 function expectInertDownloadHeaders(response: Response) {
-  expect(response.status).toBe(200);
   expect(response.headers.get("x-content-type-options")).toBe("nosniff");
   expect(response.headers.get("cache-control")).toBe("private, no-store");
   expect(response.headers.get("content-disposition")).toMatch(/^attachment;/);
 }
 
+const transportErrors: unknown[] = [];
+
+function checkedClient(handler: typeof fetch) {
+  return createFakeSupabaseClient(async (input, init) => {
+    try {
+      const url = postgrestRequestUrl(input);
+
+      if (
+        url.origin !== FAKE_SUPABASE_URL ||
+        init?.method !==
+          (url.pathname.startsWith("/rest/v1/rpc/") ? "POST" : "GET")
+      ) {
+        throw new Error("Unexpected Supabase origin or method");
+      }
+
+      return await handler(input, init);
+    } catch (error) {
+      transportErrors.push(error);
+      throw error;
+    }
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.loadReceiptDeliveryContext.mockResolvedValue({
-    policy: { requireManageCapabilityForPdf: false },
-  });
-  mocks.loadFieldPolicies.mockResolvedValue(
-    policies("mission_control", "crm_report_groups", [{ fieldKey: "label" }]),
-  );
-  mocks.buildAdminCrmExportGroups.mockResolvedValue({
-    slice: "donors",
-    rows: [],
-    revision: "1",
-  });
-  mocks.resolveDonorPortalContext.mockResolvedValue({
-    profile: {
-      id: "profile-1",
-      display_name: "Ada Donor",
-      first_name: "Ada",
-      last_name: "Donor",
-      email: "ada@example.invalid",
-      avatar_url: null,
-    },
-    donor: { id: "donor-1" },
-  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected contribution transport",
+    );
+  }
 });
 
 describe("inert download headers across download routes (AL-2671 N6 part 3d)", () => {
   it("sets nosniff, private no-store, and attachment on CRM report export", async () => {
     const auth = {
       isAuthenticated: true,
+      role: "staff",
+      profileId: "profile-1",
+      memberships: [
+        {
+          tenantId: "tenant-1",
+          role: "staff",
+          staffRole: "finance",
+          isActive: true,
+          isTenantAdmin: false,
+        },
+      ],
       tenantId: "tenant-1",
       userId: "user-1",
       assignment: {
@@ -352,21 +319,57 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
       },
     };
 
-    const response = await (
-      crmExportGET as unknown as (
-        ctx: Record<string, unknown>,
-      ) => Promise<Response>
-    )({
-      auth,
-      request: new Request(
-        "http://localhost/api/admin/crm/reports/export?slice=donors",
-        { headers: { "sec-fetch-site": "same-origin" } },
-      ),
-      audit: { logExport: vi.fn().mockResolvedValue(undefined) },
-      requestId: "req-2",
-      sessionClient: {},
-    });
+    const request = new NextRequest(
+      "http://localhost/api/admin/crm/reports/export?slice=donors",
+      { headers: { "sec-fetch-site": "same-origin" } },
+    );
 
+    mocks.getAuthContext.mockResolvedValueOnce(auth);
+    mocks.createRequestSessionClient.mockResolvedValueOnce(
+      checkedClient(async (input) => {
+        const { pathname, searchParams } = postgrestRequestUrl(input);
+
+        if (pathname === "/rest/v1/rpc/check_staff_session") {
+          return Response.json({
+            state: "active",
+            user_id: "user-1",
+            session_id: "session",
+            proof: "password",
+          });
+        }
+
+        if (pathname === "/rest/v1/field_policies") {
+          return Response.json([
+            {
+              record_type: "crm_report_groups",
+              field_key: "label",
+              surface: "mission_control",
+              tenant_id: null,
+              visible: true,
+              editable: false,
+              exportable: true,
+              sensitivity_category: "public",
+            },
+          ]);
+        }
+
+        if (
+          pathname === "/rest/v1/donations" &&
+          searchParams.get("tenant_id") === "eq.tenant-1"
+        ) {
+          return Response.json([]);
+        }
+
+        if (pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff") {
+          return Response.json([]);
+        }
+
+        throw new Error(`Unexpected CRM export request ${pathname}`);
+      }),
+    );
+    const response = await crmExportGET(request);
+
+    expect(response.status).toBe(200);
     expectInertDownloadHeaders(response);
   });
 
@@ -417,6 +420,7 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
       { params: Promise.resolve({ year: "2026" }) },
     );
 
+    expect(response.status).toBe(200);
     expectInertDownloadHeaders(response);
   });
 });
@@ -434,65 +438,52 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
     reference: "CASE-101",
   };
 
-  function postHandler() {
-    return POST as unknown as (ctx: {
-      request: NextRequest;
-      sessionClient: unknown;
-      auth: Record<string, unknown>;
-      requestId: string;
-    }) => Promise<Response>;
-  }
-
-  function postAction(
-    body: Record<string, unknown>,
-    sessionClient: unknown = strictTableClient({}),
-  ) {
+  async function postAction(body: JsonObject, rpc = vi.fn()) {
     const tenantId = "tenant-1";
+    const session = strictTableClient({});
+    mocks.createRequestSessionClient.mockResolvedValueOnce({ ...session, rpc });
 
-    mocks.loadContributionDetailFromSupabase.mockResolvedValue({
-      id: CONTRIBUTION_ID,
-      revision: "rev-1",
-      isLineBasedGift: false,
-      stagedGift: { id: STAGED_GIFT_ID, status: "received" },
-    });
+    const request = new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
 
-    return postHandler()({
-      request: new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
+    mocks.getAuthContext.mockResolvedValueOnce({
+      isAuthenticated: true,
+      tenantId,
+      userId: "user-1",
+      profileId: "profile-1",
+      role: "staff",
+      memberships: [
         {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      ),
-      sessionClient,
-      auth: {
-        isAuthenticated: true,
-        tenantId,
-        userId: "user-1",
-        profileId: "profile-1",
-        role: "staff",
-        memberships: [
-          {
-            tenantId,
-            role: "staff",
-            staffRole: "finance",
-            isActive: true,
-            isTenantAdmin: false,
-          },
-        ],
-        assignment: {
           tenantId,
-          userId: "user-1",
-          assignmentId: "assignment-1",
-          revision: "1",
-          membershipRole: "staff",
+          role: "staff",
           staffRole: "finance",
+          isActive: true,
           isTenantAdmin: false,
         },
+      ],
+      assignment: {
+        tenantId,
+        userId: "user-1",
+        assignmentId: "assignment-1",
+        revision: "1",
+        membershipRole: "staff",
+        staffRole: "finance",
+        isTenantAdmin: false,
       },
-      requestId: "req-current-receipt",
     });
+
+    const response = await POST(request);
+
+    expect(session.calls).toEqual([]);
+    expect(rpc).not.toHaveBeenCalled();
+
+    return response;
   }
 
   it("returns retirement 409 for valid currentReceipt email selection with receiptEvidence before any RPC or mail send (D-18, AL-2681: the request names its source surface and the route runs on the caller's session, whose rpc is the spy)", async () => {
@@ -516,13 +507,13 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
 
     expect(actionRequestSchema.safeParse(body).success).toBe(true);
 
-    const response = await postAction(body, { rpc: rpcSpy });
+    const response = await postAction(body, rpcSpy);
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
       error: CORRECTED_RECEIPT_BOUNDARY_MESSAGE,
     });
     expect(rpcSpy).not.toHaveBeenCalled();
-    expect(mocks.loadContributionDetailFromSupabase).not.toHaveBeenCalled();
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
     expect(mocks.sendStagedGiftReceipt).not.toHaveBeenCalled();
   });
 
@@ -597,51 +588,48 @@ describe("a request that names a deleted action type", () => {
       contribution_approval_policies: [],
     });
 
-    const response = await (
-      POST as unknown as (ctx: {
-        request: NextRequest;
-        sessionClient: unknown;
-        auth: Record<string, unknown>;
-        requestId: string;
-      }) => Promise<Response>
-    )({
-      request: new NextRequest(
-        "http://localhost/api/admin/contribution-operations/actions",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ...VALID_ACTION_REQUEST, actionType }),
-        },
-      ),
-      sessionClient,
-      auth: {
-        isAuthenticated: true,
+    const request = new NextRequest(
+      "http://localhost/api/admin/contribution-operations/actions",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...VALID_ACTION_REQUEST, actionType }),
+      },
+    );
+
+    mocks.getAuthContext.mockResolvedValueOnce({
+      isAuthenticated: true,
+      tenantId,
+      userId: "user-1",
+      profileId: "profile-1",
+      role: "staff",
+      memberships: membershipsForRole("admin", tenantId),
+      assignment: {
         tenantId,
         userId: "user-1",
-        profileId: "profile-1",
-        role: "staff",
-        memberships: membershipsForRole("admin", tenantId),
-        assignment: {
-          tenantId,
-          userId: "user-1",
-          assignmentId: "assignment-1",
-          revision: "1",
-          membershipRole: "staff",
-          staffRole: "development",
-          isTenantAdmin: true,
-        },
+        assignmentId: "assignment-1",
+        revision: "1",
+        membershipRole: "staff",
+        staffRole: "development",
+        isTenantAdmin: true,
       },
-      requestId: "req-deleted-action-type",
     });
+    mocks.createRequestSessionClient.mockResolvedValueOnce(sessionClient);
+    const response = await POST(request);
+
+    const body: unknown = await response.json();
 
     return {
       status: response.status,
-      body: await response.json(),
+      body,
       tablesRead: sessionClient.calls,
     };
   }
 
   it("is refused with the same 400 and message the schema gives any unknown type, before any table is read", async () => {
+    vi.spyOn(crypto, "randomUUID").mockReturnValue(
+      "00000000-0000-4000-8000-000000000001",
+    );
     const unknownType = await postActionType("not_an_action_type");
     expect(unknownType.status).toBe(400);
     expect(unknownType.tablesRead).toEqual([]);

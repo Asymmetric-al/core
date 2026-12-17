@@ -1,8 +1,9 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -19,6 +20,20 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+} from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const MIGRATION =
   "supabase/migrations/20270178010000_al2681_effective_view_and_fee_readers.sql";
@@ -86,10 +101,8 @@ const upBody = () => {
 };
 
 const downBody = () =>
-  migration()
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(migration())?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 type Plan = {
@@ -104,6 +117,27 @@ type Plan = {
   Filter?: string;
   Plans?: Plan[];
 };
+
+const planNode: z.ZodType<Plan> = z.lazy(() =>
+  z.looseObject({
+    "Node Type": z.string(),
+    "Relation Name": z.string().optional(),
+    "Actual Rows": z.number(),
+    "Actual Loops": z.number(),
+    "Rows Removed by Filter": z.number().optional(),
+    "Rows Removed by Index Recheck": z.number().optional(),
+    "Index Cond": z.string().optional(),
+    "Recheck Cond": z.string().optional(),
+    Filter: z.string().optional(),
+    Plans: z.array(planNode).optional(),
+  }),
+);
+
+function loggedPlan(message: string) {
+  const logged = readRow(JSON.parse(message.slice(message.indexOf("{"))));
+
+  return planNode.parse(logged.Plan);
+}
 
 function nodes(plan: Plan): Plan[] {
   return [plan, ...(plan.Plans ?? []).flatMap(nodes)];
@@ -138,7 +172,7 @@ const service: Caller = { as: "service" };
 const guard = (side: Side): Caller => ({ as: "guard", tenant: side.tenant });
 const as = (who: Staff): Caller => ({ as: "member", who });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -146,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 effective posted-gift view, historical replay and fee readers",
   { timeout: 240_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -202,14 +236,12 @@ describe.skipIf(!ADMIN_URL)(
       return live;
     }
 
-    async function nestedPlans(run: () => Promise<unknown>) {
+    async function nestedPlans(run: () => Promise<void>) {
       const logged: Plan[][] = [];
 
       const collect = ({ message }: { message?: string }) => {
         if (message?.includes('"Query Text"')) {
-          logged.push(
-            nodes(JSON.parse(message.slice(message.indexOf("{"))).Plan),
-          );
+          logged.push(nodes(loggedPlan(message)));
         }
       };
 
@@ -241,7 +273,7 @@ describe.skipIf(!ADMIN_URL)(
         [REPLAY],
       );
 
-      return rows[0].calls as number;
+      return readInteger(readRow(rows[0]).calls);
     }
 
     async function measure(run: () => Promise<unknown[]>) {
@@ -251,9 +283,15 @@ describe.skipIf(!ADMIN_URL)(
 
       await db.query("SET LOCAL statement_timeout='15s'");
 
-      const plans = await nestedPlans(async () => {
-        rows = await run();
-      }).finally(() => db.query("RESET statement_timeout"));
+      let plans: Plan[][];
+
+      try {
+        plans = await nestedPlans(async () => {
+          rows = await run();
+        });
+      } finally {
+        await db.query("RESET statement_timeout");
+      }
 
       const scans = plans
         .flat()
@@ -302,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         ...actor,
         tenant: side.tenant,
-        assignment: rows[0].id as string,
+        assignment: readRowId(rows[0]),
       };
     }
 
@@ -387,16 +425,16 @@ describe.skipIf(!ADMIN_URL)(
       return {
         id,
         donation,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
     async function entry(
       side: Side,
       gift: string,
-      line: string | null,
+      line: string | null | undefined,
       cents: number,
       kind = cents < 0 ? "refund_reversal" : "refund_reinstatement",
     ) {
@@ -411,7 +449,7 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, gift, line, side.entity, kind, cents, clock],
       );
 
-      return rows[0].id as string;
+      return readRowId(rows[0]);
     }
 
     async function successor(
@@ -456,16 +494,18 @@ describe.skipIf(!ADMIN_URL)(
       const finance = await staff(db, side, "finance");
       const fee = await feeFund(db, side);
 
-      const second = (
-        await db.query(
-          `INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility)
+      const second = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility)
            VALUES($1,$2,'Second fund','direct_link_only') RETURNING id`,
-          [side.tenant, side.entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity],
+          )
+        ).rows[0],
+      );
 
-      const donor = giver.donor!;
-      const worker = field.worker!;
+      const donor = must(giver.donor);
+      const worker = must(field.worker);
       const fund = side.fund;
 
       const ordinary = await post(
@@ -488,8 +528,8 @@ describe.skipIf(!ADMIN_URL)(
         2,
       );
 
-      await entry(side, split.id, split.lines[0]!, -1000);
-      await entry(side, split.id, split.lines[2]!, -100);
+      await entry(side, split.id, split.lines[0], -1000);
+      await entry(side, split.id, split.lines[2], -100);
 
       const refunded = await post(
         side,
@@ -502,8 +542,8 @@ describe.skipIf(!ADMIN_URL)(
         3,
       );
 
-      await entry(side, refunded.id, refunded.lines[0]!, -3000);
-      await entry(side, refunded.id, refunded.lines[1]!, -200);
+      await entry(side, refunded.id, refunded.lines[0], -3000);
+      await entry(side, refunded.id, refunded.lines[1], -200);
 
       const reinstated = await post(
         side,
@@ -513,8 +553,8 @@ describe.skipIf(!ADMIN_URL)(
         4,
       );
 
-      await entry(side, reinstated.id, reinstated.lines[0]!, -2500);
-      await entry(side, reinstated.id, reinstated.lines[0]!, 2500);
+      await entry(side, reinstated.id, reinstated.lines[0], -2500);
+      await entry(side, reinstated.id, reinstated.lines[0], 2500);
 
       const disputed = await post(
         side,
@@ -530,21 +570,21 @@ describe.skipIf(!ADMIN_URL)(
       await entry(
         side,
         disputed.id,
-        disputed.lines[1]!,
+        disputed.lines[1],
         -1000,
         "dispute_reversal",
       );
       await entry(
         side,
         disputed.id,
-        disputed.lines[1]!,
+        disputed.lines[1],
         1000,
         "dispute_reinstatement",
       );
       await entry(
         side,
         disputed.id,
-        disputed.lines[0]!,
+        disputed.lines[0],
         -4000,
         "dispute_reversal",
       );
@@ -565,14 +605,14 @@ describe.skipIf(!ADMIN_URL)(
       await entry(
         side,
         corrected.id,
-        corrected.lines[0]!,
+        corrected.lines[0],
         -700,
         "correction_delta",
       );
       await entry(
         side,
         corrected.id,
-        corrected.lines[1]!,
+        corrected.lines[1],
         -300,
         "correction_delta",
       );
@@ -590,8 +630,8 @@ describe.skipIf(!ADMIN_URL)(
         from: fund,
         fund: second,
       });
-      await entry(side, moved.id, moved.lines[0]!, -5000, "correction_delta");
-      await entry(side, moved.id, moved.lines[0]!, 5000, "correction_delta");
+      await entry(side, moved.id, moved.lines[0], -5000, "correction_delta");
+      await entry(side, moved.id, moved.lines[0], 5000, "correction_delta");
 
       const relabeled = await post(
         side,
@@ -645,9 +685,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await entry(side, historic.id, null, -1500);
-      await entry(side, historic.id, historic.lines[1]!, -500);
+      await entry(side, historic.id, historic.lines[1], -500);
       await entry(side, historic.id, null, 200, "correction_delta");
-      await entry(side, historic.id, historic.lines[2]!, -50);
+      await entry(side, historic.id, historic.lines[2], -50);
 
       const gifts = {
         ordinary,
@@ -687,7 +727,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await entry(side, historic.id, null, -700);
-      await entry(side, historic.id, historic.lines[0]!, -100);
+      await entry(side, historic.id, historic.lines[0], -100);
 
       return historic;
     }
@@ -890,8 +930,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           refundable
             .filter((r) => r.posted_gift_id === a.gifts.split.id)
-            .map((r) => [Number(r.line_number), Number(r.cents)])
-            .sort((x, y) => x[0]! - y[0]!),
+            .map((r): [number, number] => [
+              Number(r.line_number),
+              Number(r.cents),
+            ])
+            .sort((x, y) => x[0] - y[0]),
         ).toEqual([
           [1, 5000],
           [2, 4000],
@@ -902,9 +945,9 @@ describe.skipIf(!ADMIN_URL)(
           giftsA.length,
         );
 
-        const donations = [...giftsA, ...giftsB]
-          .map((g) => g.donation)
-          .filter(Boolean);
+        const donations = [...giftsA, ...giftsB].flatMap((g) =>
+          g.donation ? [g.donation] : [],
+        );
 
         const detail = await matchesPredecessor(
           service,
@@ -971,7 +1014,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const ordinary = await post(
           A,
-          plain.donor!,
+          must(plain.donor),
           [{ amount: 5000 }],
           "linked",
           1,
@@ -979,19 +1022,19 @@ describe.skipIf(!ADMIN_URL)(
 
         const split = await post(
           A,
-          plain.donor!,
+          must(plain.donor),
           [
             { amount: 6000 },
-            { worker: field.worker!, amount: 4000 },
+            { worker: must(field.worker), amount: 4000 },
             { fund: fee, fee: true, amount: 300 },
           ],
           "linked",
           2,
         );
 
-        await entry(A, split.id, split.lines[0]!, -1000);
-        await entry(A, split.id, split.lines[2]!, -100);
-        const marked = await history(A, others.donor!, finance);
+        await entry(A, split.id, split.lines[0], -1000);
+        await entry(A, split.id, split.lines[2], -100);
+        const marked = await history(A, must(others.donor), finance);
 
         const readers = {
           lifetime: () =>
@@ -1030,19 +1073,19 @@ describe.skipIf(!ADMIN_URL)(
           detail: await checked("detail", readers.detail, 4),
         });
 
-        await noise(A, others.donor!, 1024);
+        await noise(A, must(others.donor), 1024);
         const first = await stage();
 
         expect(first.lifetime).toEqual([
           { given_cents: "14200", gift_count: "2" },
         ]);
-        expect(
-          first.refundable.map((r) => Number((r as { cents: string }).cents)),
-        ).toEqual([5000, 4000, 200]);
+        expect(first.refundable.map((r) => Number(readRow(r).cents))).toEqual([
+          5000, 4000, 200,
+        ]);
         expect(first.detail).toHaveLength(4);
 
-        await history(A, others.donor!, finance);
-        await noise(A, others.donor!, 9216);
+        await history(A, must(others.donor), finance);
+        await noise(A, must(others.donor), 9216);
         await expect(stage()).resolves.toEqual(first);
 
         const balances =
@@ -1055,9 +1098,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(control.rows).toEqual(
           await matchesPredecessor(guard(A), balances, [A.tenant, marked.id]),
         );
-        expect(
-          control.rows.map((r) => Number((r as { cents: string }).cents)),
-        ).toEqual([2375, 825]);
+        expect(control.rows.map((r) => Number(readRow(r).cents))).toEqual([
+          2375, 825,
+        ]);
         expect(control.replays).toBeGreaterThan(0);
         expect(control.replays).toBeLessThanOrEqual(2);
         expect(control.unkeyed).toEqual([]);
@@ -1073,7 +1116,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const replay = async (excluded?: string[]) =>
           (
-            await db.query(
+            await db.query<{ line_id: string; cents: number }>(
               excluded
                 ? "SELECT line_id, cents::int FROM private.historic_designated_balances($1,$2,$3) ORDER BY line_id"
                 : "SELECT line_id, cents::int FROM private.historic_designated_balances($1,$2) ORDER BY line_id",
@@ -1096,7 +1139,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const added = [
           await entry(A, gift.id, null, -1000, "correction_delta"),
-          await entry(A, gift.id, gift.lines[0]!, -400),
+          await entry(A, gift.id, gift.lines[0], -400),
         ];
 
         await expect(replay()).resolves.not.toEqual(before);
@@ -1123,18 +1166,26 @@ describe.skipIf(!ADMIN_URL)(
     it("restores the predecessor definitions, owners and grants on Down and reapplies Up", () =>
       inTx(db, async () => {
         const state = async () =>
-          (
-            await db.query(
-              `SELECT pg_get_viewdef($1::regclass) AS view,
+          must(
+            (
+              await db.query<{
+                view: string;
+                excluding: boolean;
+                view_acl: string | null;
+                view_owner: string;
+                functions: string[];
+              }>(
+                `SELECT pg_get_viewdef($1::regclass) AS view,
                  (SELECT relacl::text FROM pg_class WHERE oid=$1::regclass) AS view_acl,
                  (SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid=$1::regclass) AS view_owner,
                  ARRAY(SELECT pg_get_functiondef(p.oid) || pg_get_userbyid(p.proowner) || COALESCE(p.proacl::text,'')
                    FROM pg_proc p WHERE p.oid = ANY(ARRAY[$2::regprocedure,$3::regprocedure,$4::regprocedure])
                    ORDER BY p.oid::regprocedure::text) AS functions,
                  to_regprocedure($5) IS NOT NULL AS excluding`,
-              [VIEW, REPLAY, LINES, REFUNDABLE, REPLAY_EXCLUDING],
-            )
-          ).rows[0];
+                [VIEW, REPLAY, LINES, REFUNDABLE, REPLAY_EXCLUDING],
+              )
+            ).rows[0],
+          );
 
         await role(db, null);
         const live = await state();
@@ -1147,7 +1198,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const down = downBody();
         expect(down).toBeTruthy();
-        await db.query(down!);
+        await db.query(must(down));
         await expect(state()).resolves.toEqual({ ...prior, excluding: false });
 
         await db.query(upBody());

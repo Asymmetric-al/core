@@ -1,30 +1,42 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
-const build = vi.hoisted(() => ({
-  info: {
-    ref: "develop",
-    refSource: "fallback" as "env" | "fallback",
-    displayRef: "develop",
-    buildDate: undefined as string | undefined,
-  },
-}));
+async function loadPage() {
+  vi.resetModules();
 
-vi.mock("@asym/lib/build-info", () => ({
-  getBuildInfo: () => build.info,
-  getGitHubSourceTreeUrl: (ref: string) =>
-    `https://github.com/Asymmetric-al/core/tree/${ref}`,
-  getGitHubLicenseUrl: (ref: string) =>
-    `https://github.com/Asymmetric-al/core/blob/${ref}/LICENSE`,
-}));
+  const { default: AboutPage } =
+    await import("../../../../../../apps/missionary/app/help/about/page");
 
-import AboutPage from "../../../../../../apps/missionary/app/help/about/page";
+  return AboutPage;
+}
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllEnvs();
+});
 
-it("explains the app in plain words and links its source and license", () => {
+test("explains the app in plain words and links its source and license", async () => {
+  for (const name of [
+    "NEXT_PUBLIC_APP_VERSION",
+    "APP_VERSION",
+    "NEXT_PUBLIC_GIT_REF",
+    "GIT_REF",
+    "NEXT_PUBLIC_GIT_SHA",
+    "GIT_SHA",
+    "VERCEL_GIT_COMMIT_SHA",
+    "GITHUB_SHA",
+    "RENDER_GIT_COMMIT",
+    "FLY_IMAGE_REF",
+    "NEXT_PUBLIC_BUILD_DATE",
+    "BUILD_DATE",
+    "SOURCE_DATE_EPOCH",
+  ]) {
+    vi.stubEnv(name, undefined);
+  }
+
+  const AboutPage = await loadPage();
   render(<AboutPage />);
   expect(
     screen.getByRole("heading", { level: 1, name: "About this app" }),
@@ -43,13 +55,10 @@ it("explains the app in plain words and links its source and license", () => {
   expect(screen.queryByText("Built")).toBeNull();
 });
 
-it("shows the recorded version and build date when there is one", () => {
-  build.info = {
-    ref: "3f9c2b1aa",
-    refSource: "env",
-    displayRef: "3f9c2b1",
-    buildDate: "2026-11-10",
-  };
+test("shows the recorded version and build date when there is one", async () => {
+  vi.stubEnv("NEXT_PUBLIC_APP_VERSION", "3f9c2b1aa");
+  vi.stubEnv("NEXT_PUBLIC_BUILD_DATE", "2026-11-10");
+  const AboutPage = await loadPage();
   render(<AboutPage />);
   expect(screen.getByText("3f9c2b1")).toBeTruthy();
   expect(screen.getByText("2026-11-10")).toBeTruthy();

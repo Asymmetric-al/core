@@ -1,12 +1,21 @@
+import {
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
+  requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
   attempt,
@@ -26,7 +35,7 @@ import {
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 import { staffReceiptDeliveryStatesArgs } from "../../../../packages/api/src/admin/contributions/service";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -39,7 +48,7 @@ const FILTER_SQL =
 const HASH = "a".repeat(64);
 
 function downSql(file: string) {
-  const sql = readFileSync(resolve("supabase/migrations", file), "utf-8");
+  const sql = readFileSync(path.resolve("supabase/migrations", file), "utf-8");
 
   const match =
     /^-- Down begins\r?\n-- BEGIN;\r?\n([\s\S]+?)\r?\n-- COMMIT;\r?\n-- Down ends$/m.exec(
@@ -48,13 +57,13 @@ function downSql(file: string) {
 
   expect(match, `${file} must carry an inline Down block`).not.toBeNull();
 
-  return match![1]!.replaceAll(/^-- ?/gm, "");
+  return requiredFixture(match?.[1]).replaceAll(/^-- ?/gm, "");
 }
 
 describe.skipIf(!ADMIN_URL)(
   "Mission Control reads a gift's current receipt state after money went back, on the caller's session (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -77,7 +86,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RESET ROLE");
         await db.query("RELEASE SAVEPOINT status_rpc");
 
-        return rows[0].r as Record<string, unknown>;
+        return readCommand(rows[0]);
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT status_rpc");
         await db.query("RELEASE SAVEPOINT status_rpc");
@@ -99,7 +108,7 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(`${r.code} ${r.message}`);
         }
 
-        return r.rows[0].r as Record<string, unknown>;
+        return readCommand(r.rows[0]);
       } finally {
         await role(db, null);
       }
@@ -137,14 +146,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const row = (await giftOf(db, intake.donationId))!;
+      const row = readStagedGift(await giftOf(db, intake.donationId));
 
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [row.id],
-        )
-      ).rows[0].rev as string;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [row.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const approved = await asCaller(
         db,
@@ -156,11 +169,16 @@ describe.skipIf(!ADMIN_URL)(
       expect(approved.ok, approved.message).toBe(true);
       await role(db, null);
 
-      const donor = (
-        await db.query("select donor_id from public.staged_gifts where id=$1", [
-          row.id,
-        ])
-      ).rows[0].donor_id as string;
+      const donor = readText(
+        readRow(
+          (
+            await db.query(
+              "select donor_id from public.staged_gifts where id=$1",
+              [row.id],
+            )
+          ).rows[0],
+        ).donor_id,
+      );
 
       return {
         side,
@@ -168,7 +186,7 @@ describe.skipIf(!ADMIN_URL)(
         donor,
         pi,
         donation: intake.donationId,
-        stageId: row.id as string,
+        stageId: row.id,
       };
     }
 
@@ -196,12 +214,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const c = await claimEvent(db, event.id);
-      expect(
-        await serviceRpc("select public.defer_payment_event($1,$2) r", [
+      await expect(
+        serviceRpc("select public.defer_payment_event($1,$2) r", [
           event.id,
           c.attempt,
         ]),
-      ).toMatchObject({ outcome: "deferred" });
+      ).resolves.toMatchObject({ outcome: "deferred" });
 
       const claimed = await serviceRpc(
         "select public.claim_deferred_refund($1) r",
@@ -216,16 +234,18 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function facts(s: Stage) {
-      return (
-        await db.query(
-          `select f.id, f.facts_version v, f.fact_reason reason, f.receipt_number num
+      return readRows(
+        (
+          await db.query(
+            `select f.id, f.facts_version v, f.fact_reason reason, f.receipt_number num
              from public.gift_receipt_facts f
              join public.posted_gifts g on g.tenant_id = f.tenant_id and g.id = f.posted_gift_id
             where g.tenant_id=$1 and g.donation_id=$2
             order by f.facts_version`,
-          [s.side.tenant, s.donation],
-        )
-      ).rows as { id: string; v: number; reason: string; num: number }[];
+            [s.side.tenant, s.donation],
+          )
+        ).rows,
+      );
     }
 
     async function markFileReady(factsId: string) {
@@ -272,19 +292,20 @@ describe.skipIf(!ADMIN_URL)(
       ).rows;
 
       expect(row).toHaveLength(1);
+      const pins = readRow(row[0]);
 
       return {
         receipt_target: factsId,
         receipt_facts_id: factsId,
-        receipt_facts_version: row[0].v,
-        receipt_file_id: row[0].file,
-        receipt_template_version: row[0].t,
-        receipt_sha256: row[0].sha256,
+        receipt_facts_version: pins.v,
+        receipt_file_id: pins.file,
+        receipt_template_version: pins.t,
+        receipt_sha256: pins.sha256,
       };
     }
 
     async function openTarget(s: Stage, factsId: string) {
-      return (await serviceCall("mail_delivery_open_anchored", [
+      return await serviceCall("mail_delivery_open_anchored", [
         s.side.tenant,
         s.stageId,
         {
@@ -300,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
           request_digest: HASH,
           metadata: await pinsOf(factsId),
         },
-      ])) as { id: string };
+      ]);
     }
 
     const claim = (s: Stage, id: string) =>
@@ -330,34 +351,36 @@ describe.skipIf(!ADMIN_URL)(
     async function plainLog(s: Stage, factsId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `insert into public.email_send_logs (
+      return readRowId(
+        (
+          await db.query(
+            `insert into public.email_send_logs (
              tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
              staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
            )
            values ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                    '{"allowed":true}'::jsonb, $5, jsonb_build_object('receipt_facts_id', $6::text))
            returning id`,
-          [
-            s.side.tenant,
-            `donation-receipt/${randomUUID()}`,
-            s.stageId,
-            s.donor,
-            HASH,
-            factsId,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              s.side.tenant,
+              `donation-receipt/${randomUUID()}`,
+              s.stageId,
+              s.donor,
+              HASH,
+              factsId,
+            ],
+          )
+        ).rows[0],
+      );
     }
 
     async function sendV1(s: Stage) {
-      const [v1] = await facts(s);
-      await markFileReady(v1!.id);
-      const { id } = await openTarget(s, v1!.id);
+      const v1 = requiredFixture((await facts(s))[0]);
+      await markFileReady(readRowId(v1));
+      const id = readRowId(await openTarget(s, readRowId(v1)));
       const claimed = await claim(s, id);
       expect(claimed).toMatchObject({ claimed: true });
-      await settleSent(s, id, claimed.claimed_at as string);
+      await settleSent(s, id, readText(claimed.claimed_at));
     }
 
     async function read(who: Staff, ids: string[]) {
@@ -366,14 +389,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(r.ok, r.message).toBe(true);
       await role(db, null);
 
-      return r.rows as {
-        contribution_id: string;
-        state: string | null;
-        receipt_status: string;
-        facts_version: number | null;
-        receipt_number: number | null;
-        reason: string | null;
-      }[];
+      return r.rows;
     }
 
     async function filtered(who: Staff, statuses: string[]) {
@@ -381,20 +397,24 @@ describe.skipIf(!ADMIN_URL)(
       expect(r.ok, r.message).toBe(true);
       await role(db, null);
 
-      return (r.rows as { id: string }[]).map((row) => row.id);
+      return r.rows.map(readRowId);
     }
 
     async function stageStatus(s: Stage) {
-      return (
-        await db.query(
-          "select receipt_status from public.staged_gifts where id=$1",
-          [s.stageId],
-        )
-      ).rows[0].receipt_status as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "select receipt_status from public.staged_gifts where id=$1",
+              [s.stageId],
+            )
+          ).rows[0],
+        ).receipt_status,
+      );
     }
 
     it("builds its arguments with the product's own builder", () => {
-      expect(typeof staffReceiptDeliveryStatesArgs).toBe("function");
+      expect(staffReceiptDeliveryStatesArgs).toBeTypeOf("function");
     });
 
     it("shows the replacement receipt owed after a partial return as held, queued, sending and sent for version 2, while the gift still shows version 1 sent, and filters on the same answer", () =>
@@ -405,45 +425,49 @@ describe.skipIf(!ADMIN_URL)(
         await sendV1(s);
         await sendV1(other);
 
-        const [v1] = await facts(s);
-        expect(await read(s.finance, [s.donation])).toEqual([
+        const v1 = requiredFixture((await facts(s))[0]);
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({
             contribution_id: s.donation,
             state: "sent",
             receipt_status: "sent",
             facts_version: 1,
-            receipt_number: v1!.num,
+            receipt_number: v1.num,
           }),
         ]);
 
         await refund(s, 3000);
-        const [, v2] = await facts(s);
-        expect(v2).toMatchObject({ v: 2, num: v1!.num });
-        expect(await stageStatus(s)).toBe("sent");
-        expect(await read(s.finance, [s.donation])).toEqual([
+        const v2 = requiredFixture((await facts(s))[1]);
+        expect(v2).toMatchObject({ v: 2, num: v1.num });
+        await expect(stageStatus(s)).resolves.toBe("sent");
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({ state: "queued", facts_version: 2 }),
         ]);
 
-        await holdBeforeAutomaticDelivery(s, v2!.id);
-        expect(await read(s.finance, [s.donation])).toEqual([
+        await holdBeforeAutomaticDelivery(s, readRowId(v2));
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({
             state: "held",
             receipt_status: "pending",
             facts_version: 2,
-            receipt_number: v1!.num,
+            receipt_number: v1.num,
           }),
         ]);
-        expect(await filtered(s.finance, ["pending"])).toContain(s.donation);
-        expect(await filtered(s.finance, ["sent"])).not.toContain(s.donation);
+        await expect(filtered(s.finance, ["pending"])).resolves.toContain(
+          s.donation,
+        );
+        await expect(filtered(s.finance, ["sent"])).resolves.not.toContain(
+          s.donation,
+        );
 
-        await release(v2!.id);
-        expect(await read(s.finance, [s.donation])).toEqual([
+        await release(readRowId(v2));
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({ state: "queued", facts_version: 2 }),
         ]);
 
-        await markFileReady(v2!.id);
-        const opened = await openTarget(s, v2!.id);
-        expect(await read(s.finance, [s.donation])).toEqual([
+        await markFileReady(readRowId(v2));
+        const openedId = readRowId(await openTarget(s, readRowId(v2)));
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({
             state: "sending",
             receipt_status: "pending",
@@ -451,38 +475,40 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
 
-        const claimed = await claim(s, opened.id);
+        const claimed = await claim(s, openedId);
         expect(claimed).toMatchObject({ claimed: true });
-        await settleSent(s, opened.id, claimed.claimed_at as string);
+        await settleSent(s, openedId, readText(claimed.claimed_at));
 
-        expect(await read(s.finance, [s.donation])).toEqual([
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({
             state: "sent",
             receipt_status: "sent",
             facts_version: 2,
           }),
         ]);
-        expect(await filtered(s.finance, ["sent"])).toContain(s.donation);
-        expect(await filtered(s.finance, ["pending"])).not.toContain(
+        await expect(filtered(s.finance, ["sent"])).resolves.toContain(
+          s.donation,
+        );
+        await expect(filtered(s.finance, ["pending"])).resolves.not.toContain(
           s.donation,
         );
 
-        expect(await read(s.finance, [other.donation])).toEqual([]);
-        expect(await read(other.finance, [s.donation, other.donation])).toEqual(
-          [
-            expect.objectContaining({
-              contribution_id: other.donation,
-              state: "sent",
-              facts_version: 1,
-            }),
-          ],
-        );
+        await expect(read(s.finance, [other.donation])).resolves.toEqual([]);
+        await expect(
+          read(other.finance, [s.donation, other.donation]),
+        ).resolves.toEqual([
+          expect.objectContaining({
+            contribution_id: other.donation,
+            state: "sent",
+            facts_version: 1,
+          }),
+        ]);
 
         for (const status of ["sent", "pending", "failed", "not_sent"]) {
-          expect(await filtered(other.finance, [status])).not.toContain(
-            s.donation,
-          );
-          expect(await filtered(s.finance, [status])).not.toContain(
+          await expect(
+            filtered(other.finance, [status]),
+          ).resolves.not.toContain(s.donation);
+          await expect(filtered(s.finance, [status])).resolves.not.toContain(
             other.donation,
           );
         }
@@ -496,30 +522,30 @@ describe.skipIf(!ADMIN_URL)(
         await refund(whole, 10_000);
         expect((await facts(whole)).at(-1)).toMatchObject({ reason: "void" });
 
-        expect(await read(whole.finance, [whole.donation])).toEqual([
+        await expect(read(whole.finance, [whole.donation])).resolves.toEqual([
           expect.objectContaining({
             state: "not_due",
             receipt_status: "not_sent",
           }),
         ]);
-        expect(await filtered(whole.finance, ["not_sent"])).toContain(
+        await expect(filtered(whole.finance, ["not_sent"])).resolves.toContain(
           whole.donation,
         );
-        expect(await filtered(whole.finance, ["sent"])).not.toContain(
+        await expect(filtered(whole.finance, ["sent"])).resolves.not.toContain(
           whole.donation,
         );
 
         const part = await stage(A, "Refused");
         await refund(part, 2000);
-        const [, v2] = await facts(part);
-        await holdBeforeAutomaticDelivery(part, v2!.id);
-        const blocked = await plainLog(part, v2!.id);
+        const v2 = requiredFixture((await facts(part))[1]);
+        await holdBeforeAutomaticDelivery(part, readRowId(v2));
+        const blocked = await plainLog(part, readRowId(v2));
         await db.query(
           "update public.email_send_logs set status='suppressed', error_code='do_not_email' where id=$1",
           [blocked],
         );
 
-        expect(await read(part.finance, [part.donation])).toEqual([
+        await expect(read(part.finance, [part.donation])).resolves.toEqual([
           expect.objectContaining({
             state: "withheld",
             receipt_status: "not_sent",
@@ -528,13 +554,13 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
 
-        const failed = await plainLog(part, v2!.id);
+        const failed = await plainLog(part, readRowId(v2));
         await db.query(
           "update public.email_send_logs set status='failed', error_code='provider_rejected', requested_at=clock_timestamp() + interval '1 second' where id=$1",
           [failed],
         );
 
-        expect(await read(part.finance, [part.donation])).toEqual([
+        await expect(read(part.finance, [part.donation])).resolves.toEqual([
           expect.objectContaining({
             state: "failed",
             receipt_status: "failed",
@@ -542,7 +568,7 @@ describe.skipIf(!ADMIN_URL)(
             facts_version: 2,
           }),
         ]);
-        expect(await filtered(part.finance, ["failed"])).toContain(
+        await expect(filtered(part.finance, ["failed"])).resolves.toContain(
           part.donation,
         );
       }));
@@ -552,10 +578,11 @@ describe.skipIf(!ADMIN_URL)(
         const { A } = await seedTwoTenants(db);
         const s = await stage(A, "Permission");
         await sendV1(s);
-        const [v1] = await facts(s);
+        const v1 = requiredFixture((await facts(s))[0]);
         const development = await staff(db, A, "development");
+        const attemptTime: unknown = expect.any(Date);
 
-        expect(await read(development, [s.donation])).toEqual([
+        await expect(read(development, [s.donation])).resolves.toEqual([
           expect.objectContaining({
             contribution_id: s.donation,
             state: "sent",
@@ -566,15 +593,17 @@ describe.skipIf(!ADMIN_URL)(
             attempted_at: null,
           }),
         ]);
-        expect(await filtered(development, ["sent"])).toContain(s.donation);
+        await expect(filtered(development, ["sent"])).resolves.toContain(
+          s.donation,
+        );
 
-        expect(await read(s.finance, [s.donation])).toEqual([
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({
             state: "sent",
             receipt_status: "sent",
             facts_version: 1,
-            receipt_number: v1!.num,
-            attempted_at: expect.any(Date),
+            receipt_number: v1.num,
+            attempted_at: attemptTime,
           }),
         ]);
 
@@ -585,7 +614,7 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant],
         );
 
-        expect(await read(s.finance, [s.donation])).toEqual([
+        await expect(read(s.finance, [s.donation])).resolves.toEqual([
           expect.objectContaining({
             state: "sent",
             receipt_status: "sent",
@@ -615,13 +644,15 @@ describe.skipIf(!ADMIN_URL)(
             [user, `${randomUUID()}@example.test`],
           );
 
-          const assignment = (
-            await db.query(
-              `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
+          const assignment = readRowId(
+            (
+              await db.query(
+                `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
                VALUES ($1, $2, $3, true) RETURNING id`,
-              [user, A.tenant, kind],
-            )
-          ).rows[0].id as string;
+                [user, A.tenant, kind],
+              )
+            ).rows[0],
+          );
 
           return { user, assignment, tenant: A.tenant };
         }
@@ -651,8 +682,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(tooMany.ok).toBe(false);
         expect(tooMany.code).toBe("22023");
 
-        expect(await read(financeB, [s.donation])).toEqual([]);
-        expect(await read(s.finance, [s.donation])).toHaveLength(1);
+        await expect(read(financeB, [s.donation])).resolves.toEqual([]);
+        await expect(read(s.finance, [s.donation])).resolves.toHaveLength(1);
       }));
 
     it("rolls back the filter replacement and then the reader with their Down blocks", () =>
@@ -664,11 +695,15 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        const def = (
-          await db.query(
-            "select pg_get_functiondef('public.staff_filtered_contributions(uuid[],uuid[],text[])'::regprocedure) d",
-          )
-        ).rows[0].d as string;
+        const def = readText(
+          readRow(
+            (
+              await db.query(
+                "select pg_get_functiondef('public.staff_filtered_contributions(uuid[],uuid[],text[])'::regprocedure) d",
+              )
+            ).rows[0],
+          ).d,
+        );
 
         expect(def).not.toContain("staff_receipt_delivery_state");
         expect(def).toContain("CASE sg.receipt_status");

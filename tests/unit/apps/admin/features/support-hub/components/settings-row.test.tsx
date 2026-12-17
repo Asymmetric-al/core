@@ -15,7 +15,7 @@ function describedText(element: HTMLElement): string {
   return (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 

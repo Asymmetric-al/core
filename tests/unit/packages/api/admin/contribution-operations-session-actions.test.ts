@@ -1,22 +1,43 @@
+import { withRequestStore } from "../../../../../packages/api/tests/unit/next-request-store";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { inngest } from "../../../../../packages/api/src/workflows/inngest/client";
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { isStaleContributionErrorMessage } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
+import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+import {
+  POST,
+  actionRequestSchema,
+} from "../../../../../packages/api/src/admin/contribution-operations/route";
+import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+import { z } from "zod";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   requireAuth: vi.fn(),
   requireCapability: vi.fn(),
   requestScopeOf: vi.fn(),
-  getAdminClient: vi.fn(() => {
-    throw new Error("the single actions take no service-role client");
+  getAdminClient: vi.fn<
+    typeof import("@asym/database/supabase/admin").getAdminClient
+  >(() => {
+    throw new Error("approve and relink take no service-role client");
   }),
   createRequestSessionClient: vi.fn(),
   requestCarriesSupabaseSession: vi.fn(),
-  revalidateAdminContributionsCache: vi.fn(),
+  revalidateTag: vi.fn(),
   loadContributionDetail: vi.fn(),
   loadApprovalPolicy: vi.fn(),
-  dispatch: vi.fn(),
+
   requireFreshProof: vi.fn(),
-  afterTasks: [] as (() => unknown)[],
 }));
 
 vi.mock("@asym/auth/context", () => ({
@@ -34,19 +55,6 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: mocks.getAdminClient,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({ log: vi.fn() }),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
-vi.mock("next/server", async (original) => ({
-  ...(await original<typeof import("next/server")>()),
-  after: (task: () => unknown) => {
-    mocks.afterTasks.push(task);
-  },
-}));
-
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   () => ({
@@ -59,31 +67,19 @@ vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
   requireFreshProof: mocks.requireFreshProof,
 }));
 
-vi.mock("../../../../../packages/api/src/shared/cache-tags", () => ({
-  revalidateAdminContributionsCache: mocks.revalidateAdminContributionsCache,
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The session action tests assert exact tag invalidations and their absence on refusals. Vitest has no Next.js cache store for revalidateTag.
+vi.mock("next/cache", () => ({ revalidateTag: mocks.revalidateTag }));
 
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/operations",
   async (original) => ({
-    ...(await original<Record<string, unknown>>()),
+    ...(await original<
+      typeof import("../../../../../packages/api/src/admin/contribution-operations/operations")
+    >()),
     loadContributionDetailFromSupabase: mocks.loadContributionDetail,
     loadCorrectionApprovalPolicy: mocks.loadApprovalPolicy,
   }),
 );
-
-vi.mock("../../../../../packages/api/src/workflows/dispatch", () => ({
-  dispatchWorkflowEvent: mocks.dispatch,
-}));
-
-import { isStaleContributionErrorMessage } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
-import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import {
-  POST,
-  actionRequestSchema,
-} from "../../../../../packages/api/src/admin/contribution-operations/route";
-
-import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DONATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -104,6 +100,16 @@ const RETURNED_GIFT_UNCLOSED_MESSAGE =
 
 const CLOSED_OR_REFUNDED_GIFT_MESSAGE =
   "This gift cannot be posted: it has failed, been voided or refunded, or a refund on it is still open. Reload the latest detail to review its status.";
+
+const errorAnswer = z.looseObject({ error: z.string() });
+
+const replayAnswer = z.looseObject({
+  result: z.looseObject({ idempotentReplay: z.boolean() }),
+});
+
+const correctionAnswer = z.looseObject({
+  result: z.looseObject({ correctionId: z.string() }),
+});
 
 async function postWithinDeadline(
   request: NextRequest,
@@ -139,7 +145,7 @@ function framelessBodyRequest(headers: Record<string, string>): NextRequest {
       headers,
       body: stream,
       duplex: "half",
-    } as ConstructorParameters<typeof NextRequest>[1],
+    },
   );
 }
 
@@ -150,12 +156,11 @@ const STAFF_CAPABILITIES = [
   "contributions.manage_receipts",
 ];
 
+const defaultDonor = { id: "donor-1", email: "donor@example.test" };
+
 function giftDetail(
   stagedStatus = "posted",
-  donor: { id: string; email: string | null } | null = {
-    id: "donor-1",
-    email: "donor@example.test",
-  },
+  donor: { id: string; email: string | null } | null = defaultDonor,
 ) {
   const source: ContributionDetailInput = {
     isLineBasedGift: true,
@@ -216,25 +221,44 @@ function giftDetail(
 
 type RpcAnswer = {
   data: unknown;
-  error: { code?: string; message: string } | null;
+  error: { code?: string; message: string; hint?: string } | null;
 };
 
-function sessionWith(answers: Record<string, RpcAnswer | (() => RpcAnswer)>) {
-  const calls: [string, Record<string, unknown>][] = [];
+function sessionWith(
+  answers: Record<string, RpcAnswer | (() => RpcAnswer) | undefined>,
+  readRows?: Record<string, Json>,
+) {
+  const calls: [string, Record<string, Json | undefined>][] = [];
 
   const session = {
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
+    rpc: vi.fn(async (fn: string, args: Record<string, Json | undefined>) => {
       calls.push([fn, args]);
       const answer = answers[fn];
 
-      if (!answer) {
+      if (answer === undefined) {
         return { data: null, error: { message: `unexpected ${fn}` } };
       }
 
-      return typeof answer === "function" ? answer() : answer;
+      return "data" in answer ? answer : answer();
     }),
-    from: vi.fn(() => {
-      throw new Error("the route reads tables only through the detail loader");
+    from: vi.fn((table: string) => {
+      if (!readRows) {
+        throw new Error(
+          "the route reads tables only through the detail loader",
+        );
+      }
+
+      const result = { data: readRows[table] ?? null, error: null };
+
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        in: () => chain,
+        order: async () => result,
+        maybeSingle: async () => result,
+      };
+
+      return chain;
     }),
   };
 
@@ -243,20 +267,42 @@ function sessionWith(answers: Record<string, RpcAnswer | (() => RpcAnswer)>) {
   return { session, calls };
 }
 
-function post(body: Record<string, unknown>) {
-  return POST(
-    new NextRequest(
-      "http://localhost/api/admin/contribution-operations/actions",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: "Bearer caller-jwt",
-        },
-        body: JSON.stringify(body),
+const afterTasks: (() => Promise<void>)[] = [];
+
+function recordDispatch() {
+  return vi.spyOn(inngest, "send").mockResolvedValue({ ids: ["event-1"] });
+}
+
+let dispatch: ReturnType<typeof recordDispatch>;
+
+function post(body: Record<string, Json | undefined>) {
+  const request = new NextRequest(
+    "http://localhost/api/admin/contribution-operations/actions",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer caller-jwt",
       },
-    ),
+      body: JSON.stringify(body),
+    },
   );
+
+  return withRequestStore(request, () => {
+    const work = workAsyncStorage.getStore();
+    assert.isDefined(work);
+    vi.spyOn(work.afterContext, "after").mockImplementation((task) => {
+      if (task instanceof Promise) {
+        throw new TypeError("Expected a deferred workflow callback");
+      }
+
+      afterTasks.push(async () => {
+        await task();
+      });
+    });
+
+    return POST(request);
+  });
 }
 
 const approveBody = {
@@ -291,7 +337,7 @@ const resendBody = {
 };
 
 async function runAfterTasks() {
-  const tasks = mocks.afterTasks.splice(0);
+  const tasks = afterTasks.splice(0);
 
   for (const task of tasks) {
     await task();
@@ -302,7 +348,7 @@ async function runAfterTasks() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.afterTasks.length = 0;
+  afterTasks.length = 0;
   mocks.getAuthContext.mockResolvedValue({
     userId: "user-1",
     profileId: "profile-1",
@@ -319,11 +365,11 @@ beforeEach(() => {
   mocks.loadContributionDetail.mockResolvedValue(giftDetail());
   mocks.loadApprovalPolicy.mockResolvedValue(null);
   mocks.requireFreshProof.mockResolvedValue(null);
-  mocks.dispatch.mockResolvedValue({
-    dispatched: true,
-    eventIds: ["event-1"],
-    error: null,
-  });
+  dispatch = recordDispatch();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("single contribution actions run on the caller's session", () => {
@@ -336,7 +382,7 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(calls).toEqual([
@@ -357,10 +403,14 @@ describe("single contribution actions run on the caller's session", () => {
       contributionId: DONATION_ID,
     });
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(body.result.idempotentReplay).toBe(false);
-    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
-      TENANT_ID,
-    );
+    expect(replayAnswer.parse(body).result.idempotentReplay).toBe(false);
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["admin:contributions", "max"],
+      [`admin:contributions:tenant:${TENANT_ID}`, "max"],
+      ["admin:contributions:list", "max"],
+      ["admin:contributions:staged-gifts", "max"],
+      ["admin:contributions:summary", "max"],
+    ]);
   });
 
   it("approve answers a duplicate as an idempotent replay and does not revalidate the cache", async () => {
@@ -372,11 +422,11 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
-    expect(body.result.idempotentReplay).toBe(true);
-    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    expect(replayAnswer.parse(body).result.idempotentReplay).toBe(true);
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
   });
 
   it("a gift whose money has all gone back is closed by one close_returned_staged_gift call on the session and answered 409 stale with the plain sentence", async () => {
@@ -395,10 +445,10 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(errorAnswer.parse(body).error).toBe(RETURNED_GIFT_MESSAGE);
     expect(calls.map(([fn]) => fn)).toEqual([
       "approve_and_post_staged_gift",
       "close_returned_staged_gift",
@@ -428,18 +478,20 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
     expect(
-      body.error,
+      errorAnswer.parse(body).error,
       "close_returned_staged_gift failed with 40001 so the gift is not closed",
     ).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(
       calls.filter(([fn]) => fn === "close_returned_staged_gift"),
     ).toHaveLength(1);
-    expect(errors).toHaveBeenCalled();
+    expect(errors.mock.calls.length).toBeGreaterThan(0);
 
     for (const call of errors.mock.calls) {
       expect(JSON.stringify(call)).not.toContain(STAGED_GIFT_ID);
@@ -465,14 +517,16 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
     expect(
-      body.error,
+      errorAnswer.parse(body).error,
       "no close ran for a non-23514 refusal so the answer must not claim closure",
     ).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
   });
 
@@ -485,14 +539,16 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
     expect(
-      body.error,
+      errorAnswer.parse(body).error,
       "staged_gift_refunded_or_closed also fires for failed gifts and open or partial refunds, so it must not claim all money went back",
     ).toBe(CLOSED_OR_REFUNDED_GIFT_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
   });
 
@@ -509,7 +565,7 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(relinkBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(calls).toEqual([
@@ -525,11 +581,17 @@ describe("single contribution actions run on the caller's session", () => {
         },
       ],
     ]);
-    expect(body.result.correctionId).toBe("correction-1");
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
-      TENANT_ID,
+    expect(correctionAnswer.parse(body).result.correctionId).toBe(
+      "correction-1",
     );
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["admin:contributions", "max"],
+      [`admin:contributions:tenant:${TENANT_ID}`, "max"],
+      ["admin:contributions:list", "max"],
+      ["admin:contributions:staged-gifts", "max"],
+      ["admin:contributions:summary", "max"],
+    ]);
   });
 
   it("relink without a staged gift id takes it from the session detail", async () => {
@@ -566,7 +628,16 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(resendBody);
-    const body = await response.json();
+
+    const body = z
+      .looseObject({
+        result: z.looseObject({
+          providerOutcome: z.looseObject({}),
+          auditEventId: z.string(),
+          idempotentReplay: z.boolean(),
+        }),
+      })
+      .parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(202);
     expect(calls).toEqual([
@@ -589,11 +660,11 @@ describe("single contribution actions run on the caller's session", () => {
     });
     expect(body.result.auditEventId).toBe(DISPATCH_ID);
     expect(body.result.idempotentReplay).toBe(false);
-    expect(mocks.dispatch).not.toHaveBeenCalled();
-    expect(await runAfterTasks()).toBe(1);
-    expect(mocks.dispatch).toHaveBeenCalledWith({
+    expect(dispatch).not.toHaveBeenCalled();
+    await expect(runAfterTasks()).resolves.toBe(1);
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({
       name: "contributions/receipt-resend.requested",
-      envelope: {
+      data: {
         tenantId: TENANT_ID,
         workflowName: "contributions/receipt-resend.requested",
         schemaVersion: 1,
@@ -605,12 +676,16 @@ describe("single contribution actions run on the caller's session", () => {
           requestedBy: ASSIGNMENT_ID,
         },
       },
-      dedupeId: `contributions/receipt-resend.requested:${DISPATCH_ID}`,
+      id: `contributions/receipt-resend.requested:${DISPATCH_ID}`,
     });
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
-      TENANT_ID,
-    );
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["admin:contributions", "max"],
+      [`admin:contributions:tenant:${TENANT_ID}`, "max"],
+      ["admin:contributions:list", "max"],
+      ["admin:contributions:staged-gifts", "max"],
+      ["admin:contributions:summary", "max"],
+    ]);
   });
 
   it.each([false, true])(
@@ -641,11 +716,11 @@ describe("single contribution actions run on the caller's session", () => {
         p_resend_of: PARENT_DELIVERY_ID,
         p_evidence: { expectedFactsVersion: 2, copy },
       });
-      expect((await response.json()).result).toMatchObject({
+      expect(replayAnswer.parse(await response.json()).result).toMatchObject({
         idempotentReplay: true,
         receiptRequest: { state: "not_due", factsVersion: 3 },
       });
-      expect(await runAfterTasks()).toBe(0);
+      await expect(runAfterTasks()).resolves.toBe(0);
     },
   );
 
@@ -683,9 +758,17 @@ describe("single contribution actions run on the caller's session", () => {
 
     expect(first.status).toBe(202);
     expect(second.status).toBe(202);
-    expect((await second.json()).result.idempotentReplay).toBe(true);
+    expect(
+      replayAnswer.parse(await second.json()).result.idempotentReplay,
+    ).toBe(true);
     expect(rows.size).toBe(1);
-    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledOnce();
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["admin:contributions", "max"],
+      [`admin:contributions:tenant:${TENANT_ID}`, "max"],
+      ["admin:contributions:list", "max"],
+      ["admin:contributions:staged-gifts", "max"],
+      ["admin:contributions:summary", "max"],
+    ]);
   });
 
   it("answers 202 when the dispatch after the response throws, leaving the row pending for the recovery scan", async () => {
@@ -697,7 +780,7 @@ describe("single contribution actions run on the caller's session", () => {
         error: null,
       },
     });
-    mocks.dispatch.mockRejectedValue(new Error("inngest unreachable"));
+    dispatch.mockRejectedValue(new Error("inngest unreachable"));
 
     const response = await post(resendBody);
 
@@ -715,11 +798,11 @@ describe("single contribution actions run on the caller's session", () => {
     });
 
     const response = await post(resendBody);
-    const body = await response.json();
+    const body = errorAnswer.parse(await response.json());
 
     expect(response.status).toBe(409);
     expect(body.error).toMatch(/being sent now/);
-    expect(await runAfterTasks()).toBe(0);
+    await expect(runAfterTasks()).resolves.toBe(0);
   });
 
   it.each([{}, { expectedFactsVersion: 2, copy: true }])(
@@ -796,7 +879,7 @@ describe("single contribution actions run on the caller's session", () => {
       sessionWith({ request_receipt_resend: { data: null, error } });
 
       const response = await post(resendBody);
-      const body = await response.json();
+      const body = errorAnswer.parse(await response.json());
 
       expect(response.status, error.message).toBe(status);
       expect(body.error, error.message).toMatch(text);
@@ -805,46 +888,32 @@ describe("single contribution actions run on the caller's session", () => {
 });
 
 describe("a receipt with no one to send it to is refused before it is queued", () => {
-  function tableReads(rows: Record<string, unknown>) {
-    return vi.fn((table: string) => {
-      const result = { data: rows[table] ?? null, error: null };
-
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        in: () => chain,
-        order: async () => result,
-        maybeSingle: async () => result,
-      };
-
-      return chain;
-    });
-  }
-
   it("reports the command's missing mailbox refusal without a profile read or handoff", async () => {
-    const { session, calls } = sessionWith({
-      request_receipt_resend: {
-        data: null,
-        error: { code: "23514", message: "receipt_email_unavailable" },
+    const { session, calls } = sessionWith(
+      {
+        request_receipt_resend: {
+          data: null,
+          error: { code: "23514", message: "receipt_email_unavailable" },
+        },
       },
-    });
+      {
+        donors: { party_id: "party-1" },
+        account_links: [],
+      },
+    );
 
-    session.from = tableReads({
-      donors: { party_id: "party-1" },
-      account_links: [],
-    });
     mocks.loadContributionDetail.mockResolvedValue(
       giftDetail("posted", { id: "donor-1", email: null }),
     );
 
     const response = await post(resendBody);
-    const body = await response.json();
+    const body = errorAnswer.parse(await response.json());
 
     expect(response.status).toBe(409);
     expect(body.error).toBe("Cannot send a receipt without donor email.");
     expect(session.from).not.toHaveBeenCalled();
     expect(calls.map(([fn]) => fn)).toEqual(["request_receipt_resend"]);
-    expect(await runAfterTasks()).toBe(0);
+    await expect(runAfterTasks()).resolves.toBe(0);
   });
 
   it("a gift with no donor is answered 409 and nothing is queued", async () => {
@@ -858,7 +927,7 @@ describe("a receipt with no one to send it to is refused before it is queued", (
     mocks.loadContributionDetail.mockResolvedValue(giftDetail("posted", null));
 
     const response = await post(resendBody);
-    const body = await response.json();
+    const body = errorAnswer.parse(await response.json());
 
     expect(response.status).toBe(409);
     expect(body.error).toBe("Cannot send a receipt without a donor.");
@@ -866,17 +935,19 @@ describe("a receipt with no one to send it to is refused before it is queued", (
   });
 
   it("a donor whose email is on their one linked login is still queued", async () => {
-    const { session, calls } = sessionWith({
-      request_receipt_resend: {
-        data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
-        error: null,
+    const { calls } = sessionWith(
+      {
+        request_receipt_resend: {
+          data: { outcome: "queued", dispatch_request_id: DISPATCH_ID },
+          error: null,
+        },
       },
-    });
+      {
+        donors: { party_id: "party-1" },
+        account_links: [{ party_id: "party-1", user_id: "login-1" }],
+      },
+    );
 
-    session.from = tableReads({
-      donors: { party_id: "party-1" },
-      account_links: [{ party_id: "party-1", user_id: "login-1" }],
-    });
     mocks.loadContributionDetail.mockResolvedValue(
       giftDetail("posted", { id: "donor-1", email: null }),
     );
@@ -928,10 +999,12 @@ describe("the route refuses before any command", () => {
     for (const body of [approveBody, relinkBody, resendBody]) {
       const { calls } = sessionWith({});
       const response = await post({ ...body, expectedRevision: "rev-old" });
-      const answer = await response.json();
+      const answer: unknown = await response.json();
 
       expect(response.status, body.actionType).toBe(409);
-      expect(answer.error).toMatch(/changed since you loaded it/);
+      expect(errorAnswer.parse(answer).error).toMatch(
+        /changed since you loaded it/,
+      );
       expect(calls).toEqual([]);
     }
   });
@@ -954,10 +1027,10 @@ describe("the route refuses before any command", () => {
 
       const { calls } = sessionWith({});
       const response = await post(body);
-      const answer = await response.json();
+      const answer: unknown = await response.json();
 
       expect(response.status, body.actionType).toBe(403);
-      expect(answer.error).toContain(capability);
+      expect(errorAnswer.parse(answer).error).toContain(capability);
       expect(calls).toEqual([]);
     }
   });
@@ -1045,7 +1118,9 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
       response,
       "text/plain request stalled instead of answering 415",
     ).not.toBe("stalled");
-    expect((response as Response).status).toBe(415);
+
+    assert.instanceOf(response, Response);
+    expect(response.status).toBe(415);
   });
 
   it("answers 415 within the deadline for a body with no media type and no Content-Length", async () => {
@@ -1061,7 +1136,9 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
       response,
       "frameless non-JSON request stalled instead of answering 415",
     ).not.toBe("stalled");
-    expect((response as Response).status).toBe(415);
+
+    assert.instanceOf(response, Response);
+    expect(response.status).toBe(415);
   });
 
   it("answers 401 within the deadline for a frameless non-JSON body with no session", async () => {
@@ -1088,14 +1165,16 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
         response,
         "unauthenticated frameless non-JSON request stalled instead of answering 401",
       ).not.toBe("stalled");
-      expect((response as Response).status).toBe(401);
+
+      assert.instanceOf(response, Response);
+      expect(response.status).toBe(401);
     } finally {
       mocks.requireAuth.mockReset();
     }
   });
 
   it("validates JSON resends and runs approvals on the caller's session", async () => {
-    sessionWith({});
+    const malformed = sessionWith({});
 
     const resendRequest = new NextRequest(
       "http://localhost/api/admin/contribution-operations/actions",
@@ -1115,7 +1194,11 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     const resendResponse = await postWithinDeadline(resendRequest);
 
     expect(resendResponse).not.toBe("stalled");
-    expect((resendResponse as Response).status).toBe(400);
+    assert.instanceOf(resendResponse, Response);
+    expect(resendResponse.status).toBe(400);
+    expect(malformed.calls).toEqual([]);
+    expect(malformed.session.from).not.toHaveBeenCalled();
+    expect(mocks.loadContributionDetail).not.toHaveBeenCalled();
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
 
@@ -1141,7 +1224,9 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     const approveResponse = await postWithinDeadline(approveRequest);
 
     expect(approveResponse).not.toBe("stalled");
-    expect((approveResponse as Response).status).toBe(200);
+
+    assert.instanceOf(approveResponse, Response);
+    expect(approveResponse.status).toBe(200);
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
   });
@@ -1164,16 +1249,18 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
+    expect(errorAnswer.parse(body).error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
     expect(calls.map(([fn]) => fn)).toEqual([
       "approve_and_post_staged_gift",
       "close_returned_staged_gift",
     ]);
-    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
   });
 
   it("answers 409 stale with the unclosed message and logs without gift detail when close_returned_staged_gift throws", async () => {
@@ -1193,19 +1280,21 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     });
 
     const response = await post(approveBody);
-    const body = await response.json();
+    const body: unknown = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body.error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
-    expect(isStaleContributionErrorMessage(body.error)).toBe(true);
-    expect(errors).toHaveBeenCalled();
+    expect(errorAnswer.parse(body).error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
+    expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
+      true,
+    );
+    expect(errors.mock.calls.length).toBeGreaterThan(0);
 
     for (const call of errors.mock.calls) {
       expect(JSON.stringify(call)).not.toContain(STAGED_GIFT_ID);
       expect(JSON.stringify(call)).not.toContain(TENANT_ID);
     }
 
-    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
     errors.mockRestore();
   });
 
@@ -1225,15 +1314,19 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     });
 
     const changedResponse = await post(approveBody);
-    const changedBody = await changedResponse.json();
+    const changedBody: unknown = await changedResponse.json();
 
     expect(changedResponse.status).toBe(409);
-    expect(changedBody.error).toBe(RETURNED_GIFT_MESSAGE);
-    expect(mocks.revalidateAdminContributionsCache).toHaveBeenCalledWith(
-      TENANT_ID,
-    );
+    expect(errorAnswer.parse(changedBody).error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["admin:contributions", "max"],
+      [`admin:contributions:tenant:${TENANT_ID}`, "max"],
+      ["admin:contributions:list", "max"],
+      ["admin:contributions:staged-gifts", "max"],
+      ["admin:contributions:summary", "max"],
+    ]);
 
-    mocks.revalidateAdminContributionsCache.mockClear();
+    mocks.revalidateTag.mockClear();
 
     sessionWith({
       approve_and_post_staged_gift: {
@@ -1250,11 +1343,11 @@ describe("returned gift close answers honestly and refreshes cache only on a com
     });
 
     const unchangedResponse = await post(approveBody);
-    const unchangedBody = await unchangedResponse.json();
+    const unchangedBody: unknown = await unchangedResponse.json();
 
     expect(unchangedResponse.status).toBe(409);
-    expect(unchangedBody.error).toBe(RETURNED_GIFT_MESSAGE);
-    expect(mocks.revalidateAdminContributionsCache).not.toHaveBeenCalled();
+    expect(errorAnswer.parse(unchangedBody).error).toBe(RETURNED_GIFT_MESSAGE);
+    expect(mocks.revalidateTag).not.toHaveBeenCalled();
   });
 });
 
@@ -1289,7 +1382,7 @@ describe("session action receipt evidence", () => {
   });
 
   it("answers 400 and makes no RPC call when approval or relink carries any receiptEvidence", async () => {
-    const evidences: unknown[] = [
+    const evidences: Json[] = [
       {
         kind: "provider_case",
         identifier: "case-1",

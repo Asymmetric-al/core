@@ -205,7 +205,7 @@ describe("candidateDiff", () => {
       "packages/api/src/total.ts": "export const total = 100;\n",
     });
 
-    const diff = await candidateDiff({ git, repo, base, candidate });
+    const diff: unknown = await candidateDiff({ git, repo, base, candidate });
 
     expect(diff).toContain(
       "-export const total = 99;\n+export const total = 100;\n",
@@ -618,7 +618,15 @@ describe("freezeCandidate", () => {
   const ORACLE =
     "AC1 must expect 101: the issue says the total includes the fee";
 
-  const built = (extra: Record<string, unknown> = {}) => ({
+  const built = (
+    extra: {
+      oracle_requests?: string[];
+      gaps?: string[];
+      changed_paths?: string[];
+      task_status?: string;
+      questions?: string[];
+    } = {},
+  ) => ({
     task_status: "DONE",
     changed_paths: ["packages/api/src/total.ts"],
     checks_run: ["bun run test:unit tests/x (passed)"],
@@ -647,12 +655,12 @@ describe("freezeCandidate", () => {
 
   function setup() {
     const fixture = repository();
-    const entries: Record<string, unknown> = {};
+    const entries = new Map<string, unknown>();
 
     const ledger = {
       entries,
       write: (name: string, entry: unknown) => {
-        entries[name] = entry;
+        entries.set(name, entry);
       },
     };
 
@@ -693,100 +701,101 @@ describe("freezeCandidate", () => {
     };
   }
 
-  it.each([
-    {
-      scenario: "retains unchanged acceptance",
-      hookTest: TEST_TEXT,
-      accepted: true,
-    },
-    {
-      scenario: "refuses semantic assertion weakening",
-      hookTest: "expect(total).toBeDefined();\n",
-      accepted: false,
-    },
-  ])(
-    "$scenario after running the normal hook shim and dependency",
-    async ({ hookTest, accepted }) => {
-      const fixture = setup();
+  async function freezeWithHook(hookTest: string) {
+    const fixture = setup();
 
-      const base = fixture.commitFiles({
-        ".gitignore": "node_modules/\n.husky/_/\n",
-        ".husky/pre-commit": `"${process.execPath.replaceAll("\\", "/")}" node_modules/lint-staged/fixture.cjs\n`,
-      });
+    const base = fixture.commitFiles({
+      ".gitignore": "node_modules/\n.husky/_/\n",
+      ".husky/pre-commit": `"${process.execPath.replaceAll("\\", "/")}" node_modules/lint-staged/fixture.cjs\n`,
+    });
 
-      fixture.run("config", "user.name", "Fixture");
-      fixture.run("config", "user.email", "fixture@example.invalid");
-      const recorded = acceptance(RUN);
-      writeFileSync(
-        `${fixture.repo}/packages/api/src/total.ts`,
-        "export const total = 100;\n",
-      );
-      mkdirSync(`${fixture.repo}/node_modules/lint-staged`, {
-        recursive: true,
-      });
-      writeFileSync(
-        `${fixture.repo}/node_modules/lint-staged/fixture.cjs`,
-        `require("node:fs").writeFileSync(${JSON.stringify(TEST)}, ${JSON.stringify(hookTest)});\n` +
-          `require("node:child_process").execFileSync(${JSON.stringify(gitExecutable)}, ["add", "--", ${JSON.stringify(TEST)}]);\n` +
-          'console.log("Running tasks for staged files");\n',
-      );
-      const receipts: Record<string, unknown>[] = [];
+    fixture.run("config", "user.name", "Fixture");
+    fixture.run("config", "user.email", "fixture@example.invalid");
+    const recorded = acceptance(RUN);
+    writeFileSync(
+      `${fixture.repo}/packages/api/src/total.ts`,
+      "export const total = 100;\n",
+    );
+    mkdirSync(`${fixture.repo}/node_modules/lint-staged`, {
+      recursive: true,
+    });
+    writeFileSync(
+      `${fixture.repo}/node_modules/lint-staged/fixture.cjs`,
+      `require("node:fs").writeFileSync(${JSON.stringify(TEST)}, ${JSON.stringify(hookTest)});\n` +
+        `require("node:child_process").execFileSync(${JSON.stringify(gitExecutable)}, ["add", "--", ${JSON.stringify(TEST)}]);\n` +
+        'console.log("Running tasks for staged files");\n',
+    );
 
-      const result = await fixture.freeze({
-        route: "initial",
-        value: { base, brief: BRIEF, acceptance: recorded },
-        build: built(),
-        commit: async (files: string[], message: string) => {
-          fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
-          restoreHookShims(fixture.repo);
+    const receipts: {
+      status: string;
+      exitCode: number | null;
+      stdout: string;
+      stderr: string;
+    }[] = [];
 
-          const child = spawnSync(
-            gitExecutable,
-            hookedGit(fixture.repo, ["commit", "--quiet", "-m", message]).slice(
-              1,
-            ),
-            { cwd: fixture.repo, encoding: "utf-8" },
-          );
+    const result = await fixture.freeze({
+      route: "initial",
+      value: { base, brief: BRIEF, acceptance: recorded },
+      build: built(),
+      commit: async (files: string[], message: string) => {
+        fixture.run("--literal-pathspecs", "add", "-A", "--", ...files);
+        restoreHookShims(fixture.repo);
 
-          expect(child.status).toBe(0);
+        const child = spawnSync(
+          gitExecutable,
+          hookedGit(fixture.repo, ["commit", "--quiet", "-m", message]).slice(
+            1,
+          ),
+          { cwd: fixture.repo, encoding: "utf-8" },
+        );
 
-          const receipt = {
-            status: "passed",
-            exitCode: child.status,
-            stdout: child.stdout,
-            stderr: child.stderr,
-          };
+        expect(child.status).toBe(0);
 
-          const evidence = {
-            ...receipt,
-            ...hookEvidence("pre-commit", receipt),
-          };
+        const receipt = {
+          status: "passed",
+          exitCode: child.status,
+          stdout: child.stdout,
+          stderr: child.stderr,
+        };
 
-          receipts.push(evidence);
+        const evidence = {
+          ...receipt,
+          ...hookEvidence("pre-commit", receipt),
+        };
 
-          return { ...receipt, receipt: evidence };
-        },
-      });
+        receipts.push(evidence);
 
-      expect(receipts).toEqual([expect.objectContaining({ ran: true })]);
-      expect(fixture.run("show", `HEAD:${TEST}`)).toBe(hookTest.trim());
+        return { ...receipt, receipt: evidence };
+      },
+    });
 
-      if (accepted) {
-        expect(result.stop).toBeUndefined();
-        expect(result.fields).toMatchObject({
-          head: fixture.run("rev-parse", "HEAD"),
-        });
-        expect(result.fields).not.toHaveProperty("acceptance");
-      } else {
-        expect(result).toMatchObject({
-          stop: { entry: { blocked: { code: "candidate-integrity" } } },
-        });
-        expect(result.fields).toBeUndefined();
-      }
+    expect(receipts).toEqual([expect.objectContaining({ ran: true })]);
+    expect(fixture.run("show", `HEAD:${TEST}`)).toBe(hookTest.trim());
 
-      expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
-    },
-  );
+    return { result, fixture, recorded };
+  }
+
+  it("retains unchanged acceptance after running the normal hook shim and dependency", async () => {
+    const { result, fixture, recorded } = await freezeWithHook(TEST_TEXT);
+    expect(result.stop).toBeUndefined();
+    expect(result.fields).toMatchObject({
+      head: fixture.run("rev-parse", "HEAD"),
+    });
+    expect(result.fields).not.toHaveProperty("acceptance");
+    expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
+  });
+
+  it("refuses semantic assertion weakening after running the normal hook shim and dependency", async () => {
+    const { result, recorded } = await freezeWithHook(
+      "expect(total).toBeDefined();\n",
+    );
+
+    expect(result).toMatchObject({
+      stop: { entry: { blocked: { code: "candidate-integrity" } } },
+    });
+    expect(result.fields).toBeUndefined();
+    expect(recorded.tests).toEqual([[TEST, blob(TEST_TEXT)]]);
+  });
 
   describe("review-only route", () => {
     const RECOVERY =
@@ -1515,7 +1524,7 @@ describe("setAsideStrays", () => {
     writeFileSync(`${repo}/docs/readme.md`, "changed\n");
     writeFileSync(`${repo}/docs/new.md`, "new\n");
     writeFileSync(`${repo}/packages/api/src/total.ts`, "kept\n");
-    const entries: Record<string, unknown> = {};
+    const entries = new Map<string, unknown>();
 
     const strays = await setAsideStrays({
       git,
@@ -1529,15 +1538,17 @@ describe("setAsideStrays", () => {
       evidenceDir: evidence,
       ledger: {
         write: (name: string, entry: unknown) => {
-          entries[name] = entry;
+          entries.set(name, entry);
         },
       },
     });
 
+    expect(readFileSync(`${evidence}/tracked.patch`, "utf-8")).toContain(
+      "-docs\n+changed\n",
+    );
     expect({
       strays,
-      ledger: entries,
-      patch: readFileSync(`${evidence}/tracked.patch`, "utf-8"),
+      ledger: Object.fromEntries(entries),
       moved: readFileSync(`${evidence}/untracked/docs/new.md`, "utf-8"),
       restored: readFileSync(`${repo}/docs/readme.md`, "utf-8"),
       externalRan: existsSync(marker),
@@ -1555,7 +1566,6 @@ describe("setAsideStrays", () => {
           evidence,
         },
       },
-      patch: expect.stringContaining("-docs\n+changed\n"),
       moved: "new\n",
       restored: "docs\n",
       externalRan: false,

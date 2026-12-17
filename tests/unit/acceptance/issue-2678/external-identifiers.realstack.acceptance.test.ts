@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -10,16 +10,17 @@ import {
   caller,
   fixtureIds,
   fixtureSql,
+  readPgFailure,
 } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 external identifiers (plan WP5 line 1002, section 8.4)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const fundA = randomUUID();
     const fundB = randomUUID();
@@ -58,7 +59,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return null;
       } catch (error) {
-        return (error as { code?: string }).code ?? "?";
+        return readPgFailure(error).code ?? "?";
       } finally {
         await db.query("rollback to savepoint probe");
       }

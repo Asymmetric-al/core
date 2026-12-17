@@ -14,6 +14,7 @@
  * the pinned totals (nine record types, 176 columns, 880 rows) with that
  * subset check and counts derived from the manifest.
  */
+import { z } from "zod";
 import {
   cpSync,
   mkdtempSync,
@@ -23,11 +24,25 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import * as H from "./privileges-harness";
+
+type Field = {
+  type?: string;
+  nullable?: boolean;
+  generated?: string | null;
+  default?: string | null;
+  category?: string;
+  semantic_category?: string;
+  processor_identifier?: boolean;
+  mission_control?: string;
+  donor?: string;
+  missionary?: string;
+  public?: string;
+  export?: string;
+};
 
 type Manifest = {
   surfaces: string[];
@@ -35,29 +50,47 @@ type Manifest = {
   processor_identifiers: string[];
   reserved_record_types: Record<string, { physically_absent: boolean }>;
   pinned_sources: { path: string; sha256: string }[];
-  record_types: Record<string, Record<string, Record<string, unknown>>>;
+  record_types: Record<string, Record<string, Field>>;
 };
 
 type Catalog = {
   relations: string[];
-  columns: Record<string, unknown>[];
+  columns: {
+    record_type: string;
+    field_key: string;
+    type: unknown;
+    nullable: unknown;
+    generated: unknown;
+    default: unknown;
+  }[];
   reserved_present: string[];
-  rows: Record<string, unknown>[];
+  rows: PolicyRow[];
   anon_readable?: unknown;
+};
+
+type PolicyRow = {
+  record_type: string;
+  field_key: string;
+  surface: string;
+  tenant_id: string | null;
+  visible: boolean;
+  editable: boolean;
+  exportable: boolean;
+  sensitivity_category: string;
 };
 
 type Gate = {
   SURFACES: string[];
-  loadManifest(root?: string): Manifest;
-  manifestColumns(
+  loadManifest: (root?: string) => Manifest;
+  manifestColumns: (
     m: Manifest,
     physicalOnly?: boolean,
-  ): ({ recordType: string; name: string } & Record<string, unknown>)[];
-  expectedFieldPolicyRows(m: Manifest): Record<string, unknown>[];
-  manifestProblems(m: Manifest, options?: { root?: string }): string[];
-  catalogProblems(m: Manifest, c: Catalog): string[];
-  catalogSql(m: Manifest): string;
-  isLocalDatabaseUrl(url: string): boolean;
+  ) => ({ recordType: string; name: string } & Field)[];
+  expectedFieldPolicyRows: (m: Manifest) => PolicyRow[];
+  manifestProblems: (m: Manifest, options?: { root?: string }) => string[];
+  catalogProblems: (m: Manifest, c: Catalog) => string[];
+  catalogSql: (m: Manifest) => string;
+  isLocalDatabaseUrl: (url: string) => boolean;
   HOST_PROJECTION_FLOORS: Record<string, { category: string; floor: string }>;
 };
 
@@ -65,16 +98,79 @@ let gate: Gate;
 const temps: string[] = [];
 
 beforeAll(async () => {
-  gate = (await import(pathToFileURL(path.join(H.ROOT, H.GATE)).href)) as Gate;
+  gate = await import("../../../../scripts/verify/field-policy-census.mjs");
 });
 
 afterAll(() =>
   temps.forEach((d) => rmSync(d, { recursive: true, force: true })),
 );
 
+function required<T>(entry: T | undefined) {
+  if (entry === undefined) {
+    throw new TypeError("Missing field policy fixture entry");
+  }
+
+  return entry;
+}
+
+const censusColumn = z.looseObject({
+  name: z.string(),
+  type: z.string(),
+  nullable: z.boolean(),
+  category: z.string(),
+  semantic_category: z.string(),
+  processor_identifier: z.boolean(),
+  policies: z.record(
+    z.string(),
+    z.object({
+      visible: z.boolean(),
+      editable: z.boolean(),
+      exportable: z.boolean(),
+    }),
+  ),
+});
+
+const supplementColumn = censusColumn.extend({ recordType: z.string() });
+
+function readCensus() {
+  const census: unknown = JSON.parse(H.read(`${H.FP}/census-v1.json`));
+
+  return z
+    .object({
+      surfaces: z.array(z.string()),
+      relations: z.array(
+        z.object({
+          record_type: z.string(),
+          disposition: z.string(),
+          columns: z.array(censusColumn).nullish(),
+        }),
+      ),
+      repository_supplements: z.array(z.object({ artifact: z.string() })),
+    })
+    .parse(census);
+}
+
 const manifest = (): Manifest => structuredClone(gate.loadManifest());
 
-it("classifies derived CRM report fields for bulk Mission Control export, not as a public table", () => {
+/** The catalog a database migrated from this tree would return. */
+function catalogOf(m: Manifest): Catalog {
+  return {
+    relations: Object.keys(m.record_types).sort(),
+    columns: gate.manifestColumns(m, true).map((c) => ({
+      record_type: c.recordType,
+      field_key: c.name,
+      type: c.type,
+      nullable: c.nullable,
+      generated: c.generated ?? null,
+      default: "default" in c ? c.default : null,
+    })),
+    reserved_present: [],
+    rows: gate.expectedFieldPolicyRows(m),
+    anon_readable: [],
+  };
+}
+
+test("classifies derived CRM report fields for bulk Mission Control export, not as a public table", () => {
   // D-18: projection-only report fields must increase policy coverage without blessing a physical relation.
   const m = manifest();
 
@@ -118,7 +214,7 @@ it("classifies derived CRM report fields for bulk Mission Control export, not as
   );
 });
 
-it("classifies ministry_profile_revisions so projected columns match donor, missionary and public projections while staff columns stay on mission_control (AL-2680 R14)", () => {
+test("classifies ministry_profile_revisions so projected columns match donor, missionary and public projections while staff columns stay on mission_control (AL-2680 R14)", () => {
   const m = manifest();
 
   const rows = gate
@@ -153,24 +249,6 @@ it("classifies ministry_profile_revisions so projected columns match donor, miss
   expect(gate.catalogProblems(m, catalogOf(m))).toEqual([]);
 });
 
-/** The catalog a database migrated from this tree would return. */
-function catalogOf(m: Manifest): Catalog {
-  return {
-    relations: Object.keys(m.record_types).sort(),
-    columns: gate.manifestColumns(m, true).map((c) => ({
-      record_type: c.recordType,
-      field_key: c.name,
-      type: c.type,
-      nullable: c.nullable,
-      generated: c.generated ?? null,
-      default: "default" in c ? c.default : null,
-    })),
-    reserved_present: [],
-    rows: gate.expectedFieldPolicyRows(m),
-    anon_readable: [],
-  };
-}
-
 const codes = (problems: string[]) =>
   problems.map((p) => p.split(" ").slice(0, 2).join(" "));
 
@@ -193,10 +271,10 @@ function droppable(m: Manifest) {
   return column;
 }
 
-const RULED_DEPARTURES: Record<string, Record<string, string>> = {
+const RULED_DEPARTURES = {
   "missionaries.id": { category: "public", public: "v--" },
   "missionaries.social_links": { category: "contact", missionary: "ve-" },
-};
+} satisfies Record<string, Record<string, string>>;
 
 describe("AL-2674 manifest: the committed file", () => {
   it("passes every manifest check and matches a catalog built from itself", () => {
@@ -207,7 +285,7 @@ describe("AL-2674 manifest: the committed file", () => {
 
   it("still classifies every record type the AL-491 census classified, with five rows per column", () => {
     const m = manifest();
-    const census = JSON.parse(H.read(`${H.FP}/census-v1.json`));
+    const census = readCensus();
 
     const classified = census.relations
       .filter((r: { disposition: string }) => r.disposition === "present")
@@ -237,36 +315,37 @@ describe("AL-2674 manifest: the committed file", () => {
   });
 
   it("keeps every AL-491 census and supplement classification exactly (fidelity of the conversion) (D-18, AL-2678: profiles.user_id became NOT NULL under W5-R3, as missionaries.tenant_id did before; D-18, AL-2681: and donations.tenant_id under W8-R16, behind its migration's count gate; D-18, AL-2680: missionaries.id became public and visible on the public surface under the host-projection override the census holds (category public, floor internal), because a worker's Give link carries it to checkout, and its semantic class stays internal)", () => {
-    const census = JSON.parse(H.read(`${H.FP}/census-v1.json`));
+    const census = readCensus();
 
-    const supplements = census.repository_supplements.map(
-      (ref: { artifact: string }) =>
-        JSON.parse(H.read(`${H.FP}/${ref.artifact}`)),
-    );
+    const supplements: unknown[] = [];
+
+    for (const ref of census.repository_supplements) {
+      const supplement: unknown = JSON.parse(H.read(`${H.FP}/${ref.artifact}`));
+      supplements.push(supplement);
+    }
+
+    const [first, second, third] = z
+      .tuple([
+        z.object({ column: supplementColumn }),
+        z.object({ columns: z.array(supplementColumn) }),
+        z.object({ columns: z.array(supplementColumn) }),
+      ])
+      .rest(z.unknown())
+      .parse(supplements);
 
     const prior = [
       ...census.relations
-        .filter((r: { disposition: string }) => r.disposition === "present")
-        .flatMap(
-          (r: { record_type: string; columns: Record<string, unknown>[] }) =>
-            r.columns.map((c) => ({ recordType: r.record_type, ...c })),
+        .filter((r) => r.disposition === "present")
+        .flatMap((r) =>
+          required(r.columns ?? undefined).map((c) => ({
+            recordType: r.record_type,
+            ...c,
+          })),
         ),
-      supplements[0].column,
-      ...supplements[1].columns,
-      ...supplements[2].columns,
-    ] as {
-      recordType: string;
-      name: string;
-      type: string;
-      nullable: boolean;
-      category: string;
-      semantic_category: string;
-      processor_identifier: boolean;
-      policies: Record<
-        string,
-        { visible: boolean; editable: boolean; exportable: boolean }
-      >;
-    }[];
+      first.column,
+      ...second.columns,
+      ...third.columns,
+    ];
 
     expect(prior).toHaveLength(176);
     const now = manifest().record_types;
@@ -288,7 +367,7 @@ describe("AL-2674 manifest: the committed file", () => {
 
       const flags = Object.fromEntries(
         census.surfaces.map((s: string) => {
-          const p = c.policies[s]!;
+          const p = required(c.policies[s]);
 
           return [
             s,
@@ -296,6 +375,10 @@ describe("AL-2674 manifest: the committed file", () => {
           ];
         }),
       );
+
+      const departure = Object.entries(RULED_DEPARTURES).find(
+        ([name]) => name === `${c.recordType}.${c.name}`,
+      )?.[1];
 
       const want = {
         type: c.type,
@@ -309,12 +392,14 @@ describe("AL-2674 manifest: the committed file", () => {
         semantic_category: c.semantic_category,
         processor_identifier: c.processor_identifier,
         ...flags,
-        ...RULED_DEPARTURES[`${c.recordType}.${c.name}`],
+        ...departure,
       };
 
-      if (RULED_DEPARTURES[`${c.recordType}.${c.name}`]) {
+      if (departure) {
         departed.push(`${c.recordType}.${c.name}`);
       }
+
+      const fields = new Map(Object.entries(entry));
 
       const got = {
         type: entry.type,
@@ -323,7 +408,7 @@ describe("AL-2674 manifest: the committed file", () => {
         semantic_category: entry.semantic_category ?? entry.category,
         processor_identifier: entry.processor_identifier === true,
         ...Object.fromEntries(
-          census.surfaces.map((s: string) => [s, entry[s]]),
+          census.surfaces.map((s: string) => [s, fields.get(s)]),
         ),
       };
 
@@ -341,7 +426,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
   const schemaCases: [string, (m: Manifest, c: Catalog) => void, string][] = [
     [
       "a column with no manifest entry",
-      (_m, c) =>
+      (_m, c) => {
         c.columns.push({
           record_type: "donors",
           field_key: "new_col",
@@ -349,7 +434,8 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
           nullable: true,
           generated: null,
           default: null,
-        }),
+        });
+      },
       "UNCLASSIFIED donors.new_col",
     ],
     [
@@ -368,35 +454,41 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
     [
       "a changed column type",
       (_m, c) => {
-        c.columns.find(
-          (x) =>
-            x.field_key === "title" && x.record_type === "member_care_goals",
-        )!.type = "character varying(200)";
+        required(
+          c.columns.find(
+            (x) =>
+              x.field_key === "title" && x.record_type === "member_care_goals",
+          ),
+        ).type = "character varying(200)";
       },
       "SHAPE member_care_goals.title:",
     ],
     [
       "a changed nullability",
       (_m, c) => {
-        c.columns.find(
-          (x) => x.field_key === "email" && x.record_type === "donors",
-        )!.nullable = false;
+        required(
+          c.columns.find(
+            (x) => x.field_key === "email" && x.record_type === "donors",
+          ),
+        ).nullable = false;
       },
       "SHAPE donors.email:",
     ],
     [
       "a generated column that is no longer generated",
       (_m, c) => {
-        c.columns.find((x) => x.field_key === "email_normalized")!.generated =
-          null;
+        required(
+          c.columns.find((x) => x.field_key === "email_normalized"),
+        ).generated = null;
       },
       "SHAPE donors.email_normalized:",
     ],
     [
       "a pinned default that changed",
       (_m, c) => {
-        c.columns.find((x) => x.field_key === "stripe_refund_ids")!.default =
-          null;
+        required(
+          c.columns.find((x) => x.field_key === "stripe_refund_ids"),
+        ).default = null;
       },
       "SHAPE donations.stripe_refund_ids:",
     ],
@@ -412,25 +504,31 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
     ],
     [
       "canonical receipts present",
-      (_m, c) => c.reserved_present.push("receipts"),
+      (_m, c) => {
+        c.reserved_present.push("receipts");
+      },
       "RESERVED public.receipts",
     ],
     [
       "a flag drifted in the database",
       (_m, c) => {
-        c.rows.find(
-          (x) =>
-            x.field_key === "email_verified_at" && x.surface === "missionary",
-        )!.visible = true;
+        required(
+          c.rows.find(
+            (x) =>
+              x.field_key === "email_verified_at" && x.surface === "missionary",
+          ),
+        ).visible = true;
       },
       "ROW_DRIFT donors|email_verified_at|missionary|",
     ],
     [
       "a category drifted in the database (D-18, AL-2678: on party_id, as person_id is dropped)",
       (_m, c) => {
-        c.rows.find(
-          (x) => x.field_key === "party_id" && x.surface === "export",
-        )!.sensitivity_category = "security";
+        required(
+          c.rows.find(
+            (x) => x.field_key === "party_id" && x.surface === "export",
+          ),
+        ).sensitivity_category = "security";
       },
       "ROW_DRIFT",
     ],
@@ -450,16 +548,17 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
     ],
     [
       "a tenant override row",
-      (_m, c) =>
+      (_m, c) => {
         c.rows.push({
-          ...c.rows[0]!,
+          ...required(c.rows[0]),
           tenant_id: "00000000-0000-0000-0000-000000000001",
-        }),
+        });
+      },
       "ROW_UNEXPECTED",
     ],
     [
       "rows for a reserved receipt record type",
-      (_m, c) =>
+      (_m, c) => {
         c.rows.push({
           record_type: "receipts",
           field_key: "id",
@@ -469,7 +568,8 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
           editable: false,
           exportable: false,
           sensitivity_category: "internal",
-        }),
+        });
+      },
       "ROW_UNEXPECTED receipts|id|mission_control|",
     ],
   ];
@@ -503,86 +603,124 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
       `STALE donors.${column}:`,
       ...gate.SURFACES.map((s) => `ROW_MISSING donors|${column}|${s}|`),
     ]);
-    delete m.record_types.donors![column];
+    m.record_types.donors = Object.fromEntries(
+      Object.entries(required(m.record_types.donors)).filter(
+        ([name]) => name !== column,
+      ),
+    );
     expect(gate.catalogProblems(m, c)).toEqual([]);
   });
 
   const manifestCases: [string, (m: Manifest) => void, string][] = [
     [
       "a surface renamed",
-      (m) =>
-        (m.surfaces = [
+      (m) => {
+        m.surfaces = [
           "mission_control",
           "donor",
           "missionary",
           "public",
           "exports",
-        ]),
+        ];
+      },
       "SURFACES",
     ],
-    ["a category list changed", (m) => m.categories.pop(), "CATEGORIES"],
+    [
+      "a category list changed",
+      (m) => {
+        m.categories.pop();
+      },
+      "CATEGORIES",
+    ],
     [
       "an unknown category",
-      (m) => (m.record_types.donors!.email!.category = "secret"),
+      (m) => {
+        required(m.record_types.donors?.email).category = "secret";
+      },
       "CATEGORY donors.email",
     ],
     [
       "a malformed flag",
-      (m) => (m.record_types.donors!.email!.donor = "vx-"),
+      (m) => {
+        required(m.record_types.donors?.email).donor = "vx-";
+      },
       "FLAGS donors.email donor",
     ],
     [
       "a missing surface",
-      (m) => delete m.record_types.donors!.email!.export,
+      (m) => {
+        delete required(m.record_types.donors?.email).export;
+      },
       "FLAGS donors.email export",
     ],
     [
       "a misspelled key",
-      (m) => (m.record_types.donors!.email!.mision_control = "v--"),
+      (m) => {
+        Object.assign(required(m.record_types.donors?.email), {
+          mision_control: "v--",
+        });
+      },
       "FIELD donors.email",
     ],
     [
       "a same-name category split",
-      (m) => (m.record_types.profiles!.email!.category = "internal"),
+      (m) => {
+        required(m.record_types.profiles?.email).category = "internal";
+      },
       "FLOOR profiles.email",
     ],
     [
       "a processor field not flagged",
-      (m) =>
-        delete m.record_types.donors!.stripe_customer_id!.processor_identifier,
+      (m) => {
+        delete required(m.record_types.donors?.stripe_customer_id)
+          .processor_identifier;
+      },
       "PROCESSOR donors.stripe_customer_id",
     ],
     [
       "a processor field made exportable",
-      (m) =>
-        (m.record_types.donations!.stripe_charge_id!.mission_control = "vex"),
+      (m) => {
+        required(m.record_types.donations?.stripe_charge_id).mission_control =
+          "vex";
+      },
       "PROCESSOR donations.stripe_charge_id",
     ],
     [
       "a processor field visible to donors",
-      (m) =>
-        (m.record_types.donor_pledges!.stripe_subscription_id!.donor = "v--"),
+      (m) => {
+        required(m.record_types.donor_pledges?.stripe_subscription_id).donor =
+          "v--";
+      },
       "PROCESSOR donor_pledges.stripe_subscription_id",
     ],
     [
       "a non-processor field flagged",
-      (m) => (m.record_types.donors!.email!.processor_identifier = true),
+      (m) => {
+        required(m.record_types.donors?.email).processor_identifier = true;
+      },
       "PROCESSOR donors.email",
     ],
     [
       "receipts classified",
-      (m) =>
-        (m.record_types.receipts = { id: { ...m.record_types.donors!.id! } }),
+      (m) => {
+        m.record_types.receipts = {
+          id: { ...required(m.record_types.donors).id },
+        };
+      },
       "RESERVED receipts",
     ],
     [
       "receipts no longer reserved",
-      (m) => delete m.reserved_record_types.receipts,
+      (m) => {
+        delete m.reserved_record_types.receipts;
+      },
       "RESERVED receipts",
     ],
     [
       "a pinned source with the wrong digest",
-      (m) => (m.pinned_sources[0]!.sha256 = "0".repeat(64)),
+      (m) => {
+        required(m.pinned_sources[0]).sha256 = "0".repeat(64);
+      },
       "PINNED supabase/migrations/",
     ],
   ];
@@ -607,9 +745,12 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
 
     const m = manifest();
     expect(gate.manifestProblems(m, { root })).toEqual([]);
-    appendFileSync(path.join(root, m.pinned_sources[2]!.path), "\n-- edited\n");
+    appendFileSync(
+      path.join(root, required(m.pinned_sources[2]).path),
+      "\n-- edited\n",
+    );
     expect(codes(gate.manifestProblems(m, { root }))).toEqual([
-      `PINNED ${m.pinned_sources[2]!.path}`,
+      `PINNED ${required(m.pinned_sources[2]).path}`,
     ]);
   });
 
@@ -684,7 +825,7 @@ describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
     "fails a column anon may read whose public flags are %s, not exactly v--",
     (flags) => {
       const m = manifest();
-      m.record_types.currency_metadata!.code!.public = flags;
+      required(m.record_types.currency_metadata?.code).public = flags;
       expect(
         anonProblems(m, { ...catalogOf(m), anon_readable: currencyColumns(m) }),
       ).toEqual([
@@ -695,7 +836,7 @@ describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
 
   it("fails a grant of a committed column the manifest shows on the public surface but exports (missionaries.bio, v-x)", () => {
     const m = manifest();
-    expect(m.record_types.missionaries!.bio!.public).toBe("v-x");
+    expect(required(m.record_types.missionaries?.bio).public).toBe("v-x");
     expect(
       anonProblems(m, {
         ...catalogOf(m),

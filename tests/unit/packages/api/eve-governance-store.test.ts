@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -8,39 +14,63 @@ import {
 import { createClearedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
-
 function createReadClient(input: {
-  state: Record<string, unknown> | null;
-  runs?: Record<string, unknown>[];
+  state: typeof persistedState | null;
+  runs?: {
+    id: string;
+    tenant_id: string;
+    action: string;
+    target: null;
+    governance_decision: string;
+    decision_reason: string;
+    status: string;
+    updated_at: string;
+  }[];
 }) {
-  const stateQuery = {
-    select: vi.fn(),
-    eq: vi.fn(),
-    maybeSingle: vi.fn().mockResolvedValue({ data: input.state, error: null }),
-  };
+  const state = strictTableClient({
+    eve_governance_state:
+      input.state === null ? [] : [{ id: "global", ...input.state }],
+  });
 
-  stateQuery.select.mockReturnValue(stateQuery);
-  stateQuery.eq.mockReturnValue(stateQuery);
+  const runs = strictTableClient({ eve_run_summaries: input.runs ?? [] });
 
-  const runsQuery = {
-    select: vi.fn(),
-    eq: vi.fn(),
-    order: vi.fn(),
-    limit: vi.fn().mockResolvedValue({ data: input.runs ?? [], error: null }),
-  };
+  return createFakeSupabaseClient(async (request) => {
+    const { pathname, searchParams } = postgrestRequestUrl(request);
+    const table = pathname.replace("/rest/v1/", "");
+    const tables = table === "eve_governance_state" ? state : runs;
 
-  runsQuery.select.mockReturnValue(runsQuery);
-  runsQuery.eq.mockReturnValue(runsQuery);
-  runsQuery.order.mockReturnValue(runsQuery);
+    const query = tables
+      .from(table)
+      .select(z.string().parse(searchParams.get("select")));
 
-  const client = {
-    from: vi.fn((table: string) =>
-      table === "eve_governance_state" ? stateQuery : runsQuery,
-    ),
-  } as unknown as AdminSupabaseClient;
+    if (table === "eve_governance_state") {
+      query.eq(
+        "id",
+        z.string().startsWith("eq.").parse(searchParams.get("id")).slice(3),
+      );
+    } else {
+      const tenant = z
+        .string()
+        .startsWith("eq.")
+        .parse(searchParams.get("tenant_id"))
+        .slice(3);
 
-  return { client, runsQuery, stateQuery };
+      const order = z
+        .enum(["updated_at.asc", "updated_at.desc"])
+        .parse(searchParams.get("order"));
+
+      query
+        .eq("tenant_id", tenant)
+        .order("updated_at", { ascending: order.endsWith(".asc") })
+        .limit(
+          z.coerce.number().int().positive().parse(searchParams.get("limit")),
+        );
+    }
+
+    const result = await query;
+
+    return Response.json(result.data);
+  });
 }
 
 const TENANT = "00000000-0000-4000-8000-00000000000a";
@@ -57,7 +87,7 @@ const persistedState = {
 
 describe("Eve governance store", () => {
   it("maps the persisted singleton into the kernel snapshot", async () => {
-    const { client } = createReadClient({ state: persistedState });
+    const client = createReadClient({ state: persistedState });
 
     await expect(
       loadEveGovernanceSnapshot({ supabaseAdmin: client }),
@@ -73,7 +103,7 @@ describe("Eve governance store", () => {
   });
 
   it("projects a missing singleton as visibly fail-closed", async () => {
-    const { client } = createReadClient({ state: null });
+    const client = createReadClient({ state: null });
 
     const view = await loadEveGovernanceAdminView({
       supabaseAdmin: client,
@@ -110,13 +140,13 @@ describe("Eve governance store", () => {
 
     const own = Array.from({ length: 22 }, (_, i) => run(i + 1, TENANT, i + 1));
 
-    const { from } = strictTableClient({
-      eve_governance_state: [{ id: "global", ...persistedState }],
-      eve_run_summaries: [...own, run(99, OTHER, 30)],
+    const client = createReadClient({
+      state: persistedState,
+      runs: [...own, run(99, OTHER, 30)],
     });
 
     const view = await loadEveGovernanceAdminView({
-      supabaseAdmin: { from } as unknown as AdminSupabaseClient,
+      supabaseAdmin: client,
       tenantId: TENANT,
     });
 
@@ -129,11 +159,27 @@ describe("Eve governance store", () => {
   });
 
   it("upserts decision summaries by run id", async () => {
-    const upsert = vi.fn().mockResolvedValue({ error: null });
+    const upsert = vi.fn();
 
-    const client = {
-      from: vi.fn().mockReturnValue({ upsert }),
-    } as unknown as AdminSupabaseClient;
+    const client = createFakeSupabaseClient(async (request, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(request);
+      const preferences = new Headers(init?.headers).get("prefer")?.split(",");
+
+      if (
+        pathname !== "/rest/v1/eve_run_summaries" ||
+        init?.method !== "POST" ||
+        !preferences?.includes("resolution=merge-duplicates")
+      ) {
+        throw new Error("Expected an Eve run summary upsert");
+      }
+
+      upsert(
+        await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
+        { onConflict: searchParams.get("on_conflict") },
+      );
+
+      return new Response(null, { status: 201 });
+    });
 
     await recordEveGovernanceDecision({
       supabaseAdmin: client,

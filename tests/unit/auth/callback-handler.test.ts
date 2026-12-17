@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET } from "../../../packages/api/src/auth/callback";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const fixture = vi.hoisted(() => ({
   cookies: new Map<string, string>(),
@@ -9,13 +11,7 @@ const fixture = vi.hoisted(() => ({
   }[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://callback-fixture.supabase.co",
-    key: "fixture-anon-key",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The callback's real code exchange needs a writable request cookie store to distinguish issued session cookies from rejected exchanges.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -27,8 +23,6 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
-
-import { GET } from "../../../packages/api/src/auth/callback";
 
 const USER = {
   id: "8bc2cdfd-1607-4a44-8ab8-4a972ce9b7af",
@@ -99,12 +93,19 @@ function fakeAuthFetch(
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "https://callback-fixture.supabase.co",
+    "fixture-anon-key",
+  );
+
   fixture.cookies.clear();
   fixture.writes.length = 0;
   fixture.cookies.set(
     "sb-callback-fixture-auth-token-code-verifier",
     JSON.stringify("fixture-code-verifier"),
   );
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -122,19 +123,21 @@ describe("Supabase auth callback redirects", () => {
     expect(response.status).toBe(307);
     // Relative, so the browser stays on the host it used (see below).
     expect(response.headers.get("location")).toBe("/donor-dashboard");
-    expect(fixture.writes).toContainEqual(
-      expect.objectContaining({
-        name: "sb-callback-fixture-auth-token",
-        value: expect.stringContaining("base64-"),
-      }),
-    );
-    expect(fixture.writes).toContainEqual(
-      expect.objectContaining({
-        name: "sb-callback-fixture-auth-token-code-verifier",
-        value: "",
-        options: expect.objectContaining({ maxAge: 0 }),
-      }),
-    );
+    expect(
+      fixture.writes.some(
+        ({ name, value }) =>
+          name === "sb-callback-fixture-auth-token" &&
+          value.includes("base64-"),
+      ),
+    ).toBe(true);
+    expect(
+      fixture.writes.some(
+        ({ name, value, options }) =>
+          name === "sb-callback-fixture-auth-token-code-verifier" &&
+          value === "" &&
+          options?.maxAge === 0,
+      ),
+    ).toBe(true);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("expires")).toBe("0");
     expect(response.headers.get("pragma")).toBe("no-cache");

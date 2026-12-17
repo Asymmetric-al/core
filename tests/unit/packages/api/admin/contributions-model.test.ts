@@ -147,6 +147,12 @@ describe("api/admin/contributions/model", () => {
   });
 
   it("answers donorAvatar null: a staff session cannot read a login's avatar, and the list falls back to initials (AL-2681 Q3 second ruling)", () => {
+    const profileWithAvatar = {
+      display_name: "Directory Name",
+      email: "login@example.com",
+      avatar_url: "https://example.com/avatar.png",
+    };
+
     const row = buildContributionGridRow({
       donation: {
         id: "donation-3",
@@ -187,11 +193,7 @@ describe("api/admin/contributions/model", () => {
         organization: null,
         notes: null,
       },
-      profile: {
-        display_name: "Directory Name",
-        email: "login@example.com",
-        avatar_url: "https://example.com/avatar.png",
-      } as never,
+      profile: profileWithAvatar,
       fund: null,
       missionary: null,
     });

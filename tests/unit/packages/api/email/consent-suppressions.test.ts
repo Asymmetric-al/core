@@ -1,4 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../../packages/api/src/email/consent";
 
@@ -41,28 +47,42 @@ function suppressionsTable(
     },
   );
 
-  const rpc = vi.fn(async (name: string, _args: { raw: string }) => {
-    expect(name).toBe("mail_suppression_key");
-
-    return {
-      data: options.keyError ? null : key,
-      error: options.keyError ?? null,
-    };
-  });
-
   const filters: [string, unknown][][] = [];
 
-  const client = {
-    rpc,
-    from(table: string) {
-      const query = store.from(table);
-      filters.push(vi.spyOn(query, "eq").mock.calls);
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
 
-      return query;
-    },
-  };
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      assert.strictEqual(pathname, "/rest/v1/rpc/mail_suppression_key");
 
-  return { client, store, filters };
+      return options.keyError
+        ? Response.json(options.keyError, { status: 400 })
+        : Response.json(key);
+    }
+
+    const query = store.from(pathname.slice("/rest/v1/".length));
+    filters.push(vi.spyOn(query, "eq").mock.calls);
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "limit") {
+        query.limit(Number(filter));
+      } else if (filter.startsWith("eq.")) {
+        query.eq(column, filter.slice(3));
+      } else {
+        throw new Error(`Unexpected suppression filter ${filter}`);
+      }
+    }
+
+    const { data, error } = await query;
+
+    return error ? Response.json(error, { status: 400 }) : Response.json(data);
+  });
+
+  const rpc = vi.spyOn(client, "rpc");
+
+  return { client, store, filters, rpc };
 }
 
 const consentOf = (
@@ -70,7 +90,7 @@ const consentOf = (
   email: string,
 ) =>
   evaluateEmailConsentRecord({
-    supabaseAdmin: table.client as never,
+    supabaseAdmin: table.client,
     tenantId: TENANT,
     email,
     hardSuppressionsOnly: true,
@@ -129,7 +149,7 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
       suppression_type: "spam",
     });
     expect(askedFor(table)).toEqual([["email", "ada@example.test"]]);
-    expect(table.client.rpc).toHaveBeenCalledWith("mail_suppression_key", {
+    expect(table.rpc).toHaveBeenCalledWith("mail_suppression_key", {
       raw: spelling,
     });
   });
@@ -179,29 +199,35 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
 });
 
 describe("AL-2681 P3b-2a fix 4: a suppression read that answers no list refuses", () => {
-  const answering = (data: unknown) => ({
-    rpc: async (name: string, args: Record<string, unknown>) => ({
-      data:
-        name === "normalize_email" || name === "mail_suppression_key"
-          ? String(args.raw).toLowerCase()
-          : [],
-      error: null,
-    }),
-    from(table: string) {
-      const query = strictTableClient({
-        donors: [],
-        email_suppressions: [],
-      }).from(table);
+  const answering = (data: unknown) =>
+    createFakeSupabaseClient(async (input, init) => {
+      const { pathname } = postgrestRequestUrl(input);
 
-      if (table === "donors") {
-        return Object.assign(query, { ilike: () => query });
+      if (
+        pathname === "/rest/v1/rpc/normalize_email" ||
+        pathname === "/rest/v1/rpc/mail_suppression_key"
+      ) {
+        const { raw } = await parsePostgrestJsonBody(
+          init,
+          z.object({ raw: z.string() }),
+        );
+
+        return Response.json(raw.toLowerCase());
       }
 
-      const malformed = Promise.resolve({ data, error: null });
+      if (pathname === "/rest/v1/email_suppressions") {
+        return Response.json(data);
+      }
 
-      return Object.assign(query, { then: malformed.then.bind(malformed) });
-    },
-  });
+      if (
+        pathname === "/rest/v1/donors" ||
+        pathname === "/rest/v1/rpc/login_ids_at_address"
+      ) {
+        return Response.json([]);
+      }
+
+      throw new Error(`Unexpected request ${pathname}`);
+    });
 
   it.each([
     ["only hard suppressions", { hardSuppressionsOnly: true }],
@@ -214,7 +240,7 @@ describe("AL-2681 P3b-2a fix 4: a suppression read that answers no list refuses"
       for (const data of [{}, "rows", 1, null]) {
         await expect(
           evaluateEmailConsentRecord({
-            supabaseAdmin: answering(data) as never,
+            supabaseAdmin: answering(data),
             tenantId: TENANT,
             email: "giver@example.org",
             donorId: null,

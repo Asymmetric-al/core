@@ -1,4 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { isNumber } from "../helpers/workflow-values";
 
 type QueryResult = {
   data?: { id: string }[] | null;
@@ -12,8 +21,10 @@ const supabase = vi.hoisted(() => ({
   clients: [] as { key: string; selects: unknown[][] }[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The smoke script loads the developer's .env.local on import. Keep the anonymous and privileged probe branches confined to their fixture environment.
 vi.mock("dotenv", () => ({ config: vi.fn() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe which key constructs each client and whether campaigns receives a limited ID probe or an exact head count, including the unused anonymous client in service mode.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: (_url: string, key: string) => {
     const client = { key, selects: [] as unknown[][] };
@@ -33,9 +44,12 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
-class Exit extends Error {
-  constructor(readonly code: number | undefined) {
+class ExitError extends Error {
+  override name = "ExitError";
+  readonly code: number | undefined;
+  constructor(code: number | undefined) {
     super(`process.exit(${code})`);
+    this.code = code;
   }
 }
 
@@ -65,11 +79,16 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://supabase.example.com/");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON_KEY);
   vi.spyOn(process, "exit").mockImplementation((code) => {
-    throw new Exit(code as number | undefined);
+    assert(code === undefined || isNumber(code));
+    throw new ExitError(code);
   });
-  vi.spyOn(console, "log").mockImplementation((m: string) => logs.push(m));
+  vi.spyOn(console, "log").mockImplementation((m: string) => {
+    logs.push(m);
+  });
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.spyOn(console, "error").mockImplementation((m: string) => errors.push(m));
+  vi.spyOn(console, "error").mockImplementation((m: string) => {
+    errors.push(m);
+  });
   vi.stubGlobal(
     "fetch",
     vi.fn(async () =>
@@ -91,7 +110,7 @@ async function runSmoke(): Promise<number | undefined> {
 
     return undefined;
   } catch (error) {
-    if (error instanceof Exit) {
+    if (error instanceof ExitError) {
       return error.code;
     }
 
@@ -119,7 +138,9 @@ describe("supabase-env-smoke anon campaigns probe (#2312)", () => {
     );
     expect(logs.at(-1)).toBe("Smoke test finished.");
     expect(supabase.clients.map((c) => c.key)).toEqual([ANON_KEY]);
-    expect(supabase.clients[0]!.selects).toEqual([["campaigns", "id"]]);
+    const client1 = supabase.clients[0];
+    assert.isDefined(client1);
+    expect(client1.selects).toEqual([["campaigns", "id"]]);
   });
 
   it("fails with the exposure message when anon gets rows back", async () => {

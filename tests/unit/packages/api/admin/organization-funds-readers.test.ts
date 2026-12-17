@@ -1,5 +1,8 @@
+import type { CookieMethodsServer } from "@supabase/ssr";
+import type { SupabaseClientOptions } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   FEE_COVER,
@@ -30,50 +33,84 @@ import type * as AuthModule from "@asym/auth/context";
 import type { AuthContext, Capability } from "@asym/auth/context";
 import type { AuthMembership } from "@asym/auth/permissions";
 import type { CrmReportRow } from "@asym/database/types";
+import { parseAdminCrmReportParams } from "../../../../../packages/api/src/admin/crm/reports/query";
+import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
+  createRequestSessionClient:
+    vi.fn<() => ReturnType<typeof createCallerClient>>(),
   getAdminClient: vi.fn(() => ({ client: {}, error: null })),
   withheld: new Set<string>(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
-  const original = await importOriginal<typeof AuthModule>();
+  const authModule: typeof AuthModule =
+    await importOriginal<typeof AuthModule>();
 
   return {
-    ...original,
+    ...authModule,
     getAuthContext: mocks.getAuthContext,
     requireCapability: (context: AuthContext, capability: Capability) => {
       if (mocks.withheld.has(capability)) {
         throw new Error(`Forbidden: requires ${capability}`);
       }
 
-      return original.requireCapability(context, capability);
+      authModule.requireCapability(context, capability);
     },
   };
 });
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
+});
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Refused fund requests must never construct an admin client, even without a read.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+      if (args[1] === "forbidden-admin-fixture") {
+        mocks.getAdminClient();
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient(...args);
+    },
+  };
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the staff cookie jar for the fund routes outside a Next request scope.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [{ name: "__Host-sb-127-auth-token", value: "test-session" }],
   }),
-);
+}));
 
-import { parseAdminCrmReportParams } from "../../../../../packages/api/src/admin/crm/reports/query";
-import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count session clients even on denied fund reads and use the tenant-filtered database fixture for accepted reads.
+vi.mock("@supabase/ssr", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/ssr")>();
+
+  return {
+    ...sdk,
+    createServerClient: (
+      url: string,
+      key: string,
+      options: SupabaseClientOptions<"public"> & {
+        cookies: CookieMethodsServer;
+      },
+    ) =>
+      options.global?.fetch
+        ? sdk.createServerClient(url, key, options)
+        : mocks.createRequestSessionClient(),
+  };
+});
 
 async function getSummary(request: NextRequest): Promise<Response> {
   const { GET } =
@@ -93,14 +130,14 @@ function makeAuthContext(
   membership: Partial<AuthMembership>,
   tenantId: string = TENANT,
 ): AuthContext {
-  const full: AuthMembership = {
+  const full = {
     tenantId,
     role: "staff",
     staffRole: "finance",
     isActive: true,
     isTenantAdmin: false,
     ...membership,
-  };
+  } satisfies AuthMembership;
 
   return {
     userId: "00000000-0000-4000-8000-0000000000b1",
@@ -137,7 +174,7 @@ function orgReport(client: ReturnType<typeof createCallerClient>) {
     params: parseAdminCrmReportParams(
       new URLSearchParams("slice=funds&fundKind=organization"),
     ),
-    sessionClient: client as never,
+    sessionClient: client,
     tenantId: TENANT,
   });
 }
@@ -146,22 +183,18 @@ function rowFor(rows: CrmReportRow[], id: string) {
   return rows.find((row) => row.id === id);
 }
 
-type SummaryFund = {
-  id: string;
-  name: string;
-  restrictionClass: string;
-  publicVisibility: string;
-  shortcutRank: number | null;
-  netGivingCents: number | null;
-  currencies: string[];
-  giftCount: number;
-  donorCount: number;
-  awaitingReview: {
-    giftCount: number;
-    amountCents: number | null;
-    currencies: string[];
-  };
-};
+const summaryFunds = z.looseObject({
+  funds: z.array(
+    z.looseObject({
+      id: z.string(),
+      shortcutRank: z.number().nullable(),
+      netGivingCents: z.number().nullable(),
+      currencies: z.array(z.string()),
+      giftCount: z.number(),
+      donorCount: z.number(),
+    }),
+  ),
+});
 
 describe("AL-2681 WP8d PR 2: the Reports organization-funds filter", () => {
   it("reads fundKind=organization from the query and ignores any other value", () => {
@@ -212,7 +245,7 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter", () => {
   it("shows the restriction class on organization funds only, and lists each row's currencies", async () => {
     const all = await buildAdminCrmReport({
       params: parseAdminCrmReportParams(new URLSearchParams("slice=funds")),
-      sessionClient: createCallerClient(givingTables()) as never,
+      sessionClient: createCallerClient(givingTables()),
       tenantId: TENANT,
     });
 
@@ -247,15 +280,12 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(client);
+    mocks.createRequestSessionClient.mockReturnValue(client);
 
     const response = await getSummary(summaryRequest());
     expect(response.status).toBe(200);
 
-    const body = (await response.json()) as {
-      funds: SummaryFund[];
-      completeness: { complete: boolean };
-    };
+    const body = summaryFunds.parse(await response.json());
 
     expect(client.rpcCalls).toContain("posted_gift_effective_lines_for_staff");
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
@@ -271,7 +301,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     const report = await orgReport(createCallerClient(givingTables()));
 
     for (const fund of body.funds.filter(
-      (fund) => fund.currencies.length <= 1,
+      (entry) => entry.currencies.length <= 1,
     )) {
       const row = rowFor(report.rows, fund.id);
       expect(fund.netGivingCents).toBe(row?.amountCents ?? 0);
@@ -279,11 +309,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
       expect(fund.donorCount).toBe(row?.donorCount ?? 0);
     }
 
-    const [general, building, mercy] = body.funds as [
-      SummaryFund,
-      SummaryFund,
-      SummaryFund,
-    ];
+    const [general, building, mercy] = body.funds;
 
     expect(general).toMatchObject({
       name: "General Fund",
@@ -311,11 +337,11 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }, OTHER_TENANT),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(client);
+    mocks.createRequestSessionClient.mockReturnValue(client);
 
     const response = await getSummary(summaryRequest());
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { funds: SummaryFund[] };
+    const body = summaryFunds.parse(await response.json());
     expect(body.funds.map((fund) => fund.id)).toEqual([OTHER_ORG_FUND]);
     expect(body.funds[0]?.netGivingCents).toBe(99_900 + 77_700);
   });
@@ -325,7 +351,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     ["a donor", { role: "donor" as const, staffRole: undefined }],
   ])("refuses %s with 403 before any session read", async (_label, member) => {
     mocks.getAuthContext.mockResolvedValue(makeAuthContext(member));
-    mocks.createRequestSessionClient.mockResolvedValue(
+    mocks.createRequestSessionClient.mockReturnValue(
       createCallerClient(givingTables()),
     );
 
@@ -340,7 +366,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(
+    mocks.createRequestSessionClient.mockReturnValue(
       createCallerClient(givingTables()),
     );
 
@@ -354,14 +380,13 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(client);
+    mocks.createRequestSessionClient.mockReturnValue(client);
 
     const response = await getSummary(summaryRequest("?dateFrom=2026-05-02"));
 
-    const body = (await response.json()) as {
-      filters: { dateFrom: string | null };
-      funds: SummaryFund[];
-    };
+    const body = summaryFunds
+      .extend({ filters: z.object({ dateFrom: z.string().nullable() }) })
+      .parse(await response.json());
 
     expect(body.filters.dateFrom).toBe("2026-05-02");
     expect(body.funds[0]).toMatchObject({
@@ -371,19 +396,14 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
   });
 });
 
-type FundGifts = {
-  fund: {
-    id: string;
-    name: string;
-    restrictionClass: string;
-    isActive: boolean;
-  } | null;
-  donationIds: string[];
-  giftCount: number;
-  netGivingCents: number | null;
-  currencies: string[];
-  completeness: { complete: boolean };
-};
+const fundGifts = z.looseObject({
+  fund: z.looseObject({ isActive: z.boolean() }).nullable(),
+  donationIds: z.array(z.string()),
+  giftCount: z.number(),
+  netGivingCents: z.number().nullable(),
+  currencies: z.array(z.string()),
+  completeness: z.looseObject({ complete: z.boolean() }),
+});
 
 function giftsRequest(query = "") {
   return new NextRequest(
@@ -395,8 +415,8 @@ function giftsRequest(query = "") {
   );
 }
 
-const donationOf = (postedGiftId: string) =>
-  POSTED_DONATION_IDS[postedGiftId] as string;
+const donationOf = (postedGiftId: keyof typeof POSTED_DONATION_IDS) =>
+  POSTED_DONATION_IDS[postedGiftId];
 
 describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the Organization funds chip", () => {
   beforeEach(() => {
@@ -411,7 +431,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     mocks.getAuthContext.mockResolvedValue(
       makeAuthContext({ staffRole: "finance" }, tenantId),
     );
-    mocks.createRequestSessionClient.mockResolvedValue(client);
+    mocks.createRequestSessionClient.mockReturnValue(client);
 
     return client;
   }
@@ -421,7 +441,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
 
     const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
     expect(response.status).toBe(200);
-    const body = (await response.json()) as FundGifts;
+    const body = fundGifts.parse(await response.json());
 
     expect(body.fund).toEqual({
       id: ORG_GENERAL,
@@ -430,7 +450,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
       isActive: true,
     });
     expect(body.donationIds).toEqual(
-      [LEGACY_SPLIT.id as string, donationOf(POSTED_ORG_GIFT)].sort(),
+      [LEGACY_SPLIT.id, donationOf(POSTED_ORG_GIFT)].sort(),
     );
     expect(body).toMatchObject({
       giftCount: 2,
@@ -458,7 +478,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     [
       "the Building Fund: a moved legacy gift, not the zeroed posted line",
       ORG_BUILDING,
-      () => [LEGACY_MOVED.id as string],
+      () => [LEGACY_MOVED.id],
       { giftCount: 1, netGivingCents: 10_000, currencies: ["usd"] },
       true,
     ],
@@ -472,7 +492,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     [
       "a closed fund: its history stays",
       ORG_CLOSED,
-      () => [LEGACY_CLOSED.id as string],
+      () => [LEGACY_CLOSED.id],
       { giftCount: 1, netGivingCents: 2000, currencies: ["usd"] },
       false,
     ],
@@ -482,7 +502,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
       asStaff();
       const response = await getGifts(giftsRequest(`?fundId=${fundId}`));
       expect(response.status).toBe(200);
-      const body = (await response.json()) as FundGifts;
+      const body = fundGifts.parse(await response.json());
       expect(body.donationIds).toEqual(donationIds().sort());
       expect(body).toMatchObject(figures);
       expect(body.fund?.isActive).toBe(isActive);
@@ -500,14 +520,14 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     asStaff();
     const response = await getGifts(giftsRequest());
     expect(response.status).toBe(200);
-    const body = (await response.json()) as FundGifts;
+    const body = fundGifts.parse(await response.json());
 
     expect(body.fund).toBeNull();
     expect(body.donationIds).toEqual(
       [
-        LEGACY_SPLIT.id as string,
-        LEGACY_MOVED.id as string,
-        LEGACY_CLOSED.id as string,
+        LEGACY_SPLIT.id,
+        LEGACY_MOVED.id,
+        LEGACY_CLOSED.id,
         donationOf(POSTED_ORG_GIFT),
         donationOf(POSTED_ZEROED),
         donationOf(POSTED_USD_MERCY),
@@ -530,20 +550,16 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     asStaff();
     const response = await getGifts(giftsRequest(`?fundId=${fundId}`));
     expect(response.status).toBe(404);
-    const body = (await response.json()) as Partial<FundGifts>;
-    expect(body.donationIds).toBeUndefined();
+    await expect(response.json()).resolves.not.toHaveProperty("donationIds");
   });
 
   it("gives another organization's staff only their own fund's gifts", async () => {
     asStaff(createCallerClient(givingTables(), OTHER_TENANT), OTHER_TENANT);
     const response = await getGifts(giftsRequest(`?fundId=${OTHER_ORG_FUND}`));
     expect(response.status).toBe(200);
-    const body = (await response.json()) as FundGifts;
+    const body = fundGifts.parse(await response.json());
     expect(body.donationIds).toEqual(
-      [
-        OTHER_TENANT_GIFT.id as string,
-        "dddddddd-0000-4000-8000-0000000000b9",
-      ].sort(),
+      [OTHER_TENANT_GIFT.id, "dddddddd-0000-4000-8000-0000000000b9"].sort(),
     );
     expect(body.netGivingCents).toBe(99_900 + 77_700);
   });
@@ -562,7 +578,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     asStaff(createCallerClient(tables));
 
     const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
-    const body = (await response.json()) as FundGifts;
+    const body = fundGifts.parse(await response.json());
     expect(body.donationIds).toEqual([LEGACY_SPLIT.id]);
     expect(body.giftCount).toBe(2);
     expect(body.completeness.complete).toBe(false);
@@ -573,7 +589,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     ["a donor", { role: "donor" as const, staffRole: undefined }],
   ])("refuses %s with 403 before any session read", async (_label, member) => {
     mocks.getAuthContext.mockResolvedValue(makeAuthContext(member));
-    mocks.createRequestSessionClient.mockResolvedValue(
+    mocks.createRequestSessionClient.mockReturnValue(
       createCallerClient(givingTables()),
     );
 

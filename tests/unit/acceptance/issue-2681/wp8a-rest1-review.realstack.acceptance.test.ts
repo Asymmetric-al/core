@@ -1,5 +1,6 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -15,8 +16,9 @@ import {
   role,
   seedTwoTenants,
 } from "./wp8a-rest1-harness";
+import { readRowId, readRows, readStagedGift } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -29,7 +31,7 @@ const SERVICE_REVIEW_GRANTS = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: review of a paid line-based gift through both replace_staged_gift_allocations overloads (W8-R14, plan :1147, :1175; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -43,7 +45,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
       await grant(db, SERVICE_REVIEW_GRANTS);
 
       return { fx, fee, gift };
@@ -52,13 +54,15 @@ describe.skipIf(!ADMIN_URL)(
     async function lines(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT line_number, fund_id, missionary_id, is_fee_cover, amount, legal_entity_id
+      return readRows(
+        (
+          await db.query(
+            `SELECT line_number, fund_id, missionary_id, is_fee_cover, amount, legal_entity_id
              FROM public.staged_gift_allocations WHERE staged_gift_id = $1 ORDER BY line_number`,
-          [giftId],
-        )
-      ).rows as Record<string, unknown>[];
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function replace(args: unknown[], overload: 3 | 4) {
@@ -78,9 +82,17 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET CONSTRAINTS ALL DEFERRED");
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT review");
-          const e = error as { code?: string; message?: string };
 
-          return { ok: false, code: e.code, message: e.message, rows: [] };
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return {
+            ok: false,
+            code: error.code,
+            message: error.message,
+            rows: [],
+          };
         }
       }
 
@@ -109,7 +121,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(r.ok).toBe(true);
-        await expect(lines(gift.id as string)).resolves.toEqual([
+        await expect(lines(readStagedGift(gift).id)).resolves.toEqual([
           {
             line_number: 1,
             fund_id: fx.A.fund,
@@ -145,7 +157,7 @@ describe.skipIf(!ADMIN_URL)(
         () =>
           inTx(db, async () => {
             const { fx, fee, gift } = await feeGift();
-            const before = await lines(gift.id as string);
+            const before = await lines(readStagedGift(gift).id);
 
             for (const split of [
               [
@@ -179,7 +191,9 @@ describe.skipIf(!ADMIN_URL)(
               ]);
             }
 
-            await expect(lines(gift.id as string)).resolves.toEqual(before);
+            await expect(lines(readStagedGift(gift).id)).resolves.toEqual(
+              before,
+            );
           }),
       );
     });
@@ -209,19 +223,23 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         await role(db, null);
 
-        const donation = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 1000, 'usd', 'completed') RETURNING id",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const donation = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 1000, 'usd', 'completed') RETURNING id",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
-        const giftId = (
-          await db.query(
-            "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'needs_review') RETURNING id",
-            [fx.A.tenant, donation],
-          )
-        ).rows[0].id as string;
+        const giftId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency, status) VALUES ($1, $2, 1000, 'usd', 'needs_review') RETURNING id",
+              [fx.A.tenant, donation],
+            )
+          ).rows[0],
+        );
 
         await grant(db, SERVICE_REVIEW_GRANTS);
 

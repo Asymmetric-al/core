@@ -1,81 +1,86 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-import { storedTenantEmailKeys } from "../../../../../packages/api/src/email/sender-secrets";
-
-type Call = [string, ...unknown[]];
+const transport = vi.fn<typeof fetch>();
 
 function fakeClient(response: { data: unknown; error: unknown }) {
-  const calls: Call[] = [];
+  const calls: { method: string; query: [string, string][]; body: unknown }[] =
+    [];
 
-  const query = {
-    then(resolve: (value: unknown) => unknown) {
-      return Promise.resolve(response).then(resolve);
-    },
-  } as Record<string, unknown>;
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
 
-  for (const name of [
-    "select",
-    "update",
-    "eq",
-    "not",
-    "gt",
-    "order",
-    "limit",
-  ]) {
-    query[name] = (...args: unknown[]) => {
-      calls.push([name, ...args]);
+    if (
+      url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      url.pathname !== "/rest/v1/tenant_email_settings" ||
+      request.headers.get("authorization") !== "Bearer offline-admin" ||
+      !["GET", "PATCH"].includes(request.method)
+    ) {
+      throw new Error("Unexpected sender settings request");
+    }
 
-      return query;
-    };
-  }
+    calls.push({
+      method: request.method,
+      query: [...url.searchParams],
+      body: request.method === "PATCH" ? await request.json() : null,
+    });
 
-  const client = {
-    from: (table: string) => {
-      calls.push(["from", table]);
+    return Response.json(response.error ?? response.data, {
+      status: response.error === null ? 200 : 400,
+    });
+  });
 
-      return query;
-    },
-  };
-
-  return { client, calls };
+  return calls;
 }
 
 describe("issue 2760: the settings store's reads and compare-and-set writes of stored keys", () => {
   beforeEach(() => {
-    getAdminClientMock.mockReset();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin");
+    vi.stubGlobal("fetch", transport);
+
+    return () => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+
+      for (const result of transport.mock.settledResults) {
+        if (result.type === "rejected") {
+          throw new Error("Unexpected offline request", {
+            cause: result.value,
+          });
+        }
+      }
+    };
   });
 
   it("lists the rows that hold a key, in tenant order, after a tenant", async () => {
-    const { client, calls } = fakeClient({
+    const calls = fakeClient({
       data: [{ tenant_id: "t-2", resend_api_key_encrypted: "v2:k:i:t:p" }],
       error: null,
     });
 
-    getAdminClientMock.mockReturnValue({ client, error: null });
+    const { storedTenantEmailKeys } =
+      await import("../../../../../packages/api/src/email/sender-secrets");
 
     const rows = await storedTenantEmailKeys.list("t-1", 50);
 
     expect(rows).toEqual([{ tenantId: "t-2", encryptedApiKey: "v2:k:i:t:p" }]);
     expect(calls).toEqual([
-      ["from", "tenant_email_settings"],
-      ["select", "tenant_id, resend_api_key_encrypted"],
-      ["not", "resend_api_key_encrypted", "is", null],
-      ["gt", "tenant_id", "t-1"],
-      ["order", "tenant_id", { ascending: true }],
-      ["limit", 50],
+      {
+        method: "GET",
+        body: null,
+        query: [
+          ["select", "tenant_id,resend_api_key_encrypted"],
+          ["resend_api_key_encrypted", "not.is.null"],
+          ["tenant_id", "gt.t-1"],
+          ["order", "tenant_id.asc"],
+          ["limit", "50"],
+        ],
+      },
     ]);
   });
 
   it("PR 2959 review: a row whose key reads null, outside what the read asks for, is refused, naming no stored value, and never handed to the rotation as a key; it is not skipped, since a page shortened by a skipped row would end the rotation's walk early", async () => {
-    const { client } = fakeClient({
+    fakeClient({
       data: [
         { tenant_id: "t-2", resend_api_key_encrypted: "v2:k:i:t:p" },
         { tenant_id: "t-3", resend_api_key_encrypted: null },
@@ -83,43 +88,50 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
       error: null,
     });
 
-    getAdminClientMock.mockReturnValue({ client, error: null });
+    const { storedTenantEmailKeys } =
+      await import("../../../../../packages/api/src/email/sender-secrets");
 
-    const refused = await storedTenantEmailKeys.list(null, 2).then(
-      (rows) => ({ rows }),
-      (error: unknown) => ({ error }),
-    );
+    const refused = await storedTenantEmailKeys
+      .list(null, 2)
+      .then((rows) => ({ rows }))
+      .catch((error: unknown) => ({ error }));
 
     expect(refused).toMatchObject({ error: { status: 500 } });
     expect(JSON.stringify(refused)).not.toContain("v2:k:i:t:p");
-    expect(String((refused as { error?: unknown }).error)).not.toContain(
-      "v2:k:i:t:p",
-    );
+    assert("error" in refused);
+    expect(String(refused.error)).not.toContain("v2:k:i:t:p");
   });
 
   it("replaces a stored key only where it still holds the value read, and changes nothing else", async () => {
-    const { client, calls } = fakeClient({
+    const calls = fakeClient({
       data: [{ tenant_id: "t-1" }],
       error: null,
     });
 
-    getAdminClientMock.mockReturnValue({ client, error: null });
+    const { storedTenantEmailKeys } =
+      await import("../../../../../packages/api/src/email/sender-secrets");
 
     await expect(
       storedTenantEmailKeys.replace("t-1", "v1:old", "v2:new"),
     ).resolves.toBe(true);
     expect(calls).toEqual([
-      ["from", "tenant_email_settings"],
-      ["update", { resend_api_key_encrypted: "v2:new" }],
-      ["eq", "tenant_id", "t-1"],
-      ["eq", "resend_api_key_encrypted", "v1:old"],
-      ["select", "tenant_id"],
+      {
+        method: "PATCH",
+        body: { resend_api_key_encrypted: "v2:new" },
+        query: [
+          ["tenant_id", "eq.t-1"],
+          ["resend_api_key_encrypted", "eq.v1:old"],
+          ["select", "tenant_id"],
+        ],
+      },
     ]);
   });
 
   it("reports a lost race when the row changed since it was read", async () => {
-    const { client } = fakeClient({ data: [], error: null });
-    getAdminClientMock.mockReturnValue({ client, error: null });
+    fakeClient({ data: [], error: null });
+
+    const { storedTenantEmailKeys } =
+      await import("../../../../../packages/api/src/email/sender-secrets");
 
     await expect(
       storedTenantEmailKeys.replace("t-1", "v1:old", "v2:new"),
@@ -127,12 +139,13 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
   });
 
   it("throws a database error with its code, naming no stored value", async () => {
-    const { client } = fakeClient({
+    fakeClient({
       data: null,
       error: { message: "boom", code: "57014" },
     });
 
-    getAdminClientMock.mockReturnValue({ client, error: null });
+    const { storedTenantEmailKeys } =
+      await import("../../../../../packages/api/src/email/sender-secrets");
 
     await expect(
       storedTenantEmailKeys.replace("t-1", "v1:old", "v2:new"),

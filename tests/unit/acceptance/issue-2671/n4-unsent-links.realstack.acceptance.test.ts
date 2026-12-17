@@ -1,12 +1,13 @@
+import { readInteger, readRow } from "../issue-2681/postgres-result";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { digest, protectedLinkFixtures } from "./protected-links-fixtures";
 import type { Link, Login } from "./protected-links-fixtures";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -39,14 +40,18 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
     const liveLinks = async (kind: string, email: string) =>
-      (
-        await admin.query(
-          `select count(*)::int as n from public.protected_action_links
+      readInteger(
+        readRow(
+          (
+            await admin.query(
+              `select count(*)::int as n from public.protected_action_links
             where tenant_id = $1 and kind = $2 and recipient_email_normalized = lower($3)
               and status in ('issued', 'redeemed', 'opened')`,
-          [tenantA, kind, email],
-        )
-      ).rows[0].n as number;
+              [tenantA, kind, email],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     const newAddress = () => `n4-unsent-new-${randomUUID()}@example.test`;
 

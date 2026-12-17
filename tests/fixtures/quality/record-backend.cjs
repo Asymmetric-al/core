@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 const { spawnSync } = require("node:child_process");
 const { appendFileSync } = require("node:fs");
-const { join } = require("node:path");
+const path = require("node:path");
 
-const { backend, record } = require(join(__dirname, "settings.json"));
+const { backend, record } = require(path.join(__dirname, "settings.json"));
 
 appendFileSync(
   record,

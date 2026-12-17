@@ -8,15 +8,13 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 const view = vi.hoisted(() => ({
   canWrite: true,
   editingPostId: null as string | null,
   selectedMedia: [] as { url: string; type: "image" }[],
   postContent: "",
-  editorProps: {} as { disabled?: boolean; readOnly?: boolean },
   handlePost: vi.fn(),
   setPostType: vi.fn(),
   setPostTitle: vi.fn(),
@@ -31,29 +29,6 @@ const view = vi.hoisted(() => ({
   refreshHeldUpdate: vi.fn(),
   pendingEdit: null as { id: string; title: string } | null,
 }));
-
-// The editor loads lazily; the stand-in records its props and renders the
-// shared editor the dynamic import would load.
-vi.mock("next/dynamic", async () => {
-  const { LegacyRichTextEditor } =
-    await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/legacy-rich-text-editor");
-
-  return {
-    default: () =>
-      function EditorStandIn(
-        props: React.ComponentProps<typeof LegacyRichTextEditor>,
-      ) {
-        view.editorProps = props;
-
-        return <LegacyRichTextEditor {...props} />;
-      },
-  };
-});
-
-vi.mock(
-  "../../../../../../apps/missionary/app/feed/feed-follow-requests",
-  () => ({ FollowerRequestsCard: () => null }),
-);
 
 vi.mock(
   "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view",
@@ -130,7 +105,6 @@ afterEach(() => {
   view.editingPostId = null;
   view.selectedMedia = [];
   view.postContent = "";
-  view.editorProps = {};
   view.saveHold = null;
   view.pendingEdit = null;
 });
@@ -150,19 +124,20 @@ function renderReadOnly() {
   return notice;
 }
 
-it("sets the read-only notice in the composer's content, in the card's muted small text", () => {
+test("sets the read-only notice in the composer's content, in the card's muted small text", () => {
   const notice = renderReadOnly();
   expect(notice.getAttribute("role")).toBe("status");
   // Inside the content spacing, ahead of the controls it describes.
   const content = notice.closest('[data-slot="card-content"]');
   expect(content).not.toBeNull();
-  expect(content!.firstElementChild).toBe(notice);
+  assert.isNotNull(content);
+  expect(content.firstElementChild).toBe(notice);
   expect(notice.className.split(" ")).toEqual(
     expect.arrayContaining(["text-sm", "text-muted-foreground"]),
   );
 });
 
-it("makes the title read-only and says why when write access is revoked", () => {
+test("makes the title read-only and says why when write access is revoked", () => {
   const notice = renderReadOnly();
 
   const title = screen.getByRole<HTMLInputElement>("textbox", {
@@ -174,7 +149,7 @@ it("makes the title read-only and says why when write access is revoked", () => 
   expect(describedBy(title)).toContain(notice.id);
 });
 
-it("disables the type of update when write access is revoked", () => {
+test("disables the type of update when write access is revoked", () => {
   renderReadOnly();
   const group = screen.getByRole("group", { name: "Type of update" });
   const chips = within(group).getAllByRole<HTMLButtonElement>("button");
@@ -183,11 +158,13 @@ it("disables the type of update when write access is revoked", () => {
     expect(chip.disabled).toBe(true);
   }
 
-  fireEvent.click(chips[1]!);
+  const chip1 = chips[1];
+  assert.isDefined(chip1);
+  fireEvent.click(chip1);
   expect(view.setPostType).not.toHaveBeenCalled();
 });
 
-it("shows the kept draft read-only at full strength, described by the notice", async () => {
+test("shows the kept draft read-only at full strength, described by the notice", async () => {
   const notice = renderReadOnly();
 
   const editor = await screen.findByRole("textbox", {
@@ -199,12 +176,13 @@ it("shows the kept draft read-only at full strength, described by the notice", a
   expect(editor.getAttribute("contenteditable")).toBe("false");
   expect(describedBy(editor)).toContain(notice.id);
   // Disabled would dim the whole editor, draft included, below readable contrast.
-  expect(view.editorProps.disabled).toBeFalsy();
+  expect(editor.hasAttribute("aria-disabled")).toBe(false);
+  expect(editor.closest("[data-disabled]")).toBeNull();
   expect(editor.closest(".opacity-50")).toBeNull();
   expect(document.querySelector(".opacity-50")).toBeNull();
 });
 
-it("keeps Save draft and Publish in the read-only editor, reachable but unusable, and says why", async () => {
+test("keeps Save draft and Publish in the read-only editor, reachable but unusable, and says why", async () => {
   const notice = renderReadOnly();
   await screen.findByRole("textbox", { name: "Ministry post content" });
   // A read-only editor drops its formatting controls; its actions row stays.
@@ -217,19 +195,20 @@ it("keeps Save draft and Publish in the read-only editor, reachable but unusable
     );
 
     expect(extra).toHaveLength(0);
-    expect(action!.closest('[data-slot="editor-toolbar"]')).not.toBeNull();
-    expect(action!.getAttribute("aria-disabled")).toBe("true");
-    expect(action!.disabled).toBe(false);
-    expect(describedBy(action!)).toContain(notice.id);
-    act(() => action!.focus());
+    assert.isDefined(action);
+    expect(action.closest('[data-slot="editor-toolbar"]')).not.toBeNull();
+    expect(action.getAttribute("aria-disabled")).toBe("true");
+    expect(action.disabled).toBe(false);
+    expect(describedBy(action)).toContain(notice.id);
+    act(() => action.focus());
     expect(document.activeElement).toBe(action);
-    fireEvent.click(action!);
+    fireEvent.click(action);
   }
 
   expect(view.handlePost).not.toHaveBeenCalled();
 });
 
-it("keeps the kept draft's word count readable while read-only", async () => {
+test("keeps the kept draft's word count readable while read-only", async () => {
   renderReadOnly();
   await screen.findByRole("textbox", { name: "Ministry post content" });
   const count = screen.getByText("5 words");
@@ -238,7 +217,7 @@ it("keeps the kept draft's word count readable while read-only", async () => {
   expect(count.closest('[data-slot="editor-toolbar"]')).not.toBeNull();
 });
 
-it("counts the read-only draft's words as the editor does", async () => {
+test("counts the read-only draft's words as the editor does", async () => {
   // Paragraphs part words; a mark inside a word does not.
   view.postContent = JSON.stringify({
     type: "doc",
@@ -265,7 +244,7 @@ it("counts the read-only draft's words as the editor does", async () => {
   expect(screen.getByText("7 words")).toBeTruthy();
 });
 
-it("keeps Save draft in place, and focused, when write access is revoked under it", async () => {
+test("keeps Save draft in place, and focused, when write access is revoked under it", async () => {
   view.postContent = "<p>The clinic opens on Monday.</p>";
   const { rerender } = render(<WorkerFeed />);
   const save = await screen.findByRole("button", { name: "Save draft" });
@@ -280,8 +259,9 @@ it("keeps Save draft in place, and focused, when write access is revoked under i
   expect(document.activeElement).toBe(save);
 });
 
-it("keeps the audience and photo controls focusable but unusable, and says why", () => {
+test("keeps the audience and photo controls focusable but unusable, and says why", async () => {
   const notice = renderReadOnly();
+  await screen.findByRole("textbox", { name: "Ministry post content" });
 
   const audience = screen.getByRole<HTMLButtonElement>("button", {
     name: /Who can see this/,
@@ -308,7 +288,7 @@ it("keeps the audience and photo controls focusable but unusable, and says why",
   expect(screen.getByAltText("Attached photo 1")).toBeTruthy();
 });
 
-it("leaves the composer usable and undescribed while write access holds", async () => {
+test("leaves the composer usable and undescribed while write access holds", async () => {
   view.selectedMedia = [{ url: "/test-photo.png", type: "image" }];
   render(<WorkerFeed />);
   expect(screen.queryByText(/read-only/)).toBeNull();
@@ -319,13 +299,14 @@ it("leaves the composer usable and undescribed while write access holds", async 
 
   expect(title.readOnly).toBe(false);
   expect(title.hasAttribute("aria-describedby")).toBe(false);
-  expect(view.editorProps.disabled).toBeFalsy();
-  expect(view.editorProps.readOnly).toBeFalsy();
 
   const editor = await screen.findByRole("textbox", {
     name: "Ministry post content",
   });
 
+  expect(editor.hasAttribute("aria-disabled")).toBe(false);
+  expect(editor.hasAttribute("aria-readonly")).toBe(false);
+  expect(editor.getAttribute("contenteditable")).toBe("true");
   expect(editor.hasAttribute("aria-describedby")).toBe(false);
   const audience = screen.getByRole("button", { name: /Who can see this/ });
   expect(audience.hasAttribute("aria-disabled")).toBe(false);
@@ -339,7 +320,7 @@ it("leaves the composer usable and undescribed while write access holds", async 
   expect(view.setSelectedMedia).toHaveBeenCalledOnce();
 });
 
-it("says in the composer that a save went through and the update needs a refresh, with a button that refreshes it, and keeps the writing (WP7 1b fix round, V1)", () => {
+test("says in the composer that a save went through and the update needs a refresh, with a button that refreshes it, and keeps the writing (WP7 1b fix round, V1)", async () => {
   const message =
     "Your last save went through. Refresh this update before you edit it again.";
 
@@ -350,21 +331,24 @@ it("says in the composer that a save went through and the update needs a refresh
   const notice = screen.getByText(message);
   expect(notice.getAttribute("role")).toBe("status");
   expect(notice.closest('[data-slot="card-content"]')).not.toBeNull();
-  expect(view.editorProps.readOnly).toBeFalsy();
+
+  const editor = await screen.findByRole("textbox", {
+    name: "Ministry post content",
+  });
+
+  expect(editor.hasAttribute("aria-readonly")).toBe(false);
+  expect(editor.getAttribute("contenteditable")).toBe("true");
+  expect(editor.textContent).toBe("Two");
   fireEvent.click(screen.getByRole("button", { name: "Refresh update" }));
   expect(view.refreshHeldUpdate).toHaveBeenCalledOnce();
   view.saveHold = { message, refreshing: true };
   rerender(<WorkerFeed />);
-  expect(
-    (
-      screen.getByRole("button", {
-        name: "Refresh update",
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(true);
+  const refresh = screen.getByRole("button", { name: "Refresh update" });
+  assert.instanceOf(refresh, HTMLButtonElement);
+  expect(refresh.disabled).toBe(true);
 });
 
-it("keeps the hold's status region in the composer before any hold, so the hold's words are announced when they arrive (WP7 1d, item 18)", () => {
+test("keeps the hold's status region in the composer before any hold, so the hold's words are announced when they arrive (WP7 1d, item 18)", () => {
   const message =
     "Your last save went through. Refresh this update before you edit it again.";
 
@@ -379,7 +363,7 @@ it("keeps the hold's status region in the composer before any hold, so the hold'
   expect(region.textContent).toBe(message);
 });
 
-it("offers to reload an update whose stored words changed, with a button that loads it (WP7 1d, item 15)", () => {
+test("offers to reload an update whose stored words changed, with a button that loads it (WP7 1d, item 15)", () => {
   view.editingPostId = "draft-1";
   view.saveHold = {
     message:
@@ -393,7 +377,7 @@ it("offers to reload an update whose stored words changed, with a button that lo
   expect(view.refreshHeldUpdate).toHaveBeenCalledOnce();
 });
 
-it("does not tell a writer whose update is held to save a draft first, since that save would be held too (WP7 1d, item 15)", () => {
+test("does not tell a writer whose update is held to save a draft first, since that save would be held too (WP7 1d, item 15)", () => {
   view.editingPostId = "draft-1";
   view.saveHold = {
     message:
@@ -410,9 +394,9 @@ it("does not tell a writer whose update is held to save a draft first, since tha
   expect(dialog.textContent).not.toContain("Save a draft first");
 });
 
-it.each([false, true])(
+test.each([false, true])(
   "WP7 1e, issue 2850 item 30: a held page offers no save: Save draft and Publish are disabled while the hold stands (changed %s)",
-  (changed) => {
+  async (changed) => {
     view.editingPostId = "draft-1";
     view.postContent = "<p>Two</p>";
     view.saveHold = {
@@ -424,24 +408,26 @@ it.each([false, true])(
     };
     render(<WorkerFeed />);
 
+    await screen.findByRole("textbox", { name: "Ministry post content" });
+
     for (const name of ["Save draft", /^Publish/]) {
       const button = screen.getByRole<HTMLButtonElement>("button", { name });
       expect(button.disabled, String(name)).toBe(true);
     }
 
-    expect(
-      (
-        screen.getByRole("button", {
-          name: changed ? "Reload update" : "Refresh update",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
+    const reload = screen.getByRole("button", {
+      name: changed ? "Reload update" : "Refresh update",
+    });
+
+    assert.instanceOf(reload, HTMLButtonElement);
+    expect(reload.disabled).toBe(false);
   },
 );
 
-it("moves focus to the composer heading when editing is cancelled", () => {
+test("moves focus to the composer heading when editing is cancelled", async () => {
   view.editingPostId = "post-1";
   render(<WorkerFeed />);
+  await screen.findByRole("textbox", { name: "Ministry post content" });
   const cancel = screen.getByRole("button", { name: "Cancel editing" });
   act(() => cancel.focus());
   fireEvent.click(cancel);

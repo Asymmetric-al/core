@@ -1,8 +1,13 @@
+import "../../helpers/isolated-next-config";
+import { readInteger, readRow } from "./postgres-result";
 import "next/dist/server/node-environment-baseline";
 
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { createRequire } from "node:module";
+import { normalizeAppPath } from "next/dist/shared/lib/router/utils/app-paths";
+import { sortPages } from "next/dist/shared/lib/router/utils/sortable-routes";
+import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
+import { getRouteMatcher } from "next/dist/shared/lib/router/utils/route-matcher";
 import path from "node:path";
 
 import {
@@ -12,8 +17,8 @@ import {
   unstable_getResponseFromNextConfig,
 } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
@@ -53,6 +58,8 @@ import { sessionCookiePolicy } from "../../../../packages/database/session-cooki
 import type { OperationContext } from "../../../../packages/api/src/shared/with-operation";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import type { NextConfig } from "next";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
 
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
@@ -64,9 +71,10 @@ const signIn = vi.hoisted(() => ({
   calls: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The retired PDF proxy probe requires a signed-in staff session without contacting Supabase Auth and checks getUser and check_staff_session in order.
 vi.mock("@supabase/ssr", async (importOriginal) => {
   const actual = await importOriginal<{
-    createServerClient: (...args: unknown[]) => unknown;
+    createServerClient: (...args: unknown[]) => SupabaseClient<Database>;
   }>();
 
   const createServerClient = (...args: unknown[]) => {
@@ -105,46 +113,12 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
   return { ...actual, createServerClient };
 });
 
-vi.mock("../../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
-
-const ROOT = path.resolve(__dirname, "../../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const BOUNDARY_MESSAGE =
   "No corrected receipt is issued for legacy corrections; corrected receipts are issued only with posted corrections";
 
 function adminRequestResolver() {
-  const require = createRequire(path.join(ROOT, "apps/admin/package.json"));
-
-  const util = (name: string) =>
-    require(`next/dist/shared/lib/router/utils/${name}.js`) as Record<
-      string,
-      unknown
-    >;
-
-  const { normalizeAppPath } = util("app-paths") as {
-    normalizeAppPath: (route: string) => string;
-  };
-
-  const { getSortedRoutes } = util("sorted-routes") as {
-    getSortedRoutes: (routes: readonly string[]) => string[];
-  };
-
-  const { getRouteRegex } = util("route-regex") as {
-    getRouteRegex: (route: string) => {
-      re: RegExp;
-      groups: Record<string, unknown>;
-    };
-  };
-
-  const { getRouteMatcher } = util("route-matcher") as {
-    getRouteMatcher: (regex: {
-      re: RegExp;
-      groups: Record<string, unknown>;
-    }) => (pathname: string) => false | Record<string, unknown>;
-  };
-
   const entries: string[] = [];
 
   const walk = (dir: string, rel: string) => {
@@ -160,7 +134,7 @@ function adminRequestResolver() {
   };
 
   walk(path.join(ROOT, "apps/admin/app"), "");
-  const routes = getSortedRoutes([...new Set(entries.map(normalizeAppPath))]);
+  const routes = sortPages([...new Set(entries.map(normalizeAppPath))]);
 
   const matchers = routes.map((route) => ({
     route,
@@ -175,17 +149,28 @@ type AdminAnswer =
   | { status: number; location?: string | null }
   | { handler: string };
 
+type ConfigFactory = (
+  phase: string,
+  context: { defaultConfig: NextConfig },
+) => NextConfig | Promise<NextConfig>;
+
+function isConfigFactory(
+  value: NextConfig | ConfigFactory,
+): value is ConfigFactory {
+  return typeof value === "function";
+}
+
+function resolveConfig(config: NextConfig | ConfigFactory) {
+  return isConfigFactory(config)
+    ? config("phase-production-build", { defaultConfig: {} })
+    : config;
+}
+
 async function adminRouter() {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
 
-  const exported: unknown = (await import("../../../../apps/admin/next.config"))
-    .default;
-
-  const nextConfig = (
-    typeof exported === "function"
-      ? await exported("phase-production-build", { defaultConfig: {} })
-      : exported
-  ) as NextConfig;
+  const exported = (await import("../../../../apps/admin/next.config")).default;
+  const nextConfig = await resolveConfig(exported);
 
   const afterProxy: NextConfig = { ...nextConfig, redirects: async () => [] };
   const { config, proxy } = await import("../../../../apps/admin/proxy");
@@ -259,7 +244,11 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
       { url: supabaseUrl, env: {} },
     );
 
-    const cookie = `${policy!.name}=signed-in`;
+    if (!policy) {
+      throw new Error("Expected a session cookie policy");
+    }
+
+    const cookie = `${policy.name}=signed-in`;
     signIn.as = { userId: randomUUID(), sessionId: randomUUID() };
     signIn.calls.length = 0;
 
@@ -382,7 +371,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
   });
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the snapshot retirement database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
@@ -390,17 +379,17 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b-3 P8a: legacy receipt snapshot retirement (real PG17)",
   () => {
-    let db: pg.Client;
+    let db: Client;
     const sides: MailSide[] = [];
     const createdUsers: string[] = [];
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     }, 60_000);
 
     afterAll(async () => {
-      if (!db) {
+      if (db === undefined) {
         return;
       }
 
@@ -486,7 +475,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenantId],
       );
 
-      return res.rows[0]!.n;
+      return readInteger(readRow(res.rows[0]).n);
     }
 
     function spyMail() {
@@ -805,8 +794,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(financeResponse.status).toBe(200);
 
-      const financeBody = (await financeResponse.json()) as {
-        contribution: Record<string, unknown>;
+      const financeBody = {
+        contribution: readRow(
+          readRow(await financeResponse.json()).contribution,
+        ),
       };
 
       expect(financeBody.contribution.receiptFileVisible).toBe(true);
@@ -831,8 +822,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(developmentResponse.status).toBe(200);
 
-      const developmentBody = (await developmentResponse.json()) as {
-        contribution: Record<string, unknown>;
+      const developmentBody = {
+        contribution: readRow(
+          readRow(await developmentResponse.json()).contribution,
+        ),
       };
 
       expect(developmentBody.contribution.receiptFileVisible).toBe(false);
@@ -859,8 +852,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(restrictedPolicyResponse.status).toBe(200);
 
-      const restrictedPolicyBody = (await restrictedPolicyResponse.json()) as {
-        contribution: Record<string, unknown>;
+      const restrictedPolicyBody = {
+        contribution: readRow(
+          readRow(await restrictedPolicyResponse.json()).contribution,
+        ),
       };
 
       expect(restrictedPolicyBody.contribution.receiptFileVisible).toBe(false);
@@ -887,7 +882,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       expect(before.withheld).toBeNull();
-      const pendingSubmission = before.submission!;
+      const pendingSubmission = before.submission;
+
+      if (!pendingSubmission) {
+        throw new Error("Expected the pending receipt submission");
+      }
+
       const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
 
       const originalContent = pendingSubmission.content(
@@ -954,11 +954,15 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(after.withheld).toBeNull();
 
+      if (!after.submission) {
+        throw new Error("Expected the corrected receipt submission");
+      }
+
       await expect(
         deliverMail(
           mailClient(client),
           {
-            ...after.submission!,
+            ...after.submission,
             submissionKey: pendingSubmission.submissionKey,
             followUp: false,
             takeUp: true,
@@ -1000,8 +1004,8 @@ describe.skipIf(!ADMIN_URL)(
       expect(sink.calls).toHaveLength(0);
       const logs = await recordsOf(db, s.tenant);
       expect(logs).toHaveLength(1);
-      expect(logs[0]!.status).toBe("pending");
-      expect(logs[0]!.resend_message_id).toBeNull();
+      expect(readRow(logs[0]).status).toBe("pending");
+      expect(readRow(logs[0]).resend_message_id).toBeNull();
     });
   },
 );

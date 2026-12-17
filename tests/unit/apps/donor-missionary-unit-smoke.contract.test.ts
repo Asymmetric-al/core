@@ -19,31 +19,23 @@ const MISSIONARY_UNIT_SMOKE_FILES = [
   "tests/unit/apps/missionary/app/access.test.ts",
 ] as const;
 
-function expectUnitSmokeFile(relativePath: string) {
-  expect(relativePath).toMatch(/^tests\/unit\/.+\.test\.tsx?$/);
-  expect(existsSync(path.join(repoRoot, relativePath))).toBe(true);
-}
-
 describe("donor and missionary unit smoke contract", () => {
   it("keeps baseline donor app unit smoke files on disk", () => {
     for (const relativePath of DONOR_UNIT_SMOKE_FILES) {
-      expectUnitSmokeFile(relativePath);
+      expect(relativePath).toMatch(/^tests\/unit\/.+\.test\.tsx?$/);
+      expect(existsSync(path.join(repoRoot, relativePath))).toBe(true);
     }
   });
 
   it("keeps baseline missionary app unit smoke files on disk", () => {
     for (const relativePath of MISSIONARY_UNIT_SMOKE_FILES) {
-      expectUnitSmokeFile(relativePath);
+      expect(relativePath).toMatch(/^tests\/unit\/.+\.test\.tsx?$/);
+      expect(existsSync(path.join(repoRoot, relativePath))).toBe(true);
     }
   });
 
   it("includes tests/unit in vitest discovery", () => {
-    const testConfig = vitestConfig.test;
-
-    const include =
-      testConfig && typeof testConfig === "object" && "include" in testConfig
-        ? testConfig.include
-        : undefined;
+    const include = vitestConfig.test?.include;
 
     expect(include).toEqual(
       expect.arrayContaining([
@@ -54,12 +46,7 @@ describe("donor and missionary unit smoke contract", () => {
   });
 
   it("loads unit-env setup before app unit tests run", () => {
-    const testConfig = vitestConfig.test;
-
-    const setupFiles =
-      testConfig && typeof testConfig === "object" && "setupFiles" in testConfig
-        ? testConfig.setupFiles
-        : undefined;
+    const setupFiles = vitestConfig.test?.setupFiles;
 
     expect(setupFiles).toContain("./tests/setup/unit-env.ts");
     expect(existsSync(path.join(repoRoot, "tests/setup/unit-env.ts"))).toBe(

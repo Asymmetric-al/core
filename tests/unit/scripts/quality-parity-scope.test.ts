@@ -17,6 +17,7 @@ import { isDeepStrictEqual } from "node:util";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import config, {
   parityOptions,
@@ -372,12 +373,21 @@ test(
       existsSync(path.join(root, "tooling/quality/eslint-parity.json")),
     ).toBe(false);
 
-    const groups = JSON.parse(
-      readFileSync(
-        path.join(root, "tooling/quality/parity-rules.json"),
-        "utf-8",
-      ),
-    ) as { files: string[]; rules: string[] }[];
+    const groups = z
+      .array(
+        z.looseObject({
+          files: z.array(z.string()),
+          rules: z.array(z.string()),
+        }),
+      )
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(root, "tooling/quality/parity-rules.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     const expected = new Map<string, string[]>();
 

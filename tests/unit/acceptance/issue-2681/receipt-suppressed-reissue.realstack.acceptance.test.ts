@@ -1,10 +1,21 @@
+import { readRow, readRows } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
+  requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
   existingDonor,
@@ -15,7 +26,7 @@ import {
   staff,
   worker,
 } from "./wp8a-rest2a-harness";
-import { receiptFiles } from "./wp8b-3-mail-file-fixture";
+import { receiptFiles, receiptTransport } from "./wp8b-3-mail-file-fixture";
 import {
   mailDeps,
   provider,
@@ -30,14 +41,17 @@ import { receiptProjectionDigest } from "../../../../packages/api/src/receipt-fi
 import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../packages/api/src/workflows/events";
 import { processReceiptResend } from "../../../../packages/api/src/workflows/functions/mail-schedule";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)(
   "suppressed receipt reissues after a partial return and label change",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const { receiptClient, verifyTransport } = receiptTransport();
+    afterEach(verifyTransport);
+
+    const db = new Client({ connectionString: ADMIN_URL });
     const files = receiptFiles(db);
     const refunds = deferredFixtures(db);
     const client = { ...serviceClient(ADMIN_URL), storage: files.storage };
@@ -134,7 +148,7 @@ describe.skipIf(!ADMIN_URL)(
             dispatchRequestId: id,
           },
           `${CONTRIBUTION_RECEIPT_RESEND_EVENT}:${id}`,
-          { client: { ...client, rpc } as never, mail },
+          { client: receiptClient({ ...client, rpc }, "resend"), mail },
         );
 
       files.projections.set(
@@ -142,21 +156,23 @@ describe.skipIf(!ADMIN_URL)(
         receiptProjectionDigest([[1, "Field partner"]]),
       );
 
-      if (sendFirst) {
+      const sendOriginal = async () => {
         const initial = outcomeOf(await commit(() => request(null, 1)));
-        expect(await run(String(initial.dispatch_request_id))).toBe("sent");
-      }
+
+        return await run(String(initial.dispatch_request_id));
+      };
+
+      const initialStatus = sendFirst ? await sendOriginal() : undefined;
+      expect(initialStatus).toBe(sendFirst ? "sent" : undefined);
 
       const [original] = await logs();
 
-      if (sendFirst) {
-        expect(original).toMatchObject({
-          status: "sent",
-          recipient_id: donorId,
-        });
-      } else {
-        expect(original).toBeUndefined();
-      }
+      const sent: unknown = expect.objectContaining({
+        status: "sent",
+        recipient_id: donorId,
+      });
+
+      expect(original).toEqual(sendFirst ? sent : undefined);
 
       await commit(async () => {
         const event = await refunds.defer(A, gift.pi, "refund", {
@@ -184,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
         { fact_reason: "refund", cents: 1787 },
         { fact_reason: "worker_restricted", cents: 1787 },
       ]);
-      const factsId = String(rows[2].id);
+      const factsId = String(readRow(rows[2]).id);
       const file = await files.readyFile(tenantId, stagedGiftId, factsId);
       files.projections.set(
         file.storage_key,
@@ -192,18 +208,29 @@ describe.skipIf(!ADMIN_URL)(
       );
       await contactBlocked(true);
 
-      const rpc = async (name: string, args: Record<string, unknown>) => {
+      const rpc = async (
+        name: string,
+        args: NonNullable<Parameters<typeof client.rpc>[1]> = {},
+      ) => {
         const answer = await client.rpc(name, args);
 
         if (name === "mail_delivery_sweep" && !answer.error) {
+          const data = readRow(answer.data);
+
           for (const field of [
             "rows",
             "targets",
             "reissues",
             "receipt_requests",
           ]) {
-            answer.data[field] = (answer.data[field] ?? []).filter(
-              (row: { tenant_id: string; staged_gift_id: string }) =>
+            const entries: unknown = data[field] ?? [];
+
+            if (!Array.isArray(entries)) {
+              throw new TypeError("Expected a list of mail targets");
+            }
+
+            data[field] = readRows(entries).filter(
+              (row) =>
                 row.tenant_id === tenantId &&
                 row.staged_gift_id === stagedGiftId,
             );
@@ -215,12 +242,12 @@ describe.skipIf(!ADMIN_URL)(
 
       const sweep = () =>
         runMailPart({
-          supabaseAdmin: { ...client, rpc } as never,
+          supabaseAdmin: { ...client, rpc },
           deps: mail,
           limit: 200,
         });
 
-      expect(await sweep()).toMatchObject({
+      await expect(sweep()).resolves.toMatchObject({
         listed: 1,
         failures: 0,
         called: 0,
@@ -240,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
       expect(transport.calls).toHaveLength(sendFirst ? 1 : 0);
-      const parent = String(attempts.at(-1)!.id);
+      const parent = String(requiredFixture(attempts.at(-1)).id);
 
       const useLegacyLog = async () => {
         await db.query(
@@ -277,15 +304,17 @@ describe.skipIf(!ADMIN_URL)(
       const g = await suppressedReissue({ sendFirst: false });
 
       const stagedStatus = async () =>
-        (
-          await db.query(
-            "select receipt_status from public.staged_gifts where tenant_id=$1 and id=$2",
-            [g.tenantId, g.stagedGiftId],
-          )
-        ).rows[0].receipt_status;
+        readRow(
+          (
+            await db.query(
+              "select receipt_status from public.staged_gifts where tenant_id=$1 and id=$2",
+              [g.tenantId, g.stagedGiftId],
+            )
+          ).rows[0],
+        ).receipt_status;
 
-      expect(await stagedStatus()).toBe("suppressed");
-      expect(await inTx(db, g.read)).toMatchObject({
+      await expect(stagedStatus()).resolves.toBe("suppressed");
+      await expect(inTx(db, g.read)).resolves.toMatchObject({
         state: "withheld",
         reason: "contact_blocked",
         receipt_status: "not_sent",
@@ -294,8 +323,8 @@ describe.skipIf(!ADMIN_URL)(
         can_retry_suppressed: false,
       });
       await g.useLegacyLog();
-      expect(await stagedStatus()).toBe("suppressed");
-      expect(await inTx(db, g.read)).toMatchObject({
+      await expect(stagedStatus()).resolves.toBe("suppressed");
+      await expect(inTx(db, g.read)).resolves.toMatchObject({
         state: "withheld",
         reason: "contact_blocked",
         receipt_status: "not_sent",
@@ -306,7 +335,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await inTx(db, async () => {
         const viewer = await staff(db, g.side, "development");
-        expect(await g.read(viewer)).toMatchObject({
+        await expect(g.read(viewer)).resolves.toMatchObject({
           state: "withheld",
           facts_version: null,
           receipt_number: null,
@@ -321,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
             on conflict (tenant_id) do update set pdf_capability=excluded.pdf_capability`,
           [g.tenantId],
         );
-        expect(await g.read()).toMatchObject({
+        await expect(g.read()).resolves.toMatchObject({
           facts_version: null,
           attempt_id: null,
           can_retry_suppressed: null,
@@ -357,7 +386,7 @@ describe.skipIf(!ADMIN_URL)(
           [login.user],
         );
         expect((await g.read())?.can_retry_suppressed).toBe(false);
-        expect(await g.request(g.parent)).toMatchObject({
+        await expect(g.request(g.parent)).resolves.toMatchObject({
           ok: false,
           message: "receipt_email_unavailable",
         });
@@ -366,12 +395,14 @@ describe.skipIf(!ADMIN_URL)(
       const queued = outcomeOf(await commit(() => g.request(g.parent)));
       expect(queued.outcome).toBe("queued");
       expect((await inTx(db, g.read))?.can_retry_suppressed).not.toBe(true);
-      expect(await g.run(String(queued.dispatch_request_id))).toBe("sent");
-      expect(await g.run(String(queued.dispatch_request_id))).toBe(
+      await expect(g.run(String(queued.dispatch_request_id))).resolves.toBe(
+        "sent",
+      );
+      await expect(g.run(String(queued.dispatch_request_id))).resolves.toBe(
         "already_sent",
       );
       expect(g.transport.calls).toHaveLength(1);
-      expect(await g.logs()).toMatchObject([
+      await expect(g.logs()).resolves.toMatchObject([
         { id: g.parent, status: "suppressed" },
         {
           resend_of: g.parent,
@@ -391,10 +422,10 @@ describe.skipIf(!ADMIN_URL)(
       await g.contactBlocked(false);
       const queued = outcomeOf(await commit(() => g.request(g.parent)));
       await g.contactBlocked(true);
-      expect(await g.run(String(queued.dispatch_request_id))).toBe(
+      await expect(g.run(String(queued.dispatch_request_id))).resolves.toBe(
         "suppressed",
       );
-      expect(await g.logs()).toMatchObject([
+      await expect(g.logs()).resolves.toMatchObject([
         g.original,
         blocked,
         {
@@ -411,8 +442,8 @@ describe.skipIf(!ADMIN_URL)(
       await g.useLegacyLog();
       const before = await g.logs();
       expect(before[1]?.metadata).not.toHaveProperty("receipt_facts_id");
-      expect(await g.sweep()).toMatchObject({ listed: 0, called: 0 });
-      expect(await inTx(db, g.read)).toMatchObject({
+      await expect(g.sweep()).resolves.toMatchObject({ listed: 0, called: 0 });
+      await expect(inTx(db, g.read)).resolves.toMatchObject({
         state: "withheld",
         receipt_status: "not_sent",
         reason: "contact_blocked",
@@ -423,9 +454,11 @@ describe.skipIf(!ADMIN_URL)(
       for (const [parent, version] of [
         [null, 3],
         [g.parent, 2],
-        [String(g.original!.id), 3],
+        [String(requiredFixture(g.original).id), 3],
       ] as const) {
-        expect(await commit(() => g.request(parent, version))).toMatchObject({
+        await expect(
+          commit(() => g.request(parent, version)),
+        ).resolves.toMatchObject({
           ok: false,
           code: "40001",
         });
@@ -436,8 +469,8 @@ describe.skipIf(!ADMIN_URL)(
       const queued = outcomeOf(await submit());
       expect(queued.outcome).toBe("queued");
       const dispatch = String(queued.dispatch_request_id);
-      expect(await g.run(dispatch)).toBe("sent");
-      expect(await g.run(dispatch)).toBe("already_sent");
+      await expect(g.run(dispatch)).resolves.toBe("sent");
+      await expect(g.run(dispatch)).resolves.toBe("already_sent");
       expect(outcomeOf(await submit())).toMatchObject({
         outcome: "replay",
         dispatch_request_id: dispatch,
@@ -458,23 +491,25 @@ describe.skipIf(!ADMIN_URL)(
           },
         },
       ]);
-      expect(await inTx(db, g.read)).toMatchObject({
+      await expect(inTx(db, g.read)).resolves.toMatchObject({
         state: "sent",
         facts_version: 3,
         attempt_id: after[2]?.id,
       });
       expect(g.transport.calls).toHaveLength(2);
+      const filename: unknown = expect.stringMatching(/-v3\.pdf$/);
+
       expect(g.transport.calls[1]?.options).toMatchObject({
         idempotencyKey: childKey,
         to: { email: g.email },
         attachments: [
           {
-            filename: expect.stringMatching(/-v3\.pdf$/),
+            filename,
             content: files.objects.get(`gift-files/${g.file.storage_key}`),
           },
         ],
       });
-      expect(await recordsOf(db, g.control.tenantId)).toEqual([]);
+      await expect(recordsOf(db, g.control.tenantId)).resolves.toEqual([]);
     });
 
     it("rejects mismatched legacy parents on read and request and rechecks the primary key at child claim", async () => {
@@ -514,13 +549,18 @@ describe.skipIf(!ADMIN_URL)(
           const current = await g.read();
           expect(current?.attempt_id).toBeNull();
           expect(current?.can_retry_suppressed).not.toBe(true);
-          expect(await g.request(g.parent)).toMatchObject({ ok: false });
+          await expect(g.request(g.parent)).resolves.toMatchObject({
+            ok: false,
+          });
         });
       }
 
       const queued = outcomeOf(await commit(() => g.request(g.parent)));
 
-      const rpc = async (name: string, args: Record<string, unknown> = {}) => {
+      const rpc = async (
+        name: string,
+        args: NonNullable<Parameters<typeof client.rpc>[1]> = {},
+      ) => {
         if (name === "mail_delivery_claim_anchored") {
           await db.query(
             "update public.email_send_logs set idempotency_key=$3 where tenant_id=$1 and id=$2",

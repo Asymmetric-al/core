@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { z } from "zod";
+
 import { describe, expect, it } from "vitest";
 
 const adminPackageJsonPath = fileURLToPath(
@@ -16,11 +18,9 @@ const hooksPath = fileURLToPath(
 
 describe("TanStack foundation guardrails", () => {
   it("keeps TanStack DB ownership in shared packages instead of the admin app", () => {
-    const packageJson = JSON.parse(
-      readFileSync(adminPackageJsonPath, "utf-8"),
-    ) as {
-      dependencies?: Record<string, string>;
-    };
+    const packageJson = z
+      .object({ dependencies: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(readFileSync(adminPackageJsonPath, "utf-8")));
 
     expect(packageJson.dependencies).not.toHaveProperty("@tanstack/db");
   });

@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -65,7 +65,10 @@ function serve(
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), fixture.auth.origin);
+      const url = new URL(
+        input instanceof Request ? input.url : input,
+        fixture.auth.origin,
+      );
 
       const call = {
         method: init?.method ?? "GET",
@@ -141,7 +144,7 @@ async function openTab(name: string) {
     if (
       tab.getAttribute("aria-selected") !== "true" ||
       !panel ||
-      panel.hidden ||
+      panel.hidden !== false ||
       panel.hasAttribute("inert")
     ) {
       throw new Error(`The ${name} section is not active yet`);
@@ -242,8 +245,8 @@ describe("Console custom controls are named (custom-controls-have-labels)", () =
 
     expect(endState.textContent).toContain("Choose an end state");
 
-    const hint = document.getElementById(
-      endState.getAttribute("aria-describedby") ?? "",
+    const hint = document.querySelector(
+      `[id="${endState.getAttribute("aria-describedby") ?? ""}"]`,
     );
 
     expect(hint?.textContent).toContain("there is no current scope");
@@ -423,12 +426,13 @@ describe("Console status messages are announced (status-messages-announced)", ()
     const issueRead = deferred();
     const reportRead = deferred();
     serve(fixture, {
-      hold: (call) =>
-        call.path === "issues/103"
-          ? issueRead.promise
-          : call.path.startsWith("analysis/")
-            ? reportRead.promise
-            : null,
+      hold: (call) => {
+        if (call.path === "issues/103") {
+          return issueRead.promise;
+        }
+
+        return call.path.startsWith("analysis/") ? reportRead.promise : null;
+      },
     });
     mount(fixture);
     await live();
@@ -532,8 +536,9 @@ describe("Console status messages are announced (status-messages-announced)", ()
     // The stale read no longer authorizes the sheet's controls.
     expect(unavailable(hold)).toBe(true);
     expect(
-      document.getElementById(hold.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
+      document.querySelector(
+        `[id="${hold.getAttribute("aria-describedby") ?? ""}"]`,
+      )?.textContent,
     ).toContain("stale");
   });
 
@@ -733,7 +738,7 @@ describe("Console says when there is nothing to show (empty-state-present)", () 
   it("gives an emptied collection its own message in the owning view", async () => {
     const fixture = harness();
 
-    for (const name of [...fixture.state.docs.keys()]) {
+    for (const name of fixture.state.docs.keys()) {
       if (name.startsWith("core/chat/")) {
         fixture.state.docs.delete(name);
       }

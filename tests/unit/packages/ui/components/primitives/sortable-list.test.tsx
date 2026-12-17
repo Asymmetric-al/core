@@ -14,7 +14,7 @@ import {
 import { act, useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   SortableList,
@@ -28,9 +28,7 @@ import {
   DialogTitle,
 } from "../../../../../../packages/ui/components/shadcn/dialog";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let hydrated: Root | undefined;
 
@@ -41,11 +39,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const FRUIT: Record<string, string> = {
-  apple: "Apple",
-  pear: "Pear",
-  plum: "Plum",
-};
+const FRUIT = new Map([
+  ["apple", "Apple"],
+  ["pear", "Pear"],
+  ["plum", "Plum"],
+]);
 
 type FruitProps = Pick<
   SortableListProps,
@@ -69,11 +67,11 @@ function Fruit({
           <SortableListItem
             key={id}
             value={id}
-            label={labelled ? FRUIT[id] : undefined}
+            label={labelled ? FRUIT.get(id) : undefined}
           >
-            <SortableListHandle aria-label={`Reorder ${FRUIT[id]}`} />
-            <span>{FRUIT[id]}</span>
-            <input aria-label={`${FRUIT[id]} note`} />
+            <SortableListHandle aria-label={`Reorder ${FRUIT.get(id)}`} />
+            <span>{FRUIT.get(id)}</span>
+            <input aria-label={`${FRUIT.get(id)} note`} />
             <button
               type="button"
               onClick={() => {
@@ -84,7 +82,7 @@ function Fruit({
                 }
               }}
             >
-              {`Send ${FRUIT[id]} first`}
+              {`Send ${FRUIT.get(id)} first`}
             </button>
           </SortableListItem>
         ))
@@ -96,7 +94,12 @@ function Fruit({
 const handle = (fruit: string) =>
   screen.getByRole("button", { name: `Reorder ${fruit}` });
 
-const row = (fruit: string) => handle(fruit).closest("li")!;
+function row(fruit: string) {
+  const item = handle(fruit).closest("li");
+  assert.isNotNull(item);
+
+  return item;
+}
 
 const order = () =>
   screen
@@ -144,11 +147,15 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
         "true",
       );
 
-      const instructions = document.getElementById(
-        button.getAttribute("aria-describedby")!,
+      const descriptionId = button.getAttribute("aria-describedby");
+      assert.isNotNull(descriptionId);
+
+      const instructions = document.querySelector(
+        `[id="${CSS.escape(descriptionId)}"]`,
       );
 
-      expect(instructions?.hidden).toBe(true);
+      assert.instanceOf(instructions, HTMLElement);
+      expect(instructions.hidden).toBe(true);
       expect(instructions?.textContent).toMatch(
         /Space or Enter.*arrow keys.*Escape/,
       );
@@ -156,7 +163,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("picks a row up with Space, moves it with an arrow and drops it with Space", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -186,7 +193,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("also picks up and drops with Enter, and moves to either end with Home and End", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -209,7 +216,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("puts the row back on Escape or Tab and reports nothing", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -232,7 +239,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("puts a row picked up with the keyboard back when the pointer or focus goes elsewhere", () => {
-    const onValueChange = vi.fn();
+    const onValueChange =
+      vi.fn<NonNullable<SortableListProps["onValueChange"]>>();
+
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -262,7 +271,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     handle("Apple").focus();
     press("Apple", " ", "ArrowDown", " ");
     expect(onValueChange).toHaveBeenCalledOnce();
-    expect(onValueChange.mock.calls[0]![0]).toEqual(["pear", "apple", "plum"]);
+    const firstCall = onValueChange.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toEqual(["pear", "apple", "plum"]);
   });
 
   it("leaves keys alone until a row is picked up, and never reads keys typed in a row's own controls", () => {
@@ -326,7 +337,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     press("Apple", " ", "ArrowDown", " ");
     await waitFor(() => expect(order()).toEqual(["Pear", "Apple", "Plum"]));
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
     });
     expect(order()).toEqual(["Pear", "Apple", "Plum"]);
   });
@@ -376,7 +389,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("moves a row from code through the same change, and announces it", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <Fruit
         defaultValue={["apple", "pear", "plum"]}
@@ -400,8 +413,8 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("refuses a position that is not a whole number and leaves the order alone", () => {
-    const onValueChange = vi.fn();
-    const onRefused = vi.fn();
+    const onValueChange = vi.fn<() => void>();
+    const onRefused = vi.fn<() => void>();
     render(
       <Fruit
         sendTo={Number.NaN}
@@ -421,7 +434,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
   });
 
   it("cancels a move on Escape without closing the Base UI dialog around it", () => {
-    const onOpenChange = vi.fn();
+    const onOpenChange = vi.fn<() => void>();
     render(
       <Dialog open onOpenChange={onOpenChange}>
         <DialogContent>
@@ -468,7 +481,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
 
     expect(serverHandle?.getAttribute("aria-pressed")).toBe("false");
     expect(
-      Array.from(container.querySelectorAll("li > span")).map(
+      [...container.querySelectorAll("li > span")].map(
         (label) => label.textContent,
       ),
     ).toEqual(["Apple", "Pear", "Plum"]);
@@ -488,14 +501,18 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
         >
           {({ order: ids }) =>
             ids.map((id) => (
-              <SortableListItem key={id} value={id} label={FRUIT[id]}>
-                <SortableListHandle aria-label={`Reorder ${FRUIT[id]}`} />
-                <span>{FRUIT[id]}</span>
+              <SortableListItem key={id} value={id} label={FRUIT.get(id)}>
+                <SortableListHandle aria-label={`Reorder ${FRUIT.get(id)}`} />
+                <span>{FRUIT.get(id)}</span>
               </SortableListItem>
             ))
           }
         </SortableList>,
-        { onRecoverableError: (error) => errors.push(error) },
+        {
+          onRecoverableError: (error) => {
+            errors.push(error);
+          },
+        },
       );
     });
 
@@ -511,14 +528,15 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
       serverHandle,
     );
 
-    serverHandle!.focus();
+    assert.isNotNull(serverHandle);
+    serverHandle.focus();
     await act(async () => {
-      fireEvent.keyDown(serverHandle!, { key: " " });
-      fireEvent.keyDown(serverHandle!, { key: "End" });
-      fireEvent.keyDown(serverHandle!, { key: " " });
+      fireEvent.keyDown(serverHandle, { key: " " });
+      fireEvent.keyDown(serverHandle, { key: "End" });
+      fireEvent.keyDown(serverHandle, { key: " " });
     });
     expect(
-      Array.from(container.querySelectorAll("li > span")).map(
+      [...container.querySelectorAll("li > span")].map(
         (label) => label.textContent,
       ),
     ).toEqual(["Pear", "Plum", "Apple"]);

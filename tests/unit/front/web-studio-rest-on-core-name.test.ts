@@ -1,8 +1,18 @@
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   FRONT_ORIGIN_HEADER,
   FRONT_STAMP_HEADER,
@@ -39,6 +49,7 @@ const payload = vi.hoisted(() => ({
 
 vi.mock("@payload-config", () => ({ default: {} }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The REST gate counts GET and PATCH dispatches and must refuse stale selections before a Payload handler can read or write CMS records.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",
   () => ({
@@ -51,44 +62,13 @@ vi.mock(
   }),
 );
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
+const session = Buffer.from(
+  JSON.stringify({
+    access_token: "unit-session",
+    refresh_token: "unit-refresh",
+    expires_at: 4_102_444_800,
   }),
-}));
-
-vi.mock("@supabase/ssr", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => ({
-        data: { user: { id: USER, email: "staff@example.org" } },
-      }),
-    },
-    rpc: async (fn: string) => {
-      if (fn === "check_staff_session") {
-        return { data: { state: "unrestricted" }, error: null };
-      }
-
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
-
-      return { data: state.rows, error: null };
-    },
-  }),
-}));
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: () => {
-      state.lookups += 1;
-      throw new Error("no name lookup on Core's name");
-    },
-  }),
-}));
+).toString("base64url");
 
 const { proxy } = await import("../../../apps/admin/proxy");
 
@@ -126,7 +106,7 @@ async function throughProxy(
     [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
     [FRONT_STAMP_HEADER]: stamp,
     origin: FRONT_ORIGIN,
-    cookie: `__Host-sb-example-auth-token=x; ${cookie}`,
+    cookie: `__Host-sb-example-auth-token=base64-${session}; ${cookie}`,
     ...claims,
   };
 
@@ -161,12 +141,67 @@ async function throughProxy(
       ? { method, headers: forwarded, body: "{}" }
       : { method, headers: forwarded };
 
-  return route[method](new Request(url, init), {
+  const handle = z
+    .function({
+      input: [
+        z.instanceof(Request),
+        z.object({
+          params: z.promise(z.object({ slug: z.array(z.string()) })),
+        }),
+      ],
+      output: z.promise(z.instanceof(Response)),
+    })
+    .parse(route[method]);
+
+  return await handle(new Request(url, init), {
     params: Promise.resolve({ slug: path.split("/").filter(Boolean) }),
   });
 }
 
+const unexpected: string[] = [];
+
+async function send(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const endpoint = `${request.method} ${request.url}`;
+
+  if (
+    request.headers.get("apikey") === "anon-key" &&
+    request.headers.get("authorization") === "Bearer unit-session"
+  ) {
+    if (endpoint === "GET https://example.supabase.co/auth/v1/user") {
+      return Response.json({ id: USER, email: "staff@example.org" });
+    }
+
+    if (
+      endpoint ===
+        "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments" &&
+      (await request.text()) === "{}"
+    ) {
+      return Response.json(state.rows);
+    }
+
+    if (
+      endpoint ===
+      "POST https://example.supabase.co/rest/v1/rpc/check_staff_session"
+    ) {
+      return Response.json({ state: "unrestricted" });
+    }
+  }
+
+  if (
+    endpoint ===
+    "POST https://example.supabase.co/rest/v1/rpc/resolve_verified_host"
+  ) {
+    state.lookups += 1;
+  }
+
+  unexpected.push(endpoint);
+  throw new Error(`Unexpected provider request: ${endpoint}`);
+}
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", send);
+  stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   key = randomBytes(32).toString("hex").slice(0, 32);
   state.rows = [staffRow(ROW_A, TA), staffRow(ROW_B, TB)];
@@ -180,13 +215,13 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   vi.stubEnv("FRONT_STAMP_KEY", key);
   vi.stubEnv("FRONT_STAMP_KEY_PREVIOUS", "");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("PAYLOAD_SECRET", SECRET);
   vi.stubEnv("E2E_AUTH_BYPASS", undefined);
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
   vi.unstubAllEnvs();
 });
 

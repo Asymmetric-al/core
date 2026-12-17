@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const FEED = fileURLToPath(
   new URL("../../../../apps/missionary/app/feed/", import.meta.url),
@@ -47,7 +47,8 @@ export const request: FollowerRequest = {
       : readSource(fileName, languageVersion, ...rest);
   host.fileExists = (fileName) => isProbe(fileName) || exists(fileName);
   const program = ts.createProgram([PROBE], options, host);
-  const file = program.getSourceFile(PROBE)!;
+  const file = program.getSourceFile(PROBE);
+  assert.isDefined(file);
 
   return [
     ...program.getSyntacticDiagnostics(file),

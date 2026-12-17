@@ -9,8 +9,8 @@ afterEach(cleanup);
 
 describe("image removal follows the upload control state", () => {
   it("preserves the existing image when the upload control is disabled", () => {
-    const onRemove = vi.fn();
-    const onChange = vi.fn();
+    const onRemove = vi.fn<() => void>();
+    const onChange = vi.fn<() => void>();
     render(
       <ImageUpload
         value="https://example.org/portrait.webp"
@@ -27,13 +27,17 @@ describe("image removal follows the upload control state", () => {
   });
 
   it("still permits removal when the control is enabled without submitting a form", () => {
-    const onRemove = vi.fn();
-    const onSubmit = vi.fn((event) => event.preventDefault());
+    const onRemove = vi.fn<() => void>();
+
+    const onSubmit = vi.fn((event: React.SubmitEvent<HTMLFormElement>) =>
+      event.preventDefault(),
+    );
+
     render(
       <form onSubmit={onSubmit}>
         <ImageUpload
           value="https://example.org/portrait.webp"
-          onChange={vi.fn()}
+          onChange={vi.fn<() => void>()}
           onRemove={onRemove}
         />
       </form>,

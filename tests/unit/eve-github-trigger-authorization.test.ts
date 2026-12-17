@@ -56,7 +56,7 @@ describe("Eve GitHub trigger authorization", () => {
         request: github("inactive", "write"),
       }),
     ).resolves.toBe(false);
-    const onLookupError = vi.fn();
+    const onLookupError = vi.fn<() => void>();
     await expect(
       authorizeEveGithubActor({
         actor,

@@ -1,29 +1,78 @@
 // @vitest-environment node
 
+import { OperatorAreaClient } from "../../../../apps/admin/app/(operator)/operator/operator-area-client";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { redirect } from "next/navigation";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type * as Navigation from "next/navigation";
+interface OperatorState {
+  headers: Headers;
+  user: {
+    id: string;
+    factors?: { id: string; factor_type: string; status: string }[];
+  } | null;
+  list: { data: unknown; error: { code: string; message: string } | null };
+  clientError: Error | null;
+  clients: number;
+  scopes: (string | null)[];
+  rpcCalls: string[];
+  order: string[];
+}
 
-const state = vi.hoisted(() => ({
+const state = vi.hoisted((): OperatorState => ({
   headers: new Headers(),
-  user: null as { id: string } | null,
+  user: null,
   list: {
-    data: true as unknown,
-    error: null as null | { code: string; message: string },
+    data: true,
+    error: null,
   },
-  clientError: null as unknown,
+  clientError: null,
   clients: 0,
-  scopes: [] as unknown[],
-  rpcCalls: [] as string[],
-  notFound: 0,
-  order: [] as string[],
+  scopes: [],
+  rpcCalls: [],
+  order: [],
 }));
 
+let unexpected: Error | undefined;
+
+function sessionCookies() {
+  return [
+    {
+      name: "__Host-sb-127-auth-token",
+      value: JSON.stringify({
+        access_token: "offline-user",
+        refresh_token: "offline-refresh",
+        expires_at: 4_102_444_800,
+      }),
+    },
+  ];
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Operator admission must read headers only after connection and stop before opening the cookie store for a scoped request. Vitest has no request store.
 vi.mock("next/headers", () => ({
+  cookies: async () => {
+    if (state.clientError !== null) {
+      throw state.clientError;
+    }
+
+    state.clients += 1;
+
+    return {
+      getAll: () => (state.user === null ? [] : sessionCookies()),
+      get: () => undefined,
+    };
+  },
   headers: async () => {
     state.order.push("headers");
 
@@ -31,58 +80,18 @@ vi.mock("next/headers", () => ({
   },
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Record connection before the first admission read without a running Next server or prerender pass.
 vi.mock("next/server", () => ({
   connection: async () => {
     state.order.push("connection");
   },
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (scope: unknown) => {
-    state.scopes.push(scope);
-
-    if (state.clientError) {
-      throw state.clientError;
-    }
-
-    state.clients += 1;
-
-    return {
-      auth: {
-        getUser: async () => ({ data: { user: state.user }, error: null }),
-      },
-      rpc: async (fn: string) => {
-        state.rpcCalls.push(fn);
-
-        return state.list;
-      },
-    };
-  },
-}));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof Navigation>()),
-  notFound: () => {
-    state.notFound += 1;
-    throw new Error("NEXT_NOT_FOUND");
-  },
-}));
-
-vi.mock(
-  "../../../../apps/admin/app/(operator)/operator/operator-area-client",
-  () => ({
-    OperatorAreaClient: () => <p data-testid="operator-area-client">client</p>,
-  }),
-);
-
 const page =
   await import("../../../../apps/admin/app/(operator)/operator/page");
 
 const { readOperatorAdmission } =
   await import("../../../../packages/auth/operator-area-server");
-
-const { redirect } =
-  await vi.importActual<typeof Navigation>("next/navigation");
 
 const OPS = "ops.example:3130";
 const TENANT = "00000000-0000-0000-0000-000000000001";
@@ -110,9 +119,11 @@ function admittedHeaders(extra: Record<string, string> = {}) {
 }
 
 async function expectRefused() {
-  state.notFound = 0;
-  await expect(page.default()).rejects.toThrow("NEXT_NOT_FOUND");
-  expect(state.notFound).toBe(1);
+  await expect(page.default()).rejects.toMatchObject({
+    digest: "NEXT_HTTP_ERROR_FALLBACK;404",
+    message: "NEXT_HTTP_ERROR_FALLBACK;404",
+  });
+  expect(state.order.filter((step) => step === "connection")).toHaveLength(1);
   await expect(page.generateMetadata()).resolves.toEqual({});
 }
 
@@ -124,15 +135,63 @@ beforeEach(() => {
   state.clients = 0;
   state.scopes = [];
   state.rpcCalls = [];
-  state.notFound = 0;
   state.order = [];
   vi.stubEnv("OPERATIONS_NAMES", OPS);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      let request: Request;
+
+      try {
+        request = new Request(input, init);
+      } catch (error) {
+        unexpected = new Error("Malformed operator request", { cause: error });
+        throw unexpected;
+      }
+
+      const { url, method } = request;
+      const project = "http://127.0.0.1:54321";
+      state.scopes.push(
+        request.headers.get("x-asym-tenant"),
+        request.headers.get("x-asym-assignment"),
+      );
+
+      if (method === "GET" && url === `${project}/auth/v1/user` && state.user) {
+        return Response.json(state.user);
+      }
+
+      if (
+        method === "POST" &&
+        url === `${project}/rest/v1/rpc/caller_is_platform_operator`
+      ) {
+        state.rpcCalls.push("caller_is_platform_operator");
+
+        if (state.list.error) {
+          return Response.json(state.list.error, { status: 403 });
+        }
+
+        return Response.json(state.list.data);
+      }
+
+      unexpected = new Error(`Unexpected request: ${method} ${url}`);
+
+      throw unexpected;
+    },
+  );
+
   vi.spyOn(console, "error").mockReturnValue(undefined);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
@@ -157,7 +216,7 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
 
   it("reads the request once per render through React cache() and rethrows Next.js control flow first", () => {
     const source = read("packages/auth/operator-area-server.ts");
-    expect(source).toMatch(/= cache\(/);
+    expect(source).toContain("= cache(");
     expect(source).toMatch(/catch \((\w+)\) \{\s*unstable_rethrow\(\1\);/);
   });
 
@@ -172,7 +231,10 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
     });
     const html = renderToStaticMarkup(await page.default());
     expect(html).toMatch(/<h1[^>]*>Operator area<\/h1>/);
-    expect(html).toContain('data-testid="operator-area-client"');
+    const loadingClient = renderToStaticMarkup(<OperatorAreaClient />);
+    expect(loadingClient).toContain('aria-busy="true"');
+    expect(html).toContain(loadingClient);
+    expect(state.scopes.length).toBeGreaterThan(0);
     expect(state.scopes.every((scope) => scope === null)).toBe(true);
     expect(state.rpcCalls).toContain("caller_is_platform_operator");
   });
@@ -214,7 +276,7 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
   ])(
     "refuses with notFound() for %s, before any session read",
     async (_label, entries) => {
-      state.headers = new Headers(entries as Record<string, string>);
+      state.headers = new Headers(entries);
       await expectRefused();
       expect(state.clients).toBe(0);
     },
@@ -241,8 +303,9 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
   ])(
     "refuses with notFound() when the list answers %s",
     async (_label, answer) => {
-      state.list = answer as typeof state.list;
+      state.list = answer;
       await expectRefused();
+      expect(state.rpcCalls).toContain("caller_is_platform_operator");
     },
   );
 
@@ -250,14 +313,16 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
     state.user = {
       id: "00000000-0000-4000-8000-0000000000b2",
       factors: [{ id: "f1", factor_type: "totp", status: "verified" }],
-    } as unknown as { id: string };
+    };
     state.list = { data: false, error: null };
     await expectRefused();
+    expect(state.rpcCalls).toContain("caller_is_platform_operator");
   });
 
   it("refuses with notFound() when the session client cannot be made", async () => {
     state.clientError = new Error("Supabase client misconfigured");
     await expectRefused();
+    expect(state.rpcCalls).toEqual([]);
   });
 
   it("lets Next.js control flow thrown by a request read pass through", async () => {
@@ -269,6 +334,7 @@ describe("AL-2675 WP2c part 2a, T3: the operator page's own check", () => {
       signal = error;
     }
 
+    assert.instanceOf(signal, Error);
     state.clientError = signal;
     await expect(readOperatorAdmission()).rejects.toBe(signal);
   });

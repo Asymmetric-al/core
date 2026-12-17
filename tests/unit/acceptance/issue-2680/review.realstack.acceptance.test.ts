@@ -1,7 +1,8 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   STAFF_ROLES,
@@ -22,8 +23,15 @@ import {
 } from "./harness";
 
 import type { Ids, Who } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -40,7 +48,7 @@ const REASON = "A reason is required";
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 1: missionary updates under review (invariants 1-3, 5, 9 and 10)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id: Ids = fixtureIds();
     const queryAs = asRole(db, id);
     const writeAs = keepAs(db, id);
@@ -83,7 +91,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const read = (caller: Who, sql: string) =>
-      queryAs("authenticated", caller as never, sql);
+      queryAs("authenticated", caller, sql);
 
     const refusedToAnon = async (sql: string) => {
       const r = await queryAs("anon", {}, sql);
@@ -95,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
       refusedToAnon(`select id from public.posts where id = ${lit(post)}`);
 
     const act = (caller: Who, sql: string) =>
-      writeAs("authenticated", caller as never, sql);
+      writeAs("authenticated", caller, sql);
 
     const sees = async (caller: Who, post: string) => {
       const r = await read(
@@ -121,7 +129,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(r.code, r.message).toBeNull();
 
-      return r.rows[0]!.id as string;
+      return readRowId(r.rows[0]);
     };
 
     const decide = async (
@@ -133,27 +141,42 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       const version = (await versionOf(db, post)) ?? 1;
 
+      if (command === "approve") {
+        return await act(caller, approveSql(tenant, post, version));
+      }
+
       return await act(
         caller,
-        command === "approve"
-          ? approveSql(tenant, post, version)
-          : command === "reject"
-            ? rejectSql(tenant, post, version, reason ?? null)
-            : withdrawSql(tenant, post, reason ?? null),
+        command === "reject"
+          ? rejectSql(tenant, post, version, reason ?? null)
+          : withdrawSql(tenant, post, reason ?? null),
       );
     };
 
     const state = async (post: string) =>
-      (
-        await db.query(
-          "select review_state, reviewed_by, reviewed_by_assignment_id, review_reason, author_user_id from public.posts where id = $1",
-          [post],
-        )
-      ).rows[0] as Record<string, string | null>;
+      readRequiredRow(
+        (
+          await db.query<{
+            review_state: string;
+            reviewed_by: string | null;
+            review_reason: string | null;
+            author_user_id: string | null;
+            reviewed_by_assignment_id: string | null;
+          }>(
+            "select review_state, reviewed_by, reviewed_by_assignment_id, review_reason, author_user_id from public.posts where id = $1",
+            [post],
+          )
+        ).rows[0],
+      );
 
     const audits = async (post: string) =>
       (
-        await db.query(
+        await db.query<{
+          action: string;
+          user_id: string | null;
+          assignment: string | null;
+          reason: string | null;
+        }>(
           "select action, user_id, details->>'assignment_id' assignment, details->>'reason' reason from public.audit_logs where tenant_id = $1 and resource_id = $2 order by action",
           [id.TA, post],
         )
@@ -209,11 +232,12 @@ describe.skipIf(!ADMIN_URL)(
         for (const [label, caller] of callers) {
           for (const sql of commands) {
             const r = await act(caller, sql);
-            expect(r.code, `${label}: ${sql}: ${r.message}`).toBe("42501");
 
-            if (openingPasses.has(caller)) {
-              expect(r.message, label).toBe(NO_AUTHORITY);
-            }
+            const expected = openingPasses.has(caller)
+              ? { code: "42501", message: NO_AUTHORITY }
+              : { code: "42501" };
+
+            expect(r, `${label}: ${sql}: ${r.message}`).toMatchObject(expected);
           }
         }
 
@@ -304,11 +328,11 @@ describe.skipIf(!ADMIN_URL)(
     it("a signed-in donor of A reads none of B's approved public updates (served on the base) and B's donor none of A's; anon reads neither (42501, WP7 part 4b)", () =>
       inSavepoint(async () => {
         const inB = await submit(missionaryInB, id.TB, "Letter from B");
-        expect((await decide(staffB, "approve", inB, null, id.TB)).code).toBe(
-          null,
-        );
+        expect(
+          (await decide(staffB, "approve", inB, null, id.TB)).code,
+        ).toBeNull();
         const inA = await submit(missionary, id.TA, "Letter from A");
-        expect((await decide(reviewer, "approve", inA)).code).toBe(null);
+        expect((await decide(reviewer, "approve", inA)).code).toBeNull();
         await expect(sees(follower, inB)).resolves.toBe(false);
         await expect(sees(follower, inA)).resolves.toBe(true);
         await expect(sees(followerInB, inB)).resolves.toBe(true);
@@ -324,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
     it("restricting a worker (alias set) or marking them do-not-publish takes their approved updates out of every feed but the author's and a reviewer's next request and leaves them approved, and a reviewer cannot approve their submitted update; lift returns them; confirming standard, raising to sensitive or changing only the alias withdraws nothing (fix round T1, T2: each signed-in reader in turn, the author a fourth; anon is refused at every step, 42501, WP7 part 4b)", () =>
       inSavepoint(async () => {
         const post = await submit(secondMissionary, id.TA, "Field news");
-        expect((await decide(reviewer, "approve", post)).code).toBe(null);
+        expect((await decide(reviewer, "approve", post)).code).toBeNull();
         const feeds = [follower, nonFollower, missionary];
 
         const everyone = async () => {
@@ -474,7 +498,7 @@ describe.skipIf(!ADMIN_URL)(
           visibility: "partners_only",
         });
 
-        expect((await decide(reviewer, "approve", post)).code).toBe(null);
+        expect((await decide(reviewer, "approve", post)).code).toBeNull();
         await expect(sees(follower, post)).resolves.toBe(true);
         await expect(sees(reviewer, post)).resolves.toBe(true);
         await anonRefused(post);
@@ -505,7 +529,7 @@ describe.skipIf(!ADMIN_URL)(
     it("the author withdraws their own update without a reason; another missionary cannot; a reviewer withdraws or rejects with a reason only; nothing approves a withdrawn, rejected or draft update; an edit resubmits an approved one", () =>
       inSavepoint(async () => {
         const own = await submit(missionary, id.TA, "Mine to withdraw");
-        expect((await decide(reviewer, "approve", own)).code).toBe(null);
+        expect((await decide(reviewer, "approve", own)).code).toBeNull();
 
         const withdrawn = await act(
           missionary,
@@ -525,7 +549,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await decide(reviewer, "approve", own)).code).toBe("22023");
 
         const theirs = await submit(missionary, id.TA, "A reviewer withdraws");
-        expect((await decide(reviewer, "approve", theirs)).code).toBe(null);
+        expect((await decide(reviewer, "approve", theirs)).code).toBeNull();
 
         const other = await act(
           secondMissionary,
@@ -600,7 +624,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(sees(missionary, draft)).resolves.toBe(true);
 
         const edited = await submit(missionary, id.TA, "Approved then edited");
-        expect((await decide(reviewer, "approve", edited)).code).toBe(null);
+        expect((await decide(reviewer, "approve", edited)).code).toBeNull();
         await anonRefused(edited);
         await expect(sees(follower, edited)).resolves.toBe(true);
         await submit(missionary, id.TA, "Edited text", { post: edited });
@@ -629,7 +653,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a post on no missionary path is served to a donor only once a person other than its author approves it; one whose author is unknown is never approved; anon is refused both (42501, WP7 part 4b)", () =>
       inSavepoint(async () => {
-        const inserted = await db.query(
+        const inserted = await db.query<{ id: string; review_state: string }>(
           `insert into public.posts (tenant_id, author_user_id, title, content, status, visibility)
            values ($1, $2, 'Organization news', 'Body', 'published', 'public'),
                   ($1, null, 'Unknown author', 'Body', 'published', 'public')
@@ -637,35 +661,32 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.UST],
         );
 
-        const [organization, unknown] = inserted.rows as {
-          id: string;
-          review_state: string;
-        }[];
+        const organization = readRequiredRow(inserted.rows[0]);
+        const unknown = readRequiredRow(inserted.rows[1]);
 
-        expect(inserted.rows.map((r) => r.review_state)).toEqual([
-          "submitted",
-          "submitted",
-        ]);
-        await anonRefused(organization!.id);
-        await expect(sees(follower, organization!.id)).resolves.toBe(false);
-        const own = await decide(reviewer, "approve", organization!.id);
+        expect(inserted.rows.map((r) => readColumn(r, "review_state"))).toEqual(
+          ["submitted", "submitted"],
+        );
+        await anonRefused(organization.id);
+        await expect(sees(follower, organization.id)).resolves.toBe(false);
+        const own = await decide(reviewer, "approve", organization.id);
         expect(own.code).toBe("42501");
         expect(own.message).toBe(OWN_APPROVAL);
-        await expect(sees(follower, organization!.id)).resolves.toBe(false);
-        const other = await decide(admin, "approve", organization!.id);
+        await expect(sees(follower, organization.id)).resolves.toBe(false);
+        const other = await decide(admin, "approve", organization.id);
         expect(other.code, other.message).toBeNull();
-        await expect(sees(follower, organization!.id)).resolves.toBe(true);
-        await anonRefused(organization!.id);
-        const nobody = await decide(admin, "approve", unknown!.id);
+        await expect(sees(follower, organization.id)).resolves.toBe(true);
+        await anonRefused(organization.id);
+        const nobody = await decide(admin, "approve", unknown.id);
         expect(nobody.code).toBe("42501");
-        await expect(sees(follower, unknown!.id)).resolves.toBe(false);
-        await anonRefused(unknown!.id);
+        await expect(sees(follower, unknown.id)).resolves.toBe(false);
+        await anonRefused(unknown.id);
       }));
 
     it("each atomic_* reaction takes its post's tenant; a reaction keyed to another tenant's post fails; the four tables force row security and a reaction is read only where its post is, and never by anon (42501, WP7 part 4b)", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, id.TA, "Reactions");
-        expect((await decide(reviewer, "approve", post)).code).toBe(null);
+        expect((await decide(reviewer, "approve", post)).code).toBeNull();
         const pending = await submit(missionary, id.TA, "Pending reactions");
 
         for (const target of [post, pending]) {
@@ -703,10 +724,8 @@ describe.skipIf(!ADMIN_URL)(
               `insert into public.${table} (tenant_id, post_id, user_id${table === "post_comments" ? ", content" : ""}) values ($1, $2, $3${table === "post_comments" ? ", 'x'" : ""})`,
               [id.TB, post, id.UDC],
             )
-            .then(
-              () => "inserted",
-              (error: { code?: string }) => error.code,
-            );
+            .then(() => "inserted")
+            .catch((error: unknown) => pgError(error).code);
 
           await db.query("rollback to savepoint cross_tenant");
           expect(cross, table).toBe("23503");
@@ -716,14 +735,16 @@ describe.skipIf(!ADMIN_URL)(
             [`public.${table}`],
           );
 
-          expect(forced.rows[0].relforcerowsecurity, table).toBe(true);
+          expect(readColumn(forced.rows[0], "relforcerowsecurity"), table).toBe(
+            true,
+          );
           const reactions = `select post_id from public.${table} where post_id = any(array[${lit(post)}, ${lit(pending)}]::uuid[])`;
 
           const seen = async (caller: Who) => {
             const r = await read(caller, reactions);
             expect(r.code, `${table}: ${r.message}`).toBeNull();
 
-            return r.rows.map((row) => row.post_id);
+            return r.rows.map((row) => readText(row.post_id));
           };
 
           await refusedToAnon(reactions);
@@ -757,10 +778,10 @@ describe.skipIf(!ADMIN_URL)(
               "post tables carry their post's tenant",
             ),
           )
-          .then(
-            () => "ran",
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
+          .then(() => "ran")
+          .catch(
+            (error: unknown) =>
+              `${pgError(error).code} ${pgError(error).message}`,
           );
 
         await db.query("rollback to savepoint preflight");
@@ -774,8 +795,10 @@ describe.skipIf(!ADMIN_URL)(
         "select count(*)::int n, count(*) filter (where review_state = 'approved')::int approved from public.posts where tenant_id = '00000000-0000-0000-0000-000000000001'",
       );
 
-      expect(seeded.rows[0].n).toBeGreaterThan(0);
-      expect(seeded.rows[0].approved).toBe(seeded.rows[0].n);
+      expect(readInteger(readColumn(seeded.rows[0], "n"))).toBeGreaterThan(0);
+      expect(readColumn(seeded.rows[0], "approved")).toBe(
+        readInteger(readColumn(seeded.rows[0], "n")),
+      );
     });
   },
 );

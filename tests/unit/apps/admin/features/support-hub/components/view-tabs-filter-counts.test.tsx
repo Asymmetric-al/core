@@ -8,33 +8,36 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { ViewTabs } from "../../../../../../../apps/admin/features/support-hub/components/tabs/ViewTabs";
 
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const fixture = vi.hoisted(() => ({ rows: [] as SupportConversation[] }));
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
-  () => ({
-    useSupportConversations: () => ({ data: fixture.rows }),
-  }),
-);
+function viewTabs(conversations: SupportConversation[]) {
+  vi.setSystemTime(new Date("2026-04-15T12:00:00.000Z"));
+  const { client, staffWrapper } = supportQueries();
+  client.setQueryData(keys.agents, [
+    {
+      id: "agent-1",
+      name: "Alex",
+      email: "staff@example.test",
+      title: null,
+      avatarUrl: null,
+    },
+  ]);
+  client.setQueryData(keys.conversations, conversations);
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({
-    useCurrentSupportAgentId: () => "agent-1",
-  }),
-);
+  return staffWrapper;
+}
 
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
-
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function conversation(
   id: string,
@@ -81,13 +84,14 @@ function viewChoice(name: RegExp) {
   );
 }
 
-it("counts the current search and status facets independently of the selected view", () => {
-  fixture.rows = [
+test("counts the current search and status facets independently of the selected view", () => {
+  const wrapper = viewTabs([
     conversation("one", "Receipt question", "open"),
     conversation("two", "Receipt resent", "resolved"),
     conversation("three", "Address update", "open"),
-  ];
-  const onValueChange = vi.fn();
+  ]);
+
+  const onValueChange = vi.fn<() => void>();
 
   const view = render(
     <ViewTabs
@@ -101,6 +105,7 @@ it("counts the current search and status facets independently of the selected vi
         agentId: "agent-1",
       }}
     />,
+    { wrapper },
   );
 
   expect(viewChoice(/^All, \d+ conversations?$/).textContent).toBe(
@@ -127,17 +132,18 @@ it("counts the current search and status facets independently of the selected vi
 
 // The strip keeps the shared tab strip (its look) and Tabs' roving focus, so
 // tabbing in lands on the selected view rather than the first one.
-it("keeps the shared tab strip with the selected view as its one tab stop", async () => {
-  fixture.rows = [conversation("one", "Receipt question", "open")];
-  const onValueChange = vi.fn();
+test("keeps the shared tab strip with the selected view as its one tab stop", async () => {
+  const wrapper = viewTabs([conversation("one", "Receipt question", "open")]);
+  const onValueChange = vi.fn<() => void>();
   render(
     <ViewTabs value="mine" onValueChange={onValueChange} baseFilter={null} />,
+    { wrapper },
   );
   const list = screen.getByRole("tablist", { name: "Inbox views" });
   expect(list.getAttribute("data-slot")).toBe("tabs-list");
   const tabs = within(list).getAllByRole("tab");
   expect(tabs.map((tab) => tab.getAttribute("data-slot"))).toEqual(
-    Array(5).fill("tabs-trigger"),
+    Array.from({ length: 5 }, () => "tabs-trigger"),
   );
   expect(tabs.map((tab) => tab.getAttribute("aria-selected"))).toEqual([
     "false",
@@ -148,12 +154,16 @@ it("keeps the shared tab strip with the selected view as its one tab stop", asyn
   ]);
   expect(tabs.filter((tab) => tab.tabIndex === 0)).toEqual([tabs[1]]);
 
-  act(() => tabs[1]!.focus());
+  const tab1 = tabs[1];
+  assert.isDefined(tab1);
+  act(() => tab1.focus());
   // Base UI moves roving focus in a microtask after the key press.
   await act(async () => {
-    fireEvent.keyDown(tabs[1]!, { key: "ArrowRight" });
+    fireEvent.keyDown(tab1, { key: "ArrowRight" });
   });
   expect(document.activeElement).toBe(tabs[2]);
-  fireEvent.click(tabs[2]!);
+  const tab2 = tabs[2];
+  assert.isDefined(tab2);
+  fireEvent.click(tab2);
   expect(onValueChange).toHaveBeenCalledExactlyOnceWith("unassigned");
 });

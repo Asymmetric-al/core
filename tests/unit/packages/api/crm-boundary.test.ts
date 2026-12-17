@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const sourceExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs"]);
@@ -85,11 +86,9 @@ function collectSourceFiles(directoryPath: string): string[] {
 
 describe("Twenty CRM package and app boundary", () => {
   it("keeps Asym CRM notes and relationships exports without Twenty surfaces", () => {
-    const packageJson = JSON.parse(
-      readRepoFile("packages/api/package.json"),
-    ) as {
-      exports: Record<string, string>;
-    };
+    const packageJson = z
+      .object({ exports: z.record(z.string(), z.unknown()) })
+      .parse(JSON.parse(readRepoFile("packages/api/package.json")));
 
     expect(packageJson.exports["./crm"]).toBe("./src/crm/index.ts");
     expect(packageJson.exports["./admin/crm/notes"]).toBe(
@@ -115,12 +114,11 @@ describe("Twenty CRM package and app boundary", () => {
       .flatMap((filePath) => {
         const source = readFileSync(filePath, "utf-8");
 
-        return bannedAppPatterns
-          .filter((pattern) => pattern.test(source))
-          .map(
-            (pattern) =>
-              `${path.relative(repoRoot, filePath)} matched ${pattern.source}`,
-          );
+        return bannedAppPatterns.flatMap((pattern) =>
+          pattern.test(source)
+            ? [`${path.relative(repoRoot, filePath)} matched ${pattern.source}`]
+            : [],
+        );
       })
       .sort();
 

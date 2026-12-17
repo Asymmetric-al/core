@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { test, expect } from "./test";
 
 import type { Locator, Page, Route } from "@playwright/test";
@@ -64,9 +66,9 @@ const CONVERSATION_RECORD = {
   updatedAt: STAMP,
 };
 
-type Json = Record<string, unknown>;
+const sendBody = z.record(z.string(), z.json()).nullable();
 
-type Sent = { method: string; path: string; body: Json | null };
+type Sent = { method: string; path: string; body: z.infer<typeof sendBody> };
 
 type KeyRecord = {
   key: string;
@@ -118,11 +120,11 @@ class ComposerApi {
       this.sent.push({
         method: request.method(),
         path,
-        body: (request.postDataJSON() as Json | null) ?? null,
+        body: sendBody.parse(request.postDataJSON() ?? null),
       });
       await this.held;
 
-      return await route.fulfill({
+      await route.fulfill({
         status: 201,
         json: {
           message: {
@@ -132,28 +134,36 @@ class ComposerApi {
           },
         },
       });
+
+      return;
     }
 
     // A send invalidates the Support Hub cache, which reads these again.
     if (request.method() === "GET") {
       if (path.endsWith("/agents")) {
-        return await route.fulfill({ json: { agents: [AGENT_RECORD] } });
+        await route.fulfill({ json: { agents: [AGENT_RECORD] } });
+
+        return;
       }
 
       if (path.endsWith("/canned-responses")) {
-        return await route.fulfill({ json: { cannedResponses: [] } });
+        await route.fulfill({ json: { cannedResponses: [] } });
+
+        return;
       }
 
       if (path.endsWith(`/conversations/${CONVERSATION}`)) {
-        return await route.fulfill({
+        await route.fulfill({
           json: { conversation: CONVERSATION_RECORD },
         });
+
+        return;
       }
     }
 
     this.unexpected.push(`${request.method()} ${path}`);
 
-    return await route.fulfill({
+    await route.fulfill({
       status: 404,
       json: { error: "Not in fixture." },
     });
@@ -164,14 +174,14 @@ async function recordKeys(page: Page) {
   await page.evaluate(() => {
     const log: KeyRecord[] = [];
     (window as SpecWindow).__keyLog = log;
-    window.addEventListener("keydown", (event) =>
+    window.addEventListener("keydown", (event) => {
       log.push({
         key: event.key,
         ctrlKey: event.ctrlKey,
         shiftKey: event.shiftKey,
         defaultPrevented: event.defaultPrevented,
-      }),
-    );
+      });
+    });
   });
 }
 
@@ -193,10 +203,13 @@ async function watchFocusLoss(page: Page) {
     const readAriaLabel = (element: Element) =>
       element.getAttribute("aria-label");
 
-    const describeNode = (node: EventTarget | null) =>
-      node instanceof Element
-        ? `${node.tagName.toLowerCase()} "${readAriaLabel(node) ?? node.textContent?.trim().slice(0, 40) ?? ""}"`
-        : String(node);
+    const describeNode = (node: EventTarget | null) => {
+      if (!(node instanceof Element)) {
+        return node === null ? "null" : Object.prototype.toString.call(node);
+      }
+
+      return `${node.tagName.toLowerCase()} "${readAriaLabel(node) ?? node.textContent?.trim().slice(0, 40) ?? ""}"`;
+    };
 
     document.addEventListener(
       "focusout",
@@ -242,9 +255,11 @@ const focusLosses = (page: Page) =>
 const nextFrames = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      }),
   );
 
 /** The editor's document as the user sees it: paragraphs and line breaks. */
@@ -378,7 +393,7 @@ for (const viewport of VIEWPORTS) {
       },
     });
     const [sentReply] = api.sends("replies");
-    expect(sentReply!.body).toMatchObject({
+    expect(sentReply.body).toMatchObject({
       conversationId: CONVERSATION,
       authorAgentId: AGENT,
       mode: "send",
@@ -423,7 +438,7 @@ for (const viewport of VIEWPORTS) {
         await expect(composer).toBeFocused();
       },
     });
-    expect(api.sends("notes")[0]!.body).toEqual({
+    expect(api.sends("notes")[0].body).toEqual({
       conversationId: CONVERSATION,
       authorAgentId: AGENT,
       bodyText: "Called back",
@@ -459,7 +474,7 @@ for (const viewport of VIEWPORTS) {
         await expect(composer).toBeFocused();
       },
     });
-    expect(api.sends("replies")[1]!.body).toMatchObject({
+    expect(api.sends("replies")[1].body).toMatchObject({
       payload: {
         json: {
           type: "doc",
@@ -512,7 +527,7 @@ for (const viewport of VIEWPORTS) {
         await expect(sendReply).toBeFocused();
       },
     });
-    expect(api.sends("replies")[0]!.body).toMatchObject({
+    expect(api.sends("replies")[0].body).toMatchObject({
       conversationId: CONVERSATION,
       authorAgentId: AGENT,
       mode: "send",
@@ -545,7 +560,7 @@ for (const viewport of VIEWPORTS) {
         await expect(addNote).toBeFocused();
       },
     });
-    expect(api.sends("notes")[0]!.body).toEqual({
+    expect(api.sends("notes")[0].body).toEqual({
       conversationId: CONVERSATION,
       authorAgentId: AGENT,
       bodyText: "Sent the receipt again",

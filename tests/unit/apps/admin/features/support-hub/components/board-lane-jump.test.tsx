@@ -1,9 +1,18 @@
 // @vitest-environment jsdom
 
 import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { toast } from "sonner";
+import { markRouteRefusal } from "@asym/database/request-scope-headers";
+import { setConversationStatusSchema } from "@asym/api/admin/support-hub/schemas";
+import type { z } from "zod";
+import { pendingSupportResponse, supportWriteBody } from "../support-fixture";
+import {
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
   within,
@@ -14,22 +23,22 @@ import { SupportBoardView } from "../../../../../../../apps/admin/features/suppo
 
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const { move, showError } = vi.hoisted(() => ({
-  move: vi.fn(),
-  showError: vi.fn(),
-}));
+type StatusWrite = z.output<typeof setConversationStatusSchema>;
 
-vi.mock("sonner", () => ({ toast: { error: showError } }));
+const move = vi.fn<(body: StatusWrite) => Promise<Response>>();
+let rereadExpected = false;
+let rereads = 0;
+let unexpected: Error | undefined;
+let firstToast = 0;
+let client: QueryClient;
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSetSupportConversationStatus: () => ({
-      mutateAsync: move,
-      isPending: false,
-    }),
-  }),
-);
+function render(ui: React.ReactElement) {
+  return renderBase(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
 
 const NOW = "2026-04-15T12:00:00.000Z";
 
@@ -80,16 +89,81 @@ const CONVERSATIONS = [
 
 const scrollTo = vi.fn();
 
+function saved(body: StatusWrite) {
+  return Response.json({
+    conversation: {
+      ...conversation(body.conversationId, "open"),
+      status: body.status,
+      snoozedUntil: body.snoozedUntil ?? null,
+    },
+  });
+}
+
+function refused() {
+  return markRouteRefusal(
+    Response.json({ error: "This conversation is closed." }, { status: 409 }),
+  );
+}
+
 beforeEach(() => {
-  move.mockReset().mockResolvedValue({});
-  showError.mockReset();
+  move.mockReset().mockImplementation(async (body) => saved(body));
+  firstToast = toast.getHistory().length;
+  client = new QueryClient();
+  rereadExpected = false;
+  rereads = 0;
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+    if (
+      rereadExpected &&
+      path === "/api/admin/support/conversations" &&
+      init.method === undefined
+    ) {
+      rereadExpected = false;
+      rereads += 1;
+
+      return Response.json({ conversations: CONVERSATIONS });
+    }
+
+    const conversationId =
+      /^\/api\/admin\/support\/conversations\/([^/]+)\/status$/.exec(path)?.[1];
+
+    if (conversationId !== "c1" || init.method !== "PATCH") {
+      unexpected = new Error(`Unexpected request: ${path}`);
+
+      throw unexpected;
+    }
+
+    let body: StatusWrite;
+
+    try {
+      body = setConversationStatusSchema.strict().parse(supportWriteBody(init));
+
+      if (body.conversationId !== conversationId) {
+        throw new Error("Mismatched conversation");
+      }
+    } catch (error) {
+      unexpected = new Error("Invalid conversation status request", {
+        cause: error,
+      });
+      throw unexpected;
+    }
+
+    return await move({ ...body, conversationId });
+  });
   scrollTo.mockReset();
   vi.stubGlobal("scrollTo", scrollTo);
 });
 
 afterEach(() => {
   cleanup();
+  client.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 function renderBoard(props: { laneScrollOffset?: () => number } = {}) {
@@ -164,15 +238,49 @@ describe("Support board lane jump", () => {
   });
 
   it("reports failed moves without claiming success", async () => {
-    move.mockRejectedValue(new Error("write failed"));
+    const invalidate = vi
+      .spyOn(client, "invalidateQueries")
+      .mockRejectedValueOnce(new Error("cache refresh failed"));
+
     renderBoard();
     fireEvent.click(moveTrigger("c1"));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Pending" }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledOnce());
+    expect(move).toHaveBeenCalledExactlyOnceWith({
+      conversationId: "c1",
+      status: "pending",
+    });
     await waitFor(() =>
-      expect(showError).toHaveBeenCalledWith(
-        "Couldn’t move the conversation. Try again.",
+      expect(toast.getHistory().slice(firstToast)).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Couldn’t move the conversation. Try again.",
+        }),
       ),
     );
+  });
+
+  it("warns and rereads after losing the status response", async () => {
+    rereadExpected = true;
+    move.mockRejectedValueOnce(new Error("write failed"));
+    renderBoard();
+    fireEvent.click(moveTrigger("c1"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pending" }));
+    await waitFor(() => expect(rereads).toBe(1));
+    expect(move).toHaveBeenCalledExactlyOnceWith({
+      conversationId: "c1",
+      status: "pending",
+    });
+    await waitFor(() =>
+      expect(toast.getHistory().slice(firstToast)).toMatchObject([
+        {
+          type: "warning",
+          title:
+            "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.",
+        },
+      ]),
+    );
+    expect(rereads).toBe(1);
   });
 
   it("lists compact lane jumps on phones and intermediate widths", () => {
@@ -272,25 +380,63 @@ describe("Support board keyboard moves", () => {
   });
 
   it("returns to the card's menu when the move fails", async () => {
-    let fail: (error: Error) => void = () => undefined;
-    move.mockReturnValue(
-      new Promise((_resolve, reject) => {
-        fail = reject;
-      }),
-    );
+    const invalidate = vi
+      .spyOn(client, "invalidateQueries")
+      .mockRejectedValueOnce(new Error("cache refresh failed"));
+
+    const patch = pendingSupportResponse();
+    move.mockReturnValueOnce(patch.promise);
     render(board(CONVERSATIONS));
     await chooseMove("c1", "Pending");
     await waitFor(() => expect(document.activeElement).toBe(moveTrigger("c1")));
-    // While the save is pending the trigger is disabled, and a browser drops
-    // focus from a disabled button.
-    moveTrigger("c1").blur();
-    fail(new Error("write failed"));
     await waitFor(() =>
-      expect(showError).toHaveBeenCalledWith(
-        "Couldn’t move the conversation. Try again.",
+      expect(move).toHaveBeenCalledWith({
+        conversationId: "c1",
+        status: "pending",
+      }),
+    );
+    await waitFor(() =>
+      expect(moveTrigger("c1").hasAttribute("disabled")).toBe(true),
+    );
+    moveTrigger("c1").blur();
+    patch.resolve(saved({ conversationId: "c1", status: "pending" }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(toast.getHistory().slice(firstToast)).toContainEqual(
+        expect.objectContaining({
+          type: "error",
+          title: "Couldn’t move the conversation. Try again.",
+        }),
       ),
     );
     await waitFor(() => expect(document.activeElement).toBe(moveTrigger("c1")));
+  });
+
+  it("reports the server refusal and restores focus without a reread", async () => {
+    const patch = pendingSupportResponse();
+    move.mockReturnValueOnce(patch.promise);
+    render(board(CONVERSATIONS));
+    await chooseMove("c1", "Pending");
+    await waitFor(() => expect(document.activeElement).toBe(moveTrigger("c1")));
+    await waitFor(() =>
+      expect(move).toHaveBeenCalledWith({
+        conversationId: "c1",
+        status: "pending",
+      }),
+    );
+    await waitFor(() =>
+      expect(moveTrigger("c1").hasAttribute("disabled")).toBe(true),
+    );
+    moveTrigger("c1").blur();
+    patch.resolve(refused());
+    await waitFor(() =>
+      expect(toast.getHistory().slice(firstToast)).toMatchObject([
+        { type: "error", title: "This conversation is closed." },
+      ]),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(moveTrigger("c1")));
+    expect(moveTrigger("c1").hasAttribute("disabled")).toBe(false);
+    expect(rereads).toBe(0);
   });
 
   it("focuses the new lane when the moved card leaves the board", async () => {
@@ -337,7 +483,9 @@ describe("Support board keyboard moves", () => {
     await screen.findByRole("region", {
       name: "Pending conversations, 2 items",
     });
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(document.activeElement).toBe(search);
   });
 
@@ -363,13 +511,11 @@ describe("Support board keyboard moves", () => {
 
   it("follows a snoozed card when the board refreshes before the save returns", async () => {
     const view = render(board(CONVERSATIONS));
-    // The mutation awaits its cache refetch, so the card has already moved
-    // lanes, and the dialog still holds focus, when the save resolves.
-    move.mockImplementation(async () => {
+    move.mockImplementationOnce(async (body) => {
       await Promise.resolve();
       view.rerender(board(movedTo("c1", "snoozed")));
 
-      return {};
+      return saved(body);
     });
     await chooseMove("c1", "Snoozed");
 

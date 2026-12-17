@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -30,12 +30,22 @@ import {
   EVE_LAUNCH_COMPOSITION_CHECK_IDS,
   EVE_LAUNCH_REVERSAL_CHECK_IDS,
   EVE_LAUNCH_RUNBOOKS,
+  EVE_LAUNCH_RUNBOOK_IDS,
   EVE_LAUNCH_SLICE_IDS,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
 import { Replay } from "../issue-2674/privileges-harness";
 import { waitsOn } from "../issue-2678/harness";
 
 import type { EveLaunchManifestDocument } from "../../../../packages/api/src/eve/launch-readiness/types";
+import {
+  readBoolean,
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 type Options = { aal?: string; headers?: Record<string, string> | null };
 
@@ -43,10 +53,13 @@ type Target = { stateVersion: number; policyVersion: number };
 
 type ManifestOptions = Options & { doc?: unknown; hash?: string };
 
-type ActivateOptions = Options & {
-  runtime?: Record<string, unknown>;
-  attestation?: string;
-};
+function evidenceItem<T>(item: T | undefined) {
+  if (item === undefined) {
+    throw new TypeError("Missing launch evidence item");
+  }
+
+  return item;
+}
 
 const POLICY_HASH = "d".repeat(64);
 const EVAL_REVISION = "c".repeat(64);
@@ -62,7 +75,11 @@ const CANARY = {
   non_destructive_canary: true,
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+const expectedLaunchId: unknown = expect.any(String);
+const platformMessage: unknown = expect.stringMatching(/^platform: /);
+const expectedVersion: unknown = expect.any(Number);
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -70,7 +87,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 Eve human commands, C: the launch family under the guard and the platform commands, and the budget emergency grant on the caller's session (real stack, every test rolled back; D-18, AL-2910 under ADR-0241:23, every Eve endpoint enforces a verified operator identity with MFA: A's and B's acting administrators are on the operator list with an aal2 session, and A's outsider is an administrator who is not)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -100,7 +117,7 @@ describe.skipIf(!ADMIN_URL)(
       const ctx = await humanContext(db, who, options.headers ?? null);
 
       const claims = JSON.stringify({
-        ...(JSON.parse(ctx.claims) as Record<string, unknown>),
+        ...readRow(JSON.parse(ctx.claims)),
         aal: options.aal ?? "aal2",
       });
 
@@ -145,35 +162,42 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`refused: ${a.code} ${a.message}`);
       }
 
-      return a.rows[0]!.r as Record<string, unknown>;
+      return readCommand(a.rows[0]);
     };
 
     async function governance() {
-      return (
-        await db.query(
-          "SELECT state_version::int AS version, release_enabled, emergency_off, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
-        )
-      ).rows[0] as {
-        version: number;
-        release_enabled: boolean;
-        emergency_off: boolean;
-        kill_switch_state: Record<string, boolean>;
+      const state = readRow(
+        (
+          await db.query(
+            "SELECT state_version::int AS version, release_enabled, emergency_off, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
+          )
+        ).rows[0],
+      );
+
+      return {
+        ...state,
+        version: readInteger(state.version),
+        release_enabled: readBoolean(state.release_enabled),
+        emergency_off: readBoolean(state.emergency_off),
+        kill_switch_state: readRow(state.kill_switch_state),
       };
     }
 
     async function readyGovernance() {
-      const author = (
-        await db.query("SELECT id FROM public.profiles ORDER BY id LIMIT 1")
-      ).rows[0].id as string;
+      const author = readRowId(
+        (await db.query("SELECT id FROM public.profiles ORDER BY id LIMIT 1"))
+          .rows[0],
+      );
 
       await db.query(
         "UPDATE public.eve_model_policies SET status = 'retired' WHERE scope_type = 'platform' AND tenant_id IS NULL AND status = 'active'",
       );
 
       const policyVersion = Number(
-        (
-          await db.query(
-            `INSERT INTO public.eve_model_policies (
+        readRow(
+          (
+            await db.query(
+              `INSERT INTO public.eve_model_policies (
                scope_type, version, status, policy, policy_hash, eval_status,
                eval_summary, evaluated_at, activated_at, created_by_profile_id)
              VALUES ('platform',
@@ -181,9 +205,10 @@ describe.skipIf(!ADMIN_URL)(
                  WHERE scope_type = 'platform' AND tenant_id IS NULL),
                'active', '{}', $1, 'passed', '{"status":"passed","checks":[]}', now(), now(), $2)
              RETURNING version`,
-            [POLICY_HASH, author],
-          )
-        ).rows[0].version,
+              [POLICY_HASH, author],
+            )
+          ).rows[0],
+        ).version,
       );
 
       await db.query(
@@ -241,11 +266,7 @@ describe.skipIf(!ADMIN_URL)(
           checkId,
           evidence: proof(`reversal/${checkId}`),
         })),
-        runbooks: (
-          Object.keys(
-            EVE_LAUNCH_RUNBOOKS,
-          ) as (keyof typeof EVE_LAUNCH_RUNBOOKS)[]
-        ).map((runbookId) => ({
+        runbooks: EVE_LAUNCH_RUNBOOK_IDS.map((runbookId) => ({
           evidence: proof(`runbook/${runbookId}`),
           owner: "Eve operations",
           path: EVE_LAUNCH_RUNBOOKS[runbookId],
@@ -279,7 +300,8 @@ describe.skipIf(!ADMIN_URL)(
         [
           randomUUID(),
           JSON.stringify(doc),
-          options.hash ?? hashEveLaunchManifest(doc),
+          options.hash ??
+            hashEveLaunchManifest(eveLaunchManifestDocumentSchema.parse(doc)),
         ],
         options.headers ?? null,
       );
@@ -331,10 +353,15 @@ describe.skipIf(!ADMIN_URL)(
         options,
       );
 
+    type ActivateOptions = Options & {
+      runtime?: ReturnType<typeof launchTarget>;
+      attestation?: string;
+    };
+
     async function attest(
       who: Caller,
       manifest: unknown,
-      runtime: Record<string, unknown>,
+      runtime: ReturnType<typeof launchTarget>,
     ) {
       const attested = await asService(
         "SELECT public.attest_eve_launch_runtime($1::uuid, $2::uuid, $3::uuid, $4::jsonb) AS r",
@@ -347,12 +374,12 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      return attested.rows[0]!.r as string;
+      return readText(readRow(attested.rows[0]).r);
     }
 
     const activate = async (
       who: Caller,
-      manifest: Record<string, unknown>,
+      manifest: ReturnType<typeof readRow>,
       target: Target,
       options: ActivateOptions = {},
     ) => {
@@ -393,8 +420,8 @@ describe.skipIf(!ADMIN_URL)(
 
     async function launchState(tenant: string) {
       const rows = async (sql: string) =>
-        (await db.query(sql, [tenant])).rows.map(
-          (r: { row: Record<string, unknown> }) => r.row,
+        readRows((await db.query(sql, [tenant])).rows).map((r) =>
+          readRow(r.row),
         );
 
       return {
@@ -421,9 +448,10 @@ describe.skipIf(!ADMIN_URL)(
       profile: string,
       deadline: "due" | "open",
     ) {
-      const audit = (
-        await db.query(
-          `INSERT INTO public.eve_audit_events (
+      const audit = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.eve_audit_events (
              tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
              initiator_type, initiator_id, policy_id, policy_status, action, target,
              result, model_role, evidence_summary, change_summary, decision_summary,
@@ -432,13 +460,15 @@ describe.skipIf(!ADMIN_URL)(
              'eve-final-launch-v1', 'ready', 'launch.activated', 'launch_manifest:fixture',
              'succeeded', 'not_used', '{}', '{}', 'Fixture activation.', '{}', 'eve-audit-v1')
            RETURNING id`,
-          [tenant, profile],
-        )
-      ).rows[0].id as string;
+            [tenant, profile],
+          )
+        ).rows[0],
+      );
 
-      const manifest = (
-        await db.query(
-          `INSERT INTO public.eve_launch_manifests (
+      const manifest = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.eve_launch_manifests (
              tenant_id, status, content_hash, environment, revision, deployment_id,
              migration_version, governance_state_version, policy_version,
              model_policy_revision, eval_config_revision, generated_at, expires_at,
@@ -448,33 +478,36 @@ describe.skipIf(!ADMIN_URL)(
              '{"schemaVersion":"eve-launch-manifest-v1"}',
              '{"ready":true,"blockers":[]}', $7, $8, now() + interval '365 days')
            RETURNING id`,
-          [
-            tenant,
-            randomUUID().replaceAll("-", "").padEnd(64, "0"),
-            REVISION,
-            MIGRATION,
-            POLICY_HASH,
-            EVAL_REVISION,
-            audit,
-            profile,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              tenant,
+              randomUUID().replaceAll("-", "").padEnd(64, "0"),
+              REVISION,
+              MIGRATION,
+              POLICY_HASH,
+              EVAL_REVISION,
+              audit,
+              profile,
+            ],
+          )
+        ).rows[0],
+      );
 
-      const launch = (
-        await db.query(
-          deadline === "due"
-            ? `INSERT INTO public.eve_launch_records (tenant_id, manifest_id, status, activated_by_profile_id,
+      const launch = readRowId(
+        (
+          await db.query(
+            deadline === "due"
+              ? `INSERT INTO public.eve_launch_records (tenant_id, manifest_id, status, activated_by_profile_id,
                  activation_audit_id, activated_at, canary_deadline)
                VALUES ($1, $2, 'active', $3, $4, now() - interval '20 minutes', now() - interval '5 minutes')
                RETURNING id`
-            : `INSERT INTO public.eve_launch_records (tenant_id, manifest_id, status, activated_by_profile_id,
+              : `INSERT INTO public.eve_launch_records (tenant_id, manifest_id, status, activated_by_profile_id,
                  activation_audit_id, canary_deadline)
                VALUES ($1, $2, 'active', $3, $4, now() + interval '15 minutes')
                RETURNING id`,
-          [tenant, manifest, profile, audit],
-        )
-      ).rows[0].id as string;
+            [tenant, manifest, profile, audit],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "UPDATE public.eve_governance_state SET release_enabled = true, emergency_off = false, state_version = state_version + 1 WHERE id = 'global'",
@@ -488,9 +521,10 @@ describe.skipIf(!ADMIN_URL)(
       profile: string,
       session = db,
     ) {
-      const audit = (
-        await session.query(
-          `INSERT INTO public.eve_audit_events (
+      const audit = readRowId(
+        (
+          await session.query(
+            `INSERT INTO public.eve_audit_events (
              tenant_id, actor_id, actor_profile_id, actor_role, identity_mode,
              initiator_type, initiator_id, policy_id, policy_status, action, target,
              result, model_role, evidence_summary, change_summary, decision_summary,
@@ -499,13 +533,15 @@ describe.skipIf(!ADMIN_URL)(
              'eve-final-launch-v1', 'ready', 'launch.manifest_created', 'launch-target:fixture',
              'succeeded', 'not_used', '{}', '{}', 'Fixture manifest.', '{}', 'eve-audit-v1')
            RETURNING id`,
-          [tenant, profile],
-        )
-      ).rows[0].id as string;
+            [tenant, profile],
+          )
+        ).rows[0],
+      );
 
-      return (
-        await session.query(
-          `INSERT INTO public.eve_launch_manifests (
+      return readRowId(
+        (
+          await session.query(
+            `INSERT INTO public.eve_launch_manifests (
              tenant_id, status, content_hash, environment, revision, deployment_id,
              migration_version, governance_state_version, policy_version,
              model_policy_revision, eval_config_revision, generated_at, expires_at,
@@ -517,18 +553,19 @@ describe.skipIf(!ADMIN_URL)(
              '{"ready":true,"blockers":[]}', $7, $8, now() - interval '400 days',
              now() - interval '1 day')
            RETURNING id`,
-          [
-            tenant,
-            randomUUID().replaceAll("-", "").padEnd(64, "0"),
-            REVISION,
-            MIGRATION,
-            POLICY_HASH,
-            EVAL_REVISION,
-            audit,
-            profile,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              tenant,
+              randomUUID().replaceAll("-", "").padEnd(64, "0"),
+              REVISION,
+              MIGRATION,
+              POLICY_HASH,
+              EVAL_REVISION,
+              audit,
+              profile,
+            ],
+          )
+        ).rows[0],
+      );
     }
 
     const grantRow = (tenant: string, profile: string, permission: string) =>
@@ -564,20 +601,20 @@ describe.skipIf(!ADMIN_URL)(
           answer(await grantPermission(opA, opA.user, "release.activate"));
 
           expect(
-            answer(await review(opA, manifest.id as string, "release")),
+            answer(await review(opA, readText(manifest.id), "release")),
           ).toMatchObject({
             manifestId: manifest.id,
             reviewerProfileId: opA.user,
             reviewerRole: "release",
             decision: "approved",
           });
-          answer(await review(opA2, manifest.id as string, "security"));
+          answer(await review(opA2, readText(manifest.id), "security"));
 
-          const ready = (await launchState(A)).manifests[0]!;
+          const ready = readRow((await launchState(A)).manifests[0]);
           expect(ready.status).toBe("ready");
           const activated = answer(await activate(opA, ready, target));
           expect(activated).toEqual({
-            launchId: expect.any(String),
+            launchId: expectedLaunchId,
             stateVersion: target.stateVersion + 1,
           });
           await expect(governance()).resolves.toMatchObject({
@@ -587,7 +624,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(
             answer(
-              await closeCanary(opA, activated.launchId as string, "completed"),
+              await closeCanary(opA, readText(activated.launchId), "completed"),
             ),
           ).toEqual({ launchId: activated.launchId, status: "completed" });
 
@@ -655,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
             ).resolves.toMatchObject({
               ok: false,
               code: "42501",
-              message: expect.stringMatching(/^platform: /),
+              message: platformMessage,
             });
           }
 
@@ -664,7 +701,7 @@ describe.skipIf(!ADMIN_URL)(
           await expect(launchState(B)).resolves.toEqual(beforeB);
 
           expect(answer(await emergencyOff(opA))).toEqual({
-            stateVersion: expect.any(Number),
+            stateVersion: expectedVersion,
           });
           const stopped = await governance();
           expect(stopped).toMatchObject({
@@ -698,7 +735,9 @@ describe.skipIf(!ADMIN_URL)(
                 '{"mode": "emergency_off", "reason": "Incident drill"}',
             }),
           ]);
-          expect(inB.records[0]!.close_audit_id).toBe(inA.audit[0]!.id);
+          expect(readRow(inB.records[0]).close_audit_id).toBe(
+            readRow(inA.audit[0]).id,
+          );
 
           answer(await releaseControl(opA, "clear_emergency"));
           await expect(governance()).resolves.toMatchObject({
@@ -809,14 +848,14 @@ describe.skipIf(!ADMIN_URL)(
           const humanElsewhere = {
             headers: {
               "x-asym-tenant": B,
-              "x-asym-assignment": adminA.assignment!,
+              "x-asym-assignment": adminA.assignment,
             },
           };
 
           const operatorElsewhere = {
             headers: {
               "x-asym-tenant": B,
-              "x-asym-assignment": opA.assignment!,
+              "x-asym-assignment": opA.assignment,
             },
           };
 
@@ -908,7 +947,7 @@ describe.skipIf(!ADMIN_URL)(
             options = {
               headers: {
                 "x-asym-tenant": A,
-                "x-asym-assignment": opB.assignment!,
+                "x-asym-assignment": opB.assignment,
               },
             };
           }
@@ -927,7 +966,7 @@ describe.skipIf(!ADMIN_URL)(
           const governed = await governance();
 
           const refusals = [
-            await review(who, manifest.id as string, "release", options),
+            await review(who, readText(manifest.id), "release", options),
             await activate(who, manifest, target, options),
           ];
 
@@ -948,21 +987,21 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    async function readyManifest(world: {
+    async function readyManifest(actors: {
       A: string;
       adminA: Caller;
       opA: Caller;
       opA2: Caller;
     }) {
       const target = await readyGovernance();
-      const created = answer(await createManifest(world.adminA, target));
-      await grantRow(world.A, world.opA.user, "release.review");
-      await grantRow(world.A, world.opA2.user, "release.review");
-      await grantRow(world.A, world.opA.user, "release.activate");
-      await grantRow(world.A, world.opA2.user, "release.activate");
-      answer(await review(world.opA, created.id as string, "release"));
-      answer(await review(world.opA2, created.id as string, "security"));
-      const manifest = (await launchState(world.A)).manifests[0]!;
+      const created = answer(await createManifest(actors.adminA, target));
+      await grantRow(actors.A, actors.opA.user, "release.review");
+      await grantRow(actors.A, actors.opA2.user, "release.review");
+      await grantRow(actors.A, actors.opA.user, "release.activate");
+      await grantRow(actors.A, actors.opA2.user, "release.activate");
+      answer(await review(actors.opA, readText(created.id), "release"));
+      answer(await review(actors.opA2, readText(created.id), "security"));
+      const manifest = readRow((await launchState(actors.A)).manifests[0]);
       expect(manifest.status).toBe("ready");
 
       return { target, manifest };
@@ -1045,7 +1084,8 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           const tokenSummary = document(target);
-          tokenSummary.composition[0]!.evidence.summary = compactToken();
+          evidenceItem(tokenSummary.composition[0]).evidence.summary =
+            compactToken();
 
           for (const doc of [
             incomplete,
@@ -1080,9 +1120,9 @@ describe.skipIf(!ADMIN_URL)(
           const target = await readyGovernance();
           const wide = (count: number) => "\u{1F600}".repeat(count);
           const atLimit = document(target);
-          atLimit.composition[0]!.evidence.summary = wide(500);
-          atLimit.runbooks[0]!.owner = wide(500);
-          atLimit.runbooks[1]!.path = wide(300);
+          evidenceItem(atLimit.composition[0]).evidence.summary = wide(500);
+          evidenceItem(atLimit.runbooks[0]).owner = wide(500);
+          evidenceItem(atLimit.runbooks[1]).path = wide(300);
           expect(
             eveLaunchManifestDocumentSchema.safeParse(atLimit).success,
           ).toBe(true);
@@ -1097,13 +1137,14 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
           const before = await launchState(A);
           const wideSummary = document(target);
-          wideSummary.composition[0]!.evidence.summary = wide(501);
+          evidenceItem(wideSummary.composition[0]).evidence.summary = wide(501);
           const wideOwner = document(target);
-          wideOwner.runbooks[0]!.owner = wide(501);
+          evidenceItem(wideOwner.runbooks[0]).owner = wide(501);
           const widePath = document(target);
-          widePath.runbooks[0]!.path = wide(301);
+          evidenceItem(widePath.runbooks[0]).path = wide(301);
           const tokenPath = document(target);
-          tokenPath.runbooks[0]!.path = `${tokenPath.runbooks[0]!.path}?t=${compactToken()}`;
+          evidenceItem(tokenPath.runbooks[0]).path =
+            `${evidenceItem(tokenPath.runbooks[0]).path}?t=${compactToken()}`;
 
           for (const doc of [wideSummary, wideOwner, widePath, tokenPath]) {
             expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(
@@ -1132,7 +1173,7 @@ describe.skipIf(!ADMIN_URL)(
 
           for (const path of ["\t", "\u00A0", " \t\u2003\uFEFF"]) {
             const doc = document(target);
-            doc.runbooks[0]!.path = path;
+            evidenceItem(doc.runbooks[0]).path = path;
             expect(eveLaunchManifestDocumentSchema.safeParse(doc).success).toBe(
               false,
             );
@@ -1143,7 +1184,10 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             await expect(
-              createManifest(adminA, target, { doc, hash: rows[0].hash }),
+              createManifest(adminA, target, {
+                doc,
+                hash: readText(readRow(rows[0]).hash),
+              }),
             ).resolves.toMatchObject({
               ok: false,
               code: "22023",
@@ -1164,9 +1208,9 @@ describe.skipIf(!ADMIN_URL)(
             (slice) => slice.sliceId !== "436",
           );
           const failed = document(target);
-          failed.reversal[0]!.evidence.result = "failed";
+          evidenceItem(failed.reversal[0]).evidence.result = "failed";
           const late = document(target);
-          late.runbooks[0]!.evidence.observedAt = new Date(
+          evidenceItem(late.runbooks[0]).evidence.observedAt = new Date(
             Date.now() - 30_000,
           ).toISOString();
 
@@ -1187,7 +1231,7 @@ describe.skipIf(!ADMIN_URL)(
               },
             });
             await expect(
-              review(opA, manifest.id as string, "release"),
+              review(opA, readText(manifest.id), "release"),
             ).resolves.toMatchObject({
               ok: false,
               code: "55000",
@@ -1245,15 +1289,17 @@ describe.skipIf(!ADMIN_URL)(
               await activate(w.opA, manifest, target, { attestation: fresh }),
             ),
           ).toEqual({
-            launchId: expect.any(String),
+            launchId: expectedLaunchId,
             stateVersion: governed.version + 1,
           });
 
-          const audit = (await launchState(w.A)).audit.find(
-            (row) => row.action === "launch.activated",
-          )!;
+          const audit = readRow(
+            (await launchState(w.A)).audit.find(
+              (row) => row.action === "launch.activated",
+            ),
+          );
 
-          expect(JSON.parse(audit.evidence_summary as string)).toMatchObject({
+          expect(JSON.parse(readText(audit.evidence_summary))).toMatchObject({
             deploymentId: "dpl-eve-c",
             attestationId: fresh,
           });
@@ -1277,10 +1323,13 @@ describe.skipIf(!ADMIN_URL)(
             const before = await launchState(w.A);
             const governed = await governance();
 
-            const waiter = (await db.query("SELECT pg_backend_pid() AS pid"))
-              .rows[0].pid;
+            const waiter = readInteger(
+              readRow(
+                (await db.query("SELECT pg_backend_pid() AS pid")).rows[0],
+              ).pid,
+            );
 
-            const locker = new pg.Client({ connectionString: ADMIN_URL });
+            const locker = new Client({ connectionString: ADMIN_URL });
             await locker.connect();
             let pending: Promise<Answer> | undefined;
 
@@ -1294,17 +1343,23 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(held.rowCount).toBe(1);
 
-              const deadline = (
-                await db.query(
-                  `UPDATE private.eve_launch_runtime_attestations
+              const deadline = readRow(
+                (
+                  await db.query(
+                    `UPDATE private.eve_launch_runtime_attestations
                  SET attested_at = clock_timestamp() - interval '5 minutes' + interval '12 seconds'
                WHERE id=$1 RETURNING (attested_at + interval '5 minutes')::text AS expires`,
-                  [id],
-                )
-              ).rows[0].expires;
+                    [id],
+                  )
+                ).rows[0],
+              ).expires;
 
               pending = activate(w.opA, manifest, target, { attestation: id });
-              await waitsOn(locker, waiter, held.rows[0].pid);
+              await waitsOn(
+                locker,
+                waiter,
+                readInteger(readRow(held.rows[0]).pid),
+              );
               expect(
                 (
                   await locker.query(
@@ -1349,9 +1404,9 @@ describe.skipIf(!ADMIN_URL)(
           const { manifest, target } = await readyManifest(w);
           const fresh = await attest(w.opA, manifest.id, launchTarget(target));
 
-          const boundary = (
-            await db.query("SELECT clock_timestamp()::text AS t")
-          ).rows[0].t;
+          const boundary = readRow(
+            (await db.query("SELECT clock_timestamp()::text AS t")).rows[0],
+          ).t;
 
           const { launchId } = answer(
             await activate(w.opA, manifest, target, { attestation: fresh }),
@@ -1389,10 +1444,13 @@ describe.skipIf(!ADMIN_URL)(
               "open",
             );
 
-            const waiter = (await db.query("SELECT pg_backend_pid() AS pid"))
-              .rows[0].pid;
+            const waiter = readInteger(
+              readRow(
+                (await db.query("SELECT pg_backend_pid() AS pid")).rows[0],
+              ).pid,
+            );
 
-            const locker = new pg.Client({ connectionString: ADMIN_URL });
+            const locker = new Client({ connectionString: ADMIN_URL });
             await locker.connect();
             let pending: Promise<Answer> | undefined;
 
@@ -1406,17 +1464,23 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(held.rowCount).toBe(1);
 
-              const deadline = (
-                await db.query(
-                  `UPDATE public.eve_launch_records
+              const deadline = readRow(
+                (
+                  await db.query(
+                    `UPDATE public.eve_launch_records
                       SET canary_deadline = clock_timestamp() + interval '3 seconds'
                     WHERE id = $1 RETURNING canary_deadline::text AS deadline`,
-                  [launchId],
-                )
-              ).rows[0].deadline;
+                    [launchId],
+                  )
+                ).rows[0],
+              ).deadline;
 
               pending = closeCanary(w.opA, launchId, "completed");
-              await waitsOn(locker, waiter, held.rows[0].pid);
+              await waitsOn(
+                locker,
+                waiter,
+                readInteger(readRow(held.rows[0]).pid),
+              );
               expect(
                 (
                   await locker.query(
@@ -1500,8 +1564,12 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world();
           const { target, manifest } = await readyManifest(w);
-          const lapsed = manifest.document as EveLaunchManifestDocument;
-          lapsed.composition[0]!.evidence.expiresAt = new Date(
+
+          const lapsed = eveLaunchStoredManifestDocumentSchema.parse(
+            manifest.document,
+          );
+
+          evidenceItem(lapsed.composition[0]).evidence.expiresAt = new Date(
             Date.now() - 60_000,
           ).toISOString();
           await db.query(
@@ -1576,15 +1644,17 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET LOCAL ROLE authenticated");
           await db.query("SAVEPOINT ended_session");
 
-          const refusal = await db
-            .query(
+          let refusal: ReturnType<typeof readRow> | null;
+
+          try {
+            await db.query(
               "SELECT public.review_eve_launch_manifest($1::uuid, 'release', 'approved', 'Evidence verified.') AS r",
               [manifest.id],
-            )
-            .then(
-              () => null,
-              (error: { code?: string; hint?: string }) => error,
             );
+            refusal = null;
+          } catch (error) {
+            refusal = readRow(error);
+          }
 
           await db.query("ROLLBACK TO SAVEPOINT ended_session");
           await db.query("RESET ROLE");
@@ -1703,7 +1773,7 @@ describe.skipIf(!ADMIN_URL)(
             "INSERT INTO public.eve_retention_holds (tenant_id, hold_type, scope_type, target_id, reason, set_by_profile_id) VALUES ($1, 'legal', 'category', 'launch_manifest', 'Fixture hold', $2)",
             [A, adminA.user],
           );
-          const lock = new pg.Client({ connectionString: ADMIN_URL });
+          const lock = new Client({ connectionString: ADMIN_URL });
           await lock.connect();
 
           const expire = () =>
@@ -1747,7 +1817,7 @@ describe.skipIf(!ADMIN_URL)(
           const { user } = await caller(setup, tenant, "admin");
           const busy = await expiredManifest(tenant, user, setup);
           const free = await expiredManifest(tenant, user, setup);
-          const locker = new pg.Client({ connectionString: replay.url });
+          const locker = new Client({ connectionString: replay.url });
           await locker.connect();
 
           try {
@@ -1999,8 +2069,8 @@ describe.skipIf(!ADMIN_URL)(
 
       async function budgetState(tenant: string) {
         const rows = async (sql: string) =>
-          (await db.query(sql, [tenant])).rows.map(
-            (r: { row: Record<string, unknown> }) => r.row,
+          readRows((await db.query(sql, [tenant])).rows).map((r) =>
+            readRow(r.row),
           );
 
         return {
@@ -2054,7 +2124,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ]);
           expect(
-            JSON.parse(after.audit[0]!.evidence_summary as string),
+            JSON.parse(readText(readRow(after.audit[0]).evidence_summary)),
           ).toMatchObject({
             overrideId: id,
             justification: "One-hour emergency allowance.",
@@ -2122,7 +2192,7 @@ describe.skipIf(!ADMIN_URL)(
             options = {
               headers: {
                 "x-asym-tenant": B,
-                "x-asym-assignment": adminA.assignment!,
+                "x-asym-assignment": adminA.assignment,
               },
             };
           }
@@ -2220,21 +2290,72 @@ describe.skipIf(!ADMIN_URL)(
         const adminA = await verifiedOperator(db, A);
         await permit(A, adminA);
         await humanContext(db, adminA);
-        const first = new pg.Client({ connectionString: ADMIN_URL });
-        const second = new pg.Client({ connectionString: ADMIN_URL });
+        const first = new Client({ connectionString: ADMIN_URL });
+        const second = new Client({ connectionString: ADMIN_URL });
         await first.connect();
         await second.connect();
         const exp = expiresAt();
         const conflictId = randomUUID();
         const retryId = randomUUID();
 
-        try {
-          const firstPid = (await first.query("SELECT pg_backend_pid() AS pid"))
-            .rows[0].pid as number;
+        async function cleanup() {
+          await db.query("BEGIN");
 
-          const secondPid = (
-            await second.query("SELECT pg_backend_pid() AS pid")
-          ).rows[0].pid as number;
+          try {
+            await db.query("SET LOCAL session_replication_role = replica");
+            await db.query(
+              "DELETE FROM public.eve_audit_events WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_policy_decisions WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_budget_emergency_overrides WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM public.eve_policy_permission_grants WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM authz.memberships WHERE tenant_id = $1",
+              [A],
+            );
+            await db.query(
+              "DELETE FROM authz.platform_operators WHERE user_id = $1",
+              [adminA.user],
+            );
+            await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM public.profiles WHERE id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM auth.users WHERE id = $1", [
+              adminA.user,
+            ]);
+            await db.query("DELETE FROM public.tenants WHERE id = $1", [A]);
+            await db.query("COMMIT");
+          } catch (error) {
+            await db.query("ROLLBACK");
+            throw error;
+          }
+        }
+
+        try {
+          const firstPid = readInteger(
+            readRow(
+              (await first.query("SELECT pg_backend_pid() AS pid")).rows[0],
+            ).pid,
+          );
+
+          const secondPid = readInteger(
+            readRow(
+              (await second.query("SELECT pg_backend_pid() AS pid")).rows[0],
+            ).pid,
+          );
 
           await first.query("BEGIN");
 
@@ -2323,49 +2444,7 @@ describe.skipIf(!ADMIN_URL)(
           await second.query("ROLLBACK").catch(() => undefined);
           await first.end();
           await second.end();
-          await db.query("BEGIN");
-
-          try {
-            await db.query("SET LOCAL session_replication_role = replica");
-            await db.query(
-              "DELETE FROM public.eve_audit_events WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_policy_decisions WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_budget_emergency_overrides WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM public.eve_policy_permission_grants WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM authz.memberships WHERE tenant_id = $1",
-              [A],
-            );
-            await db.query(
-              "DELETE FROM authz.platform_operators WHERE user_id = $1",
-              [adminA.user],
-            );
-            await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM public.profiles WHERE id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM auth.users WHERE id = $1", [
-              adminA.user,
-            ]);
-            await db.query("DELETE FROM public.tenants WHERE id = $1", [A]);
-            await db.query("COMMIT");
-          } catch (error) {
-            await db.query("ROLLBACK");
-            throw error;
-          }
+          await cleanup();
         }
       }, 30_000);
     });
@@ -2438,12 +2517,16 @@ describe.skipIf(!ADMIN_URL)(
 
       it("has lost the old launch functions and the old budget grant, and keeps only what the older build calls to stop Eve", async () => {
         const present = async (signature: string) =>
-          (
-            await db.query(
-              "SELECT to_regprocedure($1) IS NOT NULL AS present",
-              [signature],
-            )
-          ).rows[0].present as boolean;
+          readBoolean(
+            readRow(
+              (
+                await db.query(
+                  "SELECT to_regprocedure($1) IS NOT NULL AS present",
+                  [signature],
+                )
+              ).rows[0],
+            ).present,
+          );
 
         for (const gone of [
           "public.create_eve_launch_manifest(uuid, uuid, jsonb, jsonb, text, uuid, text, uuid, text, text, text)",

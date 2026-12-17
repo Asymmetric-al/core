@@ -1,10 +1,10 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, renderHook, screen, waitFor } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 const LOCATION = {
   id: "8a1f0f5e-2a4b-4c7d-9e1f-0a2b3c4d5e6f",
@@ -22,7 +22,7 @@ const LOCATION = {
   updated_at: "2026-09-15T12:00:00.000Z",
 };
 
-const fetchMock = vi.fn(async (_input: RequestInfo | URL) => ({
+const fetchMock = vi.fn(async (_input: string | URL) => ({
   ok: true,
   status: 200,
   json: async () => ({
@@ -89,7 +89,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("renders the loading state on the server and starts no request", async () => {
+test("renders the loading state on the server and starts no request", async () => {
   const { LocationsProbe, collection } = await loadLocations();
 
   const html = renderToString(<LocationsProbe />);
@@ -102,20 +102,25 @@ it("renders the loading state on the server and starts no request", async () => 
   expect(collection.status).toBe("idle");
 });
 
-it("hydrates the server's loading state without a mismatch, then loads in the browser", async () => {
+test("hydrates the server's loading state without a mismatch, then loads in the browser", async () => {
   const { LocationsProbe } = await loadLocations();
 
   const html = renderToString(<LocationsProbe />);
   // Anything the server render started settles before the browser hydrates.
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  container = document.createElement("div");
-  container.innerHTML = html;
-  document.body.append(container);
+  await new Promise((resolve) => {
+    setTimeout(resolve, 20);
+  });
+  const host = document.createElement("div");
+  container = host;
+  host.innerHTML = html;
+  document.body.append(host);
 
   const recoverableErrors: unknown[] = [];
   await act(async () => {
-    root = hydrateRoot(container as HTMLDivElement, <LocationsProbe />, {
-      onRecoverableError: (error) => recoverableErrors.push(error),
+    root = hydrateRoot(host, <LocationsProbe />, {
+      onRecoverableError: (error) => {
+        recoverableErrors.push(error);
+      },
     });
   });
 

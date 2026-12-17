@@ -10,8 +10,13 @@ import { repositoryGitEnvironment } from "../../scripts/git/environment.mjs";
 const repositoryEnvironment = repositoryGitEnvironment(process.env);
 
 for (const name of Object.keys(process.env)) {
-  if (!Object.hasOwn(repositoryEnvironment, name)) {
-    delete process.env[name];
+  if (
+    !Object.hasOwn(repositoryEnvironment, name) &&
+    !Reflect.deleteProperty(process.env, name)
+  ) {
+    throw new TypeError(
+      `Could not clear ${name} from the unit test environment`,
+    );
   }
 }
 
@@ -50,12 +55,12 @@ if (!localStorageDescriptor || "get" in localStorageDescriptor) {
         return storage.get(key) ?? null;
       },
       key(index: number) {
-        return Array.from(storage.keys())[index] ?? null;
+        return [...storage.keys()][index] ?? null;
       },
       removeItem(key: string) {
         storage.delete(key);
       },
-      setItem(key: string, value: string) {
+      setItem(key: string, value: unknown) {
         storage.set(key, String(value));
       },
     },
@@ -67,8 +72,12 @@ beforeEach(() => {
     globalThis.PointerEvent ??= MouseEvent as typeof PointerEvent;
   }
 
-  if (typeof Element !== "undefined") {
-    Element.prototype.getAnimations ??= function getAnimations() {
+  if (
+    typeof Element !== "undefined" &&
+    (Element.prototype.getAnimations === undefined ||
+      Element.prototype.getAnimations === null)
+  ) {
+    Element.prototype.getAnimations = function getAnimations() {
       return [];
     };
   }

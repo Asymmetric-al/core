@@ -47,7 +47,7 @@ function shipped(paths: string[]): string[] {
   ].toSorted();
 }
 
-const WRITERS_OF_THE_SEED_ORGANIZATION: Record<string, string> = {
+const WRITERS_OF_THE_SEED_ORGANIZATION = {
   "packages/auth/constants.ts":
     "the definition, kept for tests (ruling Q2); test one pins that no shipped file imports it",
   "packages/database/scripts/seed-demo-users.ts":

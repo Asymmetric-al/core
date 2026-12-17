@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -8,7 +8,15 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { DataTableResponsive } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-responsive";
 
@@ -98,14 +106,16 @@ describe("DataTableResponsive row keyboard", () => {
   it("moves focus and the tab stop with ArrowDown and ArrowUp", () => {
     renderTable();
     const [first, second] = bodyRows();
+    assert.isDefined(first);
+    assert.isDefined(second);
 
-    act(() => first!.focus());
-    fireEvent.keyDown(first!, { key: "ArrowDown" });
+    act(() => first.focus());
+    fireEvent.keyDown(first, { key: "ArrowDown" });
 
     expect(document.activeElement).toBe(second);
     expect(tabStops()).toEqual(["-1", "0", "-1"]);
 
-    fireEvent.keyDown(second!, { key: "ArrowUp" });
+    fireEvent.keyDown(second, { key: "ArrowUp" });
 
     expect(document.activeElement).toBe(first);
     expect(tabStops()).toEqual(["0", "-1", "-1"]);
@@ -114,9 +124,10 @@ describe("DataTableResponsive row keyboard", () => {
   it("keeps the focused row's tab stop and leaves Escape to its surroundings", () => {
     renderTable();
     const [, second] = bodyRows();
+    assert.isDefined(second);
 
-    act(() => second!.focus());
-    const escape = fireEvent.keyDown(second!, { key: "Escape" });
+    act(() => second.focus());
+    const escape = fireEvent.keyDown(second, { key: "Escape" });
 
     // A dialog or sheet around the table still receives Escape.
     expect(escape).toBe(true);
@@ -127,9 +138,10 @@ describe("DataTableResponsive row keyboard", () => {
   it("keeps the tab stop on the last focused row after focus leaves the table", () => {
     renderTable();
     const [, second] = bodyRows();
+    assert.isDefined(second);
 
-    act(() => second!.focus());
-    act(() => second!.blur());
+    act(() => second.focus());
+    act(() => second.blur());
 
     expect(tabStops()).toEqual(["-1", "0", "-1"]);
   });
@@ -137,20 +149,21 @@ describe("DataTableResponsive row keyboard", () => {
   it("shows the row focus ring only while the row itself holds focus", () => {
     renderTable();
     const [first] = bodyRows();
-    const link = within(first!).getByRole("link");
+    assert.isDefined(first);
+    const link = within(first).getByRole("link");
 
-    expect(first!.className).not.toContain("ring-2");
+    expect(first.className).not.toContain("ring-2");
 
-    act(() => first!.focus());
-    expect(first!.className).toContain("ring-2");
+    act(() => first.focus());
+    expect(first.className).toContain("ring-2");
 
     // The link draws its own focus ring; two rings would be one too many.
     act(() => link.focus());
-    expect(first!.className).not.toContain("ring-2");
+    expect(first.className).not.toContain("ring-2");
 
-    act(() => first!.focus());
-    act(() => first!.blur());
-    expect(first!.className).not.toContain("ring-2");
+    act(() => first.focus());
+    act(() => first.blur());
+    expect(first.className).not.toContain("ring-2");
   });
 
   it("keeps every row out of the tab order when keyboard navigation is off", () => {
@@ -160,7 +173,7 @@ describe("DataTableResponsive row keyboard", () => {
   });
 
   it("leaves Enter on a link inside a row to the link", () => {
-    const onRowClick = vi.fn();
+    const onRowClick = vi.fn<() => void>();
     renderTable({ onRowClick });
     const link = screen.getByRole("link", { name: "Receipt for Ada Lovelace" });
 
@@ -174,6 +187,7 @@ describe("DataTableResponsive row keyboard", () => {
   it("leaves Space on a button inside a row to the button", () => {
     renderTable({ config: { enableRowSelection: true } });
     const [first] = bodyRows();
+    assert.isDefined(first);
 
     const button = screen.getByRole("button", {
       name: "Resend to Ada Lovelace",
@@ -183,7 +197,7 @@ describe("DataTableResponsive row keyboard", () => {
     const notCancelled = fireEvent.keyDown(button, { key: " " });
 
     expect(notCancelled).toBe(true);
-    expect(first!.getAttribute("data-state")).not.toBe("selected");
+    expect(first.getAttribute("data-state")).not.toBe("selected");
   });
 
   it("leaves the arrow keys alone when they come from a control inside a row", () => {
@@ -200,8 +214,9 @@ describe("DataTableResponsive row keyboard", () => {
   it("toggles a row's own selection checkbox once with Space", () => {
     renderTable({ config: { enableRowSelection: true } });
     const [first] = bodyRows();
+    assert.isDefined(first);
 
-    const checkbox = within(first!).getByRole("checkbox", {
+    const checkbox = within(first).getByRole("checkbox", {
       name: "Select row",
     });
 
@@ -209,31 +224,37 @@ describe("DataTableResponsive row keyboard", () => {
     fireEvent.keyDown(checkbox, { key: " " });
     fireEvent.keyUp(checkbox, { key: " " });
 
-    expect(first!.getAttribute("data-state")).toBe("selected");
+    expect(first.getAttribute("data-state")).toBe("selected");
   });
 
   it("opens the row with Enter on the row itself", () => {
-    const onRowClick = vi.fn();
+    const onRowClick =
+      vi.fn<NonNullable<DataTableResponsiveProps<Gift>["onRowClick"]>>();
+
     renderTable({ onRowClick });
     const [, second] = bodyRows();
+    assert.isDefined(second);
 
-    act(() => second!.focus());
-    const notCancelled = fireEvent.keyDown(second!, { key: "Enter" });
+    act(() => second.focus());
+    const notCancelled = fireEvent.keyDown(second, { key: "Enter" });
 
     expect(notCancelled).toBe(false);
     expect(onRowClick).toHaveBeenCalledOnce();
-    expect(onRowClick.mock.calls[0]![0].original).toEqual(data[1]);
+    const firstCall = onRowClick.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0].original).toEqual(data[1]);
   });
 
   it("selects the row with Space on the row itself", () => {
     renderTable({ config: { enableRowSelection: true } });
     const [first] = bodyRows();
+    assert.isDefined(first);
 
-    act(() => first!.focus());
-    const notCancelled = fireEvent.keyDown(first!, { key: " " });
+    act(() => first.focus());
+    const notCancelled = fireEvent.keyDown(first, { key: " " });
 
     expect(notCancelled).toBe(false);
-    expect(first!.getAttribute("data-state")).toBe("selected");
+    expect(first.getAttribute("data-state")).toBe("selected");
   });
 });
 

@@ -8,6 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { z } from "zod";
 
 import { MIGRATION, V3, code } from "../issue-2256/harness";
 
@@ -48,9 +49,9 @@ export const ROLLBACK_REST = [
  */
 export const PASS_LINES = [
   // D-18: derived export fields have policy rows but are not physical columns; pin the separate inventories.
-  "field-policy manifest: ${physicalTypes} physical types (${physical.length} columns), ${derivedTypes} derived types (${columns.length - physical.length} fields), five surfaces, same-name floors, processor locks, reserved receipts and pinned sources.",
-  "the migrated columns of the ${physicalTypes} physical types equal the manifest's ${physical.length} physical columns; reserved and derived relations are absent.",
-  "all ${columns.length * SURFACES.length} public.field_policies rows equal the manifest's flags and categories.",
+  `field-policy manifest: \${physicalTypes} physical types (\${physical.length} columns), \${derivedTypes} derived types (\${columns.length - physical.length} fields), five surfaces, same-name floors, processor locks, reserved receipts and pinned sources.`,
+  `the migrated columns of the \${physicalTypes} physical types equal the manifest's \${physical.length} physical columns; reserved and derived relations are absent.`,
+  `all \${columns.length * SURFACES.length} public.field_policies rows equal the manifest's flags and categories.`,
 ].map((l) => `PASS: ${l}`);
 
 /**
@@ -59,7 +60,7 @@ export const PASS_LINES = [
  * `PINNED <path> changed`; until then the census said "v3 source_sha256
  * mismatch for <path>".
  */
-export const MISMATCH = '"PINNED", `${source.path} changed';
+export const MISMATCH = `"PINNED", \`\${source.path} changed`;
 
 /** Statements: comments stripped, split on `;`, whitespace collapsed (literals kept). */
 export const stmts = (sql: string) =>
@@ -82,10 +83,10 @@ const sentence = (t: string, all: RegExp[]) =>
 
 /** Labels of the checks that failed. */
 const groups = (t: string, re: RegExp) =>
-  [...t.matchAll(re)].map((m) => m[1]!.trim());
+  [...t.matchAll(re)].map((m) => z.string().parse(m[1]).trim());
 
 const failed = (checks: [boolean, string][]) =>
-  checks.filter(([ok]) => !ok).map(([, label]) => label);
+  checks.flatMap(([ok, label]) => (ok ? [] : [label]));
 
 /** Criterion 3 (M3, M4). */
 export function forwardProblems(sql: string): string[] {
@@ -167,18 +168,28 @@ type Chain = {
 export function chainProblems(f: Chain): string[] {
   const fwd = sha(f.forward);
 
-  const census = JSON.parse(f.census) as {
-    repository_supplements: { artifact: string; sha256: string }[];
-  };
+  const census = z
+    .object({
+      repository_supplements: z.array(
+        z.object({ artifact: z.string(), sha256: z.string() }),
+      ),
+    })
+    .parse(JSON.parse(f.census));
 
   const entry = census.repository_supplements.find((x) => x.artifact === V3);
-  const v3 = JSON.parse(f.v3.toString()) as { source_sha256: string };
 
-  const pin = (
-    JSON.parse(f.manifest) as {
-      pinned_sources: { path: string; sha256: string }[];
-    }
-  ).pinned_sources.find((x) => x.path === MIGRATION);
+  const v3 = z
+    .object({ source_sha256: z.string() })
+    .parse(JSON.parse(f.v3.toString()));
+
+  const pin = z
+    .object({
+      pinned_sources: z.array(
+        z.object({ path: z.string(), sha256: z.string() }),
+      ),
+    })
+    .parse(JSON.parse(f.manifest))
+    .pinned_sources.find((x) => x.path === MIGRATION);
 
   // prettier-ignore
   return failed([

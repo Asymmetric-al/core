@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createAuthContextReader } from "../../../packages/auth/context";
+import type {
+  AuthSession,
+  RequestCookieJar,
+} from "../../../packages/auth/context";
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
@@ -23,68 +28,17 @@ const NOT_CANONICAL: [string, string | null][] = [
   ["a non-UUID", "tenant-123"],
 ];
 
-const mockedCreateServerClient = vi.hoisted(() => vi.fn());
-const mockedCookieGet = vi.hoisted(() => vi.fn());
-
-vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
-
-vi.mock("next/headers", () => ({
-  cookies: () =>
-    Promise.resolve({ get: mockedCookieGet, getAll: () => [], set: vi.fn() }),
-  headers: () =>
-    Promise.resolve({
-      get: (name: string) => (name === "host" ? "localhost:3000" : null),
-    }),
-}));
-
-vi.mock(import("@supabase/ssr"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  createServerClient: mockedCreateServerClient,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "example-anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null, error: null }),
-}));
-
-const original = {
-  bypass: process.env.E2E_AUTH_BYPASS,
-  nodeEnv: process.env.NODE_ENV,
-  url: process.env.NEXT_PUBLIC_SUPABASE_URL,
-  secret: process.env.E2E_AUTH_SECRET,
-};
-
-function restore(name: string, value: string | undefined) {
-  if (value === undefined) {
-    delete process.env[name];
-  } else {
-    process.env[name] = value;
-  }
-}
-
 beforeEach(() => {
-  process.env.E2E_AUTH_BYPASS = "true";
-  process.env.NODE_ENV = "development";
-  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
-  delete process.env.E2E_AUTH_SECRET;
-  mockedCookieGet.mockReset();
-  mockedCreateServerClient.mockReturnValue({
-    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: null } }) },
-  });
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "example-anon-key");
+  vi.stubEnv("E2E_AUTH_SECRET", undefined);
 });
 
 afterEach(() => {
-  restore("E2E_AUTH_BYPASS", original.bypass);
-  restore("NODE_ENV", original.nodeEnv);
-  restore("NEXT_PUBLIC_SUPABASE_URL", original.url);
-  restore("E2E_AUTH_SECRET", original.secret);
+  vi.unstubAllEnvs();
 });
 
 function session(
@@ -163,13 +117,37 @@ describe("AL-2676: a bypass session implies a membership only in a byte-exact ca
   });
 });
 
+function unexpectedRead(): never {
+  throw new Error("A signed-out cookie session must not read business data");
+}
+
 async function contextsFor(cookieValue: string) {
-  mockedCookieGet.mockImplementation((name: string) =>
-    name === E2E_AUTH_COOKIE_NAMES.donor
-      ? { name, value: cookieValue }
-      : undefined,
-  );
-  const { getAuthContext } = await import("../../../packages/auth/context");
+  const getUser = vi
+    .fn<AuthSession["getUser"]>()
+    .mockResolvedValue({ data: { user: null }, error: null });
+
+  const { getAuthContext } = createAuthContextReader({
+    cookies: async () => ({
+      get: (name) =>
+        name === E2E_AUTH_COOKIE_NAMES.donor
+          ? { value: cookieValue }
+          : undefined,
+      getAll: () => [],
+      set: vi.fn<RequestCookieJar["set"]>(),
+    }),
+    headers: async () => new Headers({ host: "localhost:3000" }),
+    connection: () => Promise.resolve(),
+    openSession: () => ({
+      getUser,
+      readProfile: unexpectedRead,
+      assignments: { listActiveAssignments: unexpectedRead },
+      readOrganizationNames: unexpectedRead,
+    }),
+    openBearerSession: () => {
+      throw new Error("A cookie-only request must not use a bearer session");
+    },
+  });
+
   const ambient = await getAuthContext();
 
   const forwarded = await getAuthContext(
@@ -178,10 +156,31 @@ async function contextsFor(cookieValue: string) {
     }),
   );
 
+  expect(getUser).toHaveBeenCalledTimes(2);
+
   return { ambient, forwarded };
 }
 
 describe("AL-2676: getAuthContext treats a donor bypass cookie naming no canonical tenant as one with no memberships", () => {
+  it("selects the named donor assignment for a canonical tenant through both cookie paths", async () => {
+    const { ambient, forwarded } = await contextsFor(
+      await createE2EAuthCookieValue(session(T, "donor")),
+    );
+
+    for (const context of [ambient, forwarded]) {
+      expect(context).toMatchObject({
+        isAuthenticated: true,
+        userId: "e2e-donor-user",
+        tenantId: T,
+        assignment: {
+          assignmentId: E2E_BYPASS_ASSIGNMENT_ID,
+          tenantId: T,
+          membershipRole: "donor",
+        },
+      });
+    }
+  });
+
   it.each(NOT_CANONICAL)(
     "gives for %s what memberships: [] gives, signed out, not the seed's organization",
     async (_label, tenantId) => {

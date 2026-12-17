@@ -1,5 +1,6 @@
+import { z } from "zod";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import * as seo from "@asym/lib/seo";
 import CookiePolicyPage from "../../../../apps/donor/app/(public)/(solid)/cookies/page";
@@ -48,9 +49,15 @@ describe("JSON-LD components", () => {
     expect(jsonText).not.toContain("</script><script>");
     expect(jsonText).not.toContain("givehope.org");
 
-    const parsed = JSON.parse(jsonText) as {
-      itemListElement: { name: string; item: string }[];
-    };
+    assert.isDefined(jsonText);
+
+    const parsed = z
+      .object({
+        itemListElement: z.array(
+          z.object({ name: z.string(), item: z.string() }),
+        ),
+      })
+      .parse(JSON.parse(jsonText));
 
     expect(parsed.itemListElement[0]?.name).toBe(unsafeName);
     expect(parsed.itemListElement[0]?.item).toBe(

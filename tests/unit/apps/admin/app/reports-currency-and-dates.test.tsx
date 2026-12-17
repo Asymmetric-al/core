@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FundsGrid } from "../../../../../apps/admin/app/(app)/reports/funds-grid";
 import { ReportsPageView } from "../../../../../apps/admin/app/(app)/reports/page-client";
@@ -18,12 +18,13 @@ import type {
   CrmReportSlice,
 } from "@asym/database/types";
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiDownload: vi.fn(async () => undefined),
-  ownApiFetch: vi.fn(),
-}));
+const send = vi.fn<typeof fetch>(() => {
+  throw new Error("Unexpected reports request");
+});
 
-beforeAll(() => {
+beforeEach(() => {
+  vi.stubGlobal("fetch", send);
+
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -32,22 +33,22 @@ beforeAll(() => {
       disconnect() {}
     },
   );
-  Object.defineProperty(window, "matchMedia", {
-    configurable: true,
-    value: (query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener() {},
-      removeListener() {},
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent: () => false,
-    }),
-  });
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent: () => false,
+  }));
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function makeReport(
   slice: CrmReportSlice,
@@ -318,7 +319,7 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
     const summaryId = figure.getAttribute("aria-describedby")?.split(" ")[0];
 
     const summaryText = summaryId
-      ? document.getElementById(summaryId)?.textContent
+      ? document.querySelector(`[id="${summaryId}"]`)?.textContent
       : "";
 
     expect(summaryText).toContain("Tokyo Outreach: ¥5,000");
@@ -366,5 +367,6 @@ describe("Mission Control Reports currency and lastGiftAt accuracy", () => {
     const rows = view.getAllByRole("row").slice(1);
     expect(rows[0]?.textContent).toContain("February Fund");
     expect(rows[1]?.textContent).toContain("Backdated Fund");
+    expect(send).not.toHaveBeenCalled();
   });
 });

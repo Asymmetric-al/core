@@ -4,7 +4,7 @@
  * Complements tests/unit/acceptance/issue-2180, which covers done criteria
  * 1-6 in breadth.
  */
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   SELF_HOSTED_ALLOWLIST,
@@ -26,9 +26,11 @@ const real = loadWorkflows();
 const tree = (extra: Workflows): Workflows => ({ ...real, ...extra });
 
 const edit = (file: string, from: string, to: string): Workflows => {
-  expect(real[file]).toContain(from);
+  const source = real[file];
+  assert.isDefined(source, file);
+  expect(source).toContain(from);
 
-  return tree({ [file]: real[file]!.replace(from, to) });
+  return tree({ [file]: source.replace(from, to) });
 };
 
 const workflow = (on: string, jobs: string) =>
@@ -43,9 +45,9 @@ const call = (id: string, uses: string) => `  ${id}:\n    uses: ${uses}`;
 function heads(workflows: Workflows): string[] {
   return selfHostedRunnerProblems(workflows).map((problem) => {
     const match = FORMAT.exec(problem);
-    expect(match, problem).not.toBeNull();
+    assert.isNotNull(match, problem);
 
-    return `${match![1]} ${match![2]} [R${match![3]}]`;
+    return `${match[1]} ${match[2]} [R${match[3]}]`;
   });
 }
 
@@ -89,8 +91,8 @@ describe("R1 reachability allowlist", () => {
     describe.each([
       PROXMOX,
       "proxmox",
-      "${{ vars.RUNNER }}",
-      "${{ matrix.runner }}",
+      `\${{ vars.RUNNER }}`,
+      `\${{ matrix.runner }}`,
       "{group: proxmox}",
     ])("%s", (placement) => {
       it(`rejects reintroduced ${placement} placement in ${file}`, () => {
@@ -187,12 +189,11 @@ describe("R2 trigger allowlist", () => {
 
 describe("R3 privileged-trigger hygiene", () => {
   const release = "release-source.yml";
+  const original = real[release];
+  assert.isDefined(original, release);
 
   it("puts top-level permission problems at on and job ones at the job id", () => {
-    let source = real[release]!.replace(
-      "  contents: read\n",
-      "  contents: write\n",
-    );
+    let source = original.replace("  contents: read\n", "  contents: write\n");
 
     source = source.replace(
       "    runs-on: ubuntu-latest\n",
@@ -211,7 +212,7 @@ describe("R3 privileged-trigger hygiene", () => {
       "permissions:",
       "  contents: read",
       "env:",
-      "  T: ${{ secrets.T }}",
+      `  T: \${{ secrets.T }}`,
       "jobs:",
       job("report", "    runs-on: ubuntu-latest\n    secrets: inherit"),
       "",
@@ -275,9 +276,7 @@ describe("R3 privileged-trigger hygiene", () => {
   });
 
   it("allows github.token and env-passed event data (release-source.yml)", () => {
-    expect(real[release]).toContain("${{ github.token }}");
-    expect(
-      selfHostedRunnerProblems(tree({ [release]: real[release]! })),
-    ).toEqual([]);
+    expect(original).toContain(`\${{ github.token }}`);
+    expect(selfHostedRunnerProblems(tree({ [release]: original }))).toEqual([]);
   });
 });

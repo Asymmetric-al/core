@@ -2,6 +2,7 @@ import { Fragment, isValidElement, Suspense } from "react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { isNumber, isString } from "./workflow-values";
 import { resolveAsyncElement } from "./resolve-async-element";
 
 async function Greeting({ name }: { name: string }) {
@@ -30,7 +31,7 @@ function textOf(node: ReactNode): string {
     return node.map(textOf).join("");
   }
 
-  if (typeof node === "string" || typeof node === "number") {
+  if (isString(node) || isNumber(node)) {
     return `${node}`;
   }
 

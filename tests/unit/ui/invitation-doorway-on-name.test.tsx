@@ -6,7 +6,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { InvitationDoorway } from "../../../packages/ui/components/auth/InvitationDoorway";
 
@@ -21,10 +29,13 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchSpy);
   window.history.replaceState(null, "", `/invite/${SELECTOR}#${VERIFIER}`);
   fetchSpy.mockResolvedValueOnce(
-    new Response(JSON.stringify({ tenant_id: TENANT }), {
-      status: 200,
-      headers: { "content-type": "application/json" },
-    }),
+    Response.json(
+      { tenant_id: TENANT },
+      {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      },
+    ),
   );
 });
 
@@ -36,7 +47,7 @@ afterEach(() => {
 });
 
 async function acceptedDestination() {
-  const navigate = vi.fn();
+  const navigate = vi.fn<(url: string) => void>();
   render(
     <InvitationDoorway
       selector={SELECTOR}
@@ -48,7 +59,10 @@ async function acceptedDestination() {
   fireEvent.click(screen.getByRole("button", { name: /accept invitation/i }));
   await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
 
-  return navigate.mock.calls[0]![0] as string;
+  const firstCall = navigate.mock.calls[0];
+  assert.isDefined(firstCall);
+
+  return firstCall[0];
 }
 
 describe("the invitation doorway's fallback", () => {

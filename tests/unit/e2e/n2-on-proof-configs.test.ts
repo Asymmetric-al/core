@@ -1,11 +1,12 @@
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
+import { isString } from "../helpers/workflow-values";
 import defaultConfig, {
   getDefaultProjectTestIgnore,
 } from "../../../playwright.config";
@@ -59,14 +60,24 @@ describe("the on-mode proof runs only through its own command and configuration"
     expect(getDefaultProjectTestIgnore(true)).toContain(PROOF_SPECS);
     expect(getDefaultProjectTestIgnore(false)).toContain(PROOF_SPECS);
 
-    for (const project of defaultConfig.projects ?? []) {
-      if (project.testMatch) {
-        expect(JSON.stringify(project.testMatch), project.name).not.toMatch(
-          /n2-on/,
-        );
-      } else {
-        expect(project.testIgnore, project.name).toContain(PROOF_SPECS);
-      }
+    const projects = defaultConfig.projects ?? [];
+
+    const explicit = projects.filter(
+      (project) => project.testMatch !== undefined && project.testMatch !== "",
+    );
+
+    const implicit = projects.filter(
+      (project) => project.testMatch === undefined || project.testMatch === "",
+    );
+
+    for (const project of explicit) {
+      expect(JSON.stringify(project.testMatch), project.name).not.toMatch(
+        /n2-on/,
+      );
+    }
+
+    for (const project of implicit) {
+      expect(project.testIgnore, project.name).toContain(PROOF_SPECS);
     }
   });
 
@@ -91,11 +102,15 @@ describe("the on-mode proof runs only through its own command and configuration"
   });
 
   it("is started only by its package script", () => {
-    const scripts = (
-      JSON.parse(
-        readFileSync(path.join(process.cwd(), "package.json"), "utf-8"),
-      ) as { scripts: Record<string, string> }
-    ).scripts;
+    const { scripts } = z
+      .object({
+        scripts: z.record(z.string(), z.string()),
+      })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(process.cwd(), "package.json"), "utf-8"),
+        ),
+      );
 
     expect(
       Object.entries(scripts).filter(([, command]) =>
@@ -295,20 +310,28 @@ describe("the runner names the seed's organizations and people by their slugs an
 describe("the runner never runs against a server it did not start (#2858 items 4 and 5)", () => {
   it("refuses a port another process holds, and passes a free one", async () => {
     const holder = createServer();
-    await new Promise<void>((resolve) =>
-      holder.listen(0, "localhost", () => resolve()),
-    );
-    const { port } = holder.address() as AddressInfo;
+    await new Promise<void>((resolve) => {
+      holder.listen(0, "localhost", () => resolve());
+    });
+    const address = holder.address();
+
+    if (address === null || isString(address)) {
+      throw new Error("Expected the loopback listener to have a TCP address");
+    }
+
+    const { port } = address;
     await expect(assertPortsFree([port])).rejects.toThrow(
       new RegExp(`port ${port} is in use`),
     );
-    await new Promise<void>((resolve) => holder.close(() => resolve()));
+    await new Promise<void>((resolve) => {
+      holder.close(() => resolve());
+    });
     await expect(assertPortsFree([port])).resolves.toBeUndefined();
   });
 
   it("reports a server that exits or fails to start", () => {
-    const admin = new EventEmitter();
-    const donor = new EventEmitter();
+    const admin = new ChildProcess();
+    const donor = new ChildProcess();
 
     const watch = watchServers([
       { name: "admin", process: admin },
@@ -321,7 +344,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     donor.emit("error", new Error("spawn ENOENT"));
     expect(watch.failure()).toMatch(/admin exited/);
 
-    const missionary = new EventEmitter();
+    const missionary = new ChildProcess();
     const second = watchServers([{ name: "missionary", process: missionary }]);
     missionary.emit("error", new Error("spawn ENOENT"));
     expect(second.failure()).toMatch(
@@ -337,13 +360,19 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("ends the wait for a quiet machine at once when the run is interrupted or a server fails", async () => {
     const busy = () => 99;
-    const late = new Promise((resolve) => setTimeout(resolve, 2000, "late"));
+
+    const late = new Promise((resolve) => {
+      setTimeout(resolve, 2000, "late");
+    });
+
     const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
 
     try {
       for (const stopped of [
         Promise.resolve("SIGINT"),
-        new Promise((resolve) => setTimeout(resolve, 20, "admin exited")),
+        new Promise((resolve) => {
+          setTimeout(resolve, 20, "admin exited");
+        }),
       ]) {
         const waited = waitForQuietMachine(10, stopped, busy).then(
           () => "ended",
@@ -392,7 +421,10 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
     try {
       const never = new Promise(() => {});
-      const late = new Promise((resolve) => setTimeout(resolve, 1000, "late"));
+
+      const late = new Promise((resolve) => {
+        setTimeout(resolve, 1000, "late");
+      });
 
       const elsewhere = waitForQuietMachine(
         10,
@@ -422,11 +454,15 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("leaves the startup wait with 130 on a recorded interrupt, before any row is prepared (#2845 item 10)", async () => {
     const watch = watchServers([
-      { name: "donor", process: new EventEmitter() },
+      { name: "donor", process: new ChildProcess() },
     ]);
 
     const interrupted = { signal: () => "SIGINT" as NodeJS.Signals };
-    const late = new Promise((resolve) => setTimeout(resolve, 1000, "late"));
+
+    const late = new Promise((resolve) => {
+      setTimeout(resolve, 1000, "late");
+    });
+
     await expect(
       Promise.race([waitForServers([1], watch, interrupted), late]),
     ).resolves.toBe(130);
@@ -434,9 +470,11 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("runs the specs asynchronously, so an interrupt or a failed server stops them at once (#2845 item 9)", async () => {
     function fakeSpawn() {
-      const child = Object.assign(new EventEmitter(), {
+      const child = Object.assign(new ChildProcess(), {
         kill: vi.fn(() => {
-          setTimeout(() => child.emit("exit", null, "SIGTERM"), 0);
+          setTimeout(() => {
+            child.emit("exit", null, "SIGTERM");
+          }, 0);
 
           return true;
         }),
@@ -446,7 +484,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     }
 
     const quiet = () =>
-      watchServers([{ name: "admin", process: new EventEmitter() }]);
+      watchServers([{ name: "admin", process: new ChildProcess() }]);
 
     const never = {
       wait: () => new Promise<NodeJS.Signals>(() => {}),
@@ -466,16 +504,20 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     expect(run.child.kill).toHaveBeenCalledWith("SIGTERM");
 
     const failing = fakeSpawn();
-    const server = new EventEmitter();
+    const server = new ChildProcess();
     const watch = watchServers([{ name: "missionary", process: server }]);
-    setTimeout(() => server.emit("exit", 1, null), 10);
+    setTimeout(() => {
+      server.emit("exit", 1, null);
+    }, 10);
     await expect(
       runProofSpecs(["test"], {}, never, watch, failing.spawn),
     ).rejects.toThrow(/missionary exited \(code 1\)/);
     expect(failing.child.kill).toHaveBeenCalledWith("SIGTERM");
 
     const passing = fakeSpawn();
-    setTimeout(() => passing.child.emit("exit", 0, null), 10);
+    setTimeout(() => {
+      passing.child.emit("exit", 0, null);
+    }, 10);
     await expect(
       runProofSpecs(["test"], {}, never, quiet(), passing.spawn),
     ).resolves.toBe(0);
@@ -483,23 +525,27 @@ describe("the runner never runs against a server it did not start (#2858 items 4
   });
 
   it("tells a waiter at once when a watched server fails", async () => {
-    const donor = new EventEmitter();
+    const donor = new ChildProcess();
     const watch = watchServers([{ name: "donor", process: donor }]);
-    setTimeout(() => donor.emit("exit", 1, null), 10);
+    setTimeout(() => {
+      donor.emit("exit", 1, null);
+    }, 10);
     await expect(watch.failed()).resolves.toMatch(/donor exited \(code 1\)/);
   });
 
   it("stops serving with a failing exit as soon as a watched server dies, and ends cleanly on an interrupt", async () => {
-    const admin = new EventEmitter();
+    const admin = new ChildProcess();
     const watch = watchServers([{ name: "admin", process: admin }]);
     const never = { wait: () => new Promise<NodeJS.Signals>(() => {}) };
-    setTimeout(() => admin.emit("exit", null, "SIGKILL"), 10);
+    setTimeout(() => {
+      admin.emit("exit", null, "SIGKILL");
+    }, 10);
     await expect(serveUntilStopped(never, watch)).rejects.toThrow(
       /admin exited \(code SIGKILL\)/,
     );
 
     const quiet = watchServers([
-      { name: "missionary", process: new EventEmitter() },
+      { name: "missionary", process: new ChildProcess() },
     ]);
 
     const interrupted = {
@@ -583,7 +629,7 @@ describe("the runner can always put back what it changed", () => {
   });
 
   it("stops its servers when restoring throws, and still fails", () => {
-    const stop = vi.fn();
+    const stop = vi.fn<() => void>();
     expect(() =>
       finish(() => {
         throw new Error("restore failed");
@@ -595,8 +641,12 @@ describe("the runner can always put back what it changed", () => {
   it("stops its servers after restoring when nothing throws", () => {
     const order: string[] = [];
     finish(
-      () => order.push("restore"),
-      () => order.push("stop"),
+      () => {
+        order.push("restore");
+      },
+      () => {
+        order.push("stop");
+      },
     );
     expect(order).toEqual(["restore", "stop"]);
   });

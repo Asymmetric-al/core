@@ -37,6 +37,8 @@ import path from "node:path";
 
 import { vi } from "vitest";
 
+import { isObject, isString } from "../../helpers/workflow-values";
+
 import {
   InMemoryDocumentCutoverProofStore,
   assessDocumentCutoverEnvironment,
@@ -95,7 +97,7 @@ export interface CommandResult {
  */
 export const LOCAL_TARGET_URL = "http://127.0.0.1:54321";
 
-export const LOCAL_TARGET_ENV: Record<string, string> = {
+export const LOCAL_TARGET_ENV = {
   SUPABASE_URL: LOCAL_TARGET_URL,
   NEXT_PUBLIC_SUPABASE_URL: LOCAL_TARGET_URL,
   DOCUMENT_CUTOVER_SUPABASE_READ_KEY: "acceptance-2066-fake-read-key",
@@ -109,7 +111,7 @@ export const LOCAL_TARGET_ENV: Record<string, string> = {
     "a",
     "password",
   ].join("-")}@127.0.0.1:9/postgres`,
-};
+} satisfies Record<string, string>;
 
 /** Env keys that could steer the command; cleared before every run. */
 const CONTROLLED_ENV_PREFIXES = [
@@ -133,13 +135,15 @@ function captureConsole() {
 
   const format = (args: unknown[]) =>
     args
-      .map((arg) =>
-        typeof arg === "string"
-          ? arg
-          : arg instanceof Error
-            ? `${arg.message}\n${arg.stack ?? ""}`
-            : JSON.stringify(arg),
-      )
+      .map((arg) => {
+        if (isString(arg)) {
+          return arg;
+        }
+
+        return arg instanceof Error
+          ? `${arg.message}\n${arg.stack ?? ""}`
+          : JSON.stringify(arg);
+      })
       .join(" ");
 
   const spies = [
@@ -195,15 +199,12 @@ export async function loadCommand(): Promise<LoadedCommand> {
   process.exitCode = undefined;
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH];
   const capture = captureConsole();
-  let module: Record<string, unknown>;
+  let module: { runDocumentCutoverCommand?: CommandEntry; main?: CommandEntry };
   let ranOnImport = false;
 
   try {
     module =
-      (await import("../../../../scripts/document-cutover/assess-document-cutover")) as Record<
-        string,
-        unknown
-      >;
+      await import("../../../../scripts/document-cutover/assess-document-cutover");
   } finally {
     ranOnImport =
       process.exitCode !== undefined || capture.consoleCalls.length > 0;
@@ -215,14 +216,13 @@ export async function loadCommand(): Promise<LoadedCommand> {
   const adapter = module.runDocumentCutoverCommand;
   const main = module.main;
 
-  const entry =
-    typeof adapter === "function"
-      ? { fn: adapter, name: "runDocumentCutoverCommand" as const }
-      : typeof main === "function"
-        ? { fn: main, name: "main" as const }
-        : undefined;
+  let entry: Pick<LoadedCommand, "run" | "exportName">;
 
-  if (!entry) {
+  if (typeof adapter === "function") {
+    entry = { run: adapter, exportName: "runDocumentCutoverCommand" };
+  } else if (typeof main === "function") {
+    entry = { run: main, exportName: "main" };
+  } else {
     throw new Error(
       `#2066 minimal test seam missing: scripts/document-cutover/assess-document-cutover.ts ` +
         `must export \`runDocumentCutoverCommand(deps)\` or \`main(deps)\` taking ` +
@@ -233,16 +233,12 @@ export async function loadCommand(): Promise<LoadedCommand> {
     );
   }
 
-  cachedCommand = {
-    run: entry.fn as CommandEntry,
-    exportName: entry.name,
-    ranOnImport,
-  };
+  cachedCommand = { ...entry, ranOnImport };
 
   return cachedCommand;
 }
 
-function envSnapshot(): Record<string, string | undefined> {
+function envSnapshot() {
   return { ...process.env };
 }
 
@@ -265,13 +261,13 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
 
   for (const key of Object.keys(process.env)) {
     if (CONTROLLED_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     }
   }
 
   for (const [key, value] of Object.entries(deps.env)) {
     if (value === undefined) {
-      delete process.env[key];
+      Reflect.deleteProperty(process.env, key);
     } else {
       process.env[key] = value;
     }
@@ -292,7 +288,7 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
 
     for (const key of Object.keys(process.env)) {
       if (!(key in savedEnv)) {
-        delete process.env[key];
+        Reflect.deleteProperty(process.env, key);
       }
     }
 
@@ -371,16 +367,17 @@ export async function buildCleanProof(
   environment: DocumentCutoverEnvironmentIdentity,
   options: { now?: Date } = {},
 ): Promise<DocumentCutoverEnvironmentProof> {
-  const now = options.now ? () => options.now as Date : undefined;
+  const fixedTime = options.now;
+  const clock = fixedTime ? { now: () => fixedTime } : undefined;
 
   const assessment = await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture(), {
       resolveEnvironment: async () => environment,
-      ...(now ? { now } : {}),
+      ...clock,
     }),
   );
 
-  return await recordDocumentCutoverApproval({
+  const legacyInput = {
     assessment,
     owner: ACCEPTANCE_OWNER,
     approval: {
@@ -398,8 +395,10 @@ export async function buildCleanProof(
       allowedApproverIds: ["acceptance-approver"],
     },
     store: new InMemoryDocumentCutoverProofStore(),
-    ...(now ? { now } : {}),
-  });
+    ...clock,
+  } as const;
+
+  return await recordDocumentCutoverApproval(legacyInput);
 }
 
 export function serializeProof(proof: DocumentCutoverEnvironmentProof): string {
@@ -445,11 +444,15 @@ export function writeTempProofFile(contents: string): string {
   let name = `acceptance-2066-${randomBytes(8).toString("hex")}.json`;
 
   try {
-    const proofPath = (JSON.parse(contents) as { proofPath?: unknown })
-      .proofPath;
+    const proof: unknown = JSON.parse(contents);
 
-    if (typeof proofPath === "string" && proofPath.endsWith(".json")) {
-      name = path.basename(proofPath);
+    if (
+      isObject(proof) &&
+      "proofPath" in proof &&
+      isString(proof.proofPath) &&
+      proof.proofPath.endsWith(".json")
+    ) {
+      name = path.basename(proof.proofPath);
     }
   } catch {
     // tampered bytes may not parse; keep the unique name
@@ -486,10 +489,7 @@ export function destructiveCommandTokens(output: string): string[] {
  * Parse the `groupBlockers` format: `  <surfaceKind>:` headings, each followed
  * by `    - <code> [<surfaceId>]: <explanation>` lines.
  */
-export function parseGroupedBlockers(output: string): {
-  headings: string[];
-  groups: Map<string, string[]>;
-} {
+export function parseGroupedBlockers(output: string) {
   const groups = new Map<string, string[]>();
   const headings: string[] = [];
   let current: string | undefined;

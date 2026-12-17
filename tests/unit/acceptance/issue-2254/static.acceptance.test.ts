@@ -3,10 +3,13 @@
  * Q7 guard), census evidence pins (9), CI step (8) and docs (12, 13).
  * Owned by Acceptance; implementers must not edit.
  */
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { isString } from "../../helpers/workflow-values";
 
 import {
   DOC,
@@ -34,9 +37,11 @@ const flat = (s: string) => s.replaceAll(/\s+/g, " ");
 
 /** Lists the patterns missing from text (keeps failure output short). */
 const missing = (text: string, pats: (string | RegExp)[]) =>
-  pats
-    .filter((p) => (typeof p === "string" ? !text.includes(p) : !p.test(text)))
-    .map(String);
+  pats.flatMap((p) => {
+    const found = isString(p) ? text.includes(p) : p.test(text);
+
+    return found ? [] : [String(p)];
+  });
 
 describe("#2254 migration text", () => {
   it("criterion 2 + In 1 + Q1: UTF8 assertion, inlined pre-check, then function and DDL in order", () => {
@@ -179,7 +184,20 @@ describe("#2254 migration text", () => {
 });
 
 describe("#2254 criterion 9: census evidence", () => {
-  const census = () => JSON.parse(read(`${FP}/census-v1.json`));
+  const supplement = z.object({ artifact: z.string(), sha256: z.string() });
+
+  const census = () =>
+    z
+      .object({
+        column_count: z.number(),
+        candidate_column_count: z.number(),
+        baseline_row_count: z.number(),
+        repository_supplements: z
+          .tuple([supplement, supplement])
+          .rest(supplement),
+        provenance: z.object({ live_capture_sha256: z.string() }),
+      })
+      .parse(JSON.parse(read(`${FP}/census-v1.json`)));
 
   it("census-v1.json: 171 live / 176 candidate / 880 rows, v1, v2 then v3 supplement", () => {
     const c = census();
@@ -214,12 +232,20 @@ describe("#2254 criterion 9: census evidence", () => {
     expect(sha256(readFileSync(`${FP}/repository-supplement-v1.json`))).toBe(
       "ca922ac896858c16597826e3f81e30f1c74f6903e466b5e053c891fd4b8b3296",
     );
-    const manifest = JSON.parse(read(`${FP}/manifest.json`));
+
+    const manifest = z
+      .object({
+        pinned_sources: z.array(
+          z.object({ path: z.string(), sha256: z.string() }),
+        ),
+        record_types: z.object({
+          donations: z.object({ stripe_refund_ids: z.json() }),
+        }),
+      })
+      .parse(JSON.parse(read(`${FP}/manifest.json`)));
 
     const pins = Object.fromEntries(
-      (manifest.pinned_sources as { path: string; sha256: string }[]).map(
-        (p) => [p.path, p.sha256],
-      ),
+      manifest.pinned_sources.map((p) => [p.path, p.sha256]),
     );
 
     expect(
@@ -284,7 +310,8 @@ describe("#2254 criterion 8: CI migrate step (Samson clarification)", () => {
   it("one blocking migrate step runs the issue-2254 real-stack file", () => {
     const step = identityStep();
     expect(step, "a migrate step runs issue-2254 files").toBeDefined();
-    expectRealstackStep(step!.name!, [REALSTACK]);
+    assert.ok(step?.name !== undefined);
+    expectRealstackStep(step.name, [REALSTACK]);
   });
 
   it("amendment 6384990496: docs/database/email-normalization.md documents the step's name, check and failure", () => {
@@ -371,14 +398,19 @@ describe("#2254 criteria 12 + 13: docs", () => {
 
   it("publishes a read-only ```sql Q10 preflight with the inlined expression (criterion 7, Q2)", () => {
     const q = [...read(DOC).matchAll(/```sql\n([\s\S]*?)```/gi)]
-      .map((m) => m[1]!)
+      .map((m) => {
+        assert.ok(m[1] !== undefined);
+
+        return m[1];
+      })
       .find((b) => INLINE.test(b) && /HAVING\s+count\s*\(/i.test(b));
 
     expect(q, "preflight block").toBeDefined();
-    expect(/normalize_email/i.test(q!), "no normalize_email call").toBe(false);
-    expect(missing(q!, ["profile_id", "tenant_id"])).toEqual([]);
+    assert.ok(q !== undefined);
+    expect(/normalize_email/i.test(q), "no normalize_email call").toBe(false);
+    expect(missing(q, ["profile_id", "tenant_id"])).toEqual([]);
     expect(
-      /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE|MERGE)\b/i.test(q!),
+      /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE|MERGE)\b/i.test(q),
       "read-only",
     ).toBe(false);
   });

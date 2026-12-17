@@ -2,17 +2,25 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
+import { pgError, ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
 import {
   checkSql,
   downSql,
   settlesWithoutWaiting,
 } from "../issue-2678/harness";
+import {
+  readBoolean,
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -45,21 +53,23 @@ type Fixture = {
   ministry: string;
 };
 
-const outcome = (call: Promise<unknown>) =>
-  call.then(
-    () => "done",
-    (error) => {
-      const err = error as { code?: string; message?: string };
+async function outcome(call: Promise<unknown>) {
+  try {
+    await call;
 
-      return `${err.code ?? "?"} ${err.message ?? ""}`;
-    },
-  );
+    return "done";
+  } catch (error) {
+    const err = pgError(error);
+
+    return `${err.code ?? "?"} ${err.message ?? ""}`;
+  }
+}
 
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
 
 async function waitedOn(
-  observer: pg.Client,
+  observer: Client,
   call: Promise<unknown>,
   waiter: number,
   holder: number,
@@ -78,7 +88,14 @@ async function waitedOn(
       return false;
     }
 
-    if ((await observer.query(BLOCKED, [waiter, holder])).rows[0].blocked) {
+    if (
+      readBoolean(
+        readColumn(
+          (await observer.query(BLOCKED, [waiter, holder])).rows[0],
+          "blocked",
+        ),
+      )
+    ) {
       return true;
     }
 
@@ -86,12 +103,14 @@ async function waitedOn(
       throw new Error(`backend ${waiter} neither waited nor settled`);
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
   }
 }
 
 async function signIn(
-  client: pg.Client,
+  client: Client,
   user: string,
   tenant: string,
   assignment: string,
@@ -143,12 +162,12 @@ describe.skipIf(!ADMIN_URL)(
       run: (
         f: Fixture,
         post: string,
-        connections: [pg.Client, pg.Client, pg.Client],
+        connections: [Client, Client, Client],
       ) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
 
       const f: Fixture = {
         tenant: randomUUID(),
@@ -213,12 +232,12 @@ describe.skipIf(!ADMIN_URL)(
               [f.tenant, f.author],
             );
 
-        expect(inserted.rows[0].ministry_assignment_id).toBe(
+        expect(readColumn(inserted.rows[0], "ministry_assignment_id")).toBe(
           linked ? f.ministry : null,
         );
         await first.connect();
         await second.connect();
-        await run(f, inserted.rows[0].id as string, [first, second, admin]);
+        await run(f, readRowId(inserted.rows[0]), [first, second, admin]);
       } finally {
         await first.end().catch(() => undefined);
         await second.end().catch(() => undefined);
@@ -248,13 +267,15 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const stateOf = async (client: pg.Client, post: string) =>
-      (
-        await client.query(
-          "select ministry_assignment_id, worker_withheld from public.posts where id = $1",
-          [post],
-        )
-      ).rows[0];
+    const stateOf = async (client: Client, post: string) =>
+      readRows(
+        (
+          await client.query(
+            "select ministry_assignment_id, worker_withheld from public.posts where id = $1",
+            [post],
+          )
+        ).rows,
+      )[0];
 
     it("a restriction waiting on a move of a post's key to its worker runs after it, and the moved post ends withheld (D-18, AL-2678 worker-keys expand: derivation ended, so a post's key moves by updating posts.ministry_assignment_id directly)", () =>
       withFixture(false, async (f, post, [mover, restrictor, observer]) => {
@@ -313,21 +334,19 @@ describe.skipIf(!ADMIN_URL)(
 
     const ACCEPT = "select public.accept_membership_invitation($1, $2)";
 
-    async function invitation(client: pg.Client, f: Fixture) {
+    async function invitation(client: Client, f: Fixture) {
       await signIn(client, f.admin, f.tenant, f.adminAssignment);
 
-      const { rows } = await client.query(INVITE, [
-        f.tenant,
-        `acc2680-key-${f.author}@example.test`,
-        f.party,
-      ]);
+      const { rows } = await client.query<{
+        r: { selector: string; verifier: string };
+      }>(INVITE, [f.tenant, `acc2680-key-${f.author}@example.test`, f.party]);
 
       await client.query("commit");
 
-      return rows[0].r as { selector: string; verifier: string };
+      return readRequiredRow(rows[0]).r;
     }
 
-    async function asInvited(client: pg.Client, f: Fixture) {
+    async function asInvited(client: Client, f: Fixture) {
       await client.query("begin");
 
       const sessionId = await fixtureSessionId(
@@ -346,12 +365,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("pull request 2869's acceptance waiting on a restriction of the Party it links runs after it, withholding the worker's keyed post while leaving an unkeyed post untouched (D-18, AL-2678 worker-keys expand: accepting an account link no longer re-keys posts)", () =>
       withFixture(false, async (f, post, [restrictor, acceptor, observer]) => {
-        const keyedPost = (
-          await observer.query(
-            "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
-            [f.tenant, f.ministry, f.author],
-          )
-        ).rows[0].id as string;
+        const keyedPost = readRowId(
+          (
+            await observer.query(
+              "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
+              [f.tenant, f.ministry, f.author],
+            )
+          ).rows[0],
+        );
 
         const link = await invitation(acceptor, f);
         const restrictorPid = await backendPid(restrictor);
@@ -387,12 +408,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a restriction waiting on pull request 2869's acceptance of the Party it restricts runs after it, withholding the worker's keyed post while leaving an unkeyed post untouched (D-18, AL-2678 worker-keys expand: accepting an account link no longer re-keys posts)", () =>
       withFixture(false, async (f, post, [acceptor, restrictor, observer]) => {
-        const keyedPost = (
-          await observer.query(
-            "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
-            [f.tenant, f.ministry, f.author],
-          )
-        ).rows[0].id as string;
+        const keyedPost = readRowId(
+          (
+            await observer.query(
+              "insert into public.posts (tenant_id, ministry_assignment_id, author_user_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
+              [f.tenant, f.ministry, f.author],
+            )
+          ).rows[0],
+        );
 
         const link = await invitation(acceptor, f);
         const acceptorPid = await backendPid(acceptor);
@@ -472,7 +495,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("its committed check is true on the chain, false under 2863's function, which its Down restores byte for byte; a second run of the file commits the same text", async () => {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
 
       const source = () =>
@@ -480,12 +503,12 @@ describe.skipIf(!ADMIN_URL)(
           .query(
             "select prosrc from pg_catalog.pg_proc where oid = 'private.posts_review_on_write()'::pg_catalog.regprocedure",
           )
-          .then((r) => r.rows[0].prosrc as string);
+          .then((r) => readText(readColumn(r.rows[0], "prosrc")));
 
       const committed = () =>
         client
           .query(checkSql(FILE))
-          .then((r) => r.rows[0].committed as boolean);
+          .then((r) => readBoolean(readColumn(r.rows[0], "committed")));
 
       try {
         await client.query("begin");

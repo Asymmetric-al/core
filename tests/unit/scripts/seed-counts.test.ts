@@ -14,7 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, assert, expect, it } from "vitest";
+import { isNumber } from "../helpers/workflow-values";
 
 import { SEED_READY } from "../helpers/migrate-jobs";
 import {
@@ -53,10 +54,11 @@ describe("the tracked expectation file", () => {
       '"$SCRIPT_DIR/../supabase/seed-expectations.json"',
     );
     const snippet = /\bnode -e '([^']+)'/.exec(script)?.[1];
-    expect(snippet, "seed-demo.sh reads the counts with node -e").toBeTruthy();
+    assert.isDefined(snippet, "seed-demo.sh reads the counts with node -e");
+    expect(snippet).not.toBe("");
 
     const printed = (file: string) => {
-      const r = spawnSync(process.execPath, ["-e", snippet!, file], {
+      const r = spawnSync(process.execPath, ["-e", snippet, file], {
         encoding: "utf-8",
       });
 
@@ -88,10 +90,16 @@ describe("the tracked expectation file", () => {
     )?.[1];
 
     const ids = [...(list ?? "").matchAll(/'([0-9a-f-]{36})'/g)].map(
-      ([, id]) => id!,
+      ([, id]) => {
+        assert.isDefined(id);
+
+        return id;
+      },
     );
 
-    expect(ids).toHaveLength(expectations["public.profiles"]!);
+    const profiles: unknown = expectations["public.profiles"];
+    assert(isNumber(profiles));
+    expect(ids).toHaveLength(profiles);
 
     for (const id of ids) {
       expect(seed).toContain(`('${id}', '`);
@@ -101,12 +109,13 @@ describe("the tracked expectation file", () => {
   it("stops the local seed verifier, naming the key, when an expected count is missing or not a count (D-18: AL-2671 pin-tax review finding 1)", () => {
     const script = readFileSync("scripts/seed-demo.sh", "utf-8");
     const snippet = /\bnode -e '([^']+)'/.exec(script)?.[1];
-    expect(snippet, "seed-demo.sh reads the counts with node -e").toBeTruthy();
+    assert.isDefined(snippet, "seed-demo.sh reads the counts with node -e");
+    expect(snippet).not.toBe("");
 
     const run = (content: string) => {
       const file = path.join(rootWith(content), EXPECTATIONS_PATH);
 
-      return spawnSync(process.execPath, ["-e", snippet!, file], {
+      return spawnSync(process.execPath, ["-e", snippet, file], {
         encoding: "utf-8",
       });
     };
@@ -140,16 +149,20 @@ describe("the tracked expectation file", () => {
         "public.profiles",
       ],
       ["no counts object", JSON.stringify({ counts: [] }), "counts"],
-      ["malformed JSON", '{"counts": {', null],
     ] as const) {
       const r = run(content);
       expect(r.status, `${label}: ${r.stdout}${r.stderr}`).not.toBe(0);
       expect(r.stdout, label).toBe("");
 
-      if (key) {
-        expect(r.stderr, label).toContain(key);
-      }
+      expect(r.stderr, label).toContain(key);
     }
+
+    const malformed = run('{"counts": {');
+    expect(
+      malformed.status,
+      `malformed JSON: ${malformed.stdout}${malformed.stderr}`,
+    ).not.toBe(0);
+    expect(malformed.stdout, "malformed JSON").toBe("");
   });
 
   it("is the step's only expectation: the workflow names the script, not a number", () => {
@@ -227,13 +240,16 @@ describe("checkSeedCounts", () => {
   const expectations = { "public.profiles": 1, "public.tenants": 2 };
 
   it("passes when every count matches, and says what it verified", () => {
-    const found: Record<string, string> = {
+    const found = {
       "public.profiles": "1",
       "public.tenants": "2",
     };
 
     expect(
-      checkSeedCounts({ expectations, count: (table) => found[table]! }),
+      checkSeedCounts({
+        expectations,
+        count: (table: keyof typeof found) => found[table],
+      }),
     ).toEqual({
       ok: true,
       lines: [
@@ -244,13 +260,16 @@ describe("checkSeedCounts", () => {
   });
 
   it("fails on a wrong count and says what it found, checking every table", () => {
-    const found: Record<string, string> = {
+    const found = {
       "public.profiles": "3",
       "public.tenants": "2",
     };
 
     expect(
-      checkSeedCounts({ expectations, count: (table) => found[table]! }),
+      checkSeedCounts({
+        expectations,
+        count: (table: keyof typeof found) => found[table],
+      }),
     ).toEqual({
       ok: false,
       lines: [

@@ -1,7 +1,21 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { GivingTrendCard } from "../../../../apps/admin/features/mission-control/components/giving-trend-card";
 
@@ -10,17 +24,32 @@ import type {
   GivingTrendMonth,
 } from "@asym/api/reads/dashboard-stats";
 
-const chart = vi.hoisted(() => ({ render: vi.fn() }));
+const PLOT_HEIGHT = 280;
+const X_AXIS_HEIGHT = 30;
 
-vi.mock("next/dynamic", () => ({
-  default: () => (props: unknown) => {
-    chart.render(props);
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function measure(this: HTMLElement) {
+      return this.classList.contains("recharts-responsive-container")
+        ? new DOMRect(0, 0, 800, PLOT_HEIGHT + X_AXIS_HEIGHT)
+        : new DOMRect();
+    },
+  );
+});
 
-    return null;
-  },
-}));
-
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const MONTHS = [
   "2025-11",
@@ -39,11 +68,15 @@ const MONTHS = [
 ];
 
 function trend(overrides: Partial<GivingTrend> = {}): GivingTrend {
+  const gifts = new Map([
+    [3, { giftCount: 2, netCents: 650_050 }],
+    [12, { giftCount: 1, netCents: 1200 }],
+  ]);
+
   const months: GivingTrendMonth[] = MONTHS.map((month, index) => ({
     month,
     soFar: index === MONTHS.length - 1,
-    giftCount: index === 3 ? 2 : index === 12 ? 1 : 0,
-    netCents: index === 3 ? 650_050 : index === 12 ? 1200 : 0,
+    ...(gifts.get(index) ?? { giftCount: 0, netCents: 0 }),
   }));
 
   return {
@@ -65,7 +98,9 @@ describe("GivingTrendCard", () => {
       "Period: November 2025 to November 11, 2026 (UTC)",
     );
     const figure = screen.getByRole("figure", { name: "Net giving by month" });
-    const summary = figure.querySelector("figcaption")!.textContent!;
+    const caption = figure.querySelector("figcaption");
+    assert.isNotNull(caption);
+    const summary = caption.textContent;
     expect(summary).toContain("February 2026: $6,500.50 from 2 gifts");
     expect(summary).toContain("March 2026: $0.00 from 0 gifts");
     expect(summary).toContain("November 2026 so far: $12.00 from 1 gift");
@@ -82,19 +117,22 @@ describe("GivingTrendCard", () => {
       />,
     );
 
-    const summary = screen
+    const caption = screen
       .getByRole("figure", { name: "Net giving by month" })
-      .querySelector("figcaption")!.textContent!;
+      .querySelector("figcaption");
+
+    assert.isNotNull(caption);
+    const summary = caption.textContent;
 
     expect(summary).toContain("CA$6,500.50");
   });
 
   it.each([
-    ["JPY", 10_000, "¥10,000", 10_000],
-    ["KWD", 1230, "KWD\u00A01.230", 1.23],
+    ["JPY", 10_000, "¥10,000", 10_000, 10_000, "¥10K"],
+    ["KWD", 1230, "KWD\u00A01.230", 1.23, 1.4, "KWD\u00A01.4"],
   ])(
     "preserves %s minor-unit precision in exact labels",
-    (currency, minorUnits, expected, majorUnits) => {
+    async (currency, minorUnits, expected, majorUnits, axisMax, topTick) => {
       const values = trend({ currency, currencies: [currency] });
       values.months = values.months.map((month) => ({
         ...month,
@@ -102,18 +140,43 @@ describe("GivingTrendCard", () => {
       }));
       render(<GivingTrendCard trend={values} />);
 
-      const summary = screen
+      const caption = screen
         .getByRole("figure", { name: "Net giving by month" })
-        .querySelector("figcaption")!.textContent!;
+        .querySelector("figcaption");
+
+      assert.isNotNull(caption);
+      const summary = caption.textContent;
 
       expect(summary).toContain(`February 2026: ${expected} from 2 gifts`);
-      expect(chart.render).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          data: expect.arrayContaining([
-            expect.objectContaining({ net: majorUnits, exact: expected }),
-          ]),
-        }),
+
+      const chart = await screen.findByRole(
+        "application",
+        {},
+        { timeout: 10_000 },
       );
+
+      expect(screen.getAllByRole("application")).toHaveLength(1);
+      await waitFor(
+        () => {
+          const bars = chart.querySelectorAll(".recharts-bar-rectangle path");
+          expect(bars).toHaveLength(MONTHS.length);
+          expect(Array.from(bars, (bar) => bar.getAttribute("height"))).toEqual(
+            MONTHS.map(() => String((PLOT_HEIGHT * majorUnits) / axisMax)),
+          );
+        },
+        { timeout: 10_000 },
+      );
+      expect(
+        Array.from(
+          chart.querySelectorAll("text"),
+          (tick) => tick.textContent,
+        ).at(-1),
+      ).toBe(topTick);
+      fireEvent.focus(chart);
+      await expect(screen.findByText("November 2025")).resolves.toBeTruthy();
+      expect(
+        document.querySelector(".recharts-tooltip-wrapper")?.textContent,
+      ).toBe(`November 2025${expected}`);
     },
   );
 
@@ -168,7 +231,7 @@ describe("GivingTrendCard", () => {
   });
 
   it("reports a failed load, never an empty chart, and retries", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     render(<GivingTrendCard trend={null} onRetry={onRetry} />);
 
     expect(screen.getByRole("alert").textContent).toContain(

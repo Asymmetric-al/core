@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { SafeHtml } from "../../../../packages/lib/components/safe-html";
 
@@ -66,7 +74,8 @@ describe("safe rich HTML in a client DOM", () => {
       />,
     );
 
-    const root = container.firstElementChild!;
+    const root = container.firstElementChild;
+    assert.isNotNull(root);
     expect(root.className).toBe("prose");
 
     for (const img of root.querySelectorAll("img")) {

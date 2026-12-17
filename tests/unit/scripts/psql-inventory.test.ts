@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 
 import ts from "typescript";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 const roots: string[] = [];
 
@@ -67,7 +67,7 @@ const SHARED_BUILDERS = PSQL_STARTERS.slice(0, 3);
  * that holds the letters (in any case, comments included), trimmed and
  * sorted as psqlLines gives them, duplicates kept.
  */
-const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
+const PSQL_NAMERS = {
   "scripts/platform/operators.mjs": {
     reason:
       "imports the shared connection checker and calls the shared runner with transaction inputs and arguments that never ask for a password (review 4650094359 on #2741: a comment line changed, no psql is started)",
@@ -86,13 +86,13 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       '[PSQL_INPUTS.email]: parsed.email ?? "",',
       "[PSQL_INPUTS.reason]: parsed.reason,",
       '[PSQL_INPUTS.userId]: parsed.userId ?? "",',
-      "\\\\getenv op_email ${PSQL_INPUTS.email}",
-      "\\\\getenv op_reason ${PSQL_INPUTS.reason}",
-      "`error: could not start the database client. Install postgresql-client ${MIN_PSQL_MAJOR} or later and check PSQL_BIN.`,",
+      `\\\\getenv op_email \${PSQL_INPUTS.email}`,
+      `\\\\getenv op_reason \${PSQL_INPUTS.reason}`,
+      `\`error: could not start the database client. Install postgresql-client \${MIN_PSQL_MAJOR} or later and check PSQL_BIN.\`,`,
       "args: [...PSQL_ARGS],",
       "baseEnv: { ...env, ...psqlInputs(parsed) },",
-      "const FIND_USER = `\\\\getenv op_user_id ${PSQL_INPUTS.userId}",
-      "const READ_ACTOR = `\\\\getenv op_actor ${PSQL_INPUTS.actor}",
+      `const FIND_USER = \`\\\\getenv op_user_id \${PSQL_INPUTS.userId}`,
+      `const READ_ACTOR = \`\\\\getenv op_actor \${PSQL_INPUTS.actor}`,
       "const result = spawnPsql({",
       "export const PSQL_ARGS = Object.freeze([",
       "export const PSQL_INPUTS = Object.freeze({",
@@ -107,7 +107,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "AL-2681: the donor giving backfill imports the loopback check and the shared runner, which is its runner's default query and runs each committed batch and the coverage check with --no-password, the client deadline and the environment it is given, names the binary in its one error message, refuses at admission an address the shared check would refuse for psql (naming psql in that usage message), and passes PSQL_BIN on; it starts no database client of its own",
     lines: [
       '"BACKFILL_DATABASE_URL is refused: psql would not take it as written (a key in its query, such as options, or its shape); give the plain address and set nothing else in it.",',
-      "`error: ${where}: the database could not be reached, or its client could not start (postgresql-client 16 or later, PSQL_BIN).`,",
+      `\`error: \${where}: the database could not be reached, or its client could not start (postgresql-client 16 or later, PSQL_BIN).\`,`,
       "if (databaseUrlProblem(databaseUrl, { forPsql: true }) !== null) {",
       'import { isLoopbackDatabaseUrl, runPsqlQuery } from "../lib/psql.mjs";',
       'psqlBin: env.PSQL_BIN?.trim() || "psql",',
@@ -157,7 +157,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
     reason:
       "imports isLoopbackDatabaseUrl and spawnPsql from scripts/lib/psql.mjs and runs psql only through spawnPsql after verifying the disposable database marker",
     lines: [
-      "`could not ${action} the API contract database: psql exited ${result.status ?? result.signal}`,",
+      `\`could not \${action} the API contract database: psql exited \${result.status ?? result.signal}\`,`,
       'const psqlBin = process.env.PSQL_BIN?.trim() || "psql";',
       "const result = spawnPsql({",
       "function runDisposablePsql(url, { action, args, input }) {",
@@ -211,13 +211,13 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "//     through spawnPsql (the URL is the whole target, every ambient PG*",
       "//   node scripts/lib/local-database.mjs psql SUPABASE_DB_URL [psql arguments]",
       "// The repository's one local-database decision and psql runner for shell",
-      "`Refusing to run psql: ${variable} does not name a database on this machine.\\n`,",
+      `\`Refusing to run psql: \${variable} does not name a database on this machine.\\n\`,`,
       "args: psqlArgs,",
       'const COMMANDS = new Set(["admit", "psql"]);',
       "const [command, variable, ...psqlArgs] = argv;",
       "const result = spawnPsql({",
       'import { isLoopbackDatabaseUrl, spawnPsql } from "./psql.mjs";',
-      "process.stderr.write(`could not run psql: ${result.error.message}\\n`);",
+      `process.stderr.write(\`could not run psql: \${result.error.message}\\n\`);`,
     ],
   },
   "scripts/release/lib/database-target.mjs": {
@@ -300,7 +300,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "counts rows through runPsqlQuery, handing on PSQL_BIN, and a message",
     lines: [
       "* Counts rows through the shared psql runner (scripts/lib/psql.mjs), which",
-      "`psql could not count ${table}: ${error instanceof Error ? error.message : error}`,",
+      `\`psql could not count \${table}: \${error instanceof Error ? error.message : error}\`,`,
       "count: count ?? ((table) => psqlCount({ databaseUrl, table })),",
       "export function psqlCount({",
       'import { runPsqlQuery } from "../lib/psql.mjs";',
@@ -313,7 +313,7 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "runs each file, optional non-superuser role provisioning/cleanup, and post-migration probes (upgrade preflight, invalid indexes, posted immutability) through spawnPsql, handing on PSQL_BIN to them and the tenant RLS catalog gate, and its messages",
     lines: [
       "// Every psql below runs through psqlConnection: the URL is the whole target,",
-      "console.error(`error: Failed to run psql: ${result.error.message}`);",
+      `console.error(\`error: Failed to run psql: \${result.error.message}\`);`,
       'const psqlBin = process.env.PSQL_BIN?.trim() || "psql";',
       "const result = spawnPsql({",
       "function runPsql(label, args, input, targetUrl = databaseUrl) {",
@@ -325,9 +325,9 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "runPsql(",
       "runPsql(",
       'runPsql("bootstrap Supabase compatibility schemas", [',
-      "runPsql(`apply ${fileName}`, args);",
-      "runPsql(`apply ${fileName}`, args);",
-      "runPsql(`apply hosted Supabase default privileges (${HOSTED_DEFAULTS})`, [",
+      `runPsql(\`apply \${fileName}\`, args);`,
+      `runPsql(\`apply \${fileName}\`, args);`,
+      `runPsql(\`apply hosted Supabase default privileges (\${HOSTED_DEFAULTS})\`, [`,
       "spawnPsql({",
     ],
   },
@@ -342,7 +342,9 @@ const PSQL_NAMERS: Record<string, { reason: string; lines: string[] }> = {
       "psqlBin,",
     ],
   },
-};
+} satisfies Record<string, { reason: string; lines: string[] }>;
+
+const namersByFile = new Map(Object.entries(PSQL_NAMERS));
 
 /**
  * Every file git tracks under `dir` that holds the letters psql in any case,
@@ -395,7 +397,7 @@ function psqlProblem(file: string, source: string): string | null {
     return null;
   }
 
-  const listed = PSQL_NAMERS[file];
+  const listed = namersByFile.get(file);
 
   if (!listed) {
     return `${file} names psql ${count} time(s) and is neither a listed starter nor listed in PSQL_NAMERS. A script runs psql through scripts/lib/psql.mjs, or a shell script through scripts/lib/local-database.mjs; list a file that only names it, with the reason and its lines.`;
@@ -580,15 +582,18 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     roots.push(root);
     const foreignIndex = path.join(root, "caller-index");
     const inherited = { ...process.env, GIT_INDEX_FILE: foreignIndex };
-    const env: NodeJS.ProcessEnv = { ...inherited };
 
-    for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], {
-      encoding: "utf-8",
-    })
-      .trim()
-      .split(/\r?\n/)) {
-      delete env[key];
-    }
+    const localKeys = new Set(
+      execFileSync("git", ["rev-parse", "--local-env-vars"], {
+        encoding: "utf-8",
+      })
+        .trim()
+        .split(/\r?\n/),
+    );
+
+    const env = Object.fromEntries(
+      Object.entries(inherited).filter(([key]) => !localKeys.has(key)),
+    );
 
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: root, stdio: "pipe", env });
@@ -684,8 +689,10 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     );
 
     const lines = psqlLines(source);
-    expect(new Set(lines)).toEqual(new Set(PSQL_NAMERS[file]!.lines));
-    expect(lines).toHaveLength(PSQL_NAMERS[file]!.lines.length);
+    const pinned = PSQL_NAMERS[file];
+    assert.isDefined(pinned, file);
+    expect(new Set(lines)).toEqual(new Set(pinned.lines));
+    expect(lines).toHaveLength(pinned.lines.length);
     expect(psqlProblem(file, source)).not.toBeNull();
   });
 
@@ -782,8 +789,9 @@ function databaseArgumentOf(
   let positional: DatabaseArgument | null = null;
   let options = true;
 
-  for (let index = 0; index < list.length; index++) {
-    const element = list[index]!;
+  const args = list.entries();
+
+  for (const [index, element] of args) {
     const value = literal(element);
 
     if (options && value === "--") {
@@ -803,7 +811,7 @@ function databaseArgumentOf(
       }
 
       if (!attached && PSQL_LONG_OPTIONS_WITH_VALUE.has(name)) {
-        index++;
+        args.next();
       }
 
       continue;
@@ -811,7 +819,7 @@ function databaseArgumentOf(
 
     if (options && value !== null && value.startsWith("-") && value !== "-") {
       for (let at = 1; at < value.length; at++) {
-        const letter = value[at]!;
+        const letter = value.charAt(at);
 
         if (!PSQL_SHORT_OPTIONS_WITH_VALUE.has(letter)) {
           continue;
@@ -826,7 +834,7 @@ function databaseArgumentOf(
         }
 
         if (!attached) {
-          index++;
+          args.next();
         }
 
         break;
@@ -1104,11 +1112,13 @@ function psqlAddressArguments(file: string, source: string): string[] {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
 
-      const name = ts.isIdentifier(callee)
-        ? callee.text
-        : ts.isPropertyAccessExpression(callee)
-          ? callee.name.text
-          : "";
+      let name = "";
+
+      if (ts.isIdentifier(callee)) {
+        name = callee.text;
+      } else if (ts.isPropertyAccessExpression(callee)) {
+        name = callee.name.text;
+      }
 
       const [program, list] = node.arguments;
 

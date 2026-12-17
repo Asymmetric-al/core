@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import pg from "pg";
+import { Client } from "pg";
 import { receiptFileTemplate } from "../../../../packages/api/src/receipt-files/template";
 import {
   afterAll,
@@ -9,8 +9,10 @@ import {
   describe,
   expect,
   it,
+  test,
 } from "vitest";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   STAFF_ROLES,
@@ -22,13 +24,20 @@ import {
   who,
 } from "./harness";
 import type { Who } from "./harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   const id = fixtureIds();
   const author = who(id, "UM", "mM", "TA");
   const other = who(id, "UM2", "mM2", "TA");
@@ -65,7 +74,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     `select public.submit_profile_revision(${lit(id.TA)}, ${lit(story)}, 'Serving locally', 'Field name', ${lit(photo)}) as id`;
 
   const submit = async (story: string, photo: string | null = null) =>
-    String((await act(author, submitSql(story, photo)))[0]!.id);
+    String(readColumn((await act(author, submitSql(story, photo)))[0], "id"));
 
   const decision = (
     revision: string,
@@ -92,7 +101,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       `select public.start_own_media_upload(${lit(id.TA)},1000,'image/png') as upload`,
     );
 
-    const asset = (upload[0]!.upload as { asset_id: string }).asset_id;
+    const asset = readText(readColumn(upload[0], "upload", "asset_id"));
     await db.query(
       "update public.media_assets set status='ready', mime_type='image/png', content_hash=encode(sha256(id::text::bytea),'hex'), master_key='test/'||id::text, byte_size=1000,width=10,height=10 where id=$1",
       [asset],
@@ -110,7 +119,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
     expect(answer.code, answer.message).toBeNull();
 
-    return answer.rows[0]!.allowed;
+    return readColumn(answer.rows[0], "allowed");
   };
 
   const expectAnonDenied = async (revision: string | null, asset: string) => {
@@ -177,7 +186,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
   const uses = async (revision: string) =>
     (
-      await db.query(
+      await db.query<{ asset_id: string }>(
         "select asset_id from public.media_uses where profile_revision_id=$1 order by asset_id",
         [revision],
       )
@@ -185,25 +194,27 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
   beforeAll(() => db.connect());
 
-  afterAll(() => db.end());
-
   beforeEach(async () => {
     await db.query("begin");
     await db.query(fixtureSql(id));
   });
   afterEach(() => db.query("rollback"));
 
+  afterAll(() => db.end());
+
   it("projects only an approved name, story and custody address on the worker", async () => {
     const asset = await ready(author);
     const revision = await submit("Public story", asset);
 
     const project = async () =>
-      (
-        await db.query(
-          "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
-          [id.mA],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await db.query(
+            "select public.worker_public_name(m) as name, public.worker_public_profile(m) as profile from public.missionaries m where m.id=$1",
+            [id.mA],
+          )
+        ).rows,
+      )[0];
 
     await expect(project()).resolves.toEqual({
       name: "Missionary A",
@@ -282,7 +293,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       [id.TA, id.mA, id.UM],
     );
 
-    const postId = postRow.rows[0]!.id;
+    const postId = readRequiredRow(postRow.rows[0]).id;
     await db.query(
       "update public.posts set review_state = 'approved' where id = $1",
       [postId],
@@ -556,6 +567,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       await act(reviewer, decision(first, "reject", "Needs edits"));
       const secondAsset = await ready(author);
       const second = await submit("Second try after lift", secondAsset);
+      expect(second).not.toBe(first);
       await expectMatrix(second, secondAsset, {
         story: "Second try after lift",
         state: "submitted",
@@ -611,12 +623,15 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     const asset = await ready(author);
 
     const revision = String(
-      (
-        await act(
-          author,
-          `select public.submit_profile_revision(${lit(id.TA)}, 'Field story', 'Serving', 'Legal Name', ${lit(asset)}) as id`,
-        )
-      )[0]!.id,
+      readColumn(
+        (
+          await act(
+            author,
+            `select public.submit_profile_revision(${lit(id.TA)}, 'Field story', 'Serving', 'Legal Name', ${lit(asset)}) as id`,
+          )
+        )[0],
+        "id",
+      ),
     );
 
     await act(reviewer, decision(revision, "approve"));
@@ -750,7 +765,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       );
       await db.query(submitSql("New login checks hint"));
     } catch (error) {
-      relinkedHint = (error as { hint?: string }).hint;
+      relinkedHint = pgError(error).hint;
     } finally {
       await db.query("rollback to savepoint a4_hint");
     }
@@ -763,12 +778,15 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
   it("R13: pins do_not_publish receipt worker labels (alias or em-dash, never legal/approved name) and updated function comments", async () => {
     const rev = String(
-      (
-        await act(
-          author,
-          `select public.submit_profile_revision(${lit(id.TA)}, 'Public story', 'Serving locally', 'Approved Display Name', null) as id`,
-        )
-      )[0]!.id,
+      readColumn(
+        (
+          await act(
+            author,
+            `select public.submit_profile_revision(${lit(id.TA)}, 'Public story', 'Serving locally', 'Approved Display Name', null) as id`,
+          )
+        )[0],
+        "id",
+      ),
     );
 
     await act(reviewer, decision(rev, "approve"));
@@ -784,8 +802,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
 
     expect(withAlias.rows[0]?.name).toBe("Cedar");
 
-    const buildHtml = (missionaryName: string | null) =>
-      receiptFileTemplate(1)!({
+    const buildHtml = (missionaryName: string | null) => {
+      const template = receiptFileTemplate(1);
+
+      if (template === null) {
+        throw new TypeError("Missing receipt template version 1");
+      }
+
+      return template({
         facts: {
           receipt_number: 1001,
           facts_version: 2,
@@ -811,6 +835,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
           },
         ],
       }).html;
+    };
 
     const aliasHtml = buildHtml(withAlias.rows[0]?.name ?? null);
     expect(aliasHtml).toContain("<td>Cedar</td>");
@@ -866,10 +891,15 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     );
 
     expect(ref).toBeTruthy();
-    const startLine = Number(ref![1]);
-    const endLine = Number(ref![2]);
 
-    const sourceLines = readFileSync(`supabase/migrations/${ref![3]}`, "utf-8")
+    if (!ref) {
+      throw new Error("Missing image migration line range");
+    }
+
+    const startLine = Number(ref[1]);
+    const endLine = Number(ref[2]);
+
+    const sourceLines = readFileSync(`supabase/migrations/${ref[3]}`, "utf-8")
       .split(/\r?\n/)
       .slice(startLine - 1, endLine);
 
@@ -889,14 +919,14 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       from pg_catalog.pg_proc p
      where p.oid = 'authz.ministry_update_asset_ids(text,jsonb)'::pg_catalog.regprocedure`;
 
-    const before = (await db.query(catalogSql)).rows[0]!;
+    const before = readRow((await db.query(catalogSql)).rows[0]);
     expect(before.auth_exec).toBe(true);
     expect(before.guard_exec).toBe(true);
     expect(before.def).toContain("WITH RECURSIVE nodes");
 
     await db.query(downSql);
 
-    const after = (await db.query(catalogSql)).rows[0]!;
+    const after = readRow((await db.query(catalogSql)).rows[0]);
     expect(after.def).toContain("jsonb_path_query");
     expect(after.def).not.toContain("WITH RECURSIVE nodes");
     expect(after.owner).toBe(before.owner);

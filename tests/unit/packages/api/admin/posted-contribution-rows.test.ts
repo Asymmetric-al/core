@@ -1,12 +1,19 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { onTestFinished, afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { loadSharedContributionRowInputs } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
+import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 const routeMocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
   getAdminClient: vi.fn(),
   createRequestSessionClient: vi.fn(),
   requestCarriesSupabaseSession: vi.fn(),
-  isE2EAuthBypassEnabled: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
@@ -18,21 +25,8 @@ vi.mock("@asym/auth/context", async (importOriginal) => {
   };
 });
 
-vi.mock("@asym/auth/e2e-auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/auth/e2e-auth")>();
-
-  return {
-    ...actual,
-    isE2EAuthBypassEnabled: routeMocks.isE2EAuthBypassEnabled,
-  };
-});
-
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: routeMocks.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
 }));
 
 vi.mock(
@@ -42,10 +36,6 @@ vi.mock(
     requestCarriesSupabaseSession: routeMocks.requestCarriesSupabaseSession,
   }),
 );
-
-import { loadSharedContributionRowInputs } from "../../../../../packages/api/src/admin/contribution-shared/row-inputs";
-import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 const donation = {
   id: "gift",
@@ -80,7 +70,7 @@ function page(
   error: { message: string } | null = null,
   header = true,
 ) {
-  const client = strictTableClient({
+  const tables = {
     contribution_corrections: [],
     contribution_correction_requests: [],
     contribution_adjustments: [],
@@ -95,7 +85,54 @@ function page(
       { tenant_id: "a", id: "fund", name: "Old name", missionary_id: "worker" },
       { tenant_id: "b", id: "fund", name: "Foreign name" },
     ],
+  };
+
+  type PageRow = (typeof tables)[keyof typeof tables][number];
+
+  const reads = strictTableClient<PageRow>(tables);
+
+  const dispatch = vi.fn<typeof fetch>(async (input, init) => {
+    if (init?.method !== "GET") {
+      throw new Error("Unexpected mutation in a contribution read");
+    }
+
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const query = reads.from(pathname.slice("/rest/v1/".length));
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "order") {
+        for (const rule of filter.split(",")) {
+          const [key, direction] = rule.split(".");
+          query.order(z.string().parse(key), {
+            ascending: direction === "asc",
+          });
+        }
+      } else if (filter.startsWith("eq.")) {
+        query.eq(column, filter.slice(3));
+      } else if (filter.startsWith("in.(")) {
+        query.in(column, filter.slice(4, -1).split(","));
+      } else {
+        throw new Error(`Unexpected query ${column} ${filter}`);
+      }
+    }
+
+    const result = await query;
+
+    return result.error
+      ? Response.json(result.error, { status: 400 })
+      : Response.json(result.data);
   });
+
+  onTestFinished(() => {
+    for (const result of dispatch.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  });
+  const client = createFakeSupabaseClient(dispatch);
 
   const rpc = vi.fn(async () => ({ data, error }));
 
@@ -118,7 +155,7 @@ function page(
 
   return {
     rpc,
-    load: () => loadSharedContributionRowInputs(client as never, input),
+    load: () => loadSharedContributionRowInputs(client, input),
   };
 }
 
@@ -405,13 +442,8 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
       ],
     });
 
-    const sessionRpc = vi.fn(async (fn: string, args: unknown) => {
+    const sessionRpc = vi.fn(async (fn: string, _args: unknown) => {
       if (fn === "staff_posted_contribution_rows") {
-        expect(args).toEqual({
-          p_tenant_id: tenantId,
-          p_donation_ids: [donationId],
-        });
-
         return {
           data: [
             {
@@ -462,6 +494,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
   }
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 
@@ -470,7 +503,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
 
     routeMocks.getAuthContext.mockResolvedValue(staffContext());
     routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
-    routeMocks.isE2EAuthBypassEnabled.mockReturnValue(false);
+    vi.stubEnv("E2E_AUTH_BYPASS", "false");
     routeMocks.createRequestSessionClient.mockResolvedValue(client);
 
     const response = await contributionsGET(
@@ -479,12 +512,9 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
 
     expect(response.status).toBe(200);
 
-    const body = (await response.json()) as {
-      rows: {
-        id: string;
-        shared: { amountCents: number; correctionState: string };
-      }[];
-    };
+    const body = z
+      .object({ rows: z.array(z.object({ shared: z.looseObject({}) })) })
+      .parse(await response.json());
 
     expect(body.rows).toHaveLength(1);
     expect(body.rows[0]?.shared).toMatchObject({
@@ -496,13 +526,17 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
         ([fn]) => fn === "staff_posted_contribution_rows",
       ),
     ).toHaveLength(1);
+    expect(sessionRpc).toHaveBeenCalledWith("staff_posted_contribution_rows", {
+      p_tenant_id: tenantId,
+      p_donation_ids: [donationId],
+    });
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses an admitted local synthetic E2E staff request without a Supabase session with 401 SESSION_REQUIRED: the tenant-scoped service-role fallback is gone (AL-2681 Q5)", async () => {
     routeMocks.getAuthContext.mockResolvedValue(staffContext());
     routeMocks.requestCarriesSupabaseSession.mockReturnValue(false);
-    routeMocks.isE2EAuthBypassEnabled.mockReturnValue(true);
+    vi.stubEnv("E2E_AUTH_BYPASS", "true");
 
     const response = await contributionsGET(
       new NextRequest("http://localhost:3030/api/admin/contributions"),
@@ -519,7 +553,7 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
   it("fails closed with 401 when there is no Supabase session and E2E bypass is not enabled", async () => {
     routeMocks.getAuthContext.mockResolvedValue(staffContext());
     routeMocks.requestCarriesSupabaseSession.mockReturnValue(false);
-    routeMocks.isE2EAuthBypassEnabled.mockReturnValue(false);
+    vi.stubEnv("E2E_AUTH_BYPASS", "false");
 
     const response = await contributionsGET(
       new NextRequest("http://localhost:3030/api/admin/contributions"),

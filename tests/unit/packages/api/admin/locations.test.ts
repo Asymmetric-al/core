@@ -1,14 +1,28 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, aroundEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
-
-import type * as AuthModule from "@asym/auth/context";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
 import {
   DELETE,
   GET,
   POST,
 } from "../../../../../packages/api/src/admin/locations";
+
+const locationsAnswer = z.object({
+  locations: z.array(z.looseObject({ id: z.string() })),
+  linkedEntities: z.looseObject({
+    missionaries: z.array(
+      z.looseObject({ id: z.string(), full_name: z.string() }),
+    ),
+  }),
+});
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -17,31 +31,38 @@ const mocks = vi.hoisted(() => ({
   getAdminClient: vi.fn(() => {
     throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
   }),
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  sessionFrom: vi.fn(),
-  sessionRpc: vi.fn(),
+  sessionFrom: vi.fn<(table: string) => void>(),
+  sessionRpc: vi.fn<
+    (
+      name: string,
+      args: import("@asym/database/types").JsonObject,
+    ) => Promise<{
+      data: object | null;
+      error: { code: string; message: string } | null;
+    }>
+  >(),
   eqCalls: [] as [string, unknown][],
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-  createAdminClient: mocks.getAdminClient,
-  publicAdminClientFailure: () => "Admin unavailable",
-}));
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: mocks.getAdminClient },
+    run,
+  );
+});
 
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: mocks.getAuthContext,
-}));
+const transportFailures: unknown[] = [];
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (orig) => ({
-    ...(await orig<Record<string, unknown>>()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 const LOCATION_ROWS = [
   { id: "location-own", tenant_id: TENANT_ID, title: "Ours" },
@@ -77,37 +98,66 @@ const DIRECTORY_ROWS = [
   },
 ];
 
-function locationsQuery(): unknown {
-  return Object.assign(Promise.resolve({ data: LOCATION_ROWS, error: null }), {
-    select: () => locationsQuery(),
-    order: () => locationsQuery(),
-    eq: (column: string, value: unknown) => {
-      mocks.eqCalls.push([column, value]);
+const staff = {
+  ...administrator,
+  userId: USER_ID,
+  profileId: USER_ID,
+  tenantId: TENANT_ID,
+  email: "staff@locations.test",
+  assignmentId: "33333333-3333-4333-8333-333333333333",
+  staffRole: "development",
+  isTenantAdmin: false,
+  revision: "rev-1",
+} satisfies typeof administrator;
 
-      return locationsQuery();
-    },
-  });
-}
+function useCaller(actor: typeof administrator) {
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(
+      callerFetch(
+        actor,
+        async (url, request) => {
+          const name = z.string().parse(url.pathname.split("/").at(-1));
 
-function makeAuth(role: "staff" | "donor") {
-  return {
-    isAuthenticated: true,
-    userId: USER_ID,
-    profileId: USER_ID,
-    tenantId: TENANT_ID,
-    email: `${role}@locations.test`,
-    role,
-    memberships: membershipsForRole(role, TENANT_ID),
-    assignment: {
-      assignmentId: "33333333-3333-4333-8333-333333333333",
-      userId: USER_ID,
-      tenantId: TENANT_ID,
-      membershipRole: role === "donor" ? "donor" : "staff",
-      staffRole: role === "donor" ? null : "development",
-      isTenantAdmin: false,
-      revision: "rev-1",
-    },
-  };
+          if (
+            url.pathname.startsWith("/rest/v1/rpc/") &&
+            request.method === "POST" &&
+            [
+              "admin_missionary_directory_rows",
+              "upsert_admin_location",
+              "delete_admin_location",
+            ].includes(name)
+          ) {
+            const args = z
+              .record(z.string(), z.json())
+              .parse(await request.json());
+
+            const { data, error } = await mocks.sessionRpc(name, args);
+
+            return Response.json(error ?? data, { status: error ? 400 : 200 });
+          }
+
+          mocks.sessionFrom(name);
+
+          for (const [key, value] of url.searchParams) {
+            if (value.startsWith("eq.")) {
+              mocks.eqCalls.push([key, value.slice(3)]);
+            }
+          }
+
+          if (
+            url.pathname !== "/rest/v1/locations" ||
+            request.method !== "GET"
+          ) {
+            throw new Error(`Unexpected table ${name}`);
+          }
+
+          return Response.json(LOCATION_ROWS);
+        },
+        "test-token",
+      ),
+    ),
+  );
 }
 
 function jsonRequest(method: string, body: unknown) {
@@ -115,7 +165,7 @@ function jsonRequest(method: string, body: unknown) {
     method,
     body: JSON.stringify(body),
     headers: {
-      authorization: "Bearer test-token",
+      ...callerHeaders(staff, "test-token"),
       "content-type": "application/json",
     },
   });
@@ -124,34 +174,35 @@ function jsonRequest(method: string, body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.eqCalls.length = 0;
-  mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
-  mocks.sessionFrom.mockImplementation(locationsQuery);
-  mocks.sessionRpc.mockImplementation((fn: string) =>
-    Promise.resolve(
-      fn === "admin_missionary_directory_rows"
-        ? { data: DIRECTORY_ROWS, error: null }
-        : { data: { id: "new-location" }, error: null },
-    ),
-  );
-  mocks.createRequestSessionClient.mockResolvedValue({
-    from: mocks.sessionFrom,
-    rpc: mocks.sessionRpc,
-  });
+  mocks.sessionRpc.mockImplementation(async (name) => ({
+    data:
+      name === "admin_missionary_directory_rows"
+        ? DIRECTORY_ROWS
+        : { id: "new-location" },
+    error: null,
+  }));
+  useCaller(staff);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
 });
 
 test("GET reads locations on the session inside the caller's tenant and names workers through the staff directory reader", async () => {
   const response = await GET(
     new NextRequest("https://example.test/api/admin/locations", {
-      headers: { authorization: "Bearer test-token" },
+      headers: { ...callerHeaders(staff, "test-token") },
     }),
   );
 
   expect(response.status).toBe(200);
 
-  const json = (await response.json()) as {
-    locations: { id: string }[];
-    linkedEntities: { missionaries: { id: string; full_name: string }[] };
-  };
+  const json = locationsAnswer.parse(await response.json());
 
   expect(json.locations.map((location) => location.id)).toEqual([
     "location-own",
@@ -173,11 +224,18 @@ test("GET reads locations on the session inside the caller's tenant and names wo
 });
 
 test("GET refuses a donor before reading anything", async () => {
-  mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+  const donor = {
+    ...staff,
+    role: "donor",
+    staffRole: null,
+    email: "donor@locations.test",
+  } satisfies typeof administrator;
+
+  useCaller(donor);
 
   const response = await GET(
     new NextRequest("https://example.test/api/admin/locations", {
-      headers: { authorization: "Bearer test-token" },
+      headers: { ...callerHeaders(donor, "test-token") },
     }),
   );
 

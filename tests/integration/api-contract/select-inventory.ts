@@ -92,7 +92,7 @@ function parseModule(file: string, text: string): SourceModule {
       node.moduleSpecifier.text.startsWith(".") &&
       node.importClause?.namedBindings &&
       ts.isNamedImports(node.importClause.namedBindings) &&
-      !node.importClause.isTypeOnly
+      node.importClause.phaseModifier !== ts.SyntaxKind.TypeKeyword
     ) {
       for (const element of node.importClause.namedBindings.elements) {
         imports.set(element.name.text, {
@@ -159,12 +159,13 @@ function resolveString(
     ts.isCallExpression(expression) &&
     ts.isPropertyAccessExpression(expression.expression) &&
     expression.expression.name.text === "join" &&
-    ts.isArrayLiteralExpression(unwrap(expression.expression.expression)) &&
     expression.arguments.length <= 1
   ) {
-    const array = unwrap(
-      expression.expression.expression,
-    ) as ts.ArrayLiteralExpression;
+    const array = unwrap(expression.expression.expression);
+
+    if (!ts.isArrayLiteralExpression(array)) {
+      return null;
+    }
 
     const separator = expression.arguments[0]
       ? resolveString(expression.arguments[0], module, load, seen)
@@ -333,7 +334,7 @@ function sitesOfModule(module: SourceModule, load: ModuleLoader): SelectSite[] {
           table,
           select,
           returning: chain.returning,
-          ...(reasons.length > 0 ? { unresolved: reasons.join("; ") } : {}),
+          ...(reasons.length > 0 && { unresolved: reasons.join("; ") }),
         });
       }
     }

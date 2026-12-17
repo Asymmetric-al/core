@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ALL_SURFACES,
@@ -14,8 +14,14 @@ import {
   snapshot,
 } from "./site-fixture";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -25,7 +31,7 @@ const SEED = {
 };
 
 describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -103,12 +109,17 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         await expect(resolveAsAnon(db, f.hostA)).resolves.toEqual([]);
       }
 
-      const generation = (
-        await db.query(
-          "select generation from public.site_domains where host=$1",
-          [f.hostA],
-        )
-      ).rows[0]!.generation;
+      const generation = readText(
+        readColumn(
+          (
+            await db.query(
+              "select generation from public.site_domains where host=$1",
+              [f.hostA],
+            )
+          ).rows[0],
+          "generation",
+        ),
+      );
 
       await db.query(setProofsSql(f.hostA, 5));
       await expect(resolveAsAnon(db, f.hostA)).resolves.toEqual([
@@ -224,12 +235,15 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       );
 
       const state = async () =>
-        (
-          await db.query(
-            "select state from public.site_domains where host=$1",
-            [f.hostA],
-          )
-        ).rows[0]!.state;
+        readColumn(
+          (
+            await db.query(
+              "select state from public.site_domains where host=$1",
+              [f.hostA],
+            )
+          ).rows[0],
+          "state",
+        );
 
       await expect(state()).resolves.toBe("claimed");
 
@@ -271,12 +285,17 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       ).toEqual([{ activation_proved_by: null, state: "active" }]);
 
       const first = BigInt(
-        (
-          await db.query(
-            "select generation from public.site_domains where host=$1",
-            [f.hostA],
-          )
-        ).rows[0]!.generation,
+        readText(
+          readColumn(
+            (
+              await db.query(
+                "select generation from public.site_domains where host=$1",
+                [f.hostA],
+              )
+            ).rows[0],
+            "generation",
+          ),
+        ),
       );
 
       await db.query("delete from public.site_domains where host=$1", [
@@ -287,12 +306,17 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       );
 
       const second = BigInt(
-        (
-          await db.query(
-            "select generation from public.site_domains where host=$1",
-            [f.hostA],
-          )
-        ).rows[0]!.generation,
+        readText(
+          readColumn(
+            (
+              await db.query(
+                "select generation from public.site_domains where host=$1",
+                [f.hostA],
+              )
+            ).rows[0],
+            "generation",
+          ),
+        ),
       );
 
       expect(second).toBeGreaterThan(first);
@@ -470,10 +494,11 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         [`public.${table}`],
       );
 
-      const readable: Record<string, string[]> = {
-        site_domains: ["generation", "tenant_id"],
-        sites: ["id", "tenant_id"],
-      };
+      const readable: Partial<Record<(typeof SITE_TABLES)[number], string[]>> =
+        {
+          site_domains: ["generation", "tenant_id"],
+          sites: ["id", "tenant_id"],
+        };
 
       expect(granted.rows).toEqual(
         readable[table]
@@ -483,14 +508,17 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
 
       if (readable[table]) {
         expect(
-          (
-            await db.query(
-              `select array_agg(a.attname::text order by a.attname) as columns from pg_attribute a
+          readColumn(
+            (
+              await db.query(
+                `select array_agg(a.attname::text order by a.attname) as columns from pg_attribute a
               where a.attrelid = $1::regclass and a.attnum > 0 and not a.attisdropped
                 and has_column_privilege('service_role', $1::regclass, a.attname, 'SELECT')`,
-              [`public.${table}`],
-            )
-          ).rows[0].columns,
+                [`public.${table}`],
+              )
+            ).rows[0],
+            "columns",
+          ),
         ).toEqual(readable[table]);
       }
 
@@ -525,7 +553,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
 
         expect(rows.length, table).toBeGreaterThan(0);
         expect(
-          rows.every((row) => row.tenant_id === f.ta),
+          rows.every((row) => readColumn(row, "tenant_id") === f.ta),
           table,
         ).toBe(true);
       }
@@ -590,7 +618,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       "select field_key from public.field_policies where record_type='site_domains' and surface='public' and visible order by 1",
     );
 
-    expect(fields.rows.map((row) => row.field_key)).toEqual([
+    expect(fields.rows.map((row) => readColumn(row, "field_key"))).toEqual([
       "generation",
       "site_id",
       "state",
@@ -604,7 +632,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         where p.oid='public.resolve_verified_host(text)'::regprocedure`,
     );
 
-    expect(output.rows[0]!.columns).toEqual([
+    expect(readColumn(output.rows[0], "columns")).toEqual([
       "tenant_id",
       "site_id",
       "generation",
@@ -625,7 +653,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       [recordTypes],
     );
 
-    expect(shownCount.rows[0]!.n).toBe(4);
+    expect(readInteger(readColumn(shownCount.rows[0], "n"))).toBe(4);
 
     const shown = await db.query(
       "select record_type, field_key, surface, visible, editable, exportable from public.field_policies where record_type = any($1::text[]) and surface<>'mission_control' and (visible or editable or exportable) order by record_type, field_key",
@@ -678,14 +706,16 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     const tenants = Object.keys(SEED);
 
     for (const [tenant, slug] of Object.entries(SEED)) {
-      const site = (
-        await db.query(
-          "select id, primary_domain from public.sites where tenant_id=$1 and is_default",
-          [tenant],
-        )
-      ).rows[0];
+      const site = readRequiredRow(
+        (
+          await db.query<{ id: string; primary_domain: string | null }>(
+            "select id, primary_domain from public.sites where tenant_id=$1 and is_default",
+            [tenant],
+          )
+        ).rows[0],
+      );
 
-      expect(site?.primary_domain).toBe(`${slug}.localhost`);
+      expect(site.primary_domain).toBe(`${slug}.localhost`);
       await db.query("begin");
 
       try {
@@ -706,12 +736,17 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     }
 
     const count = async (table: string) =>
-      (
-        await db.query(
-          `select count(*)::int as n from public.${table} where tenant_id=any($1::uuid[])`,
-          [tenants],
-        )
-      ).rows[0]!.n;
+      readInteger(
+        readColumn(
+          (
+            await db.query(
+              `select count(*)::int as n from public.${table} where tenant_id=any($1::uuid[])`,
+              [tenants],
+            )
+          ).rows[0],
+          "n",
+        ),
+      );
 
     expect({
       sites: await count("sites"),
@@ -725,12 +760,17 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       donor_account_brands: 2,
     });
     expect(
-      (
-        await db.query(
-          "select count(*)::int as n from public.sites where tenant_id=$1 and primary_domain is null and not is_default",
-          ["00000000-0000-0000-0000-000000000002"],
-        )
-      ).rows[0]!.n,
+      readInteger(
+        readColumn(
+          (
+            await db.query(
+              "select count(*)::int as n from public.sites where tenant_id=$1 and primary_domain is null and not is_default",
+              ["00000000-0000-0000-0000-000000000002"],
+            )
+          ).rows[0],
+          "n",
+        ),
+      ),
     ).toBe(1);
     expect(
       (
@@ -746,7 +786,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           "select host from public.site_domains where tenant_id=any($1::uuid[]) order by 1",
           [tenants],
         )
-      ).rows.map((row) => row.host),
+      ).rows.map((row) => readColumn(row, "host")),
     ).toEqual(
       Object.values(SEED)
         .map((slug) => `${slug}.localhost`)
@@ -813,7 +853,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         order by 1`,
     );
 
-    expect(sequences.rows.map((row) => row.name)).toEqual([
+    expect(sequences.rows.map((row) => readColumn(row, "name"))).toEqual([
       "site_domains_generation_seq",
     ]);
 

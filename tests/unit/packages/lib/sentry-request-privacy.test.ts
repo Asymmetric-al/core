@@ -1,9 +1,29 @@
 import { randomUUID } from "node:crypto";
 
-import * as Sentry from "@sentry/nextjs";
+import { isObjectValue } from "../../../../packages/auth/guards";
+import { z } from "zod";
+
+import * as sdk from "@sentry/nextjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getSentryCompatibilityOptions } from "../../../../packages/lib/monitoring/sentry-policy";
+
+const Sentry = z
+  .object({
+    getClient: z.function(),
+    init: z.function({ input: [z.unknown()] }),
+    flush: z.function({ input: [z.number()], output: z.promise(z.boolean()) }),
+    close: z.function({ input: [z.number()], output: z.promise(z.boolean()) }),
+    captureEvent: z.function({ input: [z.unknown()] }),
+    captureRequestError: z.function({
+      input: [z.instanceof(Error), z.unknown(), z.unknown()],
+    }),
+    getDefaultIntegrations: z.function({
+      input: [z.object({})],
+      output: z.array(z.object({ name: z.string() })),
+    }),
+  })
+  .parse(sdk);
 
 describe("Sentry request collection with Core's compatibility policy", () => {
   const envelopes: unknown[] = [];
@@ -38,7 +58,17 @@ describe("Sentry request collection with Core's compatibility policy", () => {
   });
 
   it("does not inherit permissive MCP or queue payload collection defaults", () => {
-    const collection = Sentry.getClient()?.getDataCollectionOptions();
+    const client: unknown = Sentry.getClient();
+
+    if (!isObjectValue(client) || !("getDataCollectionOptions" in client)) {
+      throw new Error("No Sentry client");
+    }
+
+    const read = z
+      .function({ output: z.object({ mcp: z.unknown(), queues: z.unknown() }) })
+      .parse(client.getDataCollectionOptions);
+
+    const collection = read.call(client);
     expect(collection?.mcp).toEqual({ inputs: false, outputs: false });
     expect(collection?.queues).toBe(false);
   });
@@ -58,14 +88,33 @@ describe("Sentry request collection with Core's compatibility policy", () => {
     await Sentry.flush(1000);
 
     const event = envelopes.flatMap((envelope) => {
-      const [, items] = envelope as [
-        unknown,
-        [Record<string, string>, { request?: Record<string, unknown> }][],
-      ];
+      const [, items] = z
+        .tuple([
+          z.unknown(),
+          z.array(z.tuple([z.object({ type: z.string() }), z.unknown()])),
+        ])
+        .parse(envelope);
 
-      return items
-        .filter(([header]) => header.type === "event")
-        .map(([, payload]) => payload);
+      return items.flatMap(([header, payload]) => {
+        if (header.type !== "event") {
+          return [];
+        }
+
+        return [
+          z
+            .looseObject({
+              request: z
+                .looseObject({
+                  url: z.string().optional(),
+                  headers: z.record(z.string(), z.string()).optional(),
+                  query_string: z.unknown().optional(),
+                  data: z.unknown().optional(),
+                })
+                .optional(),
+            })
+            .parse(payload),
+        ];
+      });
     })[0];
 
     expect(event).toBeDefined();

@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { fixtureSessionId } from "../shared/provider-session";
 import {
@@ -18,12 +18,21 @@ import {
   fixtureSql,
   keepAs,
   migration,
+  readPgFailure,
 } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import {
   captureFingerprint,
   diffFingerprints,
 } from "../../../../scripts/release/schema-fingerprint.mjs";
+import {
+  readRequiredRow,
+  readRowId,
+  readRows,
+  readRow,
+  readColumn,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const EXPAND_SUFFIX = "_wp5_worker_keys_expand";
 const VALIDATE_SUFFIX = "_wp5_worker_keys_validate";
@@ -66,13 +75,6 @@ const WORKSPACE_HOSTED_GRANTS = `
   grant select, insert, update, delete on public.missionary_tasks to service_role;
   grant select on public.donors, public.missionaries, public.account_links, public.parties to service_role`;
 
-type PgErr = {
-  code?: string;
-  hint?: string;
-  constraint?: string;
-  message?: string;
-};
-
 function parseInsertClauses(prosrc: string) {
   const pattern =
     /\binsert\s+into\s+(?:"?public"?\s*\.\s*)?"?(donors|posts|follows|follower_requests|missionary_tasks)"?(?:\s+as\s+[a-z_][a-z0-9_]*)?\s*\(([^)]*)\)/gi;
@@ -80,25 +82,25 @@ function parseInsertClauses(prosrc: string) {
   const matches: { table: string; columns: string[] }[] = [];
 
   for (const match of prosrc.matchAll(pattern)) {
-    const columns = match[2]!
+    const columns = readText(match[2])
       .split(",")
       .map((col) => col.replaceAll('"', "").trim().toLowerCase())
       .filter(Boolean);
 
-    matches.push({ table: match[1]!.toLowerCase(), columns });
+    matches.push({ table: readText(match[1]).toLowerCase(), columns });
   }
 
   return matches;
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 / AL-2671 worker-keys expand: written constrained ministry_assignment_id on five tables and Release 10 task writer compatibility",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
 
@@ -128,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
         return null;
       } catch (error) {
         await db.query("rollback to savepoint probe");
-        const err = error as PgErr;
+        const err = readPgFailure(error);
 
         return {
           code: err.code ?? "?",
@@ -436,8 +438,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(addedPartner.code, addedPartner.message).toBeNull();
 
-        const donorId = (addedPartner.rows[0]?.r as { donorId?: string })
-          ?.donorId;
+        const donorId = readColumn(addedPartner.rows[0], "r", "donorId");
 
         expect(donorId).toBeTruthy();
 
@@ -457,7 +458,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(savedUpdate.code, savedUpdate.message).toBeNull();
-        const savedId = (savedUpdate.rows[0]?.r as { id?: string })?.id;
+        const savedId = readColumn(savedUpdate.rows[0], "r", "id");
         expect(savedId).toBeTruthy();
 
         const savedPost = await db.query(
@@ -480,7 +481,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(submittedUpdate.code, submittedUpdate.message).toBeNull();
-        const submittedId = submittedUpdate.rows[0]?.id as string | undefined;
+        const submittedId = submittedUpdate.rows[0]?.id;
         expect(submittedId).toBeTruthy();
 
         const submittedPost = await db.query(
@@ -535,17 +536,19 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const keys = async () =>
-          (
-            await db.query(
-              `select
+          readRows(
+            (
+              await db.query(
+                `select
                  (select ministry_assignment_id from public.donors where id = $1) as donor_key,
                  (select ministry_assignment_id from public.follows where id = $2) as follow_key,
                  (select ministry_assignment_id from public.follower_requests where id = $3) as request_key,
                  (select ministry_assignment_id from public.missionary_tasks where id = $4) as task_key,
                  (select ministry_assignment_id from public.posts where id = $5) as post_key`,
-              [donorId, followId, requestId, taskId, postId],
-            )
-          ).rows[0];
+                [donorId, followId, requestId, taskId, postId],
+              )
+            ).rows,
+          )[0];
 
         const expectedKeys = {
           donor_key: id.mA,
@@ -866,11 +869,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("Amendment 1 (Release 10 writer): public.missionary_workspace_task_write called as service_role writes ministry_assignment_id and is returned by public.missionary_workspace_tasks", () =>
       tx(async (id) => {
-        const hasInsert = (
-          await db.query<{ granted: boolean }>(
-            "select has_table_privilege('service_role', 'public.missionary_tasks', 'INSERT') as granted",
-          )
-        ).rows[0]!.granted;
+        const hasInsert = readRequiredRow(
+          (
+            await db.query<{ granted: boolean }>(
+              "select has_table_privilege('service_role', 'public.missionary_tasks', 'INSERT') as granted",
+            )
+          ).rows[0],
+        ).granted;
 
         if (!hasInsert) {
           await db.query(WORKSPACE_HOSTED_GRANTS);
@@ -893,7 +898,7 @@ describe.skipIf(!ADMIN_URL)(
           title: "Release 10 task",
         });
 
-        const taskId = created.rows[0]!.id as string;
+        const taskId = readRowId(created.rows[0]);
 
         const listed = await as(
           "service_role",
@@ -919,8 +924,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 / AL-2671 worker-keys expand migration replay on a hosted-defaults scratch database (M1-M4, Amendment 1, and Down roundtrip)",
   () => {
     const dbName = `acc2678w5_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
     let expandFile = "";
@@ -947,7 +952,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     };
 
-    beforeAll(async () => {
+    async function prepareMigrationDatabase() {
       expandFile = migration(EXPAND_SUFFIX);
       validateFile = migration(VALIDATE_SUFFIX);
       const version = path.basename(expandFile).slice(0, 14);
@@ -971,9 +976,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
       }
 
-      db = new pg.Client({ connectionString: url });
+      db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {
@@ -1082,10 +1089,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(expandFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(expandFile))).rows[0]),
         )[0],
         "expand committed check before apply",
       ).toBe(false);
@@ -1095,10 +1099,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(expandFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(expandFile))).rows[0]),
         )[0],
         "expand committed check after apply",
       ).toBe(true);
@@ -1131,10 +1132,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(validateFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(validateFile))).rows[0]),
         )[0],
         "validate committed check before apply",
       ).toBe(false);
@@ -1144,10 +1142,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(validateFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(validateFile))).rows[0]),
         )[0],
         "validate committed check after apply",
       ).toBe(true);
@@ -1187,7 +1182,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(r10Read.rows).toContainEqual({
-          id: r10Created.rows[0]!.id,
+          id: readRowId(r10Created.rows[0]),
           ministry_assignment_id: id.mA,
         });
       } finally {
@@ -1199,10 +1194,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(
         Object.values(
-          (await db.query(checkSql(expandFile))).rows[0] as Record<
-            string,
-            unknown
-          >,
+          readRow((await db.query(checkSql(expandFile))).rows[0]),
         )[0],
         "expand committed check after Down",
       ).toBe(false);

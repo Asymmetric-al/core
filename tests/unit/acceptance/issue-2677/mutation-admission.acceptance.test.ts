@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
 import { connect } from "node:net";
-import type { AddressInfo } from "node:net";
+import { z } from "zod";
 
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { proxy as admin } from "../../../../apps/admin/proxy";
 import { proxy as donor } from "../../../../apps/donor/proxy";
@@ -17,7 +17,7 @@ const request = (
   body?: string,
 ) => new NextRequest(`${origin}${path}`, { method: "POST", headers, body });
 
-it.each(["http://localhost:3030", "http://give.asymmetric.al:3030"])(
+test.each(["http://localhost:3030", "http://give.asymmetric.al:3030"])(
   "honors the specific Core host and port: %s",
   async (host) => {
     const write = (source: string) =>
@@ -36,7 +36,7 @@ it.each(["http://localhost:3030", "http://give.asymmetric.al:3030"])(
   },
 );
 
-it("admits multipart editor uploads only on the care editor's surface", async () => {
+test("admits multipart editor uploads only on the care editor's surface", async () => {
   const write = () =>
     request(
       "/api/upload/editor-image",
@@ -48,7 +48,7 @@ it("admits multipart editor uploads only on the care editor's surface", async ()
   expect((await missionary(write())).status).toBe(415);
 });
 
-it("admits only Web Studio's same-origin POST-as-GET form transport", async () => {
+test("admits only Web Studio's same-origin POST-as-GET form transport", async () => {
   const path = "/web-studio/api/media";
   const form = { origin, "content-type": "application/x-www-form-urlencoded" };
   const override = { "X-Payload-HTTP-Method-Override": "GET" };
@@ -75,7 +75,7 @@ it("admits only Web Studio's same-origin POST-as-GET form transport", async () =
   ).toBe(403);
 });
 
-it("gives a write with neither length nor transfer encoding no body on Node's HTTP/1.1 server", async () => {
+test("gives a write with neither length nor transfer encoding no body on Node's HTTP/1.1 server", async () => {
   // Next serves through Node's HTTP/1.1 server. A request with neither
   // header has no body (RFC 9112, section 6.3): what follows its headers is
   // parsed as the next request and refused, so no route ever reads an untyped
@@ -87,22 +87,34 @@ it("gives a write with neither length nor transfer encoding no body on Node's HT
       let total = 0;
 
       for await (const chunk of incoming) {
-        total += (chunk as Buffer).length;
+        if (!Buffer.isBuffer(chunk)) {
+          throw new TypeError("Expected a binary HTTP chunk");
+        }
+
+        total += chunk.length;
       }
 
       return total;
-    })();
-    void bodyBytes.then(() => response.end());
+    })().then((total) => {
+      response.end();
+
+      return total;
+    });
   });
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
 
   try {
+    const { port } = z.object({ port: z.number() }).parse(server.address());
+
     const reply = await new Promise<string>((resolve, reject) => {
       const socket = connect(port, "127.0.0.1");
       let text = "";
-      socket.on("data", (chunk) => (text += chunk.toString("latin1")));
+      socket.on("data", (chunk) => {
+        text += chunk.toString("latin1");
+      });
       socket.on("close", () => resolve(text));
       socket.on("error", reject);
       socket.end(
@@ -116,13 +128,15 @@ it("gives a write with neither length nor transfer encoding no body on Node's HT
     expect(reply).toContain("HTTP/1.1 400 Bad Request");
   } finally {
     server.closeAllConnections();
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => {
+      server.close(resolve);
+    });
   }
 });
 
 // Fix check M4: a malformed encoding refused on a Web Studio path answers in
 // Payload's error shape too; an API path keeps its own.
-it.each([
+test.each([
   [
     "/web-studio/api/pages%E0%A4%A",
     { errors: [{ message: "Invalid request path." }] },
@@ -140,7 +154,7 @@ it.each([
   },
 );
 
-it("returns the Payload error envelope on Studio admission refusals", async () => {
+test("returns the Payload error envelope on Studio admission refusals", async () => {
   for (const [source, status, message] of [
     [
       "https://other.example.test",
@@ -207,11 +221,13 @@ describe.each([admin, donor, missionary])(
           "1",
         );
 
-        for (const framing of [
+        const framings: Record<string, string>[] = [
           { "transfer-encoding": "chunked" },
           { "content-length": "5" },
           { "content-length": "0", "transfer-encoding": "chunked" },
-        ]) {
+        ];
+
+        for (const framing of framings) {
           expect((await proxy(write(framing))).status).toBe(415);
         }
       },
@@ -256,11 +272,11 @@ describe.each([admin, donor, missionary])(
         ),
       );
 
-      if (proxy === donor) {
-        expect(response.headers.get("x-middleware-next")).toBe("1");
-      } else {
-        expect(response.status).toBe(415);
-      }
+      const expected = proxy === donor ? { next: "1" } : { status: 415 };
+      expect({
+        next: response.headers.get("x-middleware-next"),
+        status: response.status,
+      }).toMatchObject(expected);
     });
 
     it("uses the browser's request authority rather than Next's bind address", async () => {

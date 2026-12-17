@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -15,6 +15,7 @@ import {
 } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
+import { readBoolean, readRows } from "./postgres-result";
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-budget-token";
 
@@ -24,43 +25,51 @@ vi.mock("@asym/database/supabase/admin", async () => {
   const harness = await import("./wp8b-3-p3-harness");
 
   return {
-    getAdminClient: () => ({
-      client: harness.serviceClient(
+    getAdminClient: () => {
+      const service = harness.serviceClient(
         process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "",
-      ),
-      error: null,
-    }),
+      );
+
+      return {
+        client: {
+          ...service,
+          rpc: (name: string, params?: Parameters<typeof service.rpc>[1]) =>
+            name === "read_eve_governance_for_worker"
+              ? Promise.resolve({
+                  data: {
+                    release_enabled: true,
+                    emergency_off: false,
+                    kill_switch_state: OPEN_SWITCHES,
+                    policy_status: "ready",
+                    policy_summary: null,
+                    state_version: 7,
+                    updated_at: new Date().toISOString(),
+                  },
+                  error: null,
+                })
+              : service.rpc(name, params),
+        },
+        error: null,
+      };
+    },
   };
 });
 
-vi.mock("@asym/api/eve/governance", () => ({
-  loadEveGovernanceSnapshot: vi.fn(async () => ({
-    source: "persisted",
-    releaseEnabled: true,
-    emergencyOff: false,
-    killSwitchState: {
-      all_automation: false,
-      active_runs: false,
-      github_actions: false,
-      production_writes: false,
-      sandbox_networking: false,
-      dynamic_workflows: false,
-      model_policy_changes: false,
-      force_approval: false,
-    },
-    policyStatus: "ready",
-    stateVersion: 7,
-    updatedAt: new Date().toISOString(),
-  })),
-}));
-
 async function discord(input: RequestInfo | URL) {
-  http.calls.push(String(input instanceof Request ? input.url : input));
+  const url = String(input instanceof Request ? input.url : input);
+  http.calls.push(url);
 
-  return new Response(JSON.stringify({ id: `discord-${randomUUID()}` }), {
-    status: 200,
-    headers: { "content-type": "application/json" },
-  });
+  if (url !== `${WEBHOOK}?wait=true`) {
+    throw new Error("Unexpected notification destination");
+  }
+
+  return Response.json(
+    { id: `discord-${randomUUID()}` },
+    {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    },
+  );
 }
 
 const OPEN_SWITCHES = {
@@ -74,7 +83,7 @@ const OPEN_SWITCHES = {
   force_approval: false,
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -82,9 +91,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 R2: an alert over its organization's hourly limit waits for the next window, more severe first (real stack, real budget consult)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
-    let saved: Record<string, unknown> | undefined;
+    let saved: ReturnType<typeof readRows>[number] | undefined;
 
     const spend = async (tenant: string, left: number) =>
       await db.query(
@@ -103,27 +112,32 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, left],
       );
 
-    const waitsForWindow = async (id: string) =>
-      (
-        await db.query(
-          `SELECT r.next_attempt_at > pg_catalog.clock_timestamp()
+    const waitsForWindow = async (id: string) => {
+      const result = await db.query(
+        `SELECT r.next_attempt_at > pg_catalog.clock_timestamp()
                   AND (extract(epoch FROM r.next_attempt_at)::numeric % b.window_seconds) < 5 AS waits
              FROM public.eve_notification_records AS r,
                   public.eve_operational_budgets AS b
             WHERE r.id = $1
               AND b.scope_type = 'expensive_feature'
               AND b.scope_id = 'operator-notifications'`,
-          [id],
-        )
-      ).rows[0]?.waits as boolean | undefined;
+        [id],
+      );
+
+      const waits = readRows(result.rows)[0]?.waits;
+
+      return waits === null || waits === undefined ? waits : readBoolean(waits);
+    };
 
     beforeAll(async () => {
       await db.connect();
-      saved = (
-        await db.query(
-          "SELECT release_enabled, emergency_off, policy_status, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
-        )
-      ).rows[0] as Record<string, unknown>;
+      saved = readRows(
+        (
+          await db.query(
+            "SELECT release_enabled, emergency_off, policy_status, kill_switch_state FROM public.eve_governance_state WHERE id = 'global'",
+          )
+        ).rows,
+      )[0];
       await db.query(
         "UPDATE public.eve_governance_state SET release_enabled = true, emergency_off = false, policy_status = 'ready', kill_switch_state = $1::jsonb WHERE id = 'global'",
         [JSON.stringify(OPEN_SWITCHES)],

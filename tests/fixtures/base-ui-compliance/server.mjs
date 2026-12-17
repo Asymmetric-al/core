@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import tailwind from "@tailwindcss/postcss";
@@ -12,20 +12,20 @@ import {
 } from "../../../scripts/copy-maplibre-worker-assets.mjs";
 
 const fixtureDirectory = fileURLToPath(new URL(".", import.meta.url));
-const repositoryRoot = resolve(fixtureDirectory, "../../..");
+const repositoryRoot = path.resolve(fixtureDirectory, "../../..");
 
 // Stub ids use forward slashes so a stub aliased from a workspace import and the
 // same stub imported relatively by an entry stay one module on Windows too.
 const fixturePath = (file) =>
-  resolve(fixtureDirectory, file).replaceAll("\\", "/");
+  path.resolve(fixtureDirectory, file).replaceAll("\\", "/");
 
-const outputDirectory = resolve(
+const outputDirectory = path.resolve(
   repositoryRoot,
   "test-results/base-ui-compliance/assets",
 );
 
-const cssPath = resolve(repositoryRoot, "packages/ui/styles/globals.css");
-const compiledCssPath = resolve(outputDirectory, "globals.css");
+const cssPath = path.resolve(repositoryRoot, "packages/ui/styles/globals.css");
+const compiledCssPath = path.resolve(outputDirectory, "globals.css");
 
 // Use the repository's installed dependency graph without adding another Vite or PostCSS version.
 // Resolved paths become file URLs so the ESM loader accepts Windows drive paths.
@@ -52,13 +52,13 @@ const compiled = await postcss([tailwind()]).process(
 
 await writeFile(compiledCssPath, compiled.css);
 
-const buildDirectory = resolve(outputDirectory, "dist");
+const buildDirectory = path.resolve(outputDirectory, "dist");
 
 await build({
   configFile: false,
   envDir: false,
   root: fixtureDirectory,
-  cacheDir: resolve(outputDirectory, "vite-cache"),
+  cacheDir: path.resolve(outputDirectory, "vite-cache"),
   plugins: [
     {
       name: "base-ui-compliance-boundaries",
@@ -104,7 +104,7 @@ await build({
         ) {
           return this.resolve(
             source,
-            resolve(repositoryRoot, "packages/ui/index.ts"),
+            path.resolve(repositoryRoot, "packages/ui/index.ts"),
             { skipSelf: true },
           );
         }
@@ -156,14 +156,14 @@ await build({
           "/missionary/app/_providers/missionary-layout-shell.tsx",
         );
 
-        const sharedAliasPrefix = `${resolve(repositoryRoot, "packages/ui")}/`;
+        const sharedAliasPrefix = `${path.resolve(repositoryRoot, "packages/ui")}/`;
 
         if (
           usesMissionaryLayout &&
           (source.startsWith("@/") || source.startsWith(sharedAliasPrefix))
         ) {
           return this.resolve(
-            resolve(
+            path.resolve(
               repositoryRoot,
               "apps/missionary",
               source.startsWith("@/")
@@ -283,11 +283,11 @@ await build({
   ],
   resolve: {
     alias: {
-      "@/features/mission-control": resolve(
+      "@/features/mission-control": path.resolve(
         repositoryRoot,
         "apps/admin/features/mission-control",
       ),
-      "@": resolve(repositoryRoot, "packages/ui"),
+      "@": path.resolve(repositoryRoot, "packages/ui"),
     },
     dedupe: ["react", "react-dom"],
   },
@@ -299,17 +299,26 @@ await build({
     target: "esnext",
     rolldownOptions: {
       input: {
-        main: resolve(fixtureDirectory, "index.html"),
-        modernization: resolve(fixtureDirectory, "modernization.html"),
-        pdfModernization: resolve(fixtureDirectory, "pdf-modernization.html"),
-        uiUtilities: resolve(fixtureDirectory, "ui-utilities.html"),
-        kanban: resolve(fixtureDirectory, "kanban.html"),
-        support: resolve(fixtureDirectory, "support.html"),
-        supportComposer: resolve(fixtureDirectory, "support-composer.html"),
-        workspace: resolve(fixtureDirectory, "workspace.html"),
-        taskToolbar: resolve(fixtureDirectory, "task-toolbar.html"),
-        adminAvailability: resolve(fixtureDirectory, "admin-availability.html"),
-        adminShell: resolve(fixtureDirectory, "admin-shell.html"),
+        main: path.resolve(fixtureDirectory, "index.html"),
+        modernization: path.resolve(fixtureDirectory, "modernization.html"),
+        pdfModernization: path.resolve(
+          fixtureDirectory,
+          "pdf-modernization.html",
+        ),
+        uiUtilities: path.resolve(fixtureDirectory, "ui-utilities.html"),
+        kanban: path.resolve(fixtureDirectory, "kanban.html"),
+        support: path.resolve(fixtureDirectory, "support.html"),
+        supportComposer: path.resolve(
+          fixtureDirectory,
+          "support-composer.html",
+        ),
+        workspace: path.resolve(fixtureDirectory, "workspace.html"),
+        taskToolbar: path.resolve(fixtureDirectory, "task-toolbar.html"),
+        adminAvailability: path.resolve(
+          fixtureDirectory,
+          "admin-availability.html",
+        ),
+        adminShell: path.resolve(fixtureDirectory, "admin-shell.html"),
       },
       onwarn(warning, warn) {
         // Every imported component runs in this client-only fixture. The bundler can
@@ -329,7 +338,7 @@ await build({
 
 copyMaplibreWorkerAssets({
   distDir: resolveMaplibreDistDir(
-    resolve(repositoryRoot, "packages/ui/package.json"),
+    path.resolve(repositoryRoot, "packages/ui/package.json"),
   ),
   publicDir: buildDirectory,
 });
@@ -348,7 +357,9 @@ console.log("Base UI compliance fixture: http://127.0.0.1:5198");
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, async () => {
-    await new Promise((resolveClose) => server.httpServer.close(resolveClose));
+    await new Promise((resolve) => {
+      server.httpServer.close(resolve);
+    });
     process.exit(0);
   });
 }

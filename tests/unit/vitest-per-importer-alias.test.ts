@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
+import { createViteServer } from "vitest/node";
+
+import { isString } from "./helpers/workflow-values";
 import {
   discoverAtAliasWorkspaces,
   findWorkspaceForImporter,
@@ -15,7 +18,15 @@ const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 const tempDirs: string[] = [];
 
-function makeFixtureRoot(workspaces: Record<string, object | string>): string {
+type FixtureConfig =
+  | string
+  | {
+      compilerOptions: { paths?: { "@/*": string[] }; strict?: boolean };
+    };
+
+function makeFixtureRoot(
+  workspaces: Record<`${"apps" | "packages"}/${string}`, FixtureConfig>,
+): string {
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), "at-alias-"));
   tempDirs.push(fixtureRoot);
 
@@ -23,8 +34,7 @@ function makeFixtureRoot(workspaces: Record<string, object | string>): string {
     const workspaceDir = path.join(fixtureRoot, workspacePath);
     fs.mkdirSync(workspaceDir, { recursive: true });
 
-    const content =
-      typeof tsconfig === "string" ? tsconfig : JSON.stringify(tsconfig);
+    const content = isString(tsconfig) ? tsconfig : JSON.stringify(tsconfig);
 
     fs.writeFileSync(path.join(workspaceDir, "tsconfig.json"), content);
   }
@@ -161,7 +171,6 @@ describe("perImporterAtAlias resolveId", () => {
   const uiImporter = path.join(repoRoot, "packages", "ui", "lib", "button.tsx");
   const outsideImporter = path.join(repoRoot, "tests", "unit", "some.test.ts");
 
-  /** Drives the plugin hook with a stub Rollup context that records resolves. */
   async function callResolveId(
     source: string,
     importer: string | undefined,
@@ -169,24 +178,55 @@ describe("perImporterAtAlias resolveId", () => {
   ) {
     const requestedTargets: string[] = [];
 
-    const context = {
-      resolve(target: string) {
-        requestedTargets.push(target);
+    const hook = perImporterAtAlias(repoRoot).resolveId;
 
-        return Promise.resolve(innerResolve(target));
-      },
-    };
+    if (!hook || "handler" in hook) {
+      throw new TypeError("Expected an alias resolver function");
+    }
 
-    const hook = perImporterAtAlias(repoRoot).resolveId as unknown as (
-      this: typeof context,
-      source: string,
-      importer: string | undefined,
-      options: Record<string, unknown>,
-    ) => Promise<{ id: string } | null>;
+    const probe = "virtual:per-importer-alias-test";
 
-    const result = await hook.call(context, source, importer, {});
+    const server = await createViteServer({
+      configFile: false,
+      root: repoRoot,
+      server: { middlewareMode: true, watch: null, ws: false },
+      optimizeDeps: { noDiscovery: true, include: [] },
+      plugins: [
+        {
+          name: "exercise-alias-hook",
+          enforce: "pre",
+          async resolveId(id, _importer, options) {
+            if (id !== probe) {
+              return null;
+            }
 
-    return { result, requestedTargets };
+            return await hook.call(this, source, importer, options);
+          },
+        },
+        {
+          name: "record-inner-resolve",
+          enforce: "pre",
+          resolveId(target, from) {
+            if (target === probe || from !== importer) {
+              return null;
+            }
+
+            requestedTargets.push(target);
+
+            return innerResolve(target);
+          },
+        },
+      ],
+    });
+
+    try {
+      const result =
+        await server.environments.ssr.pluginContainer.resolveId(probe);
+
+      return { result, requestedTargets };
+    } finally {
+      await server.close();
+    }
   }
 
   const resolveToTarget = (target: string) => ({ id: target });

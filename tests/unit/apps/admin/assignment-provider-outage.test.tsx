@@ -1,3 +1,8 @@
+import {
+  getURLFromRedirectError,
+  getRedirectStatusCodeFromError,
+} from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +16,7 @@ import {
 } from "../../../../apps/admin/src/cms/web-studio-server-function";
 import { loadOrganizationChoices } from "../../../../packages/api/src/auth/organization-choices";
 import { resolveAsyncElement } from "../../helpers/resolve-async-element";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const provider = vi.hoisted(() => ({
   getUser: vi.fn(),
@@ -18,14 +24,9 @@ const provider = vi.hoisted(() => ({
   setCookie: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://localhost:54321",
-    key: "fixture",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv("http://localhost:54321", "fixture"));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A persistent getUser outage must survive the chooser's second request without contacting Auth or running an assignment RPC.
 vi.mock("@supabase/ssr", async (original) => ({
   ...(await original()),
   createServerClient: () => ({
@@ -34,15 +35,13 @@ vi.mock("@supabase/ssr", async (original) => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  readSessionSignal: async () => null,
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser calls connection() before checking the provider outage. Next throws outside a render request, so supply that request boundary for the server-render test.
 vi.mock("next/server", async (original) => ({
   ...(await original()),
   connection: async () => undefined,
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser action and its retry need the same local host and an observable cookie jar to prove an outage writes no selection.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3030" }),
   cookies: async () => ({
@@ -50,19 +49,6 @@ vi.mock("next/headers", () => ({
     get: () => undefined,
     set: provider.setCookie,
   }),
-}));
-
-class Redirect extends Error {
-  constructor(readonly target: string) {
-    super(target);
-  }
-}
-
-vi.mock("next/navigation", async (original) => ({
-  ...(await original()),
-  redirect: (to: string) => {
-    throw new Redirect(to);
-  },
 }));
 
 const nextPage = "/web-studio/collections/pages?limit=10";
@@ -80,23 +66,27 @@ async function renderChooser(address: URL) {
 
 async function followOutageRedirect(request: Promise<unknown>) {
   const redirect = await request.catch((error: unknown) => {
-    if (error instanceof Redirect) {
+    if (isRedirectError(error)) {
       return error;
     }
 
     throw error;
   });
 
-  if (!(redirect instanceof Redirect)) {
-    throw new Error("Expected an outage redirect");
+  if (!isRedirectError(redirect)) {
+    throw new TypeError("Expected an outage redirect");
   }
 
-  const address = new URL(redirect.target, "http://localhost:3030");
+  const address = new URL(
+    getURLFromRedirectError(redirect),
+    "http://localhost:3030",
+  );
+
+  expect(getRedirectStatusCodeFromError(redirect)).toBe(307);
   expect(address.searchParams.get("next")).toBe(nextPage);
   await expect(renderChooser(address)).resolves.toContain(
     "Your organizations didn’t load",
   );
-  expect(provider.getUser).toHaveBeenCalledTimes(2);
 }
 
 describe("assignment callers during a persistent provider outage", () => {
@@ -110,8 +100,6 @@ describe("assignment callers during a persistent provider outage", () => {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
-    expect(provider.rpc).not.toHaveBeenCalled();
-    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("renders the Web Studio chooser's reload alert", async () => {
@@ -121,6 +109,8 @@ describe("assignment callers during a persistent provider outage", () => {
 
     expect(html).toContain("Your organizations didn’t load");
     expect(html).toContain("Reload the page to try again.");
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("returns the organization chooser's retry link with the original next address", async () => {
@@ -133,16 +123,24 @@ describe("assignment callers during a persistent provider outage", () => {
       kind: "unavailable",
       retryHref: "/choose-organization?next=%2Fcare%3Ftab%3Dopen",
     });
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("ends a selection action at the reload alert on the next request", async () => {
     const form = new FormData();
     form.set("next", nextPage);
     await followOutageRedirect(chooseWebStudioOrganization(form));
+    expect(provider.getUser).toHaveBeenCalledTimes(2);
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("ends a gated render at the reload alert on the next request", async () => {
     await followOutageRedirect(requireWebStudioAccess(nextPage));
+    expect(provider.getUser).toHaveBeenCalledTimes(2);
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 
   it("reports the server function as unavailable before running its Payload handler", async () => {
@@ -152,5 +150,7 @@ describe("assignment callers during a persistent provider outage", () => {
     );
     expect(provider.getUser).toHaveBeenCalledOnce();
     expect(handler).not.toHaveBeenCalled();
+    expect(provider.rpc).not.toHaveBeenCalled();
+    expect(provider.setCookie).not.toHaveBeenCalled();
   });
 });

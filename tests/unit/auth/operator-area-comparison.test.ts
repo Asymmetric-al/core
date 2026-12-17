@@ -1,16 +1,18 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const session = vi.hoisted(() => ({ user: null as { id: string } | null }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The comparison requests carry no session cookie. Both the bounded operator gate and its reference need the same authenticated operator and list result on every seeded request.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -179,21 +181,27 @@ function random(seed: number) {
 }
 
 function pathGenerator(seed: number, raw: boolean) {
-  const next = random(seed);
+  const sample = random(seed);
 
-  const pick = <T>(items: readonly T[]): T =>
-    items[Math.floor(next() * items.length)]!;
+  const pick = <T>(items: readonly T[]): T => {
+    const item = items[Math.floor(sample() * items.length)];
+    assert.isDefined(item);
+
+    return item;
+  };
 
   const pieces = raw ? [...TAILS, ...WORDS, ...RAW_ONLY] : [...TAILS, ...WORDS];
 
   const flipCase = (text: string) =>
-    text.replaceAll(/[A-Za-z]/g, (letter) =>
-      next() < 0.08
-        ? letter === letter.toLowerCase()
-          ? letter.toUpperCase()
-          : letter.toLowerCase()
-        : letter,
-    );
+    text.replaceAll(/[A-Za-z]/g, (letter) => {
+      if (sample() >= 0.08) {
+        return letter;
+      }
+
+      return letter === letter.toLowerCase()
+        ? letter.toUpperCase()
+        : letter.toLowerCase();
+    });
 
   const encodeOneLetter = (text: string) => {
     const letters = [...text.matchAll(/[a-z~.]/gi)];
@@ -203,15 +211,17 @@ function pathGenerator(seed: number, raw: boolean) {
     }
 
     const { index } = pick(letters);
-    const escape = `%${text.charCodeAt(index).toString(16)}`;
-    const shaped = next() < 0.5 ? escape.toUpperCase() : escape;
+    const code = text.codePointAt(index);
+    assert.isDefined(code);
+    const escape = `%${code.toString(16)}`;
+    const encoded = sample() < 0.5 ? escape.toUpperCase() : escape;
 
-    return `${text.slice(0, index)}${shaped}${text.slice(index + 1)}`;
+    return `${text.slice(0, index)}${encoded}${text.slice(index + 1)}`;
   };
 
   const addLayer = (text: string) => {
-    const from = Math.floor(next() * text.length);
-    const to = from + Math.floor(next() * (text.length - from + 1));
+    const from = Math.floor(sample() * text.length);
+    const to = from + Math.floor(sample() * (text.length - from + 1));
 
     return `${text.slice(0, from)}${text.slice(from, to).replaceAll("%", "%25")}${text.slice(to)}`;
   };
@@ -219,26 +229,26 @@ function pathGenerator(seed: number, raw: boolean) {
   return () => {
     let path = pick(HEADS);
 
-    if (next() < 0.2) {
+    if (sample() < 0.2) {
       path += pick([";x", "//", "%2F", ";"]);
     }
 
     path += pick(WORDS);
-    const tails = Math.floor(next() * 5);
+    const tails = Math.floor(sample() * 5);
 
     for (let count = 0; count < tails; count += 1) {
       path += pick(pieces);
     }
 
-    if (next() < 0.3) {
+    if (sample() < 0.3) {
       path = encodeOneLetter(path);
     }
 
-    if (next() < 0.3) {
+    if (sample() < 0.3) {
       path = addLayer(path);
     }
 
-    if (next() < 0.3) {
+    if (sample() < 0.3) {
       path = flipCase(path);
     }
 
@@ -309,7 +319,7 @@ function requestFor(base: string, path: string, variant: Variant) {
   return new NextRequest(`http://${OPS}${base}${path}`, {
     method: variant.method,
     headers: { host: variant.host, ...variant.headers },
-    ...(base ? { nextConfig: { basePath: base } } : {}),
+    nextConfig: base ? { basePath: base } : undefined,
   });
 }
 
@@ -320,7 +330,16 @@ async function answerOf(response: Response | null) {
 
   return JSON.stringify({
     status: response.status,
-    headers: [...response.headers.entries()].sort(),
+    headers: [...response.headers.entries()].sort((a, b) => {
+      const left = a.join(",");
+      const right = b.join(",");
+
+      if (left === right) {
+        return 0;
+      }
+
+      return left < right ? -1 : 1;
+    }),
     body: await response.text(),
   });
 }
@@ -395,26 +414,28 @@ async function compare(mode: (typeof MODES)[number], path: string) {
       difference.applies(mode.name, seen, variant, before),
     )?.reason;
 
-    if (reason) {
-      expect(after, `${reason} ${path}`).toBe(NOT_FOUND);
+    const label = reason
+      ? `${reason} ${path}`
+      : `${mode.name} ${variant.name} ${path}`;
 
-      if (after !== before) {
-        differences.add(reason);
-      }
+    expect(after, label).toBe(reason ? NOT_FOUND : before);
 
-      continue;
+    if (reason && after !== before) {
+      differences.add(reason);
     }
-
-    expect(after, `${mode.name} ${variant.name} ${path}`).toBe(before);
   }
 
   return answers;
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.stubEnv("FRONT_STAMP_KEY", "0123456789abcdef0123456789abcdef");
   vi.spyOn(console, "error").mockReturnValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
@@ -533,12 +554,11 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       expect(refused).toBeGreaterThan(paths.length / 10);
       expect(passed).toBeGreaterThan(paths.length / 10);
       expect([...differences].sort()).toEqual(
-        INTENDED_DIFFERENCES.map(({ reason }) => reason)
-          .filter(
-            (reason) =>
-              mode.name === "on" || !reason.startsWith("with the switch on"),
-          )
-          .sort(),
+        INTENDED_DIFFERENCES.flatMap(({ reason }) =>
+          mode.name === "on" || !reason.startsWith("with the switch on")
+            ? [reason]
+            : [],
+        ).sort(),
       );
     },
   );

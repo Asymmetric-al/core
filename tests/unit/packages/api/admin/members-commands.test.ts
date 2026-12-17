@@ -1,5 +1,33 @@
+import { getCurrentScope } from "@sentry/nextjs";
+
+import { isObjectValue } from "../../../../../packages/auth/guards";
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  membershipInvitationListSchema,
+  membershipInvitationSummarySchema,
+  readableCreatedMembershipInvitationSchema,
+} from "../../../../../packages/api/src/admin/members/invitation-answer";
+import {
+  GET as invitationsGET,
+  POST as invitationsPOST,
+} from "../../../../../packages/api/src/admin/members/invitations";
+import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/admin/members/revoke";
+import { POST as revokeInvitationPOST } from "../../../../../packages/api/src/admin/members/revoke-invitation";
+import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
+import { GET as usersGET } from "../../../../../packages/api/src/admin/users";
+import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
+import { callerFetch, callerHeaders } from "./organization-funds-fixture";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
@@ -7,27 +35,31 @@ const STAFF_ROW = "00000000-0000-4000-8000-00000000a0a2";
 const TARGET_ROW = "00000000-0000-4000-8000-00000000a0a3";
 const INV_ID = "00000000-0000-4000-8000-00000000b0b1";
 
+const queuedAnswer = z.object({
+  delivery: z.string(),
+  invitePath: z.unknown().optional(),
+});
+
+const handoffAnswer = z.object({ handoffUrl: z.string() });
+
+type MemberReply =
+  | Promise<{ data: unknown; error: unknown }>
+  | {
+      range: (
+        start: number,
+        end: number,
+      ) => Promise<{ data: unknown; error: unknown }>;
+    };
+
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  session: vi.fn(),
+  session:
+    vi.fn<
+      () => Promise<{ rpc: (name: string, args: unknown) => MemberReply }>
+    >(),
   serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
+
   auditLog: vi.fn(),
   dispatch: vi.fn(),
-}));
-
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -51,14 +83,15 @@ vi.mock("@asym/lib/audit/logger", () => ({
   })),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
+const captured = vi.spyOn(getCurrentScope(), "captureException");
 
+afterAll(() => captured.mockRestore());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next after requires a request lifecycle. Execute the queued callback here so the test checks the invitation dispatch IDs and forbids a handoff dispatch.
 vi.mock("next/server", async (original) => ({
   ...(await original<typeof import("next/server")>()),
-  after: (callback: () => unknown) => {
-    void callback();
+  after: (work: () => void) => {
+    work();
   },
 }));
 
@@ -70,26 +103,29 @@ vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
     ...(await original<typeof SessionModule>()),
-    createRequestSessionClient: h.session,
+    createRequestSessionClient: async () => {
+      const session = await h.session();
+
+      return {
+        rpc(name: string, args: unknown) {
+          if (name === "check_staff_session") {
+            return Promise.resolve({
+              data: {
+                state: "active",
+                user_id: "00000000-0000-4000-9000-000000000001",
+                session_id: "session",
+                proof: "password",
+              },
+              error: null,
+            });
+          }
+
+          return session.rpc(name, args);
+        },
+      };
+    },
   }),
 );
-
-import {
-  membershipInvitationSummarySchema,
-  readableCreatedMembershipInvitationSchema,
-} from "../../../../../packages/api/src/admin/members/invitation-answer";
-import {
-  GET as invitationsGET,
-  POST as invitationsPOST,
-} from "../../../../../packages/api/src/admin/members/invitations";
-import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/admin/members/revoke";
-import { POST as revokeInvitationPOST } from "../../../../../packages/api/src/admin/members/revoke-invitation";
-import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
-import { GET as usersGET } from "../../../../../packages/api/src/admin/users";
-
-import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 function makeAuth(
   membershipRole: "staff" | "missionary" | "donor",
@@ -97,7 +133,7 @@ function makeAuth(
     staffRole?: "development" | "finance" | null;
     isTenantAdmin?: boolean;
   },
-): AuthContext {
+) {
   const isTenantAdmin = opts?.isTenantAdmin ?? false;
 
   const staffRole =
@@ -131,20 +167,68 @@ function makeAuth(
     assignmentDenial: null,
     profileId: "00000000-0000-4000-8000-000000000001",
     isAuthenticated: true,
-  } as AuthContext;
+  } satisfies AuthContext;
 }
+
+let current = makeAuth("staff");
+const transport = vi.fn<typeof fetch>();
+
+function selectMember(member: ReturnType<typeof makeAuth>) {
+  current = member;
+  const assignment = member.assignment;
+  transport.mockImplementation(
+    callerFetch(
+      {
+        ...assignment,
+        profileId: member.profileId,
+        email: member.email,
+        role: assignment.membershipRole,
+      },
+      async (url) => {
+        throw new Error(`Unexpected caller request ${url.pathname}`);
+      },
+      "member-command-fixture",
+    ),
+  );
+  vi.stubGlobal("fetch", transport);
+}
+
+function memberHeaders() {
+  const assignment = current.assignment;
+
+  return {
+    ...callerHeaders(
+      {
+        ...assignment,
+        role: assignment.membershipRole,
+        profileId: current.profileId,
+        email: current.email,
+      },
+      "member-command-fixture",
+    ),
+    "x-asym-name-tenant": "core",
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type === "rejected") {
+      throw new Error("Unexpected member transport", { cause: result.value });
+    }
+  }
+});
 
 function jsonRequest(path: string, body: unknown) {
   return new NextRequest(`https://admin.asymmetric.al${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: "Bearer member-command-fixture",
+      ...memberHeaders(),
     },
     body: JSON.stringify(
-      path === "/api/admin/members/invitations" &&
-        body &&
-        typeof body === "object"
+      path === "/api/admin/members/invitations" && isObjectValue(body)
         ? { issuanceKey: ADMIN_ROW, ...body }
         : body,
     ),
@@ -153,10 +237,9 @@ function jsonRequest(path: string, body: unknown) {
 
 describe("AL-2676 WP3c item 7: member directory access and member management command routes", () => {
   beforeEach(() => {
-    h.auth.mockReset();
     h.session.mockReset();
     h.serviceKeyUsed.mockReset();
-    h.captureError.mockReset();
+    captured.mockClear();
     h.auditLog.mockReset();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     h.dispatch.mockClear();
@@ -174,22 +257,22 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
 
     h.session.mockResolvedValue({ rpc: vi.fn().mockReturnValue(query) });
 
-    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: false }));
+    selectMember(makeAuth("staff", { isTenantAdmin: false }));
 
     const staffRes = await usersGET(
       new NextRequest("https://admin.example.test/api/admin/users?limit=50", {
-        headers: { authorization: "Bearer member-command-fixture" },
+        headers: memberHeaders(),
       }),
     );
 
     expect(staffRes.status).toBe(200);
 
     for (const deniedRole of ["missionary", "donor"] as const) {
-      h.auth.mockResolvedValue(makeAuth(deniedRole));
+      selectMember(makeAuth(deniedRole));
 
       const deniedRes = await usersGET(
         new NextRequest("https://admin.example.test/api/admin/users?limit=50", {
-          headers: { authorization: "Bearer member-command-fixture" },
+          headers: memberHeaders(),
         }),
       );
 
@@ -200,7 +283,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
   });
 
   it("refuses a non-admin staff member on every member-management route", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: false }));
+    selectMember(makeAuth("staff", { isTenantAdmin: false }));
 
     const rpc = vi
       .fn()
@@ -213,7 +296,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
         await invitationsGET(
           new NextRequest(
             "https://admin.example.test/api/admin/members/invitations",
-            { headers: { authorization: "Bearer member-command-fixture" } },
+            { headers: memberHeaders() },
           ),
         )
       ).status,
@@ -272,7 +355,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
   });
 
   it("executes invite, list invitations, revoke invitation, change role (with p_expected_updated_at), and revoke membership on sessionClient for admins", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+    selectMember(makeAuth("staff", { isTenantAdmin: true }));
 
     const rpc = vi.fn(async (fn: string) => {
       if (fn === "tenant_membership_invitations_list") {
@@ -366,12 +449,14 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     const listRes = await invitationsGET(
       new NextRequest(
         "https://admin.example.test/api/admin/members/invitations",
-        { headers: { authorization: "Bearer member-command-fixture" } },
+        { headers: memberHeaders() },
       ),
     );
 
     expect(listRes.status).toBe(200);
-    expect((await listRes.json()).invitations).toHaveLength(1);
+    expect(
+      membershipInvitationListSchema.parse(await listRes.json()).invitations,
+    ).toHaveLength(1);
 
     const inviteRes = await invitationsPOST(
       jsonRequest("/api/admin/members/invitations", {
@@ -390,10 +475,11 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     expect(inviteRes.headers.get("cdn-cache-control")).toBe("no-store");
     expect(inviteRes.headers.get("vercel-cdn-cache-control")).toBe("no-store");
     expect(inviteRes.headers.get("referrer-policy")).toBe("no-referrer");
-    const invited = await inviteRes.json();
+    const invitedBody: unknown = await inviteRes.json();
+    const invited = queuedAnswer.parse(invitedBody);
     expect(invited).toMatchObject({ delivery: "queued" });
     expect(invited.invitePath).toBeUndefined();
-    expect(JSON.stringify(invited)).not.toContain("b".repeat(43));
+    expect(JSON.stringify(invitedBody)).not.toContain("b".repeat(43));
 
     const revInvRes = await revokeInvitationPOST(
       jsonRequest(`/api/admin/members/invitations/${INV_ID}/revoke`, {
@@ -443,7 +529,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
   });
 
   it("maps optimistic concurrency conflict (40001) to HTTP 409 and rejects missing expectedUpdatedAt with 400", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+    selectMember(makeAuth("staff", { isTenantAdmin: true }));
 
     const rpc = vi.fn().mockResolvedValue({
       data: null,
@@ -500,7 +586,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     ];
 
     try {
-      h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+      selectMember(makeAuth("staff", { isTenantAdmin: true }));
       h.session.mockResolvedValue({
         rpc: vi.fn().mockResolvedValue({
           data: {
@@ -536,10 +622,11 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       expect(okRes.headers.get("cdn-cache-control")).toBe("no-store");
       expect(okRes.headers.get("vercel-cdn-cache-control")).toBe("no-store");
       expect(okRes.headers.get("referrer-policy")).toBe("no-referrer");
-      const okPayload = await okRes.json();
+      const okPayloadBody: unknown = await okRes.json();
+      const okPayload = queuedAnswer.parse(okPayloadBody);
       expect(okPayload.invitePath).toBeUndefined();
       expect(okPayload.delivery).toBe("queued");
-      expect(JSON.stringify(okPayload)).not.toContain(sentinelVerifier);
+      expect(JSON.stringify(okPayloadBody)).not.toContain(sentinelVerifier);
 
       h.session.mockResolvedValue({
         rpc: vi
@@ -597,19 +684,18 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
 
       const serializedDiagnostics = JSON.stringify([
         ...consoleSpies.flatMap((spy) => spy.mock.calls),
-        ...h.captureError.mock.calls.map(([err, ctx, tags]) => ({
+        ...captured.mock.calls.map(([err, hint]) => ({
           name: err instanceof Error ? err.name : null,
           message: err instanceof Error ? err.message : String(err),
           stack: err instanceof Error ? err.stack : null,
-          ctx,
-          tags,
+          hint,
         })),
         ...h.auditLog.mock.calls,
       ]);
 
       expect(serializedDiagnostics).not.toContain(sentinelVerifier);
       expect(serializedDiagnostics).not.toContain(sentinelLink);
-      expect(h.captureError).toHaveBeenCalledOnce();
+      expect(captured).toHaveBeenCalledOnce();
     } finally {
       for (const spy of consoleSpies) {
         spy.mockRestore();
@@ -645,7 +731,7 @@ describe.each([
 
     const rpc = vi.fn();
     beforeEach(() => {
-      h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+      selectMember(makeAuth("staff", { isTenantAdmin: true }));
       h.session.mockResolvedValue({ rpc });
       h.dispatch.mockClear();
       rpc.mockReset();
@@ -696,7 +782,7 @@ describe.each([
         });
       const first = await invite();
       expect(first.headers.get("cache-control")).toContain("no-store");
-      const copy = await first.json();
+      const copy = handoffAnswer.parse(await first.json());
       expect(copy.handoffUrl).toBe(
         `https://staff.asymmetric.al${value ? "/admin" : ""}/invite/${selector}#${verifier}`,
       );
@@ -716,11 +802,15 @@ describe.each([
         });
         const answer = await invite();
         expect(answer.status).toBeGreaterThanOrEqual(400);
-        await expect(answer.json()).resolves.toEqual({
-          requestId: expect.any(String),
-          error:
-            "Could not create the invitation. Check pending invitations before trying again.",
-        });
+
+        const failure = z
+          .strictObject({ requestId: z.unknown(), error: z.unknown() })
+          .parse(await answer.json());
+
+        expect(failure.requestId).toBeTypeOf("string");
+        expect(failure.error).toBe(
+          "Could not create the invitation. Check pending invitations before trying again.",
+        );
         expect(h.dispatch).not.toHaveBeenCalled();
       },
     );
@@ -796,10 +886,9 @@ describe("membershipInvitationSummarySchema mail_delivery bounds", () => {
 
 describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rolling-deploy fallback", () => {
   beforeEach(() => {
-    h.auth.mockReset();
     h.session.mockReset();
     h.serviceKeyUsed.mockReset();
-    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+    selectMember(makeAuth("staff", { isTenantAdmin: true }));
   });
 
   it("reads revoked invitations with revocation_reason from tenant_membership_invitations_list", async () => {
@@ -831,7 +920,7 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     const res = await invitationsGET(
       new NextRequest(
         "https://admin.example.test/api/admin/members/invitations",
-        { headers: { authorization: "Bearer member-command-fixture" } },
+        { headers: memberHeaders() },
       ),
     );
 
@@ -892,7 +981,7 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
       const res = await invitationsGET(
         new NextRequest(
           "https://admin.example.test/api/admin/members/invitations",
-          { headers: { authorization: "Bearer member-command-fixture" } },
+          { headers: memberHeaders() },
         ),
       );
 
@@ -905,7 +994,9 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
       expect(rpc).toHaveBeenNthCalledWith(2, "tenant_membership_invitations", {
         p_tenant_id: TENANT,
       });
-      expect((await res.json()).invitations).toHaveLength(1);
+      expect(
+        membershipInvitationListSchema.parse(await res.json()).invitations,
+      ).toHaveLength(1);
     },
   );
 
@@ -920,7 +1011,7 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     const res = await invitationsGET(
       new NextRequest(
         "https://admin.example.test/api/admin/members/invitations",
-        { headers: { authorization: "Bearer member-command-fixture" } },
+        { headers: memberHeaders() },
       ),
     );
 
@@ -978,7 +1069,7 @@ describe("readableCreatedMembershipInvitationSchema handoffUrl host rules", () =
   });
 
   it("parses an IPv6 loopback handoff URL emitted by POST /api/admin/members/invitations", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff", { isTenantAdmin: true }));
+    selectMember(makeAuth("staff", { isTenantAdmin: true }));
     h.session.mockResolvedValue({
       rpc: vi.fn().mockResolvedValue({
         data: {
@@ -1002,8 +1093,8 @@ describe("readableCreatedMembershipInvitationSchema handoffUrl host rules", () =
     );
 
     expect(response.status).toBe(201);
-    const body = await response.json();
-    expect(body.handoffUrl).toBe(
+    const body: unknown = await response.json();
+    expect(handoffAnswer.parse(body).handoffUrl).toBe(
       `http://[::1]:3000/invite/${selector}#${verifier}`,
     );
     expect(

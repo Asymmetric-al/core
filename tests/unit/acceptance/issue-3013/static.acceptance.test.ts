@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -18,15 +18,21 @@ const migration = () => {
 
   return {
     names,
-    text: readFileSync(join(MIGRATIONS, names[0] ?? ""), "utf-8"),
+    text: readFileSync(path.join(MIGRATIONS, names[0] ?? ""), "utf-8"),
   };
 };
 
 describe("#3013: the dispatch outcome command is proved where it runs", () => {
   it("runs its real-database suite in the tenant isolation step of the required migrate job", () => {
-    expectRealstackStep("Verify tenant isolation (real stack)", [REALSTACK], {
-      TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}",
-    });
+    const step = expectRealstackStep(
+      "Verify tenant isolation (real stack)",
+      [REALSTACK],
+      {
+        TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
+      },
+    );
+
+    expect(step.run).toContain("--no-file-parallelism");
   });
 
   it("runs its Data API suite on the local Supabase stack with a service key and an anon key", () => {

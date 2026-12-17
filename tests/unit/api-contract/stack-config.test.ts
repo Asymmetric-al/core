@@ -8,7 +8,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   assertLoopbackDatabaseUrl,
@@ -245,18 +246,17 @@ else if (args.includes("-c")) console.log(marker);
         },
       );
 
+      const call = z.object({
+        args: z.array(z.string()),
+        pg: z.record(z.string(), z.string()),
+        input: z.string(),
+      });
+
       const calls = readFileSync(log, "utf-8")
         .trim()
         .split("\n")
         .filter(Boolean)
-        .map(
-          (line) =>
-            JSON.parse(line) as {
-              args: string[];
-              pg: Record<string, string>;
-              input: string;
-            },
-        );
+        .map((line) => call.parse(JSON.parse(line)));
 
       return { result, calls };
     }
@@ -280,46 +280,44 @@ else if (args.includes("-c")) console.log(marker);
       },
     );
 
-    it.each(["seed", "prepare"])(
-      "%s uses the marker target and keeps passwords out of arguments",
-      (command) => {
-        const { result, calls } = runWithMarker(command, "disposable");
+    function checkedWrite(calls: ReturnType<typeof runWithMarker>["calls"]) {
+      expect(calls).toHaveLength(3);
 
-        if (command === "seed") {
-          expect(result.status).toBe(0);
-        } else {
-          expect(result.stderr).toContain("fake docker invoked");
-        }
+      for (const { args, pg } of calls) {
+        expect(args[0]).toBe(
+          "host='127.0.0.1' port='1' dbname='contract' user='postgres'",
+        );
+        expect(args.join(" ")).not.toContain("fixture-password");
+        expect(pg).toEqual({ PGPASSWORD: "fixture-password" });
+      }
 
-        expect(calls).toHaveLength(3);
+      const write = calls[2];
+      assert.isDefined(write);
 
-        for (const { args, pg } of calls) {
-          expect(args[0]).toBe(
-            "host='127.0.0.1' port='1' dbname='contract' user='postgres'",
-          );
-          expect(args.join(" ")).not.toContain("fixture-password");
-          expect(pg).toEqual({ PGPASSWORD: "fixture-password" });
-        }
+      return write;
+    }
 
-        const write = calls[2]!;
+    it("seed uses the marker target and keeps passwords out of arguments", () => {
+      const { result, calls } = runWithMarker("seed", "disposable");
+      expect(result.status).toBe(0);
+      const write = checkedWrite(calls);
+      expect(write.args).toContain("supabase/seed.sql");
+    });
 
-        if (command === "seed") {
-          expect(write.args).toContain("supabase/seed.sql");
-        } else {
-          expect(write.input).toContain(
-            "CREATE OR REPLACE FUNCTION auth.uid()",
-          );
+    it("prepare uses the marker target and keeps passwords out of arguments", () => {
+      const { result, calls } = runWithMarker("prepare", "disposable");
+      expect(result.stderr).toContain("fake docker invoked");
+      const write = checkedWrite(calls);
+      expect(write.input).toContain("CREATE OR REPLACE FUNCTION auth.uid()");
 
-          const password =
-            /ALTER ROLE authenticator WITH LOGIN PASSWORD '([0-9a-f]{64})'/.exec(
-              write.input,
-            )?.[1];
+      const password =
+        /ALTER ROLE authenticator WITH LOGIN PASSWORD '([0-9a-f]{64})'/.exec(
+          write.input,
+        )?.[1];
 
-          expect(password).toBeDefined();
-          expect(write.args.join(" ")).not.toContain(password!);
-        }
-      },
-    );
+      assert.isDefined(password);
+      expect(write.args.join(" ")).not.toContain(password);
+    });
   },
 );
 
@@ -393,9 +391,8 @@ describe("planRemoval", () => {
     });
 
     expect(plan.remove).toEqual([]);
-    expect(plan.skipped).toEqual([
-      { name: "x-pg", reason: expect.stringMatching(/another|not the one/) },
-    ]);
+    const reason: unknown = expect.stringMatching(/another|not the one/);
+    expect(plan.skipped).toEqual([{ name: "x-pg", reason }]);
   });
 
   it("ignores a recorded name outside the configured prefix", () => {
@@ -413,7 +410,9 @@ describe("planRemoval", () => {
       "supabase_db_core",
       "xy-pg",
     ]);
-    expect(plan.skipped[0]!.reason).toMatch(/prefix/);
+    const skipped1 = plan.skipped[0];
+    assert.isDefined(skipped1);
+    expect(skipped1.reason).toMatch(/prefix/);
   });
 
   it("removes nothing it has no recorded id for (an older state file)", () => {
@@ -424,9 +423,8 @@ describe("planRemoval", () => {
     });
 
     expect(plan.remove).toEqual([]);
-    expect(plan.skipped).toEqual([
-      { name: "x-pg", reason: expect.stringMatching(/no recorded id/) },
-    ]);
+    const reason: unknown = expect.stringMatching(/no recorded id/);
+    expect(plan.skipped).toEqual([{ name: "x-pg", reason }]);
   });
 
   it("has nothing to do for a resource that is already gone", () => {

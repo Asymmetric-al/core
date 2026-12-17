@@ -16,10 +16,10 @@ import * as concepts from "../../../../packages/api/src/crm/identity/concepts";
 
 const NEW = "_crm_link_entity_type_party_values.sql";
 
-const get = (id: string) =>
-  concepts.getCrmIdentityConcept(id as concepts.CrmIdentityConceptId);
+const get = (id: concepts.CrmIdentityConceptId) =>
+  concepts.getCrmIdentityConcept(id);
 
-const ids = () => concepts.CRM_IDENTITY_CONCEPTS.map((c) => c.id as string);
+const ids = () => concepts.CRM_IDENTITY_CONCEPTS.map((c) => c.id);
 
 const core = (c: concepts.CrmIdentityConcept) => [
   c.id,
@@ -32,9 +32,10 @@ describe("#2257 criteria 1, 7: party-values migration", () => {
   it("is a forward migration: 2x ADD VALUE IF NOT EXISTS, then a pg_enum text DO assertion of the 17", () => {
     const found = migrations().filter((f) => f.endsWith(NEW));
     expect(found, `exactly one *${NEW}`).toHaveLength(1);
-    expect(found[0]! > "20261021064500", "newer than develop's newest").toBe(
-      true,
-    );
+    expect(
+      found[0] !== undefined && found[0] > "20261021064500",
+      "newer than develop's newest",
+    ).toBe(true);
     const sql = read(`${MIG}/${found[0]}`);
 
     const adds = [
@@ -64,7 +65,17 @@ describe("#2257 criteria 1, 7: party-values migration", () => {
     expect(block).toMatch(
       /enumlabel\s*::\s*text|CAST\([^)]*enumlabel\s+AS\s+text/i,
     );
-    const labels = [...block.matchAll(/'(\w+)'/g)].map((m) => m[1]!);
+
+    const labels = [...block.matchAll(/'(\w+)'/g)].map((m) => {
+      const label = m[1];
+
+      if (label === undefined) {
+        throw new Error("Missing enum label");
+      }
+
+      return label;
+    });
+
     expect(
       labels.filter((q) => EXPECTED.includes(q) || FORBIDDEN.includes(q)),
     ).toEqual(EXPECTED);
@@ -81,8 +92,8 @@ describe("#2257 criteria 2, 6: lockstep 15 -> 17", () => {
   });
 
   it("no synonym or dropped value on either side", () => {
-    const both = [...ids(), ...enumFromChain().labels];
-    expect(FORBIDDEN.filter((v) => both.includes(v))).toEqual([]);
+    const both = new Set([...ids(), ...enumFromChain().labels]);
+    expect(FORBIDDEN.filter((v) => both.has(v))).toEqual([]);
   });
 
   it.each([
@@ -96,13 +107,13 @@ describe("#2257 criteria 2, 6: lockstep 15 -> 17", () => {
       ["crm_person", "household", "donor_profile", "stripe_customer"],
       /party_kind = 'org'[\s\S]*org_type/,
     ],
-  ])(
+  ] as const)(
     "getCrmIdentityConcept(%s) has the approved metadata",
     (id, notSameAs, desc) => {
       const c = get(id);
       expect(core(c)).toEqual([
         id,
-        `${id[0]!.toUpperCase()}${id.slice(1)} (party)`,
+        `${id.charAt(0).toUpperCase()}${id.slice(1)} (party)`,
         "asym",
         "direct_link",
       ]);
@@ -148,7 +159,7 @@ describe("#2257 criterion 9: widening is inert", () => {
       .split("\n")
       .filter(
         (f) =>
-          f &&
+          f !== "" &&
           f !== CONCEPTS &&
           f !== "packages/database/types/supabase.generated.ts" &&
           !f.endsWith(NEW),

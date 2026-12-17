@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { assert, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { DEMO_TENANT_ID } from "../../../packages/auth/constants";
 import {
@@ -55,7 +55,8 @@ describe("E2E bypass sessions with several memberships (AL-2675)", () => {
 
     const session = await parseE2EAuthCookieValue(value);
     expect(session?.memberships).toEqual([FINANCE, CARE]);
-    expect(listE2EAuthAssignments(session!)).toEqual([
+    assert.isNotNull(session);
+    expect(listE2EAuthAssignments(session)).toEqual([
       {
         assignmentId: FINANCE.id,
         userId: "e2e-two-rows-user",

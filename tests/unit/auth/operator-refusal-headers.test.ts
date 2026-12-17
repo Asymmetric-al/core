@@ -1,30 +1,31 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null }, error: null }) },
-    rpc: async () => ({ data: null, error: null }),
-  }),
-}));
-
 import { admitOperatorArea } from "../../../packages/auth/operator-area";
 import { isLoopbackHost } from "../../../packages/database/session-cookie";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
+const fetchSession = vi.fn(async () => {
+  throw new Error(
+    "An operator request without a session must be refused locally",
+  );
+});
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", fetchSession);
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (fetchSession.mock.calls.length > 0) {
+    throw new Error("The signed-out refusal attempted a session fetch");
+  }
 });
 
 describe("AL-2671 N6 PR 1 fix round 1, R7", () => {

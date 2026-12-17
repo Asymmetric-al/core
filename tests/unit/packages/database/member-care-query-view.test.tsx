@@ -2,7 +2,7 @@
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import {
   useCareActivity,
@@ -437,7 +437,7 @@ describe.each(CASES)("$name", (hook) => {
   });
 });
 
-it("keeps useCareActivity's filtered list the same array across renders while the activities are unchanged", async () => {
+test("keeps useCareActivity's filtered list the same array across renders while the activities are unchanged", async () => {
   getQueryClient().setQueryData(DASHBOARD_KEY, DASHBOARD);
 
   const { result, rerender } = renderHook(
@@ -456,7 +456,7 @@ it("keeps useCareActivity's filtered list the same array across renders while th
   expect(result.current.map((entry) => entry.id)).toEqual(["a-1", "a-2"]);
 });
 
-it.each([
+test.each([
   {
     name: "useCarePersonnel",
     useBoth: () => ({

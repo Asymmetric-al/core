@@ -1,12 +1,19 @@
 import { createHash } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   receiptFileLineName,
   receiptFileTemplate,
 } from "../../../../../packages/api/src/receipt-files/template";
 import type { ReceiptFileInput } from "../../../../../packages/api/src/receipt-files/template";
+
+function versionOneTemplate() {
+  const template = receiptFileTemplate(1);
+  assert.exists(template);
+
+  return template;
+}
 
 function input(overrides: Partial<ReceiptFileInput["facts"]> = {}) {
   return {
@@ -76,7 +83,7 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
   });
 
   it("prints a worker line by its frozen public name, or Project when it has none, and both organization phrases, in line order", () => {
-    const { html } = receiptFileTemplate(1)!(input());
+    const { html } = versionOneTemplate()(input());
     const rows = [...html.matchAll(/<tr><td>(.*?)<\/td>/g)].map((m) => m[1]);
     expect(rows).toEqual([
       "Project",
@@ -108,7 +115,7 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
   });
 
   it("prints the frozen issuer, tax ID, receipt number, donor and address, escaped, with dates in UTC", () => {
-    const { html, title } = receiptFileTemplate(1)!(input());
+    const { html, title } = versionOneTemplate()(input());
     expect(title).toBe("Gift receipt 41");
     expect(html).toContain("Mission Org Inc.<br />Tax ID 99-0011223");
     expect(html).toContain("Ada &lt;b&gt;Donor&lt;/b&gt;");
@@ -121,7 +128,7 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
   });
 
   it("frames a later version as replacing the earlier receipt", () => {
-    const { html, title } = receiptFileTemplate(1)!(
+    const { html, title } = versionOneTemplate()(
       input({ facts_version: 2, fact_reason: "correction" }),
     );
 
@@ -132,7 +139,7 @@ describe("AL-2681 WP8b P4a: the receipt file's template", () => {
   });
 
   it("gives the same text for the same facts, whatever the clock", () => {
-    const template = receiptFileTemplate(1)!;
+    const template = versionOneTemplate();
     expect(template(input()).html).toBe(template(input()).html);
     expect(template(input()).html).not.toMatch(/Generated|20\d\d-\d\d-\d\dT/);
   });

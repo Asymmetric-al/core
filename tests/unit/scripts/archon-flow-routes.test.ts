@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { afterDefinePlan } from "../../../scripts/archon-factory/pack/deliver/scripts/define-logic.mjs";
 import { repairRoute } from "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs";
@@ -10,6 +11,8 @@ import {
   normalizeRepair,
 } from "../../../scripts/archon-factory/pack/deliver/scripts/repair-logic.mjs";
 import { planScopeStages } from "../../../scripts/archon-factory/pack/deliver/scripts/scope-logic.mjs";
+import { isBoolean, isString } from "../helpers/workflow-values";
+import { isRecord } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { parseWorkflowSource } from "../helpers/workflow-yaml";
 
 // Replays the core-deliver route fixtures (the same files `archon workflow
@@ -29,30 +32,56 @@ type Schema = {
   items?: Schema;
 };
 
-type Node = {
-  id: string;
-  depends_on?: string[];
-  trigger_rule?: string;
-  when?: string;
-  wait?: unknown;
-  timeout?: number;
-  output_format?: Schema;
-  with?: Record<string, unknown>;
-};
+const outputSchema: z.ZodType<Schema> = z.lazy(() =>
+  z.looseObject({
+    type: z.string().optional(),
+    enum: z.array(z.unknown()).optional(),
+    properties: z.record(z.string(), outputSchema).optional(),
+    required: z.array(z.string()).optional(),
+    additionalProperties: z.boolean().optional(),
+    items: outputSchema.optional(),
+  }),
+);
+
+const workflowSchema = z.object({
+  nodes: z.array(
+    z.looseObject({
+      id: z.string(),
+      depends_on: z.array(z.string()).optional(),
+      trigger_rule: z.string().optional(),
+      when: z.string().optional(),
+      wait: z.object({}).optional(),
+      timeout: z.number().optional(),
+      output_format: outputSchema.optional(),
+      with: z
+        .record(
+          z.string(),
+          z.union([z.string(), z.looseObject({ from: z.string() })]),
+        )
+        .optional(),
+    }),
+  ),
+});
 
 type Settled = {
   state: "completed" | "skipped";
-  value?: Record<string, unknown>;
+  value?: z.infer<typeof stubSchema>;
 };
 
-type Fixture = {
-  fixture: { reached: string[]; expect?: string };
-  [node: string]: unknown;
-};
+const stubSchema = z.record(z.string(), z.json());
 
-const workflow = parseWorkflowSource(
-  readFileSync(path.join(PACK, "deliver.yaml"), "utf-8"),
-) as unknown as { nodes: Node[] };
+const fixtureSchema = z
+  .object({
+    fixture: z.object({
+      reached: z.array(z.string()),
+      expect: z.string().optional(),
+    }),
+  })
+  .catchall(stubSchema);
+
+const workflow = workflowSchema.parse(
+  parseWorkflowSource(readFileSync(path.join(PACK, "deliver.yaml"), "utf-8")),
+);
 
 const node = (id: string) => {
   const found = workflow.nodes.find((entry) => entry.id === id);
@@ -72,19 +101,17 @@ function schemaErrors(value: unknown, schema: Schema, at = "$"): string[] {
   }
 
   if (schema.type === "object") {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
+    if (!isRecord(value)) {
       return [...errors, `${at} must be an object`];
     }
 
-    const record = value as Record<string, unknown>;
-
     for (const key of schema.required ?? []) {
-      if (!(key in record)) {
+      if (!(key in value)) {
         errors.push(`${at}.${key} is required`);
       }
     }
 
-    for (const [key, child] of Object.entries(record)) {
+    for (const [key, child] of Object.entries(value)) {
       const property = schema.properties?.[key];
 
       if (property) {
@@ -98,12 +125,12 @@ function schemaErrors(value: unknown, schema: Schema, at = "$"): string[] {
       return [...errors, `${at} must be an array`];
     }
 
-    value.forEach((item, index) =>
-      errors.push(...schemaErrors(item, schema.items ?? {}, `${at}[${index}]`)),
-    );
-  } else if (schema.type === "string" && typeof value !== "string") {
+    value.forEach((item, index) => {
+      errors.push(...schemaErrors(item, schema.items ?? {}, `${at}[${index}]`));
+    });
+  } else if (schema.type === "string" && !isString(value)) {
     errors.push(`${at} must be a string`);
-  } else if (schema.type === "boolean" && typeof value !== "boolean") {
+  } else if (schema.type === "boolean" && !isBoolean(value)) {
     errors.push(`${at} must be a boolean`);
   }
 
@@ -117,7 +144,7 @@ function field(
 ) {
   const match = /^\$([\w-]+)\.output(?:\.(\w+))?$/.exec(reference.trim());
 
-  if (!match) {
+  if (!match?.[1]) {
     throw new Error(`${consumer}: unsupported reference ${reference}`);
   }
 
@@ -147,18 +174,22 @@ function condition(
       const match =
         /^\s*(\$[\w-]+\.output\.\w+)\s*(==|!=)\s*'([^']*)'\s*$/.exec(atom);
 
-      if (!match) {
+      if (!match?.[1]) {
         throw new Error(`${consumer}: unsupported condition ${atom}`);
       }
 
-      const actual = String(field(match[1], outputs, consumer) ?? "");
+      const value = field(match[1], outputs, consumer) ?? "";
+
+      const actual = String(
+        z.union([z.string(), z.number(), z.boolean()]).parse(value),
+      );
 
       return match[2] === "==" ? actual === match[3] : actual !== match[3];
     }),
   );
 }
 
-function simulate(stubs: Record<string, unknown>) {
+function simulate(stubs: Record<string, z.infer<typeof stubSchema>>) {
   const outputs = new Map<string, Settled>();
 
   for (const entry of workflow.nodes) {
@@ -197,13 +228,10 @@ function simulate(stubs: Record<string, unknown>) {
     }
 
     for (const binding of Object.values(entry.with ?? {})) {
-      if (typeof binding === "string") {
+      if (isString(binding)) {
         field(binding, outputs, entry.id);
-      } else if (binding && typeof binding === "object" && "from" in binding) {
-        const producer =
-          /^\$([\w-]+)\.output/.exec(
-            String((binding as { from: string }).from),
-          )?.[1] ?? "";
+      } else {
+        const producer = /^\$([\w-]+)\.output/.exec(binding.from)?.[1] ?? "";
 
         if (
           outputs.get(producer)?.state !== "completed" &&
@@ -238,7 +266,7 @@ function simulate(stubs: Record<string, unknown>) {
 
     outputs.set(entry.id, {
       state: "completed",
-      value: stub as Record<string, unknown>,
+      value: stub,
     });
   }
 
@@ -250,14 +278,16 @@ const fixtures = readdirSync(path.join(PACK, "fixtures"))
   .sort();
 
 const load = (file: string) =>
-  parseWorkflowSource(
-    readFileSync(path.join(PACK, "fixtures", file), "utf-8"),
-  ) as unknown as Fixture;
+  fixtureSchema.parse(
+    parseWorkflowSource(
+      readFileSync(path.join(PACK, "fixtures", file), "utf-8"),
+    ),
+  );
 
 const completed = (outputs: Map<string, Settled>) =>
-  [...outputs]
-    .filter(([, settled]) => settled.state === "completed")
-    .map(([id]) => id);
+  [...outputs].flatMap(([id, settled]) =>
+    settled.state === "completed" ? [id] : [],
+  );
 
 describe("core-deliver route fixtures", () => {
   it("reacquires reservations before feedback readiness and stops a parked merge route", () => {
@@ -387,7 +417,8 @@ describe("core-deliver route fixtures", () => {
   });
 
   it("lets readiness report who merged the PR (I3)", () => {
-    const schema = node("readiness").output_format!;
+    const schema = node("readiness").output_format;
+    assert.isDefined(schema);
     expect(
       schemaErrors(
         { verdict: "MERGED", reason: "merged", merged_by: "external" },

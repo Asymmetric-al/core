@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { getPDFStudioConfig } from "@asym/config/pdf-studio";
 import {
@@ -22,9 +22,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
+import { useImperativeHandle, useLayoutEffect } from "react";
+import type { Ref } from "react";
+import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -33,11 +36,11 @@ import {
   vi,
 } from "vitest";
 
-import type { LegacyUnlayerDocumentEditorProps } from "@asym/ui/components/studio/legacy/UnlayerDocumentEditor";
-
-const legacyEditor = vi.hoisted(() => ({
-  props: null as LegacyUnlayerDocumentEditorProps | null,
-}));
+import type {
+  UnlayerDesignJSON,
+  UnlayerExportHTML,
+} from "@asym/email/email-studio-types";
+import type { LegacyUnlayerDocumentEditorHandle } from "@asym/ui/components/studio/legacy/UnlayerDocumentEditor";
 
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
@@ -45,13 +48,71 @@ vi.hoisted(() => {
   process.env.SKIP_ENV_VALIDATION ??= "1";
 });
 
-vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", () => ({
-  LegacyUnlayerDocumentEditor: (props: LegacyUnlayerDocumentEditorProps) => {
-    legacyEditor.props = props;
+type DesignListener = (data: { design: UnlayerDesignJSON }) => void;
 
-    return <iframe title="Legacy PDF editor mock" />;
+const design: UnlayerDesignJSON = { body: { rows: [], values: {} } };
+const listeners = new Map<string, DesignListener>();
+
+const documentEditor = {
+  undo: vi.fn<() => void>(),
+  redo: vi.fn<() => void>(),
+  loadDesign: vi.fn<LegacyUnlayerDocumentEditorHandle["loadDesign"]>(),
+  exportHtml: vi.fn((receive: (result: UnlayerExportHTML) => void) =>
+    receive({ design, html: "<p>Receipt</p>" }),
+  ),
+  addEventListener(event: string, listener: DesignListener) {
+    listeners.set(event, listener);
   },
+  removeEventListener(event: string) {
+    listeners.delete(event);
+  },
+};
+
+function updateDesign() {
+  const listener = listeners.get("design:updated");
+  assert.isDefined(listener);
+  act(() => listener({ design }));
+}
+
+let signalReady: (() => void) | undefined;
+
+function finishLoadingEditor() {
+  assert.isDefined(signalReady);
+  act(signalReady);
+}
+
+function OfflineEmailEditor({
+  ref,
+  onReady,
+}: {
+  ref: Ref<{ editor: typeof documentEditor }>;
+  onReady: (editor: typeof documentEditor) => void;
+}) {
+  useImperativeHandle(ref, () => ({ editor: documentEditor }), []);
+
+  useLayoutEffect(() => {
+    signalReady = () => onReady(documentEditor);
+
+    return () => {
+      signalReady = undefined;
+    };
+  }, [onReady]);
+
+  return <iframe title="Legacy PDF editor mock" sandbox="" />;
+}
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: jsdom needs the App Router loader to forward the editor ref through next/dynamic.
+vi.mock("next/dynamic", async () => ({
+  default: (await import("next/dist/shared/lib/app-dynamic")).default,
 }));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The controls need a manually released onReady and design-update events through the editor ref. Unlayer would load a remote iframe and choose its own timing.
+vi.mock(
+  "../../../../../../packages/ui/node_modules/react-email-editor/dist/index.mjs",
+  () => ({
+    default: OfflineEmailEditor,
+  }),
+);
 
 type StudioModule =
   typeof import("../../../../../../apps/admin/app/(app)/pdf/page-client");
@@ -68,7 +129,7 @@ beforeEach(() => setPlatform("other"));
 
 afterEach(() => {
   cleanup();
-  legacyEditor.props = null;
+  listeners.clear();
   vi.unstubAllGlobals();
   setPlatform("other");
 });
@@ -125,38 +186,42 @@ function typingField() {
   return field;
 }
 
-/** The mocked editor never attaches a handle, so the test supplies one. */
-function mountStudioWithEditor() {
+function editorHandle() {
+  return {
+    undo: vi.fn<LegacyUnlayerDocumentEditorHandle["undo"]>(),
+    redo: vi.fn<LegacyUnlayerDocumentEditorHandle["redo"]>(),
+    loadDesign: vi.fn<LegacyUnlayerDocumentEditorHandle["loadDesign"]>(),
+    exportHtml: vi.fn(async () => ({ design, html: "<p>Receipt</p>" })),
+    exportPdf: vi.fn(async () => ({ design, url: null })),
+    exportDesign: vi.fn(async () => design),
+    saveDesign: vi.fn(async () => design),
+    getConfig: getPDFStudioConfig,
+    setMergeTags: vi.fn<LegacyUnlayerDocumentEditorHandle["setMergeTags"]>(),
+    showPreview: vi.fn<LegacyUnlayerDocumentEditorHandle["showPreview"]>(),
+  } satisfies LegacyUnlayerDocumentEditorHandle;
+}
+
+async function mountStudioWithEditor() {
   render(<studio.default />);
+  await screen.findByTitle("Legacy PDF editor mock");
+  finishLoadingEditor();
+  expect(
+    document.querySelector('script[src*="editor.unlayer.com"]'),
+  ).toBeNull();
+  expect(documentEditor.loadDesign).toHaveBeenCalledOnce();
 
-  const editor = {
-    undo: vi.fn(),
-    redo: vi.fn(),
-    exportHtml: vi.fn(async () => ({ html: "<p>Receipt</p>" })),
-    loadDesign: vi.fn(),
-  };
-
-  const props = legacyEditor.props as LegacyUnlayerDocumentEditorProps & {
-    ref: { current: unknown };
-  };
-
-  act(() => {
-    props.ref.current = editor;
-    props.onReady?.(getPDFStudioConfig());
-  });
-
-  return editor;
+  return documentEditor;
 }
 
 describe("PDF Studio controls", () => {
-  it("keeps the legacy iframe in a named focusable viewport through readiness and unsaved updates", () => {
+  it("keeps the legacy iframe in a named focusable viewport through readiness and unsaved updates", async () => {
     render(<studio.default />);
 
     const viewport = screen.getByRole("region", {
       name: "PDF editor canvas",
     });
 
-    const iframe = screen.getByTitle("Legacy PDF editor mock");
+    const iframe = await screen.findByTitle("Legacy PDF editor mock");
     expect(viewport.contains(iframe)).toBe(true);
     expect(viewport.tabIndex).toBe(0);
     viewport.focus();
@@ -169,8 +234,10 @@ describe("PDF Studio controls", () => {
       screen.queryByText(/Scroll left or right within the editor below/),
     ).toBeNull();
 
-    const props = legacyEditor.props;
-    act(() => props?.onReady?.(getPDFStudioConfig()));
+    finishLoadingEditor();
+    expect(
+      document.querySelector('script[src*="editor.unlayer.com"]'),
+    ).toBeNull();
     expect(
       screen.getByText(/Scroll left or right within the editor below/),
     ).toBeTruthy();
@@ -178,7 +245,7 @@ describe("PDF Studio controls", () => {
       screen.getByRole("button", { name: "Export" }).hasAttribute("disabled"),
     ).toBe(false);
 
-    act(() => props?.onDesignUpdate?.({ body: { rows: [], values: {} } }));
+    updateDesign();
     expect(
       screen.getByText("Unsaved changes").closest('[role="status"]'),
     ).toBeTruthy();
@@ -206,8 +273,8 @@ describe("PDF Studio controls", () => {
     expect(name.id).not.toBe("name");
     const description = screen.getByRole("textbox", { name: /Description/i });
 
-    const hint = document.getElementById(
-      description.getAttribute("aria-describedby") ?? "",
+    const hint = document.querySelector(
+      `[id="${description.getAttribute("aria-describedby")}"]`,
     );
 
     expect(hint?.textContent).toContain("team members");
@@ -233,9 +300,10 @@ describe("PDF Studio controls", () => {
 
   it("leaves browser print and text undo alone, including uppercase composing shortcuts", () => {
     const { result } = renderHook(() => studio.usePDFStudioController());
-    const undo = vi.fn();
+    const editor = editorHandle();
+    const { undo } = editor;
     act(() => {
-      result.current.editorRef.current = { undo } as never;
+      result.current.editorRef.current = editor;
     });
     expect(press({ key: "p", ctrlKey: true }).defaultPrevented).toBe(false);
     const input = typingField();
@@ -253,7 +321,7 @@ describe("PDF Studio controls", () => {
   it("saves from the keyboard, also while typing, and keeps the key when it cannot save", () => {
     const { result } = renderHook(() => studio.usePDFStudioController());
     act(() => {
-      result.current.editorRef.current = {} as never;
+      result.current.editorRef.current = editorHandle();
     });
     // The editor is still loading: nothing saves, and the browser's own
     // "Save page" stays closed.
@@ -268,11 +336,12 @@ describe("PDF Studio controls", () => {
   });
 
   it("keeps Save from the browser while a studio menu holds focus", async () => {
-    mountStudioWithEditor();
+    await mountStudioWithEditor();
     fireEvent.click(
       screen.getByRole("button", { name: "More PDF template actions" }),
     );
-    const item = (await screen.findAllByRole("menuitem"))[0]!;
+    const item = (await screen.findAllByRole("menuitem"))[0];
+    assert.isDefined(item);
     item.focus();
     expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
 
@@ -285,14 +354,10 @@ describe("PDF Studio controls", () => {
   it("runs undo, redo and export from the page with this platform's modifier only", async () => {
     const { result } = renderHook(() => studio.usePDFStudioController());
 
-    const editor = {
-      undo: vi.fn(),
-      redo: vi.fn(),
-      exportHtml: vi.fn(async () => ({ html: "<p>Receipt</p>" })),
-    };
+    const editor = editorHandle();
 
     act(() => {
-      result.current.editorRef.current = editor as never;
+      result.current.editorRef.current = editor;
     });
     expect(press({ key: "z", metaKey: true }).defaultPrevented).toBe(false);
     expect(editor.undo).not.toHaveBeenCalled();
@@ -348,7 +413,7 @@ describe("PDF Studio controls", () => {
         }),
       })),
     );
-    const editor = mountStudioWithEditor();
+    const editor = await mountStudioWithEditor();
 
     const chooseMoreAction = async (name: RegExp) => {
       fireEvent.click(
@@ -358,23 +423,29 @@ describe("PDF Studio controls", () => {
     };
 
     // Focus sits inside the dialog, as it does for a real key press there.
-    const expectPaused = async (
+    const expectUndoPaused = async (
       role: "dialog" | "alertdialog",
       name: RegExp,
-      { pressSave = true } = {},
     ) => {
       const dialog = await screen.findByRole(role, { name });
-      within(dialog).getAllByRole("button")[0]!.focus();
+      const entry = within(dialog).getAllByRole("button")[0];
+      assert.isDefined(entry);
+      entry.focus();
       expect(press({ key: "z", ctrlKey: true }).defaultPrevented).toBe(false);
       expect(editor.undo).not.toHaveBeenCalled();
 
-      if (pressSave) {
-        // Save keeps the key from the browser but never opens beside it.
-        expect(press({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
-        expect(
-          screen.queryByRole("dialog", { name: /Save PDF Template/ }),
-        ).toBeNull();
-      }
+      return dialog;
+    };
+
+    const expectPaused = async (
+      role: "dialog" | "alertdialog",
+      name: RegExp,
+    ) => {
+      const dialog = await expectUndoPaused(role, name);
+      expect(press({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(
+        screen.queryByRole("dialog", { name: /Save PDF Template/ }),
+      ).toBeNull();
 
       return dialog;
     };
@@ -384,15 +455,16 @@ describe("PDF Studio controls", () => {
       await waitFor(() => expect(dialog.isConnected).toBe(false));
     };
 
-    const buttonIn = (dialog: HTMLElement, name: string | RegExp) =>
-      within(dialog).getAllByRole("button", { name })[0]!;
+    const buttonIn = (dialog: HTMLElement, name: string | RegExp) => {
+      const button = within(dialog).getAllByRole("button", { name })[0];
+      assert.isDefined(button);
+
+      return button;
+    };
 
     press({ key: "s", ctrlKey: true });
 
-    const save = await expectPaused("dialog", /Save PDF Template/, {
-      pressSave: false,
-    });
-
+    const save = await expectUndoPaused("dialog", /Save PDF Template/);
     await leave(save, buttonIn(save, "Cancel"));
 
     press({ key: "e", ctrlKey: true });
@@ -413,9 +485,7 @@ describe("PDF Studio controls", () => {
     const archive = await expectPaused("alertdialog", /Archive template/);
     await leave(archive, buttonIn(archive, "Cancel"));
 
-    act(() =>
-      legacyEditor.props?.onDesignUpdate?.({ body: { rows: [], values: {} } }),
-    );
+    updateDesign();
     await chooseMoreAction(/New document/);
 
     const discard = await expectPaused(
@@ -442,7 +512,7 @@ describe("PDF Studio controls", () => {
     }));
 
     vi.stubGlobal("fetch", fetchMock);
-    const editor = mountStudioWithEditor();
+    const editor = await mountStudioWithEditor();
 
     expect(press({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
 
@@ -467,7 +537,7 @@ describe("PDF Studio controls", () => {
   });
 
   it("never opens Save over the shell's leave-page alert", async () => {
-    mountStudioWithEditor();
+    await mountStudioWithEditor();
 
     const shellAlert = render(
       <AlertDialog open>
@@ -485,7 +555,11 @@ describe("PDF Studio controls", () => {
     ).toBeNull();
 
     shellAlert.unmount();
-    (document.activeElement as HTMLElement | null)?.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(press({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
     await expect(
       screen.findByRole("dialog", { name: /Save PDF Template/ }),
@@ -493,7 +567,7 @@ describe("PDF Studio controls", () => {
   });
 
   it("never opens Save over a dialog the studio does not track", async () => {
-    mountStudioWithEditor();
+    await mountStudioWithEditor();
 
     // The setup badge, the shell's page search and the Eve sheet are dialogs
     // outside the studio's own state.
@@ -513,7 +587,11 @@ describe("PDF Studio controls", () => {
     ).toBeNull();
 
     outsideDialog.unmount();
-    (document.activeElement as HTMLElement | null)?.blur();
+
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(press({ key: "s", ctrlKey: true }).defaultPrevented).toBe(true);
     await expect(
       screen.findByRole("dialog", { name: /Save PDF Template/ }),
@@ -536,10 +614,11 @@ describe("PDF Studio controls", () => {
     const name = screen.getByRole("textbox", { name: /Template name/i });
     const form = name.closest("form");
     expect(form).not.toBeNull();
+    assert.isNotNull(form);
     const save = screen.getByRole("button", { name: "Save template" });
     expect(save.getAttribute("type")).toBe("submit");
-    expect(form!.contains(save)).toBe(true);
-    fireEvent.submit(form!);
+    expect(form.contains(save)).toBe(true);
+    fireEvent.submit(form);
     expect(props.onConfirmSave).toHaveBeenCalledOnce();
     props.onConfirmSave.mockClear();
 
@@ -549,19 +628,19 @@ describe("PDF Studio controls", () => {
         metadata={{ ...props.metadata, name: "   " }}
       />,
     );
-    fireEvent.submit(form!);
+    fireEvent.submit(form);
     expect(props.onConfirmSave).not.toHaveBeenCalled();
 
     view.rerender(<studio.PDFSaveDialogSection {...props} isSaving />);
     expect(
       screen.getByRole("button", { name: /Saving/ }).hasAttribute("disabled"),
     ).toBe(true);
-    fireEvent.submit(form!);
+    fireEvent.submit(form);
     expect(props.onConfirmSave).not.toHaveBeenCalled();
   });
 
   it("lets an open dialog or menu take Escape before fullscreen does", async () => {
-    mountStudioWithEditor();
+    await mountStudioWithEditor();
 
     const openMore = () =>
       fireEvent.click(
@@ -596,7 +675,10 @@ describe("PDF Studio controls", () => {
     press({ key: "Escape" });
     await waitFor(() => expect(exit.isConnected).toBe(false));
 
-    (document.activeElement as HTMLElement | null)?.blur();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     expect(press({ key: "Escape" }).defaultPrevented).toBe(true);
     openMore();
     await expect(
@@ -611,7 +693,7 @@ describe("PDF Studio controls", () => {
     "advertises and runs the same undo keys on the %s platform",
     async (platform, modifier, otherModifier, keys) => {
       setPlatform(platform);
-      const editor = mountStudioWithEditor();
+      const editor = await mountStudioWithEditor();
       const undo = screen.getByRole("button", { name: "Undo" });
       await waitFor(() =>
         expect(undo.getAttribute("aria-keyshortcuts")).toBe(keys),
@@ -644,16 +726,16 @@ describe("PDF Studio controls", () => {
   });
 
   it("keeps failed reads distinct from empty lists in the picker", () => {
-    const retry = vi.fn();
+    const retry = vi.fn<() => void>();
     render(
       <studio.PDFTemplatePickerDialog
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={vi.fn<() => void>()}
         templates={[]}
         isLoading={false}
         loadFailed
         onRetry={retry}
-        onSelect={vi.fn()}
+        onSelect={vi.fn<() => void>()}
       />,
     );
     expect(screen.queryByText("No saved PDF templates yet.")).toBeNull();

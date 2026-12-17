@@ -1,25 +1,46 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
 
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
-
-const workspace = vi.hoisted(() => ({
-  role: "admin" as string,
-  capabilities: [] as string[],
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: workspace.role, capabilities: workspace.capabilities }),
-}));
-
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import type { ComponentType } from "react";
+
+const workspace = { role: "admin", capabilities: new Array<string>() };
+
+function renderSettings() {
+  const user = { id: "user-1", email: "staff@example.test" };
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url !== "/api/auth/session") {
+      throw new Error(`Unexpected request ${url}`);
+    }
+
+    return Response.json({ user });
+  });
+
+  const initialState = createMCBootstrapState({
+    ...workspace,
+    userId: user.id,
+    email: user.email,
+    tenantId: "tenant-1",
+  });
+
+  return render(
+    <MCProvider initialState={initialState}>
+      <AdminPage />
+    </MCProvider>,
+  );
+}
 
 let AdminPage: ComponentType;
 
-const ADMIN_APP = join(__dirname, "../../../../../apps/admin/app");
+const ADMIN_APP = path.join(
+  import.meta.dirname,
+  "../../../../../apps/admin/app",
+);
 
 beforeAll(async () => {
   Object.defineProperty(window, "matchMedia", {
@@ -42,6 +63,7 @@ beforeAll(async () => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   workspace.role = "admin";
   workspace.capabilities = [];
 });
@@ -50,15 +72,15 @@ afterEach(() => {
 function routeExists(href: string) {
   if (href.startsWith("/web-studio")) {
     return existsSync(
-      join(ADMIN_APP, "(payload)/web-studio/[[...segments]]/page.tsx"),
+      path.join(ADMIN_APP, "(payload)/web-studio/[[...segments]]/page.tsx"),
     );
   }
 
-  return existsSync(join(ADMIN_APP, "(app)", href.slice(1), "page.tsx"));
+  return existsSync(path.join(ADMIN_APP, "(app)", href.slice(1), "page.tsx"));
 }
 
-it("links only to administration pages that exist", () => {
-  render(<AdminPage />);
+test("links only to administration pages that exist", () => {
+  renderSettings();
   const links = screen.getAllByRole("link");
   expect(links.length).toBeGreaterThanOrEqual(3);
 
@@ -83,17 +105,17 @@ it("links only to administration pages that exist", () => {
   ).toBe("/settings/integrations/resend");
 });
 
-it("shows no unavailable controls or invented service health", () => {
-  render(<AdminPage />);
+test("shows no unavailable controls or invented service health", () => {
+  renderSettings();
   expect(screen.queryByRole("button", { name: "Audit Logs" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Security Scan" })).toBeNull();
   expect(screen.queryByText("Operational")).toBeNull();
   expect(screen.queryByText(/Postmark/)).toBeNull();
 });
 
-it("lists Eve only for admins while offering Members read-only to all live staff", () => {
+test("lists Eve only for admins while offering Members read-only to all live staff", () => {
   workspace.role = "finance";
-  render(<AdminPage />);
+  renderSettings();
   expect(screen.queryByRole("link", { name: /^eve/i })).toBeNull();
   expect(
     screen.getByRole("link", { name: /^members/i }).getAttribute("href"),
@@ -101,47 +123,50 @@ it("lists Eve only for admins while offering Members read-only to all live staff
   expect(screen.getByRole("link", { name: /email delivery/i })).toBeTruthy();
 });
 
-it("lists Sites under Public identity only for an assignment that holds sites.manage (AL-2676 WP3b part 3)", () => {
+test("lists Sites under Public identity only for an assignment that holds sites.manage (AL-2676 WP3b part 3)", () => {
   workspace.capabilities = ["admin.dashboard.access", "sites.manage"];
-  render(<AdminPage />);
+  renderSettings();
   const identity = screen.getByRole("region", { name: "Public identity" });
   const link = within(identity).getByRole("link", { name: /^sites/i });
   expect(link.getAttribute("href")).toBe("/settings/sites");
   expect(routeExists("/settings/sites")).toBe(true);
   cleanup();
+  vi.unstubAllGlobals();
 
   workspace.capabilities = ["admin.dashboard.access"];
-  render(<AdminPage />);
+  renderSettings();
   expect(screen.queryByRole("region", { name: "Public identity" })).toBeNull();
   expect(screen.queryByRole("link", { name: /^sites/i })).toBeNull();
   cleanup();
+  vi.unstubAllGlobals();
 
   workspace.role = "finance";
   workspace.capabilities = [];
-  render(<AdminPage />);
+  renderSettings();
   expect(screen.queryByRole("link", { name: /^sites/i })).toBeNull();
 });
 
-it("sets the sections side by side on wide screens instead of one narrow column", () => {
-  render(<AdminPage />);
+test("sets the sections side by side on wide screens instead of one narrow column", () => {
+  renderSettings();
   const people = screen.getByRole("region", { name: "People and access" });
-  const layout = people.parentElement!.className.split(" ");
+  const layout = people.parentElement?.className.split(" ");
   expect(layout).toContain("xl:grid-cols-2");
   // Narrower screens keep a readable single column.
   expect(layout).toContain("max-xl:max-w-3xl");
 });
 
-it("lists Funds under Giving only for an assignment that holds contributions.manage_settings (AL-2681)", () => {
+test("lists Funds under Giving only for an assignment that holds contributions.manage_settings (AL-2681)", () => {
   workspace.capabilities = [
     "admin.dashboard.access",
     "contributions.manage_settings",
   ];
-  render(<AdminPage />);
+  renderSettings();
   const giving = screen.getByRole("region", { name: "Giving" });
   const link = within(giving).getByRole("link", { name: /^funds/i });
   expect(link.getAttribute("href")).toBe("/settings/funds");
   expect(routeExists("/settings/funds")).toBe(true);
   cleanup();
+  vi.unstubAllGlobals();
 
   workspace.role = "finance";
   workspace.capabilities = [
@@ -149,7 +174,7 @@ it("lists Funds under Giving only for an assignment that holds contributions.man
     "admin.reports.view",
     "admin.gifts.manage",
   ];
-  render(<AdminPage />);
+  renderSettings();
   expect(screen.queryByRole("region", { name: "Giving" })).toBeNull();
   expect(screen.queryByRole("link", { name: /^funds/i })).toBeNull();
 });

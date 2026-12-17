@@ -1,10 +1,19 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readRows,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const DIR_ONE_ARG_MSG =
   "Forbidden: the member directory requires a live staff membership in this tenant.";
@@ -28,7 +37,7 @@ const REQUIRED_CAPABILITIES = [
 type Outcome = {
   code: string | null;
   message: string;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
 };
 
 type Fixture = {
@@ -53,7 +62,7 @@ type EntrySpec = {
   assertServed: (
     f: Fixture,
     tag: string,
-    rows: Record<string, unknown>[],
+    rows: ReturnType<typeof readRows>,
   ) => void;
 };
 
@@ -135,7 +144,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (f, tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toMatchObject({
+      expect(readColumn(rows[0], "result")).toMatchObject({
         tenant_id: f.tenantB,
         profile_id: f.uDual,
         table_id: "crm.giftHistory",
@@ -165,7 +174,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (f, _tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toMatchObject({
+      expect(readColumn(rows[0], "result")).toMatchObject({
         id: f.viewB,
         tenant_id: f.tenantB,
         profile_id: f.uDual,
@@ -182,7 +191,10 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (_f, _tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toEqual({ deleted: true, promoted: false });
+      expect(readColumn(rows[0], "result")).toEqual({
+        deleted: true,
+        promoted: false,
+      });
     },
   },
   {
@@ -201,7 +213,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (f, _tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toMatchObject({
+      expect(readColumn(rows[0], "result")).toMatchObject({
         tenant_id: f.tenantB,
         profile_id: f.uDual,
         table_id: "crm.giftHistory",
@@ -225,7 +237,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
     }),
     assertServed: (f, _tag, rows) => {
       expect(rows).toHaveLength(1);
-      expect(rows[0]!.result).toMatchObject({
+      expect(readColumn(rows[0], "result")).toMatchObject({
         tenant_id: f.tenantB,
         table_id: "crm.giftHistory",
         updated_by: f.uDual,
@@ -235,7 +247,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
   },
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -243,7 +255,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676: authz.caller_assignment requires the request organization (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
 
@@ -351,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.tenantB, `pending-${f.tenantB.slice(0, 8)}@example.org`, f.uDual],
         );
 
-        f.invB = issued.rows[0]!.invitation_id;
+        f.invB = readRequiredRow(issued.rows[0]).invitation_id;
 
         await db.query(
           `insert into public.crm_table_named_views (
@@ -373,12 +385,14 @@ describe.skipIf(!ADMIN_URL)(
     async function invoke(
       role: "authenticated" | "postgres",
       sub: string,
-      headers: Record<string, string>,
+      headers: { "x-asym-tenant"?: string; "x-asym-assignment"?: string },
       sql: string,
       params: unknown[],
       keepOnSuccess: boolean,
     ): Promise<Outcome> {
       await db.query("savepoint callerorg_call");
+
+      let rows: unknown[];
 
       try {
         const sessionId = await fixtureSessionId(db, "authenticated", sub);
@@ -400,39 +414,36 @@ describe.skipIf(!ADMIN_URL)(
             Object.keys(headers).length > 0 ? JSON.stringify(headers) : "",
           ],
         );
-        const res = await db.query(sql, params);
+        rows = (await db.query(sql, params)).rows;
 
         if (role !== "postgres") {
           await db.query("reset role");
         }
 
-        if (keepOnSuccess) {
-          await db.query(
-            `select set_config('request.jwt.claims', '', true),
-                    set_config('request.headers', '', true)`,
-          );
-          await db.query("release savepoint callerorg_call");
-        } else {
-          await db.query("rollback to savepoint callerorg_call");
-          await db.query("release savepoint callerorg_call");
-        }
-
-        return {
-          code: null,
-          message: "",
-          rows: res.rows as Record<string, unknown>[],
-        };
+        await db.query(
+          keepOnSuccess
+            ? `select set_config('request.jwt.claims', '', true),
+                    set_config('request.headers', '', true)`
+            : "rollback to savepoint callerorg_call",
+        );
+        await db.query("release savepoint callerorg_call");
       } catch (error) {
         await db.query("rollback to savepoint callerorg_call");
         await db.query("release savepoint callerorg_call");
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
-          code: err.code ?? "UNKNOWN",
-          message: err.message ?? String(error),
+          code: readText(err?.code ?? "UNKNOWN"),
+          message: readText(err?.message ?? String(error)),
           rows: [],
         };
       }
+
+      return {
+        code: null,
+        message: "",
+        rows: readRows(rows),
+      };
     }
 
     async function captureState(f: Fixture) {
@@ -445,17 +456,19 @@ describe.skipIf(!ADMIN_URL)(
         [f.tenantA, f.tenantB],
       );
 
-      const plantedView = (
-        await db.query(
-          `select id, tenant_id, profile_id, table_id, name, is_default,
+      const plantedView = readRows(
+        (
+          await db.query(
+            `select id, tenant_id, profile_id, table_id, name, is_default,
                   schema_version, pinned_action_id, settings, updated_at
              from public.crm_table_named_views where id = $1`,
-          [f.viewB],
-        )
-      ).rows[0];
+            [f.viewB],
+          )
+        ).rows,
+      )[0];
 
       return {
-        counts: counts.rows[0],
+        counts: readRows(counts.rows)[0],
         plantedView,
       };
     }
@@ -474,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.mDualB],
         );
 
-        const list = caps.rows[0]!.caps as string[];
+        const list = readStrings(readColumn(caps.rows[0], "caps"));
 
         for (const capability of REQUIRED_CAPABILITIES) {
           expect(list).toContain(capability);
@@ -502,55 +515,61 @@ describe.skipIf(!ADMIN_URL)(
             true,
           );
 
-          if (entry.refusal.kind === "empty") {
-            expect(
-              outcome.code,
-              `${entry.name} ${tag}: ${outcome.message}`,
-            ).toBeNull();
-            expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
-          } else {
-            expect(
-              outcome.code,
-              `${entry.name} ${tag}: ${outcome.message}`,
-            ).toBe("42501");
-            expect(outcome.message, `${entry.name} ${tag}`).toBe(
-              entry.refusal.message,
-            );
-            expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
-          }
+          const expectedCode = entry.refusal.kind === "empty" ? null : "42501";
+
+          const expectedMessage =
+            entry.refusal.kind === "empty" ? "" : entry.refusal.message;
+
+          expect(outcome.code, `${entry.name} ${tag}: ${outcome.message}`).toBe(
+            expectedCode,
+          );
+          expect(outcome.message, `${entry.name} ${tag}`).toBe(expectedMessage);
+          expect(outcome.rows, `${entry.name} ${tag}`).toEqual([]);
         }
 
         await expect(captureState(f)).resolves.toEqual(before);
       }
 
-      it("(a) refuses x-asym-tenant: A with B's row named and with none, writing nothing", () =>
-        withFixture((f) =>
+      it("(a) refuses x-asym-tenant: A with B's row named and with none, writing nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefused(f, "a", [
             { "x-asym-tenant": f.tenantA, "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": f.tenantA },
           ]),
-        ));
+        );
+      });
 
-      it("(b) refuses missing x-asym-tenant (no headers and B's row named alone), writing nothing", () =>
-        withFixture((f) =>
+      it("(b) refuses missing x-asym-tenant (no headers and B's row named alone), writing nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefused(f, "b", [{}, { "x-asym-assignment": f.mDualB }]),
-        ));
+        );
+      });
 
-      it("(c-blank) refuses blank x-asym-tenant ('') with B's row named and with none, writing nothing", () =>
-        withFixture((f) =>
+      it("(c-blank) refuses blank x-asym-tenant ('') with B's row named and with none, writing nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefused(f, "c-blank", [
             { "x-asym-tenant": "", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "" },
           ]),
-        ));
+        );
+      });
 
-      it("(c-spaces) refuses spaces-only x-asym-tenant ('   ') with B's row named and with none, writing nothing", () =>
-        withFixture((f) =>
+      it("(c-spaces) refuses spaces-only x-asym-tenant ('   ') with B's row named and with none, writing nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefused(f, "c-spaces", [
             { "x-asym-tenant": "   ", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "   " },
           ]),
-        ));
+        );
+      });
 
       it("(d) raises 22P02 on malformed x-asym-tenant ('not-a-uuid') with B's row named and with none, writing nothing", () =>
         withFixture(async (f) => {
@@ -645,7 +664,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(outcome.code, `${label}: ${outcome.message}`).toBeNull();
-          expect(outcome.rows[0]!.a, label).toBeNull();
+          expect(readColumn(outcome.rows[0], "a"), label).toBeNull();
         }
 
         for (const [label, headers] of [
@@ -685,7 +704,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(outcome.code, `${label}: ${outcome.message}`).toBeNull();
-          expect(outcome.rows[0]!.a, label).toBe(f.mDualB);
+          expect(readColumn(outcome.rows[0], "a"), label).toBe(f.mDualB);
         }
       }));
 
@@ -772,7 +791,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(asciiSpacePadded.code, asciiSpacePadded.message).toBeNull();
-        expect(asciiSpacePadded.rows[0]!.a).toBe(f.mDualB);
+        expect(readColumn(asciiSpacePadded.rows[0], "a")).toBe(f.mDualB);
       }));
 
     it("preserves SECURITY INVOKER, STABLE, empty search_path, postgres-only EXECUTE, no profiles reference, and updated comment on authz.caller_assignment", async () => {
@@ -804,7 +823,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(res.rows).toHaveLength(1);
-      const fn = res.rows[0]!;
+      const fn = readRequiredRow(res.rows[0]);
       expect(fn.prosecdef).toBe(false);
       expect(fn.provolatile).toBe("s");
       expect(fn.owner).toBe("postgres");

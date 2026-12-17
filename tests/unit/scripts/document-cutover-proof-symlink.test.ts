@@ -23,6 +23,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   DOCUMENT_CUTOVER_ALLOWLIST_PATH,
@@ -41,14 +42,21 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 const PROOFS_ROOT = path.join(REPO_ROOT, DOCUMENT_CUTOVER_PROOFS_DIR);
 const LOCAL_ENV = { SUPABASE_URL: "http://127.0.0.1:54321" };
 
-const owner = (
-  JSON.parse(
-    readFileSync(
-      path.join(REPO_ROOT, DOCUMENT_CUTOVER_ALLOWLIST_PATH),
-      "utf-8",
+const [owner] = z
+  .object({
+    owners: z.tuple(
+      [z.looseObject({ id: z.string(), role: z.string() })],
+      z.unknown(),
     ),
-  ) as { owners: { id: string; role: string }[] }
-).owners[0] as { id: string; role: string };
+  })
+  .parse(
+    JSON.parse(
+      readFileSync(
+        path.join(REPO_ROOT, DOCUMENT_CUTOVER_ALLOWLIST_PATH),
+        "utf-8",
+      ),
+    ),
+  ).owners;
 
 let output: string[] = [];
 let outsideDir = "";
@@ -78,10 +86,7 @@ afterEach(() => {
 });
 
 /** A unique, not yet existing entry name directly under the proofs root. */
-function uniqueProofsEntry(kind: string): {
-  relative: string;
-  absolute: string;
-} {
+function uniqueProofsEntry(kind: string) {
   const name = `__unit-2169-${kind}-${randomBytes(6).toString("hex")}`;
   const absolute = path.join(PROOFS_ROOT, name);
   cleanup.push(absolute);

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { GET as catchAllGET } from "../../../../../apps/donor/app/api/[...slug]/route";
 
@@ -28,9 +29,11 @@ describe("WP8b-3 P8b: legacy plain-text donor receipt route retirement", () => {
   });
 
   it("removes the ./donor-portal/receipts export from packages/api/package.json", () => {
-    const pkg = JSON.parse(
-      readFileSync(`${root}packages/api/package.json`, "utf-8"),
-    ) as { exports?: Record<string, unknown> };
+    const pkg = z
+      .object({ exports: z.looseObject({}) })
+      .parse(
+        JSON.parse(readFileSync(`${root}packages/api/package.json`, "utf-8")),
+      );
 
     expect(pkg.exports).not.toHaveProperty("./donor-portal/receipts");
   });
@@ -44,8 +47,8 @@ describe("WP8b-3 P8b: legacy plain-text donor receipt route retirement", () => {
     expect(runtimeMap).not.toContain("/api/donor/receipts/");
   });
 
-  it("falls through to the donor API catch-all 404 handler", async () => {
-    const response = await catchAllGET();
+  it("falls through to the donor API catch-all 404 handler", () => {
+    const response = catchAllGET();
     expect(response.status).toBe(404);
   });
 });

@@ -1,30 +1,99 @@
 import { readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   parseWorkflowSource,
   referencesSecrets,
 } from "../helpers/workflow-yaml";
 
+const rawPermissionsSchema = z.union([
+  z.string(),
+  z.record(z.string(), z.string()),
+]);
+
+const parsedPermissionsSchema = z.union([
+  z.string().transform((value) => ({ kind: "all" as const, value })),
+  z.record(z.string(), z.string()).transform((value) => ({
+    kind: "map" as const,
+    value,
+  })),
+]);
+
+type ParsedPermissions = z.infer<typeof parsedPermissionsSchema>;
+
+const workflowStepSchema = z.object({
+  if: z.string().optional(),
+  run: z.string().optional(),
+  uses: z.string().optional(),
+  name: z.string().optional(),
+  env: z.record(z.string(), z.string()).optional(),
+  with: z
+    .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
+    .optional(),
+});
+
+const mirrorWorkflowSchema = z.object({
+  on: z.record(
+    z.string(),
+    z.union([
+      z.null(),
+      z.array(z.record(z.string(), z.string())),
+      z.record(
+        z.string(),
+        z.union([z.string(), z.array(z.string()), z.boolean(), z.null()]),
+      ),
+    ]),
+  ),
+  permissions: rawPermissionsSchema.optional(),
+  concurrency: z
+    .object({
+      group: z.string(),
+      "cancel-in-progress": z.union([z.boolean(), z.string()]).optional(),
+    })
+    .optional(),
+  jobs: z.record(
+    z.string(),
+    z.object({
+      if: z.string().optional(),
+      permissions: rawPermissionsSchema.optional(),
+      steps: z.array(workflowStepSchema).optional(),
+    }),
+  ),
+});
+
+const packagePermissionsWorkflowSchema = z.object({
+  permissions: parsedPermissionsSchema.optional(),
+  jobs: z
+    .record(
+      z.string(),
+      z.object({
+        permissions: parsedPermissionsSchema.optional(),
+      }),
+    )
+    .optional(),
+});
+
+const ciImagesSchema = z.object({
+  images: z.array(
+    z.object({
+      source: z.string(),
+      digest: z.string(),
+      mirror: z.string(),
+    }),
+  ),
+});
+
 const FILE = ".github/workflows/mirror-ci-images.yml";
 const source = readFileSync(FILE, "utf-8");
-
-const doc = parseWorkflowSource(source) as unknown as {
-  on: Record<string, unknown>;
-  permissions: unknown;
-  concurrency: unknown;
-  jobs: Record<string, Record<string, unknown>>;
-};
-
-type Step = Record<string, unknown> & { env?: Record<string, string> };
-
+const doc = mirrorWorkflowSchema.parse(parseWorkflowSource(source));
 const jobs = Object.entries(doc.jobs);
-const steps = (jobs[0]?.[1].steps ?? []) as Step[];
+const steps = jobs[0]?.[1].steps ?? [];
 
-const list = JSON.parse(readFileSync(".github/ci-images.json", "utf-8")) as {
-  images: { source: string; digest: string; mirror: string }[];
-};
+const list = ciImagesSchema.parse(
+  JSON.parse(readFileSync(".github/ci-images.json", "utf-8")),
+);
 
 const POSTGRES_DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
@@ -51,25 +120,22 @@ describe("the list of mirrored CI images (.github/ci-images.json)", () => {
   });
 });
 
-const grantsPackageWrite = (permissions: unknown) => {
-  if (typeof permissions === "string") {
-    return /write/.test(permissions);
-  }
-
-  if (!permissions || typeof permissions !== "object") {
+const grantsPackageWrite = (permissions: ParsedPermissions | undefined) => {
+  if (permissions === undefined) {
     return false;
   }
 
-  return /write/.test(
-    String((permissions as Record<string, unknown>).packages ?? ""),
-  );
+  if (permissions.kind === "all") {
+    return permissions.value.includes("write");
+  }
+
+  return (permissions.value.packages ?? "").includes("write");
 };
 
 function mayWritePackages(text: string): boolean {
-  const parsed = parseWorkflowSource(text) as unknown as {
-    permissions?: unknown;
-    jobs?: Record<string, { permissions?: unknown }>;
-  };
+  const parsed = packagePermissionsWorkflowSchema.parse(
+    parseWorkflowSource(text),
+  );
 
   const jobPermissions = Object.values(parsed.jobs ?? {}).map(
     (job) => job.permissions,
@@ -160,7 +226,7 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
 
   it("copies with the repository's mirror script from the one list, with the workflow's own token", () => {
     const mirror = steps.filter((step) =>
-      String(step.run ?? "").includes("mirror-ci-images.mjs"),
+      (step.run ?? "").includes("mirror-ci-images.mjs"),
     );
 
     expect(mirror).toHaveLength(1);
@@ -168,8 +234,8 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
       "node scripts/github/mirror-ci-images.mjs .github/ci-images.json",
     );
     expect(mirror[0]?.env).toStrictEqual({
-      REGISTRY_USER: "${{ github.actor }}",
-      REGISTRY_TOKEN: "${{ github.token }}",
+      REGISTRY_USER: `\${{ github.actor }}`,
+      REGISTRY_TOKEN: `\${{ github.token }}`,
     });
     expect(source).not.toMatch(/secrets\.|imagetools|docker push/);
     expect(

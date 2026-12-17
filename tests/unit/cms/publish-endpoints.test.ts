@@ -1,6 +1,18 @@
 import { randomUUID } from "node:crypto";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { readWebStudioRefusal } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
+import {
+  webStudioHeadsEndpoint,
+  webStudioPublishEndpoint,
+  webStudioWithdrawEndpoint,
+} from "../../../apps/admin/src/cms/publish-endpoints";
 
 const mocks = vi.hoisted(() => ({
   openCoreSession: vi.fn(),
@@ -9,7 +21,12 @@ const mocks = vi.hoisted(() => ({
   readPublishDocuments: vi.fn(),
   fulfilSitePublish: vi.fn(),
   actorFind: vi.fn(),
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (
+      command: string,
+      args: unknown,
+    ) => Promise<{ data: unknown; error: unknown }>
+  >(),
   from: vi.fn(),
 }));
 
@@ -37,13 +54,6 @@ vi.mock("@asym/api/cms/publish/fulfil", () => ({
   fulfilSitePublish: mocks.fulfilSitePublish,
 }));
 
-import { readWebStudioRefusal } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
-import {
-  webStudioHeadsEndpoint,
-  webStudioPublishEndpoint,
-  webStudioWithdrawEndpoint,
-} from "../../../apps/admin/src/cms/publish-endpoints";
-
 const TENANT = randomUUID();
 const SITE = randomUUID();
 const USER = randomUUID();
@@ -66,26 +76,29 @@ function makeUser(staffRole: string | null = "development") {
   };
 }
 
-function makeReq(
+async function makeReq(
   url: string,
   method: "GET" | "POST",
   body?: unknown,
-  user: Record<string, unknown> | null = makeUser(),
+  user: ReturnType<typeof makeUser> | null = makeUser(),
 ) {
-  const init: RequestInit = {
-    method,
-    headers: {
-      cookie: "sb-token=1",
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  };
+  const headers = new Headers({ cookie: "sb-token=1" });
+  const init: RequestInit = { method, headers };
 
-  return Object.assign(new Request(url, init), {
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+    init.body = JSON.stringify(body);
+  }
+
+  const payload = new BasePayload();
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  return await createPayloadRequest({
+    payload,
     user,
-    payload: {},
-    context: {},
-    t: (key: string) => key,
+    req: new Request(url, init),
   });
 }
 
@@ -111,7 +124,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     const finance = makeUser("finance");
     await expect(
       webStudioPublishEndpoint.handler(
-        makeReq(
+        await makeReq(
           "https://admin.test/web-studio/api/web-studio/publish",
           "POST",
           {
@@ -120,13 +133,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             reach: "listed",
           },
           finance,
-        ) as never,
+        ),
       ),
     ).rejects.toMatchObject({ name: "Forbidden" });
 
     await expect(
       webStudioWithdrawEndpoint.handler(
-        makeReq(
+        await makeReq(
           "https://admin.test/web-studio/api/web-studio/withdraw",
           "POST",
           {
@@ -136,14 +149,14 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             reason: "Retract",
           },
           finance,
-        ) as never,
+        ),
       ),
     ).rejects.toMatchObject({ name: "Forbidden" });
 
     mocks.openCoreSession.mockResolvedValueOnce(null);
     await expect(
       webStudioPublishEndpoint.handler(
-        makeReq(
+        await makeReq(
           "https://admin.test/web-studio/api/web-studio/publish",
           "POST",
           {
@@ -151,7 +164,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             page: { docId: PAGE_DOC, versionId: PAGE_VER },
             reach: "listed",
           },
-        ) as never,
+        ),
       ),
     ).rejects.toMatchObject({ name: "Forbidden" });
     expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
@@ -159,9 +172,13 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
   it("refuses empty publish set or moved version before calling fulfilSitePublish", async () => {
     const empty = await webStudioPublishEndpoint.handler(
-      makeReq("https://admin.test/web-studio/api/web-studio/publish", "POST", {
-        siteId: SITE,
-      }) as never,
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        {
+          siteId: SITE,
+        },
+      ),
     );
 
     expect(empty.status).toBe(400);
@@ -195,11 +212,15 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
 
     const moved = await webStudioPublishEndpoint.handler(
-      makeReq("https://admin.test/web-studio/api/web-studio/publish", "POST", {
-        siteId: SITE,
-        page: { docId: PAGE_DOC, versionId: PAGE_VER },
-        reach: "listed",
-      }) as never,
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        {
+          siteId: SITE,
+          page: { docId: PAGE_DOC, versionId: PAGE_VER },
+          reach: "listed",
+        },
+      ),
     );
 
     expect(moved.status).toBe(409);
@@ -238,15 +259,15 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       mocks.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
 
       const publish = await webStudioPublishEndpoint.handler(
-        makeReq(
+        await makeReq(
           "https://admin.test/web-studio/api/web-studio/publish",
           "POST",
           { siteId: SITE, page, reach: "listed" },
-        ) as never,
+        ),
       );
 
       const withdraw = await webStudioWithdrawEndpoint.handler(
-        makeReq(
+        await makeReq(
           "https://admin.test/web-studio/api/web-studio/withdraw",
           "POST",
           {
@@ -256,7 +277,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             reason: "Event ended",
             expectedReleaseId: PAGE_REL,
           },
-        ) as never,
+        ),
       );
 
       expect(mocks.rpc.mock.calls.map(([command]) => command)).toEqual([
@@ -326,12 +347,16 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
 
     const res = await webStudioPublishEndpoint.handler(
-      makeReq("https://admin.test/web-studio/api/web-studio/publish", "POST", {
-        siteId: SITE,
-        page: { docId: PAGE_DOC, versionId: PAGE_VER },
-        navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
-        reach: "listed",
-      }) as never,
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        {
+          siteId: SITE,
+          page: { docId: PAGE_DOC, versionId: PAGE_VER },
+          navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
+          reach: "listed",
+        },
+      ),
     );
 
     expect(res.status).toBe(200);
@@ -369,12 +394,16 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
 
   it("withdraw rejects invisible reason and calls withdraw_site_release on caller session", async () => {
     const bad = await webStudioWithdrawEndpoint.handler(
-      makeReq("https://admin.test/web-studio/api/web-studio/withdraw", "POST", {
-        siteId: SITE,
-        docKind: "page",
-        docId: PAGE_DOC,
-        reason: "   \u200B  ",
-      }) as never,
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/withdraw",
+        "POST",
+        {
+          siteId: SITE,
+          docKind: "page",
+          docId: PAGE_DOC,
+          reason: "   \u200B  ",
+        },
+      ),
     );
 
     expect(bad.status).toBe(400);
@@ -391,13 +420,17 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
 
     const ok = await webStudioWithdrawEndpoint.handler(
-      makeReq("https://admin.test/web-studio/api/web-studio/withdraw", "POST", {
-        siteId: SITE,
-        docKind: "page",
-        docId: PAGE_DOC,
-        reason: "Event ended",
-        expectedReleaseId: PAGE_REL,
-      }) as never,
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/withdraw",
+        "POST",
+        {
+          siteId: SITE,
+          docKind: "page",
+          docId: PAGE_DOC,
+          reason: "Event ended",
+          expectedReleaseId: PAGE_REL,
+        },
+      ),
     );
 
     expect(ok.status).toBe(200);
@@ -414,13 +447,19 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   });
 
   it("3b item 11: withdraw requires the live release the person confirmed, passes only that value to the command, and answers a newer release with 409", async () => {
-    const send = (body: Record<string, unknown>) =>
-      webStudioWithdrawEndpoint.handler(
-        makeReq(
+    const send = async (body: {
+      siteId: string;
+      docKind: string;
+      docId: string;
+      reason: string;
+      expectedReleaseId?: string | null;
+    }) =>
+      await webStudioWithdrawEndpoint.handler(
+        await makeReq(
           "https://admin.test/web-studio/api/web-studio/withdraw",
           "POST",
           body,
-        ) as never,
+        ),
       );
 
     const base = {
@@ -526,28 +565,30 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       docs: [{ id: PAGE_VER }],
     });
 
-    const req = Object.assign(
-      makeReq(
-        `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
-        "GET",
-        undefined,
-        makeUser("finance"),
-      ),
-      { payload: { findVersions } },
+    const req = await makeReq(
+      `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
+      "GET",
+      undefined,
+      makeUser("finance"),
     );
 
-    const res = await webStudioHeadsEndpoint.handler(req as never);
+    req.payload.findVersions = findVersions;
+
+    const res = await webStudioHeadsEndpoint.handler(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
+
+    const expectedFilters: unknown = expect.arrayContaining([
+      { parent: { equals: PAGE_DOC } },
+      { latest: { equals: true } },
+      { "version.tenant": { equals: TENANT } },
+      { "version.site": { equals: SITE } },
+    ]);
+
     expect(findVersions).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          and: expect.arrayContaining([
-            { parent: { equals: PAGE_DOC } },
-            { latest: { equals: true } },
-            { "version.tenant": { equals: TENANT } },
-            { "version.site": { equals: SITE } },
-          ]),
+          and: expectedFilters,
         },
       }),
     );
@@ -597,20 +638,25 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       return chain;
     });
 
-    const heads = () =>
-      webStudioHeadsEndpoint.handler(
-        makeReq(
+    const heads = async () =>
+      await webStudioHeadsEndpoint.handler(
+        await makeReq(
           `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
           "GET",
           undefined,
           makeUser("finance"),
-        ) as never,
+        ),
       );
 
     mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
     const none = await heads();
     expect(none.status).toBe(200);
-    expect(((await none.json()) as { siteHost: unknown }).siteHost).toBeNull();
+
+    const body = z
+      .object({ siteHost: z.string().nullable() })
+      .parse(await none.json());
+
+    expect(body.siteHost).toBeNull();
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { message: "down" } });
     expect((await heads()).status).toBe(503);
   });
@@ -648,12 +694,12 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     mocks.actorFind.mockResolvedValueOnce([]);
 
     const res = await webStudioHeadsEndpoint.handler(
-      makeReq(
+      await makeReq(
         `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
         "GET",
         undefined,
         makeUser("finance"),
-      ) as never,
+      ),
     );
 
     expect(res.status).toBe(503);
@@ -662,14 +708,14 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   it("B14: heads endpoint returns 503 without marking Web Studio no_session refusal when no Core session is open", async () => {
     mocks.openCoreSession.mockResolvedValueOnce(null);
 
-    const req = makeReq(
+    const req = await makeReq(
       `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
       "GET",
     );
 
-    const res = await webStudioHeadsEndpoint.handler(req as never);
+    const res = await webStudioHeadsEndpoint.handler(req);
     expect(res.status).toBe(503);
-    expect(readWebStudioRefusal(req as never)).toBeNull();
+    expect(readWebStudioRefusal(req)).toBeNull();
   });
 
   it("R1: sends navigation worker/fund references to request_site_publish and names the offending item identically for unknown and foreign workers", async () => {
@@ -716,7 +762,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       });
 
       return await webStudioPublishEndpoint.handler(
-        makeReq(
+        await makeReq(
           "https://admin.test/web-studio/api/web-studio/publish",
           "POST",
           {
@@ -724,7 +770,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
             navigation: { docId: NAV_DOC, updatedAt: navUpdatedAt },
             reach: "listed",
           },
-        ) as never,
+        ),
       );
     };
 
@@ -740,8 +786,9 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     );
     expect(resUnknown.status).toBe(403);
     expect(resForeign.status).toBe(403);
-    const bodyUnknown = (await resUnknown.json()) as { error: string };
-    const bodyForeign = (await resForeign.json()) as { error: string };
+    const refusalBody = z.looseObject({ error: z.string() });
+    const bodyUnknown = refusalBody.parse(await resUnknown.json());
+    const bodyForeign = refusalBody.parse(await resForeign.json());
     expect(bodyUnknown).toEqual(bodyForeign);
     expect(bodyUnknown.error).toContain('Navigation item "Support the Lees"');
   });
@@ -780,22 +827,24 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     });
 
     const res = await webStudioHeadsEndpoint.handler(
-      makeReq(
+      await makeReq(
         `https://admin.test/web-studio/api/web-studio/heads?docKind=navigation&docId=${NAV_DOC}&siteId=${SITE}`,
         "GET",
         undefined,
         makeUser("finance"),
-      ) as never,
+      ),
     );
 
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      head: {
-        withdrawalCause?: string | null;
-        sourceUpdatedAt?: string | null;
-      };
-    };
+    const body = z
+      .object({
+        head: z.object({
+          withdrawalCause: z.string().nullish(),
+          sourceUpdatedAt: z.string().nullish(),
+        }),
+      })
+      .parse(await res.json());
 
     expect(body.head.withdrawalCause).toBe("worker_restriction");
     expect(body.head.sourceUpdatedAt).toBeNull();

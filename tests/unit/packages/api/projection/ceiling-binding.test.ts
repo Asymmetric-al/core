@@ -34,12 +34,27 @@ function request(
   };
 }
 
-function poisonedCeiling(patch: Record<string, unknown>, omit?: string) {
+function poisonedCeiling(
+  patch: {
+    purpose?: unknown;
+    operation?: unknown;
+    readableFields?: string[];
+    exportableFields?: string[];
+  },
+  omit?: string,
+) {
   const x = request();
-  const ceiling = { ...x.auth.ceiling, ...patch } as Record<string, unknown>;
 
-  if (omit) {
-    delete ceiling[omit];
+  const ceiling: typeof patch &
+    Pick<ProjectionCeiling, "contextRef" | "contextRevision"> = {
+    ...x.auth.ceiling,
+    ...patch,
+  };
+
+  if (omit === "purpose") {
+    delete ceiling.purpose;
+  } else if (omit === "operation") {
+    delete ceiling.operation;
   }
 
   return { ...x, auth: { ...x.auth, ceiling: ceiling as ProjectionCeiling } };

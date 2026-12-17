@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const repoRoot = path.resolve(__dirname, "../../../../../../");
+const repoRoot = path.resolve(import.meta.dirname, "../../../../../../");
 
 const mapSource = readFileSync(
   path.join(repoRoot, "packages/ui/components/primitives/map.tsx"),

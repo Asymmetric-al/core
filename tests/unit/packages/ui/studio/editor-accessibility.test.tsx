@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { PdfEditor, ReactEmailStarterKitReference } from "@asym/pdf-editor";
 import type { PdfEditorRef } from "@asym/pdf-editor";

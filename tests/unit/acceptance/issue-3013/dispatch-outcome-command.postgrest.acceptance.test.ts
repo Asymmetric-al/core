@@ -1,22 +1,54 @@
+import { readColumn, readRowId } from "../../../fixtures/pg-results";
+import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   dispatchLedgerRequest,
   mapWorkflowDispatchRequestRow,
   requestWorkflowDispatch,
 } from "../../../../packages/api/src/workflows/ledger";
-import type {
-  RequestWorkflowDispatchDeps,
-  WorkflowDispatchRequestRow,
-} from "../../../../packages/api/src/workflows/ledger";
+import type { Database } from "@asym/database/types";
+import { partialRpcArgs } from "@asym/database/types";
+import { fixtureSetting } from "../issue-2678/harness";
 import { WorkflowLedgerTable } from "../../../../packages/api/tests/oracles/workflow-ledger-table";
 import {
   removeTwoTenants,
   seedTwoTenants,
 } from "../issue-2681/wp8a-p2r1a-harness";
 import type { Fixture } from "../issue-2681/wp8a-p2r1a-harness";
+
+const requestSchema = z.looseObject({
+  id: z.string(),
+  tenant_id: z.string(),
+  product_area: z.string(),
+  workflow_name: z.string(),
+  subject_type: z.string(),
+  subject_id: z.string(),
+  idempotency_key: z.string(),
+  schema_version: z.int(),
+  status: z.enum([
+    "pending",
+    "processing",
+    "dispatched",
+    "failed",
+    "dead_letter",
+  ]),
+  dispatch_attempts: z.int(),
+  next_attempt_at: z.string(),
+  last_error_code: z.string().nullable(),
+  last_error_message: z.string().nullable(),
+  event_ids: z.array(z.string()),
+  context: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  ),
+  dispatched_at: z.string().nullable(),
+  dead_letter_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
@@ -40,7 +72,7 @@ const refuse = async () => ({
   error: "connect ECONNREFUSED",
 });
 
-it.runIf(required && !ready)(
+test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, service key and anon key (fails, never skips)",
   () => expect(ready).toBe(true),
 );
@@ -48,24 +80,34 @@ it.runIf(required && !ready)(
 describe.skipIf(!ready)(
   "the dispatch ledger records an outcome through the Data API (PostgREST, #3013; the fixture commits and is removed in afterAll)",
   () => {
-    const db = new pg.Client({ connectionString: database });
+    const db = new Client({ connectionString: database });
 
     const clientFor = (key: string) =>
-      createClient(url!, key, {
+      createClient(fixtureSetting(url), key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
     const worker = () =>
-      clientFor(service!) as unknown as RequestWorkflowDispatchDeps["client"];
+      createClient<Database>(fixtureSetting(url), fixtureSetting(service), {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
 
-    let fx: Fixture;
+    let fx: Fixture | undefined;
     let key = 0;
+
+    const fixture = () => {
+      if (!fx) {
+        throw new Error("Missing dispatch fixture");
+      }
+
+      return fx;
+    };
 
     const input = () => {
       key += 1;
 
       return {
-        tenantId: fx.A.tenant,
+        tenantId: fixture().A.tenant,
         productArea: "giving",
         workflowName: "issue-3013/outcome.requested",
         subject: { type: "dispatch_outcome_fixture", id: `subject-${key}` },
@@ -74,46 +116,59 @@ describe.skipIf(!ready)(
     };
 
     async function stored(id: string) {
-      return (
-        await db.query(
-          `SELECT to_jsonb(r) AS row FROM public.${TABLE} AS r WHERE id = $1`,
-          [id],
-        )
-      ).rows[0].row as WorkflowDispatchRequestRow;
+      return requestSchema.parse(
+        readColumn(
+          (
+            await db.query(
+              `SELECT to_jsonb(r) AS row FROM public.${TABLE} AS r WHERE id = $1`,
+              [id],
+            )
+          ).rows[0],
+          "row",
+        ),
+      );
     }
 
     async function seedRequest(status = "pending", attempts = 0) {
       const { tenantId, productArea, workflowName, subject, idempotencyKey } =
         input();
 
-      const id = (
-        await db.query(
-          `INSERT INTO public.${TABLE}
+      const id = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.${TABLE}
              (tenant_id, product_area, workflow_name, subject_type, subject_id,
               idempotency_key, status, dispatch_attempts)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            RETURNING id`,
-          [
-            tenantId,
-            productArea,
-            workflowName,
-            subject.type,
-            subject.id,
-            idempotencyKey,
-            status,
-            attempts,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              tenantId,
+              productArea,
+              workflowName,
+              subject.type,
+              subject.id,
+              idempotencyKey,
+              status,
+              attempts,
+            ],
+          )
+        ).rows[0],
+      );
 
       return mapWorkflowDispatchRequestRow(await stored(id));
     }
 
     const databaseClock = async () =>
       Date.parse(
-        (
-          await db.query("SELECT clock_timestamp() AS at")
-        ).rows[0].at.toISOString(),
+        z
+          .date()
+          .parse(
+            readColumn(
+              (await db.query("SELECT clock_timestamp() AS at")).rows[0],
+              "at",
+            ),
+          )
+          .toISOString(),
       );
 
     beforeAll(async () => {
@@ -155,7 +210,7 @@ describe.skipIf(!ready)(
         error: null,
       });
       expect(result.request).toMatchObject({
-        tenantId: fx.A.tenant,
+        tenantId: fixture().A.tenant,
         status: "dispatched",
         dispatchAttempts: 1,
         eventIds: ["evt-a", "evt-b"],
@@ -253,7 +308,7 @@ describe.skipIf(!ready)(
     it("refuses the anonymous key and leaves the request as it was", async () => {
       const request = await seedRequest();
 
-      const { data, error } = await clientFor(anon!).rpc(COMMAND, {
+      const result = await clientFor(fixtureSetting(anon)).rpc(COMMAND, {
         p_request_id: request.id,
         p_dispatched: true,
         p_event_ids: ["evt-a"],
@@ -262,8 +317,8 @@ describe.skipIf(!ready)(
         p_retry_backoff_seconds: null,
       });
 
-      expect(data).toBeNull();
-      expect(error?.code).toBe("42501");
+      expect(result.data).toBeNull();
+      expect(result.error?.code).toBe("42501");
       await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,
@@ -280,11 +335,9 @@ describe.skipIf(!ready)(
         p_event_ids: ["evt-a"],
       };
 
-      const model = new WorkflowLedgerTable().client() as unknown as {
-        rpc(name: string, args: object): { error: { code?: string } | null };
-      };
+      const model = new WorkflowLedgerTable().client();
 
-      const withNull = await clientFor(service!).rpc(COMMAND, {
+      const withNull = await clientFor(fixtureSetting(service)).rpc(COMMAND, {
         p_request_id: request.id,
         p_dispatched: true,
         p_event_ids: ["evt-a", null],
@@ -293,14 +346,19 @@ describe.skipIf(!ready)(
         p_retry_backoff_seconds: null,
       });
 
-      const shortCall = await clientFor(service!).rpc(COMMAND, short);
+      const shortCall = await clientFor(fixtureSetting(service)).rpc(
+        COMMAND,
+        short,
+      );
 
       expect(withNull.error).toMatchObject({
         code: "22023",
         message: "Event ids are one flat list without a null",
       });
       expect(shortCall.error?.code).toBe("PGRST202");
-      expect(model.rpc(COMMAND, short).error?.code).toBe("PGRST202");
+      expect(
+        (await model.rpc(COMMAND, partialRpcArgs(COMMAND, short))).error?.code,
+      ).toBe("PGRST202");
       await expect(stored(request.id)).resolves.toMatchObject({
         status: "pending",
         dispatch_attempts: 0,

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   filterableRelationships,
@@ -13,7 +14,7 @@ import {
  */
 
 function json(body: unknown, ok = true) {
-  return { ok, json: async () => body } as Response;
+  return Response.json(body, { status: ok ? 200 : 500 });
 }
 
 describe("filterableRelationships", () => {
@@ -36,7 +37,7 @@ describe("filterableRelationships", () => {
 
 describe("loadRelationshipFilterOptions", () => {
   it("names each related document by its collection's title field", async () => {
-    const fetcher = vi.fn(async () =>
+    const fetcher = vi.fn<typeof fetch>(async () =>
       json({
         docs: [
           { id: 1, name: "E2E Tenant" },
@@ -49,7 +50,7 @@ describe("loadRelationshipFilterOptions", () => {
       relationships: [{ name: "tenant", relationTo: "tenants" }],
       apiURL: "/api",
       titleFieldOf: () => "name",
-      fetcher: fetcher as unknown as typeof fetch,
+      fetcher,
     });
 
     expect(options).toEqual({
@@ -58,7 +59,7 @@ describe("loadRelationshipFilterOptions", () => {
         { label: "#2", value: "2" },
       ],
     });
-    const url = String(fetcher.mock.calls[0]?.[0]);
+    const url = z.string().parse(fetcher.mock.calls[0]?.[0]);
     expect(url.startsWith("/api/tenants?")).toBe(true);
     expect(url).toContain("depth=0");
     expect(url).toContain("sort=name");
@@ -69,7 +70,7 @@ describe("loadRelationshipFilterOptions", () => {
       relationships: [{ name: "tenant", relationTo: "tenants" }],
       apiURL: "/api",
       titleFieldOf: () => "name",
-      fetcher: (async () => json({}, false)) as unknown as typeof fetch,
+      fetcher: async () => json({}, false),
     });
 
     expect(options).toEqual({ tenant: [] });

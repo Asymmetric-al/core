@@ -1,4 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
+import {
+  PathParamsContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   act,
   cleanup,
@@ -8,7 +12,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { z } from "zod";
 
 import {
   NOT_CONFIRMED,
@@ -16,6 +30,7 @@ import {
 } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { WorkerRecord } from "../../../../../../apps/admin/features/mission-control/workers/worker-record";
+import type { Worker } from "../../../../../../apps/admin/features/mission-control/workers/workers-api";
 import {
   QueryClient,
   QueryClientProvider,
@@ -27,36 +42,12 @@ const SECRET = "Legal Kestrel";
 const NOT_PERMITTED =
   "Only staff with the Restrict publication permission can change these settings.";
 
-const state = vi.hoisted(() => ({
+const state = {
   search: "",
   mc: { capabilities: ["safety.restrict_publication"] },
-}));
+};
 
-vi.mock("next/navigation", () => ({
-  useParams: () => ({ assignmentId: "00000000-0000-4000-8000-00000000c0c1" }),
-  useSearchParams: () => new URLSearchParams(state.search),
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({
-    href,
-    children,
-    ...rest
-  }: {
-    href: string;
-    children: React.ReactNode;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => state.mc,
-}));
-
-function worker(overrides: Record<string, unknown> = {}) {
+function worker(overrides: Partial<Worker> = {}): Worker {
   return {
     assignmentId: WORKER,
     partyId: "00000000-0000-4000-8000-00000000d0d1",
@@ -76,7 +67,11 @@ type Reply =
   | { status: number; body: unknown }
   | Promise<{ status: number; body: unknown }>;
 
-const fetchMock = vi.fn();
+const fetchMock =
+  vi.fn<
+    (url: string, init?: RequestInit) => Promise<ReturnType<typeof respond>>
+  >();
+
 let current = worker();
 let posts: { path: string; body: unknown }[] = [];
 
@@ -102,16 +97,21 @@ beforeEach(() => {
   postReply = () => ({ status: 200, body: { worker: current } });
   state.mc = { capabilities: ["safety.restrict_publication"] };
   state.search = "";
-  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+    url === "/api/auth/session"
+      ? Promise.resolve(Response.json({ user: null }))
+      : fetchMock(url, init),
+  );
   fetchMock
     .mockReset()
     .mockImplementation(async (url: string, init?: RequestInit) => {
-      const path = String(url);
-
       if (init?.method === "POST") {
-        posts.push({ path, body: JSON.parse(String(init.body)) });
+        posts.push({
+          path: url,
+          body: JSON.parse(z.string().parse(init.body)),
+        });
 
-        return respond(await postReply(path));
+        return respond(await postReply(url));
       }
 
       return respond({ status: 200, body: { worker: current } });
@@ -142,7 +142,20 @@ afterEach(() => {
 function show() {
   return render(
     <QueryClientProvider client={client}>
-      <WorkerRecord />
+      <MCProvider
+        initialState={{
+          role: "staff",
+          user: null,
+          tenant: null,
+          capabilities: state.mc.capabilities,
+        }}
+      >
+        <PathParamsContext value={{ assignmentId: WORKER }}>
+          <SearchParamsContext value={new URLSearchParams(state.search)}>
+            <WorkerRecord />
+          </SearchParamsContext>
+        </PathParamsContext>
+      </MCProvider>
     </QueryClientProvider>,
   );
 }
@@ -154,6 +167,20 @@ const cache = () =>
       .getAll()
       .map((query) => query.state.data),
   );
+
+function dialogButton(dialog: HTMLElement, name: string) {
+  const button = within(dialog).getByRole("button", { name });
+  assert.instanceOf(button, HTMLButtonElement);
+
+  return button;
+}
+
+function reasonField(dialog: HTMLElement) {
+  const field = within(dialog).getByLabelText("Reason");
+  assert.instanceOf(field, HTMLTextAreaElement);
+
+  return field;
+}
 
 async function openDialog(name: RegExp) {
   fireEvent.click(await screen.findByRole("button", { name }));
@@ -286,19 +313,15 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     const submit = within(dialog).getByRole("button", { name: "Restrict" });
     fireEvent.click(submit);
     fireEvent.click(submit);
-    fireEvent.submit(submit.closest("form")!);
+    const form = submit.closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toEqual({
       path: `/api/admin/workers/${WORKER}/restrict`,
       body: { level: "restricted", alias: "Heron", reason: "Field security" },
     });
-    expect(
-      (
-        within(dialog).getByRole("button", {
-          name: "Saving…",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    expect(dialogButton(dialog, "Saving…").disabled).toBe(true);
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeTruthy();
     current = worker({ securityLevel: "restricted", publicAlias: "Heron" });
@@ -426,9 +449,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(screen.getByText("Leave empty to keep Kite.")).toBeTruthy(),
     );
     expect(screen.getByRole("dialog")).toBe(dialog);
-    expect(
-      (within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value,
-    ).toBe("Still typing");
+    expect(reasonField(dialog).value).toBe("Still typing");
   });
 
   it.each([
@@ -450,9 +471,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       dialog = await openDialog(opener);
-      expect(
-        (within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value,
-      ).toBe("");
+      expect(reasonField(dialog).value).toBe("");
       expect(posts).toEqual([]);
     },
   );
@@ -537,7 +556,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       .filter((radio) => radio.getAttribute("aria-checked") === "true")
       .map((radio) => radio.getAttribute("aria-label") ?? radio.id);
 
-  const levelUnder = async (overrides: Record<string, unknown>) => {
+  const levelUnder = async (overrides: Partial<Worker>) => {
     current = worker(overrides);
     await act(async () => {
       await client.invalidateQueries();
@@ -545,14 +564,12 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     await waitFor(() =>
       expect(
         screen.getByText(
-          String(
-            {
-              standard: "Standard",
-              sensitive: "Sensitive",
-              restricted: "Restricted",
-              high_risk: "High risk",
-            }[current.securityLevel as string],
-          ),
+          {
+            standard: "Standard",
+            sensitive: "Sensitive",
+            restricted: "Restricted",
+            high_risk: "High risk",
+          }[current.securityLevel],
           { selector: "dd *, dd" },
         ),
       ).toBeTruthy(),
@@ -579,12 +596,10 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         .getByRole("radio", { name: "High risk" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    expect(
-      (within(dialog).getByLabelText("Public alias") as HTMLInputElement).value,
-    ).toBe("Heron");
-    expect(
-      (within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value,
-    ).toBe("Field security");
+    const aliasField = within(dialog).getByLabelText("Public alias");
+    assert.instanceOf(aliasField, HTMLInputElement);
+    expect(aliasField.value).toBe("Heron");
+    expect(reasonField(dialog).value).toBe("Field security");
     fireEvent.click(within(dialog).getByRole("button", { name: "Restrict" }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]?.body).toEqual({
@@ -652,17 +667,19 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
     const submit = within(dialog).getByRole("button", {
       name: "Lift restriction",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(submit, HTMLButtonElement);
 
     expect(submit.disabled).toBe(false);
-    fireEvent.submit(submit.closest("form")!);
+    const form = submit.closest("form");
+    assert.isNotNull(form);
+    fireEvent.submit(form);
     await expect(
       within(dialog).findByText("Choose what to change."),
     ).resolves.toBeTruthy();
     expect(posts).toEqual([]);
-    expect(
-      (within(dialog).getByLabelText("Reason") as HTMLTextAreaElement).value,
-    ).toBe("Field security");
+    expect(reasonField(dialog).value).toBe("Field security");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Standard" }));
     fireEvent.click(submit);
     await waitFor(() => expect(posts).toHaveLength(1));
@@ -690,8 +707,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     const reads = () =>
       fetchMock.mock.calls.filter(
         ([url, init]) =>
-          String(url) === `/api/admin/workers/${WORKER}` &&
-          (init as RequestInit | undefined)?.method !== "POST",
+          url === `/api/admin/workers/${WORKER}` && init?.method !== "POST",
       ).length;
 
     const before = reads();
@@ -710,7 +726,10 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     let readsFail = false;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        posts.push({ path: String(url), body: JSON.parse(String(init.body)) });
+        posts.push({
+          path: url,
+          body: JSON.parse(z.string().parse(init.body)),
+        });
         readsFail = true;
 
         return respond({
@@ -771,7 +790,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
       const submit = within(dialog).getByRole("button", {
         name: submitName,
-      }) as HTMLButtonElement;
+      });
+
+      assert.instanceOf(submit, HTMLButtonElement);
 
       expect(submit.disabled).toBe(false);
       fireEvent.click(submit);
@@ -856,8 +877,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
   const recordReads = () =>
     fetchMock.mock.calls.filter(
       ([url, init]) =>
-        String(url) === `/api/admin/workers/${WORKER}` &&
-        (init as RequestInit | undefined)?.method !== "POST",
+        url === `/api/admin/workers/${WORKER}` && init?.method !== "POST",
     ).length;
 
   it("a command whose answer is lost, or is a 2xx that is not the worker envelope, shows that the change may have been saved and reads the worker again (WP5 rest 2b, issue 2835: the lost answer and item 2; red: nothing was changed, or the body taken as the worker)", async () => {
@@ -866,7 +886,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       () => ({ status: 200, body: { worker: { assignmentId: WORKER } } }),
       () => ({ status: 200, body: { ok: true } }),
     ]) {
-      postReply = reply as typeof postReply;
+      postReply = reply;
       const view = show();
       const dialog = await openDialog(/Restrict Worker Kestrel/);
       fillReason(dialog);
@@ -892,7 +912,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       () => ({ status: 200, body: { legalName: SECRET } }),
     ]) {
       posts = [];
-      postReply = reply as typeof postReply;
+      postReply = reply;
       const view = show();
       const dialog = await openDialog(/Show legal name for Worker Kestrel/);
       fillReason(dialog, "Visa paperwork");
@@ -1128,15 +1148,15 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
         const dialog = await ask();
         const region = dialog.querySelector('[role="status"]');
-        expect(region, "mounted before the submit").not.toBeNull();
-        expect(region!.textContent).toBe("");
+        assert.isNotNull(region, "mounted before the submit");
+        expect(region.textContent).toBe("");
         send(dialog);
         await waitFor(() =>
-          expect(region!.textContent).toBe(
+          expect(region.textContent).toBe(
             "We’ve emailed heron@example.org a link to accept the invitation. It works once, until the invitation expires.",
           ),
         );
-        expect(region!.isConnected).toBe(true);
+        expect(region.isConnected).toBe(true);
         fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 
         delivery = "not-mailed";
@@ -1218,7 +1238,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         sentence,
       );
       expect(dialog.textContent).toContain(line);
-      expect(dialog.textContent!.includes("No email was sent.")).toBe(
+      expect(dialog.textContent.includes("No email was sent.")).toBe(
         reason !== "unavailable",
       );
     },
@@ -1300,12 +1320,13 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
   it("issue 2835 item 5 (28 November): an issued invitation's outcome stays on screen when the read of the worker after it fails (red: the record turns into its error line and the outcome is gone)", async () => {
     const dialog = await issueInvitation();
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      const path = String(url);
-
       if (init?.method === "POST") {
-        posts.push({ path, body: JSON.parse(String(init.body)) });
+        posts.push({
+          path: url,
+          body: JSON.parse(z.string().parse(init.body)),
+        });
 
-        return respond(await postReply(path));
+        return respond(await postReply(url));
       }
 
       return respond({ status: 500, body: { error: "down" } });
@@ -1348,16 +1369,17 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       const dialog = await issueInvitation();
       let sent = false;
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-        const path = String(url);
-
         if (init?.method === "POST") {
           sent = true;
-          posts.push({ path, body: JSON.parse(String(init.body)) });
+          posts.push({
+            path: url,
+            body: JSON.parse(z.string().parse(init.body)),
+          });
 
           return respond({ status: 502, body: null });
         }
 
-        if (path.startsWith(INVITATIONS)) {
+        if (url.startsWith(INVITATIONS)) {
           if (readFails()) {
             return respond({ status: 503, body: null });
           }
@@ -1378,9 +1400,8 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     }
 
     const invitationReads = () =>
-      fetchMock.mock.calls.filter(([url]) =>
-        String(url).startsWith(INVITATIONS),
-      ).length;
+      fetchMock.mock.calls.filter(([url]) => url.startsWith(INVITATIONS))
+        .length;
 
     async function expectStillHeld(dialog: HTMLElement) {
       await waitFor(() => expect(invitationReads()).toBeGreaterThan(0));
@@ -1394,13 +1415,6 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(
         within(dialog).getByText("Invitation may have been created"),
       ).toBeTruthy();
-      expect(
-        (
-          within(dialog).getByRole("button", {
-            name: "Create invitation",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(true);
       expect(
         within(dialog).queryByText(/is already waiting to be accepted/i),
       ).toBeNull();
@@ -1421,11 +1435,13 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       fails = false;
       fireEvent.click(retry);
       await expectStillHeld(dialog);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
     });
 
     it("a live invitation for that address that appears after Create, as another worker's invitation sent at the same time would, keeps the hold through Cancel and reopening (red: released as waiting, and Create offered again once Done)", async () => {
       const dialog = await inviteWithUnknownOutcome([pending]);
       await expectStillHeld(dialog);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
 
       fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1438,13 +1454,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(
         within(reopened).getByText("Invitation may have been created"),
       ).toBeTruthy();
-      expect(
-        (
-          within(reopened).getByRole("button", {
-            name: "Create invitation",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(true);
+      expect(dialogButton(reopened, "Create invitation").disabled).toBe(true);
       expect(
         within(reopened).queryByText(/is already waiting to be accepted/i),
       ).toBeNull();
@@ -1459,11 +1469,13 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       ]);
 
       await expectStillHeld(dialog);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
     });
 
     it("a live invitation for that address that was already waiting before Create, as for another worker sharing it, keeps the hold (red: released as this worker's invitation)", async () => {
       const dialog = await inviteWithUnknownOutcome([pending], [pending]);
       await expectStillHeld(dialog);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
     });
 
     it("a read that shows only another address's invitation keeps the hold: Create stays unavailable and the invitation is still said to be unconfirmed (red: released, and Create offered again)", async () => {
@@ -1482,13 +1494,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       expect(
         within(dialog).getByText("Invitation may have been created"),
       ).toBeTruthy();
-      expect(
-        (
-          within(dialog).getByRole("button", {
-            name: "Create invitation",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(true);
+      expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
       expect(
         within(dialog).queryByText(/is already waiting to be accepted/i),
       ).toBeNull();
@@ -1500,10 +1506,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
 
   it("fix round C4: the invitation's e-mail address is a required input (red: not required)", async () => {
     const dialog = await issueInvitation();
-    expect(
-      (within(dialog).getByLabelText("E-mail address") as HTMLInputElement)
-        .required,
-    ).toBe(true);
+    const emailField = within(dialog).getByLabelText("E-mail address");
+    assert.instanceOf(emailField, HTMLInputElement);
+    expect(emailField.required).toBe(true);
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Create invitation" }),
     );
@@ -1540,7 +1545,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     await waitFor(() => expect(box.getAttribute("aria-invalid")).toBe("true"));
     const described = (box.getAttribute("aria-describedby") ?? "").split(" ");
     expect(
-      described.map((idref) => document.getElementById(idref)?.textContent),
+      described.map(
+        (idref) => document.querySelector(`[id="${idref}"]`)?.textContent,
+      ),
     ).toContain("Choose what to change.");
   });
 });
@@ -1558,10 +1565,11 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     let release = () => {};
     let gate = Promise.resolve();
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      const path = String(url);
-
       if (init?.method === "POST") {
-        posts.push({ path, body: JSON.parse(String(init.body)) });
+        posts.push({
+          path: url,
+          body: JSON.parse(z.string().parse(init.body)),
+        });
 
         if (gateReads) {
           gate = new Promise<void>((resolve) => {
@@ -1593,9 +1601,7 @@ describe("AL-2674: a worker's command reads its route's answer through the route
   }
 
   const restrictButton = (dialog: HTMLElement) =>
-    within(dialog).getByRole("button", {
-      name: "Restrict",
-    }) as HTMLButtonElement;
+    dialogButton(dialog, "Restrict");
 
   it.each([
     [
@@ -1655,10 +1661,11 @@ describe("AL-2674: a worker's command reads its route's answer through the route
   it("after an unknown Restrict whose read of the worker fails too, says in the dialog that the change is still not confirmed and offers Read again, which releases Restrict once the worker is read (red: Restrict held with no way to read again)", async () => {
     let readable = true;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      const path = String(url);
-
       if (init?.method === "POST") {
-        posts.push({ path, body: JSON.parse(String(init.body)) });
+        posts.push({
+          path: url,
+          body: JSON.parse(z.string().parse(init.body)),
+        });
         readable = false;
 
         return respond({ status: 502, body: null });
@@ -1741,7 +1748,9 @@ describe("AL-2674: a worker's command reads its route's answer through the route
 
     const create = within(invite).getByRole("button", {
       name: "Create invitation",
-    }) as HTMLButtonElement;
+    });
+
+    assert.instanceOf(create, HTMLButtonElement);
 
     fireEvent.click(create);
     await expect(

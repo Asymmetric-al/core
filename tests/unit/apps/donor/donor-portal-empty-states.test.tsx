@@ -1,82 +1,68 @@
 // @vitest-environment jsdom
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import type { DonorPortalSnapshot } from "@asym/database/hooks";
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, render, screen } from "@testing-library/react";
-import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
+import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
+import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
+import { readOrganizationGivingHost } from "../../../../packages/api/src/cms/public/site";
+import type { AuthenticatedContext } from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
   organizationWebsiteHost: null as string | null,
   walletStatus: "not_linked" as "not_linked" | "linked",
 }));
 
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected uncached portal read")),
+  );
+});
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    isPending: false,
-    isFetched: true,
-    error: null,
-    refetch: vi.fn(),
-    data: {
-      profile: { displayName: "Avery Lopez" },
-      summary: { statementYears: [] },
-      donations: [],
-      recurringGifts: [],
-      organizationWebsiteHost: state.organizationWebsiteHost,
-    },
-  }),
-  useDonorWallet: () => ({
-    isLoading: false,
-    isPending: false,
-    isFetched: true,
-    isPaused: false,
-    error: null,
-    refetch: vi.fn(),
-    data: { status: state.walletStatus, methods: [] },
-  }),
-  useCreateDonorBillingPortalSession: () => ({
-    mutateAsync: vi.fn(),
-    isPending: false,
-    error: null,
-  }),
-  useDonorFeedPosts: () => ({
-    data: [],
-    isLoading: false,
-    isPending: false,
-    isPaused: false,
-    error: null,
-    refetch: vi.fn(),
-  }),
-  mapToRecentUpdate: (post: unknown) => post,
-  formatPostRelativeTime: () => "Today",
-  postAuthorName: () => "Team",
-  postImages: () => [],
-  postTitle: () => "",
-}));
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
+  const demo = getDemoDonorPortalSnapshot(
+    "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
+  );
 
-import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
-import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
-import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
-import { readOrganizationGivingHost } from "../../../../packages/api/src/cms/public/site";
+  const portal: DonorPortalSnapshot = {
+    ...demo,
+    profile: { ...demo.profile, displayName: "Avery Lopez" },
+    summary: { ...demo.summary, statementYears: [] },
+    donations: [],
+    recurringGifts: [],
+    organizationWebsiteHost: state.organizationWebsiteHost,
+  };
 
-import type { AuthenticatedContext } from "@asym/auth/context";
+  client.setQueryData(["donor", "portal"], portal);
+  client.setQueryData(["donor", "wallet"], {
+    status: state.walletStatus,
+    methods: [],
+  });
+  client.setQueryData(["donor-feed-posts", "published", 5], []);
+
+  return (
+    <QueryClientProvider client={client}>
+      <ViewTransitionRouteLayerContext value>
+        {children}
+      </ViewTransitionRouteLayerContext>
+    </QueryClientProvider>
+  );
+}
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   state.organizationWebsiteHost = null;
   state.walletStatus = "not_linked";
 });
@@ -87,13 +73,13 @@ describe("donor portal empty states use the live organization website host", () 
 
   it("pledges empty state links to the live organization giving anchor when admitted and omits the link when absent", () => {
     state.organizationWebsiteHost = LIVE_HOST;
-    render(<RecurringGiftsPage />);
+    render(<RecurringGiftsPage />, { wrapper: RouteLayer });
     const link = screen.getByRole("link", { name: "Support our ministry" });
     expect(link.getAttribute("href")).toBe(LIVE_GIVING_URL);
 
     cleanup();
     state.organizationWebsiteHost = null;
-    render(<RecurringGiftsPage />);
+    render(<RecurringGiftsPage />, { wrapper: RouteLayer });
     expect(
       screen.queryByRole("link", { name: "Support our ministry" }),
     ).toBeNull();
@@ -103,13 +89,13 @@ describe("donor portal empty states use the live organization website host", () 
   it("unlinked wallet empty state links to the live organization giving anchor when admitted and omits the link when absent", () => {
     state.walletStatus = "not_linked";
     state.organizationWebsiteHost = LIVE_HOST;
-    render(<WalletPage />);
+    render(<WalletPage />, { wrapper: RouteLayer });
     const link = screen.getByRole("link", { name: "Support our ministry" });
     expect(link.getAttribute("href")).toBe(LIVE_GIVING_URL);
 
     cleanup();
     state.organizationWebsiteHost = null;
-    render(<WalletPage />);
+    render(<WalletPage />, { wrapper: RouteLayer });
     expect(
       screen.queryByRole("link", { name: "Support our ministry" }),
     ).toBeNull();
@@ -118,13 +104,13 @@ describe("donor portal empty states use the live organization website host", () 
 
   it("dashboard overview empty state offers the live organization giving anchor when admitted and omits any broken link when absent", () => {
     state.organizationWebsiteHost = LIVE_HOST;
-    render(<DonorDashboardMainBody />);
+    render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
     const link = screen.getByRole("link", { name: "Support our ministry" });
     expect(link.getAttribute("href")).toBe(LIVE_GIVING_URL);
 
     cleanup();
     state.organizationWebsiteHost = null;
-    render(<DonorDashboardMainBody />);
+    render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
     expect(
       screen.queryByRole("link", { name: "Support our ministry" }),
     ).toBeNull();
@@ -141,7 +127,7 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
   const LIVE_HOST = "harbor.example.org";
   const request = new Request("https://core.example.org/api/donor/portal");
 
-  const auth = {
+  const auth: AuthenticatedContext = {
     tenantId: "00000000-0000-4000-8000-000000000001",
     userId: "00000000-0000-4000-8000-000000000002",
     profileId: "00000000-0000-4000-8000-000000000003",
@@ -149,7 +135,7 @@ describe("readOrganizationGivingHost qualifies the donor portal giving destinati
     email: "donor@example.org",
     isAuthenticated: true,
     memberships: [],
-  } as unknown as AuthenticatedContext;
+  };
 
   const admittedHome = async () => ({
     kind: "admitted" as const,

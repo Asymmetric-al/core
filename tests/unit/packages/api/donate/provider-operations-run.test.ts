@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   LEASE_SECONDS,
@@ -8,9 +16,9 @@ import { runProviderOperation } from "../../../../../packages/api/src/donate/pro
 import type {
   PaymentProviderAdapter,
   PaymentProviderAnswer,
+  ProviderOperationLogEntry,
   ProviderOperationRpc,
   ProviderOperationRpcArgs,
-  ProviderOperationRpcName,
   RpcResponse,
 } from "../../../../../packages/api/src/donate/provider-operations/run";
 import { createStripePaymentAdapter } from "../../../../../packages/api/src/donate/provider-operations/stripe-adapter";
@@ -22,6 +30,7 @@ import {
   succeed,
 } from "../../../../fixtures/stripe-provider-fake";
 import type { FakeBehaviour } from "../../../../fixtures/stripe-provider-fake";
+import type { Json } from "@asym/database/types";
 
 const TEST_KEY = "sk_test_provider_fake";
 const OPERATION = "6f1c2c1e-6a43-4c8e-9a51-0d8f2d6c1a10";
@@ -30,8 +39,10 @@ const INTAKE = "1b7d4e2a-3c5f-4a6b-8d9e-0f1a2b3c4d5e";
 const ACCOUNT = "acct_1ProviderFake0001";
 const KEY = `gift:${INTAKE}:create_payment`;
 
-const request = (): Record<string, unknown> & {
-  metadata: Record<string, unknown>;
+type ClaimBody = { [key: string]: Json | undefined };
+
+const request = (): ClaimBody & {
+  metadata: ClaimBody;
 } => ({
   amount: 10_300,
   currency: "usd",
@@ -43,7 +54,7 @@ const request = (): Record<string, unknown> & {
   payment_method_types: ["card"],
 });
 
-const claimed = (over: Record<string, unknown> = {}) => ({
+const claimed = (over: ClaimBody = {}) => ({
   outcome: "claimed",
   operation_id: OPERATION,
   tenant_id: TENANT,
@@ -59,29 +70,37 @@ const claimed = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-type Call = {
-  fn: ProviderOperationRpcName;
-  args: ProviderOperationRpcArgs[ProviderOperationRpcName];
-};
+type ClaimArgs = ProviderOperationRpcArgs["claim_provider_operation"];
+
+type ReportArgs = ProviderOperationRpcArgs["record_provider_operation_result"];
+
+type RpcCall =
+  | ["claim_provider_operation", ClaimArgs]
+  | ["record_provider_operation_result", ReportArgs];
+
+type Call =
+  | { fn: "claim_provider_operation"; args: ClaimArgs }
+  | { fn: "record_provider_operation_result"; args: ReportArgs };
+
+const retryScheduled = (): RpcResponse => ({
+  data: { outcome: "retry_scheduled" },
+  error: null,
+});
 
 function memoryRpc(
-  claim: RpcResponse | (() => Promise<RpcResponse>),
-  report: RpcResponse = {
-    data: { outcome: "retry_scheduled" },
-    error: null,
-  },
+  claim: () => Promise<RpcResponse>,
+  report: RpcResponse = retryScheduled(),
 ) {
   const calls: Call[] = [];
 
-  const rpc: ProviderOperationRpc = async (
-    fn: ProviderOperationRpcName,
-    args: ProviderOperationRpcArgs[ProviderOperationRpcName],
-  ) => {
-    calls.push({ fn, args });
-
+  const rpc: ProviderOperationRpc = async (...[fn, args]: RpcCall) => {
     if (fn === "claim_provider_operation") {
-      return typeof claim === "function" ? await claim() : claim;
+      calls.push({ fn, args });
+
+      return await claim();
     }
+
+    calls.push({ fn, args });
 
     return report;
   };
@@ -89,8 +108,26 @@ function memoryRpc(
   return { rpc, calls };
 }
 
-const claimedRpc = (over: Record<string, unknown> = {}, report?: RpcResponse) =>
-  memoryRpc({ data: claimed(over), error: null }, report);
+const claimedRpc = (over: ClaimBody = {}, report?: RpcResponse) => {
+  const response = { data: claimed(over), error: null };
+
+  return memoryRpc(async () => response, report);
+};
+
+function reportIn(calls: readonly Call[]) {
+  const call = calls[1];
+
+  return call?.fn === "record_provider_operation_result"
+    ? call.args
+    : undefined;
+}
+
+function reportOf(calls: readonly Call[]): ReportArgs {
+  const report = reportIn(calls);
+  assert.isDefined(report, "the second call reports the result");
+
+  return report;
+}
 
 function fakeAdapter(...behaviours: FakeBehaviour[]) {
   const fake = createStripeProviderFake({ wait: async () => {} });
@@ -107,13 +144,15 @@ function fakeAdapter(...behaviours: FakeBehaviour[]) {
 }
 
 function stubAdapter(answer: PaymentProviderAnswer | Error) {
-  const createPayment = vi.fn(async () => {
-    if (answer instanceof Error) {
-      throw answer;
-    }
+  const createPayment = vi.fn<PaymentProviderAdapter["createPayment"]>(
+    async () => {
+      if (answer instanceof Error) {
+        throw answer;
+      }
 
-    return answer;
-  });
+      return answer;
+    },
+  );
 
   const adapter: PaymentProviderAdapter = {
     createPayment,
@@ -157,10 +196,9 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       "not-a-uuid",
       "",
     ]) {
-      await runProviderOperation({ rpc, adapter, operationId }).then(
-        () => got.push("ran"),
-        () => got.push("thrown"),
-      );
+      await runProviderOperation({ rpc, adapter, operationId })
+        .then(() => got.push("ran"))
+        .catch(() => got.push("thrown"));
     }
 
     expect(got).toEqual(["thrown", "thrown", "thrown", "thrown", "thrown"]);
@@ -190,7 +228,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     ];
 
     for (const claim of outcomes) {
-      const { rpc, calls } = memoryRpc(claim);
+      const { rpc, calls } = memoryRpc(async () => claim);
       const { fake, adapter, createPayment } = fakeAdapter(succeed());
 
       const run = await runProviderOperation({
@@ -229,7 +267,13 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
   });
 
   it("B2: claimed: the claim with a 120-second lease, one send, then the report for the claim's attempt with p_result exactly as section 3.5 gives each result", async () => {
-    const cases: [FakeBehaviour, unknown][] = [
+    const cases: [
+      FakeBehaviour,
+      (
+        | "succeeded"
+        | { result: string; error_code: string; retry_delay_seconds?: number }
+      ),
+    ][] = [
       [succeed(), "succeeded"],
       [refuse(), { result: "refused", error_code: "stripe_card_error" }],
       [
@@ -269,8 +313,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         p_lease_seconds: 120,
       });
 
-      const report = calls[1]
-        ?.args as ProviderOperationRpcArgs["record_provider_operation_result"];
+      const report = reportOf(calls);
 
       expect(report.p_operation_id).toBe(OPERATION);
       expect(report.p_attempt).toBe(4);
@@ -286,7 +329,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         Object.keys(
           expected === "succeeded"
             ? { result: 1, provider_object_id: 1 }
-            : (expected as object),
+            : expected,
         ).sort(),
       );
       expect(fake.calls()).toBe(1);
@@ -309,8 +352,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
 
       await runProviderOperation({ rpc, adapter, operationId: OPERATION });
 
-      const report = calls[1]
-        ?.args as ProviderOperationRpcArgs["record_provider_operation_result"];
+      const report = reportOf(calls);
 
       delays.push(JSON.stringify(report.p_result));
     }
@@ -337,7 +379,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       return { request: r };
     };
 
-    const cases: [string, Record<string, unknown>][] = [
+    const cases: [string, ClaimBody][] = [
       ["an account with a trailing space", { provider_account: `${ACCOUNT} ` }],
       [
         "an upper-case account prefix",
@@ -416,9 +458,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         operationId: OPERATION,
       });
 
-      const report = calls[1]?.args as
-        | ProviderOperationRpcArgs["record_provider_operation_result"]
-        | undefined;
+      const report = reportIn(calls);
 
       got.push(
         `${label}: ${createPayment.mock.calls.length + fake.calls()} sent, ${JSON.stringify(report?.p_result)}, sent ${run.sent}`,
@@ -477,8 +517,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         clock,
       });
 
-      const report = calls[1]
-        ?.args as ProviderOperationRpcArgs["record_provider_operation_result"];
+      const report = reportOf(calls);
 
       got.push(
         fake.calls()
@@ -502,26 +541,20 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     const clock = { monotonicMs: () => now };
     const { rpc: inner, calls } = claimedRpc();
 
-    const rpc: ProviderOperationRpc = async (
-      fn: ProviderOperationRpcName,
-      args: ProviderOperationRpcArgs[ProviderOperationRpcName],
-    ) => {
+    const rpc: ProviderOperationRpc = async (...[fn, args]: RpcCall) => {
       if (fn === "claim_provider_operation") {
         now += 85_000;
+
+        return await inner(fn, args);
       }
 
-      return await inner(fn as "claim_provider_operation", args as never);
+      return await inner(fn, args);
     };
 
     const { fake, adapter } = fakeAdapter(succeed());
     await runProviderOperation({ rpc, adapter, operationId: OPERATION, clock });
     expect(fake.calls()).toBe(0);
-    expect(
-      (
-        calls[1]
-          ?.args as ProviderOperationRpcArgs["record_provider_operation_result"]
-      ).p_result,
-    ).toEqual({
+    expect(reportOf(calls).p_result).toEqual({
       result: "not_performed",
       retry_delay_seconds: 30,
       error_code: "lease_budget_spent",
@@ -536,7 +569,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     ]) {
       const { rpc, calls } = claimedRpc({ attempt: 3 }, { data: null, error });
       const { fake, adapter } = fakeAdapter(succeed());
-      const log = vi.fn();
+      const log = vi.fn<(entry: ProviderOperationLogEntry) => void>();
 
       const run = await runProviderOperation({
         rpc,
@@ -568,16 +601,13 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
   it("B5: a report that throws is a report error too: one log line, nothing further", async () => {
     const { rpc: inner, calls } = claimedRpc();
 
-    const rpc: ProviderOperationRpc = async (
-      fn: ProviderOperationRpcName,
-      args: ProviderOperationRpcArgs[ProviderOperationRpcName],
-    ) => {
+    const rpc: ProviderOperationRpc = async (...[fn, args]: RpcCall) => {
       if (fn === "record_provider_operation_result") {
         calls.push({ fn, args });
         throw new Error("socket closed");
       }
 
-      return await inner(fn as "claim_provider_operation", args as never);
+      return await inner(fn, args);
     };
 
     const { adapter } = stubAdapter({
@@ -585,7 +615,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       errorCode: "stripe_timeout",
     });
 
-    const log = vi.fn();
+    const log = vi.fn<(entry: ProviderOperationLogEntry) => void>();
 
     const run = await runProviderOperation({
       rpc,
@@ -603,25 +633,19 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
   });
 
   it("B6: an adapter that throws is reported unknown adapter_fault; an answer outside the adapter's contract is too", async () => {
-    const answers: (PaymentProviderAnswer | Error | Record<string, unknown>)[] =
-      [
-        new Error("boom"),
-        { result: "succeeded", providerObjectId: "ch_1" },
-        { result: "refused" },
-        { result: "not_performed", errorCode: "Upper" },
-        { result: "maybe", errorCode: "x" },
-      ];
+    const answers = [
+      new Error("boom"),
+      { result: "succeeded", providerObjectId: "ch_1" },
+      { result: "refused" },
+      { result: "not_performed", errorCode: "Upper" },
+      { result: "maybe", errorCode: "x" },
+    ];
 
     for (const answer of answers) {
       const { rpc, calls } = claimedRpc();
       const { adapter } = stubAdapter(answer as PaymentProviderAnswer);
       await runProviderOperation({ rpc, adapter, operationId: OPERATION });
-      expect(
-        (
-          calls[1]
-            ?.args as ProviderOperationRpcArgs["record_provider_operation_result"]
-        ).p_result,
-      ).toEqual({
+      expect(reportOf(calls).p_result).toEqual({
         result: "unknown",
         retry_delay_seconds: 30,
         error_code: "adapter_fault",
@@ -638,17 +662,19 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
     });
 
     await runProviderOperation({ rpc, adapter, operationId: OPERATION });
+    const timeout: unknown = expect.any(Number);
+    const remaining: unknown = expect.any(Function);
     expect(createPayment).toHaveBeenCalledExactlyOnceWith({
       account: ACCOUNT,
       idempotencyKey: KEY,
       params: request(),
-      timeoutMs: expect.any(Number),
-      remainingMs: expect.any(Function),
+      timeoutMs: timeout,
+      remainingMs: remaining,
     });
 
-    const timeoutMs = (
-      createPayment.mock.calls[0] as unknown as [{ timeoutMs: number }]
-    )[0].timeoutMs;
+    const [firstCall] = createPayment.mock.calls;
+    assert.isDefined(firstCall, "the adapter was asked to create the payment");
+    const [{ timeoutMs }] = firstCall;
 
     expect(Number.isInteger(timeoutMs)).toBe(true);
     expect(timeoutMs).toBeLessThanOrEqual(60_000);
@@ -757,12 +783,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       sent: false,
       answer: { result: "not_performed", errorCode: "lease_budget_spent" },
     });
-    expect(
-      (
-        calls[1]
-          ?.args as ProviderOperationRpcArgs["record_provider_operation_result"]
-      ).p_result,
-    ).toEqual({
+    expect(reportOf(calls).p_result).toEqual({
       result: "not_performed",
       retry_delay_seconds: 30,
       error_code: "lease_budget_spent",
@@ -788,9 +809,9 @@ describe("AL-2681 PR 2b, issue 2857 item 34: a provider operation keeps inside i
       budgetMs: 20_000,
     });
 
-    const timeoutMs = (
-      createPayment.mock.calls[0] as unknown as [{ timeoutMs: number }]
-    )[0].timeoutMs;
+    const [firstCall] = createPayment.mock.calls;
+    assert.isDefined(firstCall, "the adapter was asked to create the payment");
+    const [{ timeoutMs }] = firstCall;
 
     expect(timeoutMs).toBe(15_000);
   });

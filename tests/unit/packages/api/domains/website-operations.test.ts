@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import {
   checkWebsite,
@@ -32,7 +32,7 @@ function ports() {
   };
 }
 
-it("checks the website, its TXT control and the four credential-free refusals", async () => {
+test("checks the website, its TXT control and the four credential-free refusals", async () => {
   const io = ports();
   await expect(checkWebsite(host, control, io)).resolves.toEqual({
     control: true,
@@ -50,7 +50,7 @@ it("checks the website, its TXT control and the four credential-free refusals", 
   ]);
 });
 
-it.each([
+test.each([
   ["https", { control: true, https: false, refusals: true }],
   ["login", { control: true, https: true, refusals: false }],
   ["cookie", { control: true, https: true, refusals: false }],
@@ -77,7 +77,7 @@ it.each([
   await expect(checkWebsite(host, control, io)).resolves.toEqual(expected);
 });
 
-it("checks the proposed IP with the website name as SNI before DNS moves", async () => {
+test("checks the proposed IP with the website name as SNI before DNS moves", async () => {
   const io = {
     ...ports(),
     certificate: vi.fn(async () => ({
@@ -110,7 +110,7 @@ it("checks the proposed IP with the website name as SNI before DNS moves", async
   ).toBe(false);
 });
 
-it.each([
+test.each([
   [31, "ok"],
   [30, "warning"],
   [7, "critical"],
@@ -118,7 +118,7 @@ it.each([
 ] as const)("classifies expiry at %d days", async (days, status) => {
   const expiresAt = new Date(now + days * 86_400_000).toISOString();
 
-  const get = vi.fn(async (url: string) =>
+  const get = vi.fn(async (url: string, _init?: RequestInit) =>
     url.includes("iana.org/rdap")
       ? Response.json({
           services: [[["uk"], ["https://registry.fixture/rdap/"]]],
@@ -136,13 +136,16 @@ it.each([
     status,
     expiresAt,
   });
-  expect(get).toHaveBeenCalledWith(
-    expect.stringContaining("/domain/missions.co.uk"),
-    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+
+  const domainRequest = get.mock.calls.find(([url]) =>
+    url.includes("/domain/missions.co.uk"),
   );
+
+  expect(domainRequest).toHaveLength(2);
+  expect(domainRequest?.[1]).toHaveProperty("signal", expect.any(AbortSignal));
 });
 
-it("returns an unknown registration status on timeout and 404", async () => {
+test("returns an unknown registration status on timeout and 404", async () => {
   for (const get of [
     vi.fn().mockRejectedValue(new Error("timeout")),
     vi.fn(async () => new Response(null, { status: 404 })),

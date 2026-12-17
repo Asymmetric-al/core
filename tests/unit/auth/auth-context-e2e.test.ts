@@ -7,46 +7,12 @@ import {
 } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as SupabaseSsr from "@supabase/ssr";
-
-const mockCreateServerClient = vi.hoisted(() => vi.fn());
-const mockGetUser = vi.fn();
-const mockCookieGet = vi.fn();
-const mockCookieGetAll = vi.fn<() => { name: string; value: string }[]>();
-const mockCookieSet = vi.fn();
-const mockSignOut = vi.fn();
-
-vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
-
-vi.mock("next/headers", () => ({
-  cookies: () =>
-    Promise.resolve({
-      get: mockCookieGet,
-      getAll: mockCookieGetAll,
-      set: mockCookieSet,
-    }),
-  headers: () =>
-    Promise.resolve({
-      get: (name: string) => (name === "host" ? "localhost:3005" : null),
-    }),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon",
-    keyType: "anon" as const,
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: mockCreateServerClient,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
-
+import type {
+  AuthContextPorts,
+  RequestCookieJar,
+} from "../../../packages/auth/context";
+import { createServerClient } from "@supabase/ssr";
+import type { Database } from "@asym/database/types";
 import {
   E2E_AUTH_COOKIE_NAMES,
   createE2EAuthCookieValue,
@@ -56,10 +22,43 @@ import {
   DEMO_TENANT_ID,
 } from "../../../packages/auth/constants";
 import {
-  getAuthContext,
-  getSignedInAssignments,
+  authSessionOf,
+  createAuthContextReader,
   requireAuth,
 } from "../../../packages/auth/context";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
+const openSession = vi.fn<AuthContextPorts["openSession"]>();
+const mockGetUser = vi.fn();
+
+const mockCookieGet =
+  vi.fn<(name: string) => { name: string; value: string } | undefined>();
+
+const mockCookieGetAll = vi.fn<() => { name: string; value: string }[]>();
+const mockCookieSet = vi.fn<RequestCookieJar["set"]>();
+const mockSignOut = vi.fn();
+
+const unexpectedRequest = vi.fn<typeof fetch>(async () => {
+  throw new Error(
+    "The assignment reader attempted an unexpected provider request",
+  );
+});
+
+const { getAuthContext, getSignedInAssignments } = createAuthContextReader({
+  connection: async () => undefined,
+  cookies: async () => ({
+    get: mockCookieGet,
+    getAll: mockCookieGetAll,
+    set: mockCookieSet,
+  }),
+  headers: async () => new Headers({ host: "localhost:3005" }),
+  openSession,
+  openBearerSession: () => {
+    throw new Error("Unexpected bearer session");
+  },
+});
+
+beforeEach(() => stubSupabasePublicEnv("https://example.supabase.co", "anon"));
 
 describe("getAuthContext E2E cookie", () => {
   const originalBypass = process.env.E2E_AUTH_BYPASS;
@@ -68,23 +67,33 @@ describe("getAuthContext E2E cookie", () => {
   const originalAllowlist = process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS;
 
   beforeEach(() => {
+    vi.stubGlobal("fetch", unexpectedRequest);
     mockGetUser.mockReset();
     mockCookieGet.mockReset();
     mockCookieGetAll.mockReturnValue([]);
-    mockCreateServerClient.mockReturnValue({
-      auth: { getUser: mockGetUser, signOut: mockSignOut },
+    openSession.mockImplementation((url, key, options) => {
+      const client = createServerClient<Database>(url, key, options);
+      vi.spyOn(client.auth, "signOut").mockImplementation(mockSignOut);
+
+      return { ...authSessionOf(client), getUser: mockGetUser };
     });
     process.env.E2E_AUTH_BYPASS = originalBypass;
-    process.env.NODE_ENV = originalNodeEnv;
+    vi.stubEnv("NODE_ENV", originalNodeEnv);
     process.env.E2E_AUTH_SECRET = "auth-context-test-secret";
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = "example";
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     process.env.E2E_AUTH_BYPASS = originalBypass;
-    process.env.NODE_ENV = originalNodeEnv;
+    vi.stubEnv("NODE_ENV", originalNodeEnv);
     process.env.E2E_AUTH_SECRET = originalSecret;
     process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS = originalAllowlist;
+
+    if (unexpectedRequest.mock.calls.length > 0) {
+      throw new Error("Auth attempted a request outside the user-read fixture");
+    }
   });
 
   describe.each([false, true])(
@@ -212,20 +221,23 @@ describe("getAuthContext E2E cookie", () => {
 
           const answer = await getSignedInAssignments();
 
-          if (enabled && expected === "absent") {
-            expect(answer).toMatchObject({
-              kind: "signed_in",
-              userId: "e2e-donor-user",
-            });
-          } else {
-            expect(answer).toEqual({
-              kind: expected === "absent" ? "signed_out" : expected,
-            });
-            expect(mockCookieGet).not.toHaveBeenCalledWith(
-              E2E_AUTH_COOKIE_NAMES.donor,
-            );
-          }
+          const useIdentity = enabled && expected === "absent";
 
+          const signedIn: unknown = expect.objectContaining({
+            kind: "signed_in",
+            userId: "e2e-donor-user",
+          });
+
+          const refusal = {
+            kind: expected === "absent" ? "signed_out" : expected,
+          };
+
+          expect(answer).toEqual(useIdentity ? signedIn : refusal);
+          expect(
+            mockCookieGet.mock.calls.some(
+              ([name]) => name === E2E_AUTH_COOKIE_NAMES.donor,
+            ),
+          ).toBe(useIdentity);
           expect(mockSignOut).not.toHaveBeenCalled();
         },
       );
@@ -251,15 +263,11 @@ describe("getAuthContext E2E cookie", () => {
         },
       ]);
 
-      const { createServerClient } =
-        await vi.importActual<typeof SupabaseSsr>("@supabase/ssr");
-
-      mockCreateServerClient.mockImplementationOnce(createServerClient);
+      openSession.mockImplementationOnce((url, key, options) =>
+        authSessionOf(createServerClient<Database>(url, key, options)),
+      );
     });
-    afterEach(() => {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
-    });
+    afterEach(() => vi.unstubAllEnvs());
 
     it.each([
       [
@@ -275,12 +283,19 @@ describe("getAuthContext E2E cookie", () => {
         "signed_out",
       ],
     ] as const)("%s", async (_label, status, errorCode, kind) => {
-      const fetchUser = vi.fn(async () =>
-        Response.json(
+      const fetchUser = vi.fn<typeof fetch>(async (input, init) => {
+        if (
+          input !== "https://example.supabase.co/auth/v1/user" ||
+          init?.method !== "GET"
+        ) {
+          return await unexpectedRequest(input, init);
+        }
+
+        return Response.json(
           { error_code: errorCode, message: errorCode },
           { status },
-        ),
-      );
+        );
+      });
 
       vi.stubGlobal("fetch", fetchUser);
       await expect(getSignedInAssignments()).resolves.toEqual({ kind });
@@ -289,21 +304,18 @@ describe("getAuthContext E2E cookie", () => {
         expect.objectContaining({ method: "GET" }),
       );
 
-      if (kind === "unavailable") {
-        expect(mockCookieSet).not.toHaveBeenCalled();
-      } else {
-        expect(mockCookieSet).toHaveBeenCalledWith(
-          cookieName,
-          "",
-          expect.objectContaining({ maxAge: 0 }),
-        );
-      }
+      const expired: unknown = expect.objectContaining({ maxAge: 0 });
+
+      const expectedWrites =
+        kind === "unavailable" ? [] : [[cookieName, "", expired]];
+
+      expect(mockCookieSet.mock.calls).toEqual(expectedWrites);
     });
   });
 
   it("stops before checking the test identity when the session provider is unreachable", async () => {
     process.env.E2E_AUTH_BYPASS = "1";
-    process.env.NODE_ENV = "development";
+    vi.stubEnv("NODE_ENV", "development");
     mockGetUser.mockRejectedValue(new TypeError("fetch failed"));
     await expect(getAuthContext()).rejects.toMatchObject({
       name: "SessionUnavailableError",
@@ -315,7 +327,7 @@ describe("getAuthContext E2E cookie", () => {
     "keeps a %s token refusal signed out even with a valid test identity cookie",
     async (delivery) => {
       process.env.E2E_AUTH_BYPASS = "1";
-      process.env.NODE_ENV = "development";
+      vi.stubEnv("NODE_ENV", "development");
 
       const refusal = Object.assign(new Error("refused"), {
         name: "AuthApiError",
@@ -355,7 +367,7 @@ describe("getAuthContext E2E cookie", () => {
     "returns the valid test cookie's donor and tenant when the provider reports %s",
     async (_label, error) => {
       process.env.E2E_AUTH_BYPASS = "1";
-      process.env.NODE_ENV = "development";
+      vi.stubEnv("NODE_ENV", "development");
       mockGetUser.mockResolvedValue({ data: { user: null }, error });
 
       const cookieValue = await createE2EAuthCookieValue({

@@ -55,9 +55,7 @@ describe("issue #2066 — DC8 reviewer grep over the #2066 acceptance files", ()
       const text = readFileSync(path.join(HERE, name), "utf-8");
 
       for (const literal of FORBIDDEN_LITERALS) {
-        expect(text.includes(literal), `${name} contains ${literal}`).toBe(
-          false,
-        );
+        expect(text, `${name} contains ${literal}`).not.toContain(literal);
       }
 
       for (const pattern of FORBIDDEN_PATTERNS) {

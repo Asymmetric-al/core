@@ -15,12 +15,14 @@
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import { strictEqual } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { MIGRATION, POLICIES, migrationBatch } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
@@ -46,7 +48,7 @@ const ACL = {
   PUBLIC: [],
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -122,10 +124,11 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       );
 
       // Do not echo stderr: connection failures may contain credentials.
-      expect(
+      strictEqual(
         r.status,
+        0,
         `migration/bootstrap failed: ${file} (${r.error?.name ?? "psql"})`,
-      ).toBe(0);
+      );
     }
 
     await db.connect();
@@ -204,17 +207,25 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       await db.query(keep ? "release savepoint q" : "rollback to savepoint q");
 
       return {
-        rows: r.rows as Record<string, unknown>[],
+        rows: z
+          .array(z.looseObject({ id: z.string().optional() }))
+          .parse(r.rows),
         n: r.rowCount,
         code: null,
       };
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
       await db.query("rollback to savepoint q");
 
       return {
         rows: [],
         n: null,
-        code: (error as { code?: string }).code ?? String(error),
+        code:
+          z.object({ code: z.string().nullish() }).safeParse(error).data
+            ?.code ?? String(error),
       };
     }
   }
@@ -247,7 +258,11 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
     } catch (error) {
       await db.query("rollback to savepoint m");
 
-      return (error as Error).message;
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      return error.message;
     }
   }
 
@@ -261,10 +276,11 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       [PRIVS],
     );
 
-    return Object.fromEntries(rows.map((x) => [x.r, x.ps])) as Record<
-      string,
-      string[]
-    >;
+    const entries = z
+      .array(z.object({ r: z.string(), ps: z.array(z.string()) }))
+      .parse(rows);
+
+    return Object.fromEntries(entries.map((x) => [x.r, x.ps]));
   }
 
   async function exactAcl(serviceRole: string[]) {
@@ -288,33 +304,52 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
    * reads auth.uid(). `ownFile` checks the shape this suite's own migration
    * writes, when a case has re-applied it.
    */
-  async function policyShape(ownFile = false) {
+  async function expectPolicies(ownFile = false) {
     const { rows } = await db.query(
       `select policyname, roles::text, cmd, qual, with_check from pg_policies where schemaname = 'public' and tablename = 'donor_feed_preferences' order by policyname`,
     );
 
-    expect(rows.map((r) => [r.policyname, r.roles, r.cmd])).toEqual(
+    const policies = z
+      .array(
+        z.object({
+          policyname: z.string(),
+          roles: z.string(),
+          cmd: z.string(),
+          qual: z.string().nullable(),
+          with_check: z.string().nullable(),
+        }),
+      )
+      .parse(rows);
+
+    expect(policies.map((r) => [r.policyname, r.roles, r.cmd])).toEqual(
       Object.entries(POLICIES).map(([n, c]) => [n, "{authenticated}", c]),
     );
 
-    for (const r of rows) {
+    const required = ownFile
+      ? ["auth.uid()"]
+      : [
+          "account_links",
+          "authz.assignment_is('donor'::authz.membership_role)",
+        ];
+
+    const forbidden = ownFile ? [] : ["profile_id"];
+
+    for (const r of policies) {
       for (const e of [r.qual, r.with_check].filter(Boolean)) {
         expect(e, r.policyname).toContain("authz.current_tenant_id()");
 
-        if (ownFile) {
-          expect(e, r.policyname).toContain("auth.uid()");
-        } else {
-          expect(e, r.policyname).toContain("account_links");
-          expect(e, r.policyname).not.toContain("profile_id");
-          expect(e, r.policyname).toContain(
-            "authz.assignment_is('donor'::authz.membership_role)",
-          );
+        for (const term of required) {
+          expect(e, r.policyname).toContain(term);
+        }
+
+        for (const term of forbidden) {
+          expect(e, r.policyname).not.toContain(term);
         }
       }
     }
 
     expect(
-      rows.find((r) => r.cmd === "UPDATE")?.with_check,
+      policies.find((r) => r.cmd === "UPDATE")?.with_check,
       "UPDATE has WITH CHECK",
     ).toBeTruthy();
 
@@ -366,7 +401,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
         `select count(*)::int n from ${T} where donor_id = ${q("D1")} and tenant_id = ${q("A")}`,
       );
 
-      expect(n.rows[0].n).toBe(1);
+      expect(z.object({ n: z.number() }).parse(n.rows[0]).n).toBe(1);
     }));
 
   it("3: U1 updates its own row (1 row)", () =>
@@ -389,21 +424,17 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       tx(async () => {
         const who = { role: "authenticated", user: "U1", tenant };
 
-        if (refusal === null) {
-          await expect(ids(who)).resolves.toEqual([]);
-          expect((await as(who, upd("show_org_posts = false", "P1"))).n).toBe(
-            0,
-          );
-          await drop("P1");
-          expect((await as(who, ins("D1", "A"))).code).toBe("42501");
-        } else {
-          expect((await as(who, `select id from ${T}`)).code).toBe(refusal);
-          expect(
-            (await as(who, upd("show_org_posts = false", "P1"))).code,
-          ).toBe(refusal);
-          await drop("P1");
-          expect((await as(who, ins("D1", "A"))).code).toBe(refusal);
-        }
+        const read =
+          refusal === null
+            ? await ids(who)
+            : (await as(who, `select id from ${T}`)).code;
+
+        expect(read).toEqual(refusal ?? []);
+
+        const update = await as(who, upd("show_org_posts = false", "P1"));
+        expect(refusal === null ? update.n : update.code).toBe(refusal ?? 0);
+        await drop("P1");
+        expect((await as(who, ins("D1", "A"))).code).toBe(refusal ?? "42501");
       }),
   );
 
@@ -464,7 +495,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
 
   it("12: exact ACL; service_role keeps the privileges it had before the migration", () =>
     tx(async () => {
-      const before = (await acl()).service_role!;
+      const before = z.array(z.string()).parse((await acl()).service_role);
       await exactAcl(before);
       await expect(rerun()).resolves.toBeNull();
       await exactAcl(before);
@@ -476,20 +507,20 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
         `grant all on ${T} to PUBLIC, anon, authenticated, service_role; grant select (show_org_posts) on ${T} to anon`,
       );
       await expect(rerun()).resolves.toBeNull();
-      await exactAcl(PRIVS.slice().sort());
+      await exactAcl([...PRIVS].sort());
       await crossUserDenied();
       await anonDenied();
     }));
 
-  it("14: policy shape and RLS flags", () => tx(policyShape));
+  it("14: policy shape and RLS flags", () => tx(expectPolicies));
 
   it("15: the migration applies a second time; 12 and 14 still hold", () =>
     tx(async () => {
-      const before = (await acl()).service_role!;
+      const before = z.array(z.string()).parse((await acl()).service_role);
       await expect(rerun()).resolves.toBeNull();
       await expect(rerun()).resolves.toBeNull();
       await exactAcl(before);
-      await policyShape(true);
+      await expectPolicies(true);
     }));
 
   it("16: service_role sees every row in tenants A and B", () =>
@@ -498,6 +529,8 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       await db.query(`grant select on ${T} to service_role`);
       await expect(
         ids({ role: "service_role" }, `tenant_id in (${q("A")}, ${q("B")})`),
-      ).resolves.toEqual([id.P1, id.P2, id.P3].sort());
+      ).resolves.toEqual(
+        [id.P1, id.P2, id.P3].map((value) => z.string().parse(value)).sort(),
+      );
     }));
 });

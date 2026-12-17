@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -8,12 +8,12 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
-import type { TaskKanbanBoard } from "@asym/missionary/components/task-kanban-board";
+import type { TaskKanbanBoard } from "../../../../../../packages/missionary/components/task-kanban-board";
 
 // jsdom has no matchMedia; the page picks its first view from screen width.
 const media = vi.hoisted(() => ({ phone: false }));
@@ -34,6 +34,7 @@ const hooks = vi.hoisted(() => ({
   moveTask: vi.fn(),
 }));
 
+const moves: Promise<void>[] = [];
 const board = vi.hoisted(() => ({ result: null as boolean | null }));
 
 vi.mock("@asym/lib/hooks", () => ({
@@ -63,25 +64,27 @@ vi.mock("@asym/missionary/components/task-kanban-board", () => ({
   TaskKanbanBoard: ({
     tasks,
     onMoveTask,
-  }: React.ComponentProps<typeof TaskKanbanBoard>) => (
-    <div>
-      <output aria-label="Shown task IDs">
-        {tasks.map((task) => task.id).join(",")}
-      </output>
-      <button
-        type="button"
-        onClick={async () => {
-          board.result = await onMoveTask("a", "not_started", 1);
-        }}
-      >
-        Move A after C
-      </button>
-    </div>
-  ),
-}));
+  }: React.ComponentProps<typeof TaskKanbanBoard>) => {
+    async function move() {
+      board.result = await onMoveTask("a", "not_started", 1);
+    }
 
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
+    return (
+      <div>
+        <output aria-label="Shown task IDs">
+          {tasks.map((task) => task.id).join(",")}
+        </output>
+        <button
+          type="button"
+          onClick={() => {
+            moves.push(move());
+          }}
+        >
+          Move A after C
+        </button>
+      </div>
+    );
+  },
 }));
 
 beforeEach(() => {
@@ -115,7 +118,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it.each([
+test.each([
   ["type", true],
   ["type", false],
   ["priority", true],
@@ -153,6 +156,7 @@ it.each([
 
     fireEvent.click(screen.getByRole("button", { name: "Move A after C" }));
 
+    await Promise.all(moves.splice(0));
     await waitFor(() => expect(board.result).toBe(success));
     expect(hooks.moveTask.mock.calls).toEqual([["a", "not_started", 2]]);
     expect(hooks.tasks.map((task) => [task.id, task.sort_key])).toEqual([

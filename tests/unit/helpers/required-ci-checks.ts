@@ -10,6 +10,7 @@
  * `workflow-yaml.ts` (`PINNED_STEP_BODIES`, `PINNED_JOB_IFS`) remain the
  * backstop for the `migrate` job.
  */
+import { isObject, isString } from "./workflow-values";
 import { SMOKE_GATE_NEEDS } from "./migrate-jobs";
 import {
   EVENT_SCENARIOS,
@@ -41,11 +42,11 @@ export type Workflows = Record<string, WorkflowDocument>;
  * by the workflow that emits each. Production-only contexts are out of scope:
  * `e2e-gate` needs jobs that are advisory on develop by design.
  */
-export const REQUIRED_CHECKS: Readonly<Record<string, readonly string[]>> = {
+export const REQUIRED_CHECKS = {
   [CI]: ["ci-gate"],
   [CII]: ["e2e-smoke-gate", "migrate", "smoke"],
   [API_CONTRACT]: ["api-contract"],
-};
+} as const;
 
 type Gate = {
   workflow: string;
@@ -65,7 +66,7 @@ type Gate = {
 };
 
 /** Gate jobs and the jobs each one exists to gate. */
-export const GATES: Readonly<Record<string, Gate>> = {
+export const GATES = {
   "ci-gate": {
     workflow: CI,
     gates: "every-other-job",
@@ -76,50 +77,18 @@ export const GATES: Readonly<Record<string, Gate>> = {
     gates: SMOKE_GATE_NEEDS,
     failsUnlessAllSucceed: true,
   },
-};
-
-/** Problems that would let a required check pass while its work failed. */
-export function requiredCheckProblems(workflows: Workflows): string[] {
-  const problems: string[] = [];
-
-  for (const [file, required] of Object.entries(REQUIRED_CHECKS)) {
-    const jobs = workflows[file]?.jobs ?? {};
-
-    for (const id of required) {
-      if (!jobs[id]) {
-        problems.push(`${file}: required job ${id} is missing`);
-      } else if (!GATES[id]) {
-        problems.push(...skipProblems(file, id, jobs[id]));
-      }
-    }
-
-    for (const id of closure(jobs, required)) {
-      problems.push(...blockingProblems(file, id, jobs[id]!));
-    }
-  }
-
-  for (const [gateId, gate] of Object.entries(GATES)) {
-    const jobs = workflows[gate.workflow]?.jobs ?? {};
-    const job = jobs[gateId];
-
-    if (job) {
-      problems.push(...gateProblems(gate, gateId, job, jobs));
-    }
-  }
-
-  return problems;
-}
+} satisfies Readonly<Record<string, Gate>>;
 
 /** The required jobs that exist plus every job they need, transitively. */
-function closure(jobs: WorkflowJobs, roots: readonly string[]): string[] {
-  const seen = new Set<string>();
+function closure(jobs: WorkflowJobs, roots: readonly string[]) {
+  const seen = new Map<string, WorkflowJob>();
 
   const visit = (id: string) => {
     if (seen.has(id) || !jobs[id]) {
       return;
     }
 
-    seen.add(id);
+    seen.set(id, jobs[id]);
 
     for (const need of needsList(jobs[id])) {
       visit(need);
@@ -128,58 +97,14 @@ function closure(jobs: WorkflowJobs, roots: readonly string[]): string[] {
 
   roots.forEach(visit);
 
-  return [...seen].sort();
+  return [...seen.entries()].sort(([a], [b]) => {
+    if (a === b) {
+      return 0;
+    }
+
+    return a < b ? -1 : 1;
+  });
 }
-
-function blockingProblems(
-  file: string,
-  id: string,
-  job: WorkflowJob,
-): string[] {
-  const problems: string[] = [];
-  const at = `${file} ${id}`;
-
-  if (!isFalseOrUnset(job["continue-on-error"])) {
-    problems.push(
-      `${at}: job continue-on-error is ${JSON.stringify(job["continue-on-error"])}`,
-    );
-  }
-
-  if (jobCallsReusableWorkflow(job)) {
-    problems.push(
-      `${at}: calls a reusable workflow (${job.uses}), so whether its steps can fail cannot be checked`,
-    );
-  }
-
-  for (const [index, step] of (job.steps ?? []).entries()) {
-    const name = step.name ?? step.uses ?? `#${index}`;
-
-    if (!isFalseOrUnset(step["continue-on-error"])) {
-      problems.push(`${at}: step "${name}" sets continue-on-error`);
-    }
-
-    if (onlyAfterFailure(step.if)) {
-      continue;
-    }
-
-    if (neverRuns(step, job)) {
-      problems.push(
-        `${at}: step "${name}" never runs (if: ${JSON.stringify(step.if)})`,
-      );
-    }
-
-    for (const swallow of swallowedFailures(step.run ?? "")) {
-      problems.push(
-        `${at}: step "${name}" run line swallows failure: ${swallow}`,
-      );
-    }
-  }
-
-  return problems;
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Same-repo events whose results branch protection on `develop` reads. */
 const DEVELOP_EVENTS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
@@ -190,11 +115,15 @@ const DEVELOP_EVENTS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
 
     const github = scenario.github;
 
-    if (!isRecord(github)) {
+    if (
+      !isObject(github) ||
+      Array.isArray(github) ||
+      !isString(github.event_name)
+    ) {
       return false;
     }
 
-    const ref = String(github.ref ?? "");
+    const ref = github.ref;
 
     switch (github.event_name) {
       case "pull_request": {
@@ -206,7 +135,10 @@ const DEVELOP_EVENTS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
       }
 
       case "merge_group": {
-        return ref.startsWith("refs/heads/gh-readonly-queue/develop/");
+        return (
+          isString(ref) &&
+          ref.startsWith("refs/heads/gh-readonly-queue/develop/")
+        );
       }
 
       default: {
@@ -298,7 +230,8 @@ const isExit = (words: readonly string[]): boolean =>
   words[0] === "exit" || words[0] === "return";
 
 const isNoOp = (words: readonly string[]): boolean =>
-  NO_OP.has(words[0]!) || (isExit(words) && words[1] === "0");
+  (words[0] !== undefined && NO_OP.has(words[0])) ||
+  (isExit(words) && words[1] === "0");
 
 /**
  * A `{ }` or `( )` fallback group that fails: it runs `false`, or `exit` or
@@ -311,7 +244,8 @@ const groupFails = (commands: readonly string[][]): boolean =>
     (words, i) =>
       (isExit(words) && words[1] !== undefined && words[1] !== "0") ||
       (isExit(words) && words[1] === undefined && i === 0) ||
-      ["false", "/bin/false", "/usr/bin/false"].includes(words[0]!),
+      (words[0] !== undefined &&
+        ["false", "/bin/false", "/usr/bin/false"].includes(words[0])),
   );
 
 /** `set +e`, `set +ex`, `set +o errexit`: later failures stop failing the step. */
@@ -354,7 +288,8 @@ function shellSyntax(script: string): string {
   let comment = false;
 
   for (let i = 0; i < out.length; i += 1) {
-    const ch = out[i]!;
+    const ch = out[i];
+    const previous = out[i - 1];
 
     if (comment) {
       if (ch === "\n") {
@@ -384,7 +319,10 @@ function shellSyntax(script: string): string {
       i += 1;
     } else if (ch === "'" || ch === '"') {
       quote = ch;
-    } else if (ch === "#" && (i === 0 || /\s/.test(out[i - 1]!))) {
+    } else if (
+      ch === "#" &&
+      (i === 0 || (previous !== undefined && /\s/.test(previous)))
+    ) {
       comment = true;
       out[i] = " ";
     }
@@ -399,7 +337,7 @@ function unquote(word: string): string {
   let quote: string | null = null;
 
   for (let i = 0; i < word.length; i += 1) {
-    const ch = word[i]!;
+    const ch = word.charAt(i);
 
     if (quote === "'") {
       if (ch === "'") {
@@ -408,7 +346,7 @@ function unquote(word: string): string {
         out += ch;
       }
     } else if (ch === "\\" && i + 1 < word.length) {
-      out += word[(i += 1)]!;
+      out += word[(i += 1)];
     } else if (ch === quote) {
       quote = null;
     } else if (!quote && (ch === "'" || ch === '"')) {
@@ -453,9 +391,7 @@ function groupCommands(tokens: ShellToken[], start: number): string[][] {
   const commands: string[][] = [];
   let depth = 0;
 
-  for (let i = start; i < tokens.length; i += 1) {
-    const token = tokens[i]!;
-
+  for (const token of tokens.slice(start)) {
     if (token.kind === "cmd") {
       commands.push(token.words);
     } else if (token.value === "{" || token.value === "(") {
@@ -480,11 +416,12 @@ function groupCommands(tokens: ShellToken[], start: number): string[][] {
 export function swallowedFailures(script: string): string[] {
   const tokens = shellTokens(script);
 
-  const lineAt = (at: number) =>
-    script
-      .slice(script.lastIndexOf("\n", at - 1) + 1)
-      .split("\n")[0]!
-      .trim();
+  const lineAt = (at: number) => {
+    const start = script.lastIndexOf("\n", at - 1) + 1;
+    const end = script.indexOf("\n", start);
+
+    return script.slice(start, end === -1 ? undefined : end).trim();
+  };
 
   const found = new Set<string>();
   tokens.forEach((token, i) => {
@@ -512,7 +449,8 @@ export function swallowedFailures(script: string): string[] {
 
       const swallowed =
         next.kind === "cmd"
-          ? isNoOp(next.words) || MESSAGE.has(next.words[0]!)
+          ? isNoOp(next.words) ||
+            (next.words[0] !== undefined && MESSAGE.has(next.words[0]))
           : (next.value === "{" || next.value === "(") &&
             !groupFails(groupCommands(tokens, j));
 
@@ -529,6 +467,72 @@ export function swallowedFailures(script: string): string[] {
   });
 
   return [...found];
+}
+
+function gatedJobs(gate: Gate, gateId: string, jobs: WorkflowJobs): string[] {
+  if (gate.gates !== "every-other-job") {
+    return [...gate.gates];
+  }
+
+  const downstream = (id: string, seen = new Set<string>()): boolean => {
+    if (seen.has(id) || !jobs[id]) {
+      return false;
+    }
+
+    seen.add(id);
+
+    return needsList(jobs[id]).some(
+      (need) => need === gateId || downstream(need, seen),
+    );
+  };
+
+  return Object.keys(jobs)
+    .filter((id) => id !== gateId)
+    .filter((id) => !(gate.advisory ?? []).includes(id))
+    .filter((id) => !downstream(id))
+    .sort();
+}
+
+function readsResult(text: string, id: string): boolean {
+  const esc = id.replaceAll(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+
+  return new RegExp(
+    `needs(?:\\.${esc}|\\[\\s*['"]${esc}['"]\\s*\\])\\.result\\b`,
+  ).test(text);
+}
+
+function isFalseOrUnset(value: unknown): boolean {
+  return value === undefined || value === false;
+}
+
+/** A step whose condition is exactly failure() runs only once the job has failed. */
+function onlyAfterFailure(condition: unknown): boolean {
+  if (!isString(condition)) {
+    return false;
+  }
+
+  const bare = condition
+    .trim()
+    .replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1")
+    .trim();
+
+  return bare === "failure()";
+}
+
+function stringsOf(value: unknown): string[] {
+  if (isString(value)) {
+    return [value];
+  }
+
+  if (Array.isArray(value)) {
+    return value.flatMap(stringsOf);
+  }
+
+  if (isObject(value)) {
+    return Object.values(value).flatMap(stringsOf);
+  }
+
+  return [];
 }
 
 function gateProblems(
@@ -574,68 +578,81 @@ function gateProblems(
   return problems;
 }
 
-function gatedJobs(gate: Gate, gateId: string, jobs: WorkflowJobs): string[] {
-  if (gate.gates !== "every-other-job") {
-    return [...gate.gates];
+function blockingProblems(
+  file: string,
+  id: string,
+  job: WorkflowJob,
+): string[] {
+  const problems: string[] = [];
+  const at = `${file} ${id}`;
+
+  if (!isFalseOrUnset(job["continue-on-error"])) {
+    problems.push(
+      `${at}: job continue-on-error is ${JSON.stringify(job["continue-on-error"])}`,
+    );
   }
 
-  const downstream = (id: string, seen = new Set<string>()): boolean => {
-    if (seen.has(id) || !jobs[id]) {
-      return false;
+  if (jobCallsReusableWorkflow(job)) {
+    problems.push(
+      `${at}: calls a reusable workflow (${job.uses}), so whether its steps can fail cannot be checked`,
+    );
+  }
+
+  for (const [index, step] of (job.steps ?? []).entries()) {
+    const name = step.name ?? step.uses ?? `#${index}`;
+
+    if (!isFalseOrUnset(step["continue-on-error"])) {
+      problems.push(`${at}: step "${name}" sets continue-on-error`);
     }
 
-    seen.add(id);
+    if (onlyAfterFailure(step.if)) {
+      continue;
+    }
 
-    return needsList(jobs[id]).some(
-      (need) => need === gateId || downstream(need, seen),
-    );
-  };
+    if (neverRuns(step, job)) {
+      problems.push(
+        `${at}: step "${name}" never runs (if: ${JSON.stringify(step.if)})`,
+      );
+    }
 
-  return Object.keys(jobs)
-    .filter((id) => id !== gateId)
-    .filter((id) => !(gate.advisory ?? []).includes(id))
-    .filter((id) => !downstream(id))
-    .sort();
-}
-
-function readsResult(text: string, id: string): boolean {
-  const esc = id.replaceAll(/[.*+?^${}()|[\]\\-]/g, "\\$&");
-
-  return new RegExp(
-    `needs(?:\\.${esc}|\\[\\s*['"]${esc}['"]\\s*\\])\\.result\\b`,
-  ).test(text);
-}
-
-function isFalseOrUnset(value: unknown): boolean {
-  return value === undefined || value === false;
-}
-
-/** A step whose condition is exactly failure() runs only once the job has failed. */
-function onlyAfterFailure(condition: unknown): boolean {
-  if (typeof condition !== "string") {
-    return false;
+    for (const swallow of swallowedFailures(step.run ?? "")) {
+      problems.push(
+        `${at}: step "${name}" run line swallows failure: ${swallow}`,
+      );
+    }
   }
 
-  const bare = condition
-    .trim()
-    .replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1")
-    .trim();
-
-  return bare === "failure()";
+  return problems;
 }
 
-function stringsOf(value: unknown): string[] {
-  if (typeof value === "string") {
-    return [value];
+/** Problems that would let a required check pass while its work failed. */
+export function requiredCheckProblems(workflows: Workflows): string[] {
+  const problems: string[] = [];
+
+  for (const [file, required] of Object.entries(REQUIRED_CHECKS)) {
+    const jobs = workflows[file]?.jobs ?? {};
+
+    for (const id of required) {
+      if (!jobs[id]) {
+        problems.push(`${file}: required job ${id} is missing`);
+      } else if (!Object.hasOwn(GATES, id)) {
+        problems.push(...skipProblems(file, id, jobs[id]));
+      }
+    }
+
+    for (const [id, job] of closure(jobs, required)) {
+      problems.push(...blockingProblems(file, id, job));
+    }
   }
 
-  if (Array.isArray(value)) {
-    return value.flatMap(stringsOf);
+  for (const [gateId, gate] of Object.entries(GATES)) {
+    const jobs = workflows[gate.workflow]?.jobs ?? {};
+    const job = jobs[gateId];
+
+    if (job) {
+      problems.push(...gateProblems(gate, gateId, job, jobs));
+    }
   }
 
-  if (value && typeof value === "object") {
-    return Object.values(value).flatMap(stringsOf);
-  }
-
-  return [];
+  return problems;
 }

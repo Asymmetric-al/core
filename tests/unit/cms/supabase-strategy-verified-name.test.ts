@@ -1,3 +1,10 @@
+import { z } from "zod";
+import {
+  BasePayload,
+  createPayloadRequest,
+} from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { AuthSessionMissingError, createClient } from "@supabase/supabase-js";
+import type { Database } from "@asym/database/types";
 import { createE2EAuthCookieValue } from "@asym/auth/e2e-auth";
 import {
   signWebStudioSelection,
@@ -12,15 +19,6 @@ import {
   it,
   vi,
 } from "vitest";
-
-type Strategy = {
-  authenticate: (args: {
-    headers: Headers;
-    payload: unknown;
-    req?: { method?: string; context: Record<string, unknown> };
-    isGraphQL?: boolean;
-  }) => Promise<{ user: Record<string, unknown> | null }>;
-};
 
 const SECRET = "unit-test-strategy-name-secret";
 const USER = "00000000-0000-4000-8000-0000000000c1";
@@ -44,44 +42,76 @@ function row(tenant: string, role: "staff" | "missionary" = "staff") {
   };
 }
 
-let createSupabaseAuthStrategy: (deps?: Record<string, unknown>) => Strategy;
-let readWebStudioRefusal: (req: unknown) => string | null;
+let createSupabaseAuthStrategy: typeof import("../../../apps/admin/src/cms/auth/supabase-strategy").createSupabaseAuthStrategy;
+
+let readWebStudioRefusal: typeof import("../../../apps/admin/src/cms/auth/web-studio-refusal").readWebStudioRefusal;
 
 beforeAll(async () => {
   ({ createSupabaseAuthStrategy } =
-    (await import("../../../apps/admin/src/cms/auth/supabase-strategy")) as never);
+    await import("../../../apps/admin/src/cms/auth/supabase-strategy"));
   ({ readWebStudioRefusal } =
-    (await import("../../../apps/admin/src/cms/auth/web-studio-refusal")) as never);
+    await import("../../../apps/admin/src/cms/auth/web-studio-refusal"));
 });
 
 function fakes(rows: ReturnType<typeof row>[], signedIn = true) {
-  const client = {
-    auth: {
-      getUser: vi.fn(async () => ({
-        data: { user: signedIn ? { id: USER, email: "s@example.org" } : null },
-      })),
+  const client = createClient<Database>(
+    "https://example.supabase.co",
+    "anon-key",
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+      global: {
+        fetch: async (input) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+
+          if (url.pathname !== "/rest/v1/rpc/current_user_assignments") {
+            throw new Error(url.pathname);
+          }
+
+          return Response.json(rows);
+        },
+      },
     },
-    rpc: vi.fn(async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
+  );
 
-      return { data: rows, error: null };
-    }),
-    from: vi.fn(),
-  };
-
-  const payload = {
-    find: vi.fn(async () => ({ docs: [] })),
-    create: vi.fn(async (options: { data: object }) => ({
-      id: 5,
-      ...options.data,
-    })),
-    update: vi.fn(async (options: { id: unknown; data: object }) => ({
-      id: options.id,
-      ...options.data,
-    })),
-  };
+  vi.spyOn(client.auth, "getUser").mockResolvedValue(
+    signedIn
+      ? {
+          data: {
+            user: {
+              id: USER,
+              email: "s@example.org",
+              aud: "authenticated",
+              created_at: "2026-11-18T00:00:00Z",
+              app_metadata: {},
+              user_metadata: {},
+            },
+          },
+          error: null,
+        }
+      : { data: { user: null }, error: new AuthSessionMissingError() },
+  );
+  const payload = new BasePayload();
+  vi.spyOn(payload, "find").mockResolvedValue({
+    docs: [],
+    hasNextPage: false,
+    hasPrevPage: false,
+    limit: 0,
+    pagingCounter: 1,
+    totalDocs: 0,
+    totalPages: 1,
+  });
+  vi.spyOn(payload, "create").mockImplementation(async ({ data }) => ({
+    id: 5,
+    ...data,
+  }));
+  vi.spyOn(payload, "update").mockImplementation(async ({ id, data }) => ({
+    id,
+    ...data,
+  }));
 
   const strategy = createSupabaseAuthStrategy({
     createSupabaseClient: vi.fn(() => client),
@@ -94,8 +124,12 @@ async function studioCookie(tenantId: string, assignmentId: string) {
   return `${WEB_STUDIO_TENANT_COOKIE}=${await signWebStudioSelection({ tenantId, assignmentId }, SECRET)}`;
 }
 
-function req(method: string) {
-  return { method, context: {} as Record<string, unknown> };
+async function req(payload: BasePayload, method: string) {
+  payload.config = await (
+    await import("../../../apps/admin/payload.config")
+  ).default;
+
+  return await createPayloadRequest({ payload, req: { method } });
 }
 
 const P_DEV_A = row(TA);
@@ -115,12 +149,33 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+async function bypassCookie() {
+  vi.stubEnv("E2E_AUTH_BYPASS", "true");
+  vi.stubEnv("E2E_AUTH_SECRET", "cms-strategy-name-secret");
+  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
+
+  const memberships = [P_DEV_A, P_DEV_B].map((assignment) => ({
+    id: assignment.id,
+    tenantId: assignment.tenant_id,
+    role: "staff" as const,
+    staffRole: "development" as const,
+    isTenantAdmin: false,
+  }));
+
+  return `asym_e2e_auth_admin=${await createE2EAuthCookieValue({
+    userId: USER,
+    role: "staff",
+    tenantId: TA,
+    memberships,
+  })}`;
+}
+
 describe("on: Payload's strategy reads the name from its own headers", () => {
   it("refuses a REST read and a write with a cookie for B on name A (no_selection)", async () => {
     const { strategy, payload } = fakes(P);
 
     for (const method of ["GET", "POST"]) {
-      const request = req(method);
+      const request = await req(payload, method);
 
       const { user } = await strategy.authenticate({
         headers: new Headers({
@@ -160,7 +215,7 @@ describe("on: Payload's strategy reads the name from its own headers", () => {
     "fails closed when the name is %s: no_selection",
     async (_l, headers) => {
       const { strategy, payload } = fakes([P_DEV_A]);
-      const request = req("GET");
+      const request = await req(payload, "GET");
 
       const { user } = await strategy.authenticate({
         headers: new Headers({
@@ -178,7 +233,7 @@ describe("on: Payload's strategy reads the name from its own headers", () => {
 
   it("answers no_selection on name B for a person whose rows there are suspended or revoked", async () => {
     const { strategy, payload } = fakes([P_DEV_A]);
-    const request = req("GET");
+    const request = await req(payload, "GET");
 
     const { user } = await strategy.authenticate({
       headers: new Headers({ cookie: "sb=1", [NAME]: TB }),
@@ -193,7 +248,7 @@ describe("on: Payload's strategy reads the name from its own headers", () => {
   it("refuses the E2E bypass identity's cookie for B on name A too", async () => {
     const e2e = await bypassCookie();
     const { strategy, payload } = fakes([], false);
-    const request = req("GET");
+    const request = await req(payload, "GET");
 
     const { user } = await strategy.authenticate({
       headers: new Headers({
@@ -218,7 +273,7 @@ describe("on: Payload's strategy reads the name from its own headers", () => {
       const e2e = await bypassCookie();
       const cookie = `${e2e}; ${await studioCookie(TA, P_DEV_A.id)}`;
       const { strategy, payload } = fakes([], false);
-      const request = req("GET");
+      const request = await req(payload, "GET");
 
       const refusedUser = await strategy.authenticate({
         headers: new Headers({ cookie, host: "localhost:3030", ...headers }),
@@ -243,27 +298,6 @@ describe("on: Payload's strategy reads the name from its own headers", () => {
     },
   );
 });
-
-async function bypassCookie() {
-  vi.stubEnv("E2E_AUTH_BYPASS", "true");
-  vi.stubEnv("E2E_AUTH_SECRET", "cms-strategy-name-secret");
-  vi.stubEnv("E2E_AUTH_ALLOWED_SUPABASE_REFS", "example");
-
-  const memberships = [P_DEV_A, P_DEV_B].map((assignment) => ({
-    id: assignment.id,
-    tenantId: assignment.tenant_id,
-    role: "staff" as const,
-    staffRole: "development" as const,
-    isTenantAdmin: false,
-  }));
-
-  return `asym_e2e_auth_admin=${await createE2EAuthCookieValue({
-    userId: USER,
-    role: "staff",
-    tenantId: TA,
-    memberships,
-  })}`;
-}
 
 describe.each([
   ["unset", undefined],
@@ -291,7 +325,11 @@ describe.each([
       });
 
       expect(withName.user).toMatchObject({ tenantId: TB });
-      expect(withName.user?.tenantId).toBe(without.user?.tenantId);
+      const actor = z.object({ tenantId: z.string() });
+
+      expect(actor.parse(withName.user).tenantId).toBe(
+        actor.parse(without.user).tenantId,
+      );
     });
   },
 );

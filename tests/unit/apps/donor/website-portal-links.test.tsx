@@ -10,19 +10,12 @@ const request = vi.hoisted(() => ({
   lookups: [] as string[],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply each website host to the hand-off lookup outside Next request storage.
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: request.host }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createAnonymousClient: () => ({
-    rpc: async (fn: string, args: { p_host: string }) => {
-      request.lookups.push(`${fn}:${args.p_host}`);
-
-      return { data: request.rows, error: null };
-    },
-  }),
-}));
+const unexpected: string[] = [];
 
 const { FooterPortalSection, NotFoundPortalLink } =
   await import("../../../../apps/donor/app/(public)/website-portal-link");
@@ -49,6 +42,37 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
     request.host = ORGANIZATION_NAME;
     request.rows = [activeWebsite];
     request.lookups = [];
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://database.example.test");
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        let rpc: Request;
+        let body: string;
+
+        try {
+          rpc = new Request(input, init);
+          body = await rpc.text();
+        } catch (error) {
+          unexpected.push(String(error));
+
+          throw error;
+        }
+
+        if (
+          rpc.method !== "POST" ||
+          rpc.url !==
+            "https://database.example.test/rest/v1/rpc/resolve_verified_host" ||
+          body !== JSON.stringify({ p_host: request.host })
+        ) {
+          unexpected.push(`${rpc.method} ${rpc.url} ${body}`);
+          throw new Error("Unexpected host lookup");
+        }
+
+        request.lookups.push(`resolve_verified_host:${request.host}`);
+
+        return Response.json(request.rows);
+      },
+    );
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "https://give.asymmetric.al");
     vi.stubEnv("DONOR_APP_URL", "");
@@ -57,6 +81,13 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+
+    if (unexpected.length > 0) {
+      throw new Error(
+        `Unexpected requests: ${unexpected.splice(0).join(", ")}`,
+      );
+    }
   });
 
   describe.each([

@@ -1,9 +1,17 @@
+import { isCallable } from "../../packages/ui/lib/guards";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
   EveSandboxNetworkDecision,
   EveSandboxWriteDecision,
 } from "@asym/api/eve/sandbox";
+import sandboxDefinition from "../../packages/eve-runtime/agent/sandbox";
+import bashTool, {
+  createEveBashTool,
+} from "../../packages/eve-runtime/agent/tools/bash";
+import writeFileTool, {
+  createEveWriteFileTool,
+} from "../../packages/eve-runtime/agent/tools/write_file";
 
 const mocks = vi.hoisted(() => ({
   bashExecute: vi.fn(async () => ({
@@ -36,14 +44,6 @@ vi.mock("@asym/api/eve/sandbox", async (importOriginal) => ({
   resolveEveSandboxWriteDecision: async () => mocks.writeDecision,
 }));
 
-import sandboxDefinition from "../../packages/eve-runtime/agent/sandbox";
-import bashTool, {
-  createEveBashTool,
-} from "../../packages/eve-runtime/agent/tools/bash";
-import writeFileTool, {
-  createEveWriteFileTool,
-} from "../../packages/eve-runtime/agent/tools/write_file";
-
 afterEach(() => {
   mocks.writeDecision = {
     allowed: true,
@@ -52,12 +52,82 @@ afterEach(() => {
   };
 });
 
-async function approvalFor(tool: typeof bashTool, toolInput: unknown) {
-  if (typeof tool.approval !== "function") {
-    throw new Error("Expected an authored approval policy.");
+type ToolContext = Parameters<NonNullable<typeof bashTool.execute>>[1];
+
+type Sandbox = Awaited<ReturnType<ToolContext["getSandbox"]>>;
+
+type NetworkPolicy = Parameters<Sandbox["setNetworkPolicy"]>[0];
+
+function unexpectedCapability(): never {
+  throw new Error("Unexpected sandbox or tool operation");
+}
+
+function sandboxSession(
+  run: Sandbox["run"],
+  setNetworkPolicy: Sandbox["setNetworkPolicy"],
+): Sandbox {
+  return {
+    id: "sandbox-one",
+    run,
+    setNetworkPolicy,
+    spawn: unexpectedCapability,
+    resolvePath: unexpectedCapability,
+    readFile: unexpectedCapability,
+    readBinaryFile: unexpectedCapability,
+    readTextFile: unexpectedCapability,
+    writeFile: unexpectedCapability,
+    writeBinaryFile: unexpectedCapability,
+    writeTextFile: unexpectedCapability,
+    removePath: unexpectedCapability,
+  };
+}
+
+function bootstrapSandbox(commands: string[], policies: NetworkPolicy[]) {
+  return sandboxSession(
+    async ({ command }) => {
+      commands.push(command);
+
+      return { exitCode: 0, stderr: "", stdout: "" };
+    },
+    async (policy) => {
+      policies.push(policy);
+    },
+  );
+}
+
+function toolContext(
+  toolName: "bash" | "write_file",
+  sandbox?: Sandbox,
+): ToolContext {
+  return {
+    toolName,
+    callId: "call-one",
+    abortSignal: new AbortController().signal,
+    session: {
+      id: "session-one",
+      auth: { current: null, initiator: null },
+      turn: { id: "turn-one", sequence: 1 },
+    },
+    getSandbox: sandbox ? async () => sandbox : unexpectedCapability,
+    getSkill: unexpectedCapability,
+    getToken: unexpectedCapability,
+    requireAuth: unexpectedCapability,
+  };
+}
+
+async function approvalFor(
+  tool: typeof bashTool,
+  toolInput: { command: string } | { content: string; filePath: string },
+) {
+  if (!isCallable(tool.approval)) {
+    throw new TypeError("Expected an authored approval policy.");
   }
 
-  return await tool.approval({ toolInput } as never);
+  return await tool.approval({
+    ...toolContext("command" in toolInput ? "bash" : "write_file"),
+    approvedTools: new Set<string>(),
+    toolInput,
+  });
 }
 
 describe("Eve sandbox authored controls", () => {
@@ -68,18 +138,8 @@ describe("Eve sandbox authored controls", () => {
 
   it("provisions and sanitizes a public writable Core checkout without credentials", async () => {
     const commands: string[] = [];
-    const policies: string[] = [];
-
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        commands.push(command);
-
-        return { exitCode: 0, stderr: "", stdout: "" };
-      },
-      async setNetworkPolicy(policy: string) {
-        policies.push(policy);
-      },
-    };
+    const policies: NetworkPolicy[] = [];
+    const sandbox = bootstrapSandbox(commands, policies);
 
     if (!sandboxDefinition.bootstrap) {
       throw new Error("Expected sandbox template provisioning.");
@@ -87,7 +147,7 @@ describe("Eve sandbox authored controls", () => {
 
     await sandboxDefinition.bootstrap({
       use: async () => sandbox,
-    } as never);
+    });
 
     expect(commands[0]).toMatch(
       /git clone .*https:\/\/github\.com\/Asymmetric-al\/core\.git \/workspace\/repo/u,
@@ -103,25 +163,15 @@ describe("Eve sandbox authored controls", () => {
       reason: "kill_switch_active",
     };
     const commands: string[] = [];
-    const policies: string[] = [];
-
-    const sandbox = {
-      async run({ command }: { command: string }) {
-        commands.push(command);
-
-        return { exitCode: 0, stderr: "", stdout: "" };
-      },
-      async setNetworkPolicy(policy: string) {
-        policies.push(policy);
-      },
-    };
+    const policies: NetworkPolicy[] = [];
+    const sandbox = bootstrapSandbox(commands, policies);
 
     if (!sandboxDefinition.bootstrap) {
       throw new Error("Expected sandbox template provisioning.");
     }
 
     await expect(
-      sandboxDefinition.bootstrap({ use: async () => sandbox } as never),
+      sandboxDefinition.bootstrap({ use: async () => sandbox }),
     ).rejects.toThrow(/not authorized: kill_switch_active/u);
 
     // The clone reaches the public internet, so nothing may run and the
@@ -183,24 +233,19 @@ describe("Eve sandbox authored controls", () => {
 
   it("executes the same canonical Bash input that passed validation", async () => {
     mocks.bashExecute.mockClear();
-    const testTool = createEveBashTool(mocks.bashExecute as never);
+    const testTool = createEveBashTool(mocks.bashExecute);
 
     const rawInput = {
       command: "git status --short",
       unvalidated: "must not reach the delegated executor",
     };
 
-    const sandbox = {
-      setNetworkPolicy: vi.fn(async () => undefined),
-    };
-
-    await testTool.execute?.(
-      rawInput as never,
-      {
-        getSandbox: async () => sandbox,
-        session: { id: "session-one" },
-      } as never,
+    const sandbox = sandboxSession(
+      unexpectedCapability,
+      vi.fn(async () => undefined),
     );
+
+    await testTool.execute?.(rawInput, toolContext("bash", sandbox));
 
     expect(mocks.bashExecute).toHaveBeenCalledWith(
       { command: "git status --short" },
@@ -229,12 +274,16 @@ describe("Eve sandbox authored controls", () => {
     const testTool = createEveBashTool(async () => output);
 
     await expect(
-      testTool.execute?.({ command: "git status --short" }, {
-        getSandbox: async () => ({
-          setNetworkPolicy: vi.fn(async () => undefined),
-        }),
-        session: { id: "session-one" },
-      } as never),
+      testTool.execute?.(
+        { command: "git status --short" },
+        toolContext(
+          "bash",
+          sandboxSession(
+            unexpectedCapability,
+            vi.fn(async () => undefined),
+          ),
+        ),
+      ),
     ).resolves.toEqual(output);
 
     expect(mocks.recordAction).toHaveBeenCalledTimes(2);
@@ -245,7 +294,7 @@ describe("Eve sandbox authored controls", () => {
 
   it("executes the same canonical file input that passed validation", async () => {
     mocks.writeFileExecute.mockClear();
-    const testTool = createEveWriteFileTool(mocks.writeFileExecute as never);
+    const testTool = createEveWriteFileTool(mocks.writeFileExecute);
 
     const rawInput = {
       content: "export const guarded = true;",
@@ -253,12 +302,7 @@ describe("Eve sandbox authored controls", () => {
       unvalidated: "must not reach the delegated executor",
     };
 
-    await testTool.execute?.(
-      rawInput as never,
-      {
-        session: { id: "session-one" },
-      } as never,
-    );
+    await testTool.execute?.(rawInput, toolContext("write_file"));
 
     expect(mocks.writeFileExecute).toHaveBeenCalledWith(
       {
@@ -276,7 +320,7 @@ describe("Eve sandbox authored controls", () => {
       reason: "kill_switch_active",
     };
     mocks.writeFileExecute.mockClear();
-    const testTool = createEveWriteFileTool(mocks.writeFileExecute as never);
+    const testTool = createEveWriteFileTool(mocks.writeFileExecute);
 
     await expect(
       testTool.execute?.(
@@ -284,7 +328,7 @@ describe("Eve sandbox authored controls", () => {
           content: "export const guarded = true;",
           filePath: "packages/lib/src/guarded.ts",
         },
-        { session: { id: "session-one" } } as never,
+        toolContext("write_file"),
       ),
     ).rejects.toThrow("Sandbox paused: kill_switch_active.");
     expect(mocks.writeFileExecute).not.toHaveBeenCalled();

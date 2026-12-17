@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+
+import lock from "../../../skills-lock.json" with { type: "json" };
 
 const repoRoot = process.cwd();
 const packSource = "emilkowalski/skills";
@@ -44,7 +46,7 @@ function listFiles(root: string, relativeRoot = ""): string[] {
 
 function readSkillFile(
   runtimeRoot: (typeof runtimeRoots)[number],
-  skillName: keyof typeof upstreamFiles,
+  skillName: string,
   relativePath: string,
 ) {
   return readFileSync(
@@ -56,13 +58,7 @@ function readSkillFile(
 describe("emilkowalski skill pack", () => {
   it("keeps every canonical file byte-identical in all three runtime mirrors", () => {
     for (const [skillName, requiredFiles] of Object.entries(upstreamFiles)) {
-      const typedSkillName = skillName as keyof typeof upstreamFiles;
-
-      const canonicalRoot = path.join(
-        repoRoot,
-        "docs/ai/skills",
-        typedSkillName,
-      );
+      const canonicalRoot = path.join(repoRoot, "docs/ai/skills", skillName);
 
       const canonicalFiles = listFiles(canonicalRoot).sort();
 
@@ -77,23 +73,16 @@ describe("emilkowalski skill pack", () => {
       for (const runtimeRoot of runtimeRoots.slice(1)) {
         for (const relativePath of canonicalFiles) {
           expect(
-            readSkillFile(runtimeRoot, typedSkillName, relativePath),
+            readSkillFile(runtimeRoot, skillName, relativePath),
             `${runtimeRoot}/${skillName}/${relativePath}`,
-          ).toBe(readSkillFile("docs/ai/skills", typedSkillName, relativePath));
+          ).toBe(readSkillFile("docs/ai/skills", skillName, relativePath));
         }
       }
     }
   });
 
   it("keeps discovery metadata, lock provenance, and shared routing valid", () => {
-    const lock = JSON.parse(
-      readFileSync(path.join(repoRoot, "skills-lock.json"), "utf-8"),
-    ) as {
-      skills: Record<
-        string,
-        { source?: string; sourceType?: string; skillPath?: string }
-      >;
-    };
+    const skills = new Map(Object.entries(lock.skills));
 
     const skillRouting = readFileSync(
       path.join(repoRoot, "docs/ai/rules/agent-skill-routing.md"),
@@ -101,25 +90,26 @@ describe("emilkowalski skill pack", () => {
     );
 
     for (const skillName of Object.keys(upstreamFiles)) {
-      const skill = readSkillFile(
-        "docs/ai/skills",
-        skillName as keyof typeof upstreamFiles,
-        "SKILL.md",
-      );
+      const skill = readSkillFile("docs/ai/skills", skillName, "SKILL.md");
 
       expect(skill).toMatch(/^---\r?\n/);
       expect(skill).toContain(`\nname: ${skillName}\n`);
       expect(skill).toMatch(/\ndescription: .+\n/);
       expect(skillRouting).toContain(`docs/ai/skills/${skillName}/SKILL.md`);
-      expect(lock.skills[skillName]).toMatchObject({
+      const entry = skills.get(skillName);
+      expect(entry).toMatchObject({
         source: packSource,
         sourceType: "github",
-        skillPath: expect.stringContaining(
+      });
+      assert.isDefined(entry);
+      assert("skillPath" in entry);
+      expect(entry.skillPath).toEqual(
+        expect.stringContaining(
           skillName === "emil-prototype"
             ? "skills/prototype/SKILL.md"
             : `skills/${skillName}/SKILL.md`,
         ),
-      });
+      );
     }
 
     expect(readFileSync(path.join(repoRoot, "CLAUDE.md"), "utf-8")).toBe(
@@ -147,8 +137,8 @@ describe("emilkowalski skill pack", () => {
       "SKILL.md",
     );
 
-    const mobileFrontmatter = mobileNative.match(
-      /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u,
+    const mobileFrontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(
+      mobileNative,
     )?.[1];
 
     expect(mobileFrontmatter).toMatch(/^disable-model-invocation:\s*true$/mu);

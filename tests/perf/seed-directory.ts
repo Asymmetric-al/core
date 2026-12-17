@@ -33,7 +33,9 @@ export async function seedDirectory(db: pg.Client) {
     throw new Error("The fixture requires a local release stack.");
   }
 
-  const marker = await db.query("SELECT platform.environment_kind() AS kind");
+  const marker = await db.query<{ kind: string | null }>(
+    "SELECT platform.environment_kind() AS kind",
+  );
 
   if (marker.rows[0]?.kind !== "disposable") {
     throw new Error("The fixture requires a disposable database.");

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { deployHostedPreview } from "../../../scripts/qa/deploy-hosted-preview.mjs";
 
@@ -29,6 +30,16 @@ const deployment = (state = "BUILDING", patch = {}) => ({
   ...patch,
 });
 
+const previewRequest = z.tuple([
+  z.string(),
+  z.looseObject({ method: z.string() }),
+]);
+
+const createRequest = z.tuple([
+  z.string(),
+  z.looseObject({ redirect: z.string(), body: z.string() }),
+]);
+
 function fixture(responses = [deployment(), deployment("READY")]) {
   const request = vi.fn(async () => ({
     ok: true,
@@ -47,23 +58,26 @@ describe("hosted Git-source preview delivery", () => {
     await expect(
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).resolves.toBe("https://admin-fixture.vercel.app");
-    const [url, options] = fx.request.mock.calls[0];
+    const [url, options] = createRequest.parse(fx.request.mock.calls[0]);
+
     expect(url).toBe(
       "https://api.vercel.com/v13/deployments?teamId=team_YrLB8jJARcRH0jnF1HPpPGTB&forceNew=1",
     );
     expect(options.redirect).toBe("error");
-    const body = JSON.parse(options.body);
+    const body: unknown = JSON.parse(options.body);
     expect(body).toMatchObject({
       project: env.VERCEL_PROJECT_ID,
       gitSource: deployment().gitSource,
     });
     expect(body).not.toHaveProperty("buildMachine");
-    expect(body.build).toEqual({
+    expect(body).toHaveProperty("build", {
       env: { CORE_QA_FORCE_BUILD_SHA: sha },
     });
-    expect(body.gitMetadata).toMatchObject({
-      commitRef: env.CORE_PREVIEW_GIT_BRANCH,
-      commitSha: sha,
+    expect(body).toMatchObject({
+      gitMetadata: {
+        commitRef: env.CORE_PREVIEW_GIT_BRANCH,
+        commitSha: sha,
+      },
     });
     expect(body).not.toHaveProperty("target");
     expect(body).not.toHaveProperty("projectSettings");
@@ -79,11 +93,13 @@ describe("hosted Git-source preview delivery", () => {
       deployHostedPreview({ app: "admin", env, ...fx }),
     ).resolves.toBe("https://admin-fixture.vercel.app");
     expect(fx.request).toHaveBeenCalledTimes(2);
-    expect(fx.request.mock.calls[0][1].method).toBe("POST");
-    expect(fx.request.mock.calls[1][0]).toBe(
+    const [, creation] = previewRequest.parse(fx.request.mock.calls[0]);
+    const [url, readback] = previewRequest.parse(fx.request.mock.calls[1]);
+    expect(creation.method).toBe("POST");
+    expect(url).toBe(
       "https://api.vercel.com/v13/deployments/dpl_fixture123?teamId=team_YrLB8jJARcRH0jnF1HPpPGTB&withGitRepoInfo=true",
     );
-    expect(fx.request.mock.calls[1][1].method).toBe("GET");
+    expect(readback.method).toBe("GET");
     expect(fx.sleep).not.toHaveBeenCalled();
   });
 
@@ -110,11 +126,18 @@ describe("hosted Git-source preview delivery", () => {
 
       await expect(
         deployHostedPreview({ app: "admin", env, ...fx }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        mismatchedPost
+          ? "ownership recovery failed"
+          : "identity or state did not match",
+      );
       expect(fx.sleep).not.toHaveBeenCalled();
       expect(fx.request).toHaveBeenCalledTimes(2);
       expect(
-        fx.request.mock.calls.some(([, options]) => options.method === "PATCH"),
+        z
+          .array(previewRequest)
+          .parse(fx.request.mock.calls)
+          .some(([, options]) => options.method === "PATCH"),
       ).toBe(false);
     },
   );
@@ -133,9 +156,9 @@ describe("hosted Git-source preview delivery", () => {
       env: { ...env, VERCEL_PROJECT_ID: projectId },
       ...fx,
     });
-    expect(JSON.parse(fx.request.mock.calls[0][1].body)).not.toHaveProperty(
-      "buildMachine",
-    );
+    expect(
+      JSON.parse(createRequest.parse(fx.request.mock.calls[0])[1].body),
+    ).not.toHaveProperty("buildMachine");
   });
 
   it.each([
@@ -153,7 +176,9 @@ describe("hosted Git-source preview delivery", () => {
       const fx = fixture();
       await expect(
         deployHostedPreview({ app: "admin", env: { ...env, ...patch }, ...fx }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        "Hosted preview requires the approved Actions repository",
+      );
       expect(fx.request).not.toHaveBeenCalled();
     },
   );
@@ -170,7 +195,11 @@ describe("hosted Git-source preview delivery", () => {
       const fx = fixture([deployment(), deployment("READY", patch)]);
       await expect(
         deployHostedPreview({ app: "admin", env, ...fx }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(
+        "url" in patch
+          ? "plain Vercel deployment URL"
+          : "identity or state did not match",
+      );
     },
   );
 
@@ -190,8 +219,15 @@ describe("hosted Git-source preview delivery", () => {
     await expect(
       deployHostedPreview({ app: "admin", env: custom, ...fx }),
     ).resolves.toBe("https://admin-fixture.vercel.app");
-    const body = JSON.parse(fx.request.mock.calls[0][1].body);
-    expect(body.customEnvironmentSlugOrId).toBe("preview-database");
+
+    const body: unknown = JSON.parse(
+      createRequest.parse(fx.request.mock.calls[0])[1].body,
+    );
+
+    expect(body).toHaveProperty(
+      "customEnvironmentSlugOrId",
+      "preview-database",
+    );
     expect(body).not.toHaveProperty("target");
   });
 
@@ -255,7 +291,10 @@ describe("hosted Git-source preview delivery", () => {
     expect(fx.request).toHaveBeenCalledTimes(2);
     expect(fx.sleep).not.toHaveBeenCalled();
     expect(
-      fx.request.mock.calls.some(([, options]) => options.method === "PATCH"),
+      z
+        .array(previewRequest)
+        .parse(fx.request.mock.calls)
+        .some(([, options]) => options.method === "PATCH"),
     ).toBe(false);
   });
 
@@ -273,10 +312,14 @@ describe("hosted Git-source preview delivery", () => {
       deployHostedPreview({ app: "admin", env, ...fx, now }),
     ).rejects.toThrow("timed out");
     expect(
-      fx.request.mock.calls.some(
-        ([url, options]) =>
-          url.includes("/dpl_fixture123/cancel") && options.method === "PATCH",
-      ),
+      z
+        .array(previewRequest)
+        .parse(fx.request.mock.calls)
+        .some(
+          ([url, options]) =>
+            url.includes("/dpl_fixture123/cancel") &&
+            options.method === "PATCH",
+        ),
     ).toBe(true);
   });
 });
@@ -296,8 +339,11 @@ describe("hosted build ownership before first poll", () => {
     await expect(
       deployHostedPreview({ app: "admin", env, request }),
     ).rejects.toThrow("transport failed");
-    expect(request.mock.calls[2][0]).toContain("/dpl_fixture123/cancel");
-    expect(request.mock.calls[2][1].method).toBe("PATCH");
+    expect(request).toHaveBeenNthCalledWith(
+      3,
+      expect.stringContaining("/dpl_fixture123/cancel"),
+      expect.objectContaining({ method: "PATCH" }),
+    );
   });
 
   it("recovers complete identity before canceling an initially incomplete creation", async () => {
@@ -319,8 +365,12 @@ describe("hosted build ownership before first poll", () => {
     await expect(
       deployHostedPreview({ app: "admin", env, request }),
     ).rejects.toThrow("transport failed");
-    expect(request.mock.calls[2][0]).toContain("withGitRepoInfo=true");
-    expect(request.mock.calls[3][0]).toContain("/dpl_fixture123/cancel");
+    expect(previewRequest.parse(request.mock.calls[2])[0]).toContain(
+      "withGitRepoInfo=true",
+    );
+    expect(previewRequest.parse(request.mock.calls[3])[0]).toContain(
+      "/dpl_fixture123/cancel",
+    );
   });
 
   it("does not cancel an incomplete creation whose ownership cannot be recovered", async () => {
@@ -337,7 +387,10 @@ describe("hosted build ownership before first poll", () => {
       deployHostedPreview({ app: "admin", env, request }),
     ).rejects.toThrow("cleanup unconfirmed");
     expect(
-      request.mock.calls.some(([, options]) => options.method === "PATCH"),
+      z
+        .array(previewRequest)
+        .parse(request.mock.calls)
+        .some(([, options]) => options.method === "PATCH"),
     ).toBe(false);
   });
 });

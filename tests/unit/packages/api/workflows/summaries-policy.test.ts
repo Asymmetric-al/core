@@ -1,4 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+
+import type { Json } from "@asym/database/types";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   countWorkflowNotifications,
@@ -8,7 +14,7 @@ import { summarizeWorkflowRuns } from "../../../../../packages/api/src/workflows
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 
-function ledgerRow(overrides: Record<string, unknown> = {}) {
+function ledgerRow(overrides: Record<string, Json> = {}) {
   return {
     id: "req-1",
     tenant_id: TENANT_ID,
@@ -59,39 +65,31 @@ function createSummariesClientMock(options: {
     return [];
   };
 
-  const from = vi.fn((table: string) => ({
-    select: () => {
-      const builder = {
-        eq: (column: string, value: unknown) => {
-          if (column === "tenant_id") {
-            tenantFilters.push({ table, tenantId: value });
-          }
+  const client = createFakeSupabaseClient(async (input) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.replace("/rest/v1/", "");
 
-          return builder;
-        },
-        in: () => builder,
-        order: () => builder,
-        limit: () =>
-          Promise.resolve({
-            data:
-              table === "workflow_dispatch_requests" ? options.ledgerRows : [],
-            error: null,
-          }),
-        then: (resolve: (value: unknown) => unknown) =>
-          resolve({
-            data: options.errorTable === table ? null : resolveTableData(table),
-            error:
-              options.errorTable === table
-                ? { message: "private database details" }
-                : null,
-          }),
-      };
+    for (const tenant of searchParams.getAll("tenant_id")) {
+      tenantFilters.push({ table, tenantId: tenant.replace(/^eq\./, "") });
+    }
 
-      return builder;
-    },
-  }));
+    if (searchParams.has("limit")) {
+      return Response.json(
+        table === "workflow_dispatch_requests" ? options.ledgerRows : [],
+      );
+    }
 
-  return { client: { from } as never, tenantFilters, from };
+    if (options.errorTable === table) {
+      return Response.json(
+        { message: "private database details" },
+        { status: 400 },
+      );
+    }
+
+    return Response.json(resolveTableData(table));
+  });
+
+  return { client, tenantFilters };
 }
 
 describe("workflow run summaries (#298)", () => {
@@ -189,7 +187,9 @@ describe("workflow run summaries (#298)", () => {
       /sk_live|signed\.example|last_error_message/,
     );
     expect(serialized).not.toMatch(/raw_payload|parsed_text|step|stack/i);
-    expect(Object.keys(summaries[0]!).sort()).toEqual(
+    const summary1 = summaries[0];
+    assert.isDefined(summary1);
+    expect(Object.keys(summary1).sort()).toEqual(
       [
         "attempts",
         "createdAt",

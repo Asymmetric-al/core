@@ -4,6 +4,8 @@ import { LEGACY_CORRECTION_ACTION_TYPES } from "../../../../../packages/api/src/
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { executeContributionActionFromBag as executeContributionAction } from "./contribution-operations-test-helpers";
 
+import type { ContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/types";
+
 const APPROVAL_SUPPRESSED_POLICY = resolveCorrectionApprovalPolicy({
   ownership_mode: "no_approval_required",
   suppressed_gates: [],
@@ -79,7 +81,7 @@ describe("contribution operations action executor", () => {
       }),
     );
     expect(result.auditEventId).toBe("audit_1");
-    expect(result.canonicalContribution.id).toBe("donation_1");
+    expect(result.canonicalContribution).toMatchObject({ id: "donation_1" });
     expect(result.providerOutcome).toEqual({
       provider: "resend",
       status: "sent",
@@ -111,7 +113,7 @@ describe("contribution operations action executor", () => {
           actorCapabilities: ["contributions.apply_corrections"],
           sourceSurface: "donor_crm_record",
           contributionId: "donation_1",
-          ...(stagedGiftId ? { stagedGiftId } : {}),
+          ...(stagedGiftId ? { stagedGiftId } : undefined),
           actionType: "approve_staged_gift",
           reason: "Reviewed staging failure",
           payload,
@@ -378,16 +380,7 @@ describe("contribution operations action executor", () => {
         contributionId: "donation_1",
       });
       expect(actionDependencies.appendAuditEvent).not.toHaveBeenCalled();
-
-      for (const adapterKey of ["sendReceipt"] as const) {
-        const adapter = (
-          actionDependencies as Record<typeof adapterKey, unknown>
-        )[adapterKey];
-
-        if (adapter) {
-          expect(adapter).not.toHaveBeenCalled();
-        }
-      }
+      expect(actionDependencies.sendReceipt).not.toHaveBeenCalled();
     },
   );
 
@@ -445,15 +438,17 @@ describe("contribution operations action executor", () => {
       },
     });
 
+    const keyPattern: unknown = expect.stringMatching(
+      /^contribution-action\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
+    );
+
     expect(relinkDonor).toHaveBeenCalledWith({
       tenantId: "tenant_1",
       contributionId: "donation_1",
       donorId: "donor_new",
       expectedRevision: "rev_relink",
       reason: "Merged duplicate donor",
-      idempotencyKey: expect.stringMatching(
-        /^contribution-action\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
-      ),
+      idempotencyKey: keyPattern,
     });
     expect(createCorrectionRecord).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -590,7 +585,10 @@ describe("contribution operations action executor", () => {
   });
 
   it("uses normalized donor IDs for direct fallback idempotency keys", async () => {
-    const relinkDonor = vi.fn().mockResolvedValue({
+    const relinkDonor =
+      vi.fn<NonNullable<ContributionActionDependencies["relinkDonor"]>>();
+
+    relinkDonor.mockResolvedValue({
       before: { donorId: "donor_old" },
       after: { donorId: "donor_new" },
     });

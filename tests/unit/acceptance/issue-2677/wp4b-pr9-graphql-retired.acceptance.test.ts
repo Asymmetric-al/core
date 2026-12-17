@@ -99,7 +99,7 @@ function routePath(file: string): string | null {
     return null;
   }
 
-  const segments = match[1]!.split("/");
+  const segments = z.string().parse(match[1]).split("/");
 
   if (segments.some((segment) => segment.startsWith("_"))) {
     return null;
@@ -158,7 +158,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
   });
 
   it("the donor app's /api catch-all, where /api/graphql now falls, answers not found for every method", async () => {
-    const route: Record<string, unknown> =
+    const route =
       await import("../../../../apps/donor/app/api/[...slug]/route");
 
     expect(Object.keys(route).sort()).toEqual(
@@ -274,7 +274,9 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     const live = grepLines("*.md", "*.mdx")
       .filter(
         ({ file }) =>
-          !DATED_RECORDS.some((pattern) => pattern.test(file.split(":")[0]!)),
+          !DATED_RECORDS.some((pattern) =>
+            pattern.test(file.replace(/:.*/, "")),
+          ),
       )
       .filter(
         ({ line }) =>

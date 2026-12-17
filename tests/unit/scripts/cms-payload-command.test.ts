@@ -11,6 +11,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const temporaryRoots: string[] = [];
 
@@ -45,12 +46,12 @@ const CA_ENV = {
   PGSSLROOTCERT: CA_FILE,
 };
 
-type SpawnRecord = {
-  command: string;
-  args: string[];
-  payloadDatabaseUri: string | null;
-  hasMigrationUri: boolean;
-};
+const spawnRecord = z.looseObject({
+  command: z.string(),
+  args: z.array(z.string()),
+  payloadDatabaseUri: z.string().nullable(),
+  hasMigrationUri: z.boolean(),
+});
 
 function runCommand(args: string[], env: Record<string, string> = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-payload-command-"));
@@ -110,11 +111,11 @@ syncBuiltinESMExports();
     },
   );
 
-  const spawns: SpawnRecord[] = existsSync(marker)
+  const spawns = existsSync(marker)
     ? readFileSync(marker, "utf-8")
         .trim()
         .split(/\r?\n/)
-        .map((line) => JSON.parse(line) as SpawnRecord)
+        .map((line) => spawnRecord.parse(JSON.parse(line)))
     : [];
 
   const payloadSpawn = spawns.find((spawn) => spawn.args.includes("payload"));

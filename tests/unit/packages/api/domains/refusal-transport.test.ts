@@ -2,7 +2,7 @@ import { ClientRequest, IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import { PassThrough } from "node:stream";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   createDefaultProbeTransportPort,
@@ -14,7 +14,6 @@ import type {
 } from "../../../../../packages/api/src/domains/ports";
 
 import type { RequestOptions } from "node:https";
-import type { TLSSocket } from "node:tls";
 
 const HOST = "hope-missions.org";
 
@@ -31,7 +30,7 @@ function fakeRequest(answer: {
   const calls: RequestOptions[] = [];
   const written: string[] = [];
 
-  const fn: ProbeHttpsRequestFn = (options, callback) => {
+  const fn: ProbeHttpsRequestFn = (options, onResponse) => {
     calls.push(options);
 
     const req = new ClientRequest({
@@ -57,12 +56,14 @@ function fakeRequest(answer: {
               subject: { CN: answer.certCn ?? HOST },
               subjectaltname: `DNS:${answer.certCn ?? HOST}`,
             }),
-          } as unknown as TLSSocket,
+          },
         });
         res.destroy = () => res;
         res.resume = () => res;
-        callback?.(res);
-        queueMicrotask(() => res.emit("end"));
+        onResponse?.(res);
+        queueMicrotask(() => {
+          res.emit("end");
+        });
       });
 
       return req;
@@ -99,7 +100,8 @@ describe("the refusal request on a website origin (AL-2671 N5 part 2 PR 1b, test
       setCookieCount: 0,
       location: null,
     });
-    const options = request.calls[0]!;
+    const options = request.calls[0];
+    assert.isDefined(options);
     expect(options.method).toBe("POST");
     expect(options.path).toBe("/api/auth/sign-in");
     expect(options.servername).toBe(HOST);

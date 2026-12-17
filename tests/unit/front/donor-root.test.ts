@@ -1,5 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
   D_A,
   donorRequest,
@@ -19,24 +33,47 @@ const state = vi.hoisted(() => ({
   lookups: [] as string[],
   lookupClients: 0,
   offMode: false,
-  configured: true,
   answer: (() => ({ data: [], error: null })) as (
     host: string,
     callIndex: number,
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () =>
-    state.configured
-      ? {
-          url: "https://example.supabase.co",
-          key: "anon-key",
-          keyType: "anon",
-        }
-      : { url: "", key: "", keyType: "anon" },
-}));
+const rootNameRequest = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = postgrestRequestUrl(input);
 
+    if (
+      init?.method !== "POST" ||
+      url.href !==
+        "https://example.supabase.co/rest/v1/rpc/resolve_verified_host"
+    ) {
+      throw new Error(
+        `Unexpected request from the donor root: ${url.pathname}`,
+      );
+    }
+
+    const { p_host: host } = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({ p_host: z.string() }),
+    );
+
+    state.lookups.push(host);
+    const answer = state.answer(host, 1);
+
+    return answer.error === null
+      ? Response.json(answer.data)
+      : Response.json(answer.error, { status: 400 });
+  },
+);
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", rootNameRequest);
+
+  return stubSupabasePublicEnv();
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Switch donor, staff and guest identities on the same root requests while counting session reads, including the public name and missing-provider branches that must make none.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -61,22 +98,6 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => ({
-    rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") {
-        throw new Error(fn);
-      }
-
-      state.lookups.push(args.p_host);
-
-      return {
-        abortSignal: () => Promise.resolve(state.answer(args.p_host, 1)),
-      };
-    },
-  }),
-}));
-
 const donor = await import("../../../apps/donor/proxy");
 
 const STAFF_A = {
@@ -97,7 +118,6 @@ function reset(mode: "off" | "on") {
   }
 
   state.userId = null;
-  state.configured = true;
   state.rows = [];
   state.refreshCookie = false;
   state.sessionReads = 0;
@@ -112,7 +132,9 @@ function expectRootRedirect(
   host: string,
 ) {
   expect(response.status).toBe(307);
-  const target = new URL(response.headers.get("location")!);
+  const redirect = response.headers.get("location");
+  assert.isNotNull(redirect);
+  const target = new URL(redirect);
   expect(target.host).toBe(host);
   expect(`${target.pathname}${target.search}`).toBe(location);
   expect(response.headers.get("cache-control")).toBe("no-store");
@@ -122,13 +144,23 @@ function expectRootRedirect(
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  const failure = rootNameRequest.mock.settledResults.find(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failure) {
+    throw new Error("Unexpected donor root lookup", { cause: failure });
+  }
 });
 
 describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
   beforeEach(() => reset(mode));
 
   it("Core's donor root never renders, even with no identity-provider address or key: it answers the signed-out redirect with no session read", async () => {
-    state.configured = false;
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", undefined);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
 
     for (const host of ["localhost:25160", "give.asymmetric.al"]) {
       expectRootRedirect(
@@ -172,6 +204,7 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
       "/donor-dashboard",
       "give.asymmetric.al",
     );
+    expect(state.lookups).toEqual([]);
   });
 
   it("sends a signed-in person with no donor row to /no-access in one step", async () => {
@@ -183,6 +216,7 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
         "/no-access",
         "give.asymmetric.al",
       );
+      expect(state.lookups).toEqual([]);
     }
   });
 
@@ -195,9 +229,9 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
     );
 
     expect(response.status).toBe(307);
-    expect(new URL(response.headers.get("location")!).pathname).toBe(
-      "/no-access",
-    );
+    const redirect = response.headers.get("location");
+    assert.isNotNull(redirect);
+    expect(new URL(redirect).pathname).toBe("/no-access");
   });
 
   it("an organization's active name keeps its own answer for /, the empty 404 while releases are off, without a session read or a Core redirect", async () => {
@@ -237,5 +271,6 @@ describe.each(["off", "on"] as const)("routing mode %s", (mode) => {
       "/login",
       "localhost:3005",
     );
+    expect(state.lookups).toEqual([]);
   });
 });

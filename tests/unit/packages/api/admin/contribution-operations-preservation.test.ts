@@ -15,6 +15,8 @@ import {
 import {
   loadContributionDetailFromSupabase,
   loadDesignationSetData,
+  readDesignationAllocation,
+  readDesignationFund,
 } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import {
   parseReceiptDeliverySelection,
@@ -38,6 +40,18 @@ import {
 } from "./contribution-receipt-stub";
 
 import type { ExecuteContributionActionInput } from "../../../../../packages/api/src/admin/contribution-operations/types";
+
+function ownsSelect<T extends { select: object }>(
+  prototype: unknown,
+  builder: T,
+): prototype is Pick<T, "select"> {
+  return (
+    typeof prototype === "object" &&
+    prototype !== null &&
+    "select" in prototype &&
+    prototype.select === builder.select
+  );
+}
 
 const input: ExecuteContributionActionInput = {
   tenantId: "org",
@@ -222,7 +236,9 @@ describe("contribution command boundaries", () => {
     expect(parseReceiptDeliverySelection({ choice: "other" })).toBeNull();
   });
 
-  it("skips holds only when requested and preserves the donor and payment on admin detail", async () => {
+  it("skips holds only when requested and preserves the donor and payment on admin detail", async ({
+    onTestFinished,
+  }) => {
     const state = freshState(false);
 
     const request = {
@@ -230,6 +246,19 @@ describe("contribution command boundaries", () => {
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     };
+
+    const query = request.supabaseAdmin.from("staged_gift_holds");
+    const prototype = Reflect.getPrototypeOf(query);
+
+    if (!ownsSelect(prototype, query)) {
+      throw new Error("Cannot observe PostgREST selection");
+    }
+
+    const select = vi.spyOn(prototype, "select");
+    onTestFinished(() => select.mockRestore());
+
+    const holdColumns =
+      "id, reason, created_at, resolved_at, resolution_reason";
 
     const without = await loadContributionDetailFromSupabase({
       ...request,
@@ -239,13 +268,17 @@ describe("contribution command boundaries", () => {
     expect(
       state.selects.filter(([table]) => table === "staged_gift_holds"),
     ).toEqual([]);
+    expect(select).not.toHaveBeenCalledWith(holdColumns);
     const detail = await loadContributionDetailFromSupabase(request);
+    expect(
+      select.mock.calls.filter(([columns]) => columns === holdColumns),
+    ).toHaveLength(1);
     expect(
       state.selects.filter(([table]) => table === "staged_gift_holds"),
     ).toEqual([
       [
         "staged_gift_holds",
-        "id, reason, created_at, resolved_at, resolution_reason",
+        "id,reason,created_at,resolved_at,resolution_reason",
       ],
     ]);
     expect(detail).toEqual(without);
@@ -276,6 +309,28 @@ describe("contribution command boundaries", () => {
       { id: FUND_W, tenant_id: TENANT_ID, goal_amount: Number.NaN },
     ];
 
+    expect(
+      state.allocations
+        .map(readDesignationAllocation)
+        .map(({ id, amount, line_number, is_fee_cover }) => [
+          id,
+          amount,
+          line_number,
+          is_fee_cover,
+        ]),
+    ).toEqual([
+      ["a", -21, 0, false],
+      ["b", 0, null, null],
+      ["c", 0, Number.POSITIVE_INFINITY, true],
+      ["d", 0, null, null],
+      ["e", 0, null, null],
+    ]);
+    expect(
+      state.funds
+        .map(readDesignationFund)
+        .map(({ id, goal_amount }) => [id, goal_amount]),
+    ).toEqual([[FUND_W, null]]);
+
     const { allocations, funds } = await loadDesignationSetData({
       supabaseAdmin: stub(state),
       tenantId: TENANT_ID,
@@ -295,7 +350,7 @@ describe("contribution command boundaries", () => {
     ).toEqual([
       ["a", -21, 0, false],
       ["b", 0, null, null],
-      ["c", 0, Number.POSITIVE_INFINITY, true],
+      ["c", 0, null, true],
       ["d", 0, null, null],
       ["e", 0, null, null],
     ]);

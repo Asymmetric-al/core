@@ -39,15 +39,12 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: getAuthContextMock,
 }));
 
-vi.mock(
-  "../../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: vi.fn(async () => ({})),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The route runs outside Next request storage. Give the real cookie client the session sent with the support request.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [{ name: "__Host-sb-127-auth-token", value: "session" }],
   }),
-);
+}));
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -492,6 +489,11 @@ describe("Support Hub writes", () => {
     expect(unsigned.status).toBe(401);
     expect(unsigned.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
 
+    const remote = vi.fn(async () => {
+      throw new Error("The handler makes no database requests");
+    });
+
+    vi.stubGlobal("fetch", remote);
     getAuthContextMock.mockResolvedValue(staffCaller);
 
     const closed = await withSupportHubAccess(routeRequest(), async () =>
@@ -511,15 +513,22 @@ describe("Support Hub writes", () => {
     );
 
     expect(failed.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+    expect(remote).not.toHaveBeenCalled();
   });
 
   it("takes a refusal the Support Hub route answers through its access wrapper as a refusal in its words", async () => {
+    const remote = vi.fn(async () => {
+      throw new Error("The handler makes no database requests");
+    });
+
+    vi.stubGlobal("fetch", remote);
     getAuthContextMock.mockResolvedValue(staffCaller);
 
     const answered = await withSupportHubAccess(routeRequest(), async () =>
       Response.json({ error: "This conversation is closed." }, { status: 409 }),
     );
 
+    expect(remote).not.toHaveBeenCalled();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => answered),

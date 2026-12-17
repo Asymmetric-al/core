@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -24,8 +32,16 @@ import {
   seedTwoTenants,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -40,7 +56,7 @@ type WorkerFacts = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 part C item zero, item 48: the config read names the recipient it admitted, by the rule that decides a worker's public name, and reveals nothing more (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -72,13 +88,15 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      return (
-        await db.query(
-          `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
            VALUES ($1, $2, $3) RETURNING id`,
-          [side.tenant, side.entity, party],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, party],
+          )
+        ).rows[0],
+      );
     }
 
     async function fundOf(
@@ -89,24 +107,28 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-          [side.tenant, side.entity, name, worker, visibility],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, name, worker, visibility],
+          )
+        ).rows[0],
+      );
     }
 
     async function publishedName(side: Side, worker: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT private.worker_published_name($1::uuid, $2::uuid) AS name",
-          [side.tenant, worker],
-        )
-      ).rows[0].name as string | null;
+      return readRow(
+        (
+          await db.query(
+            "SELECT private.worker_published_name($1::uuid, $2::uuid) AS name",
+            [side.tenant, worker],
+          )
+        ).rows[0],
+      ).name;
     }
 
     const nameFor = async (
@@ -116,7 +138,7 @@ describe.skipIf(!ADMIN_URL)(
       const rows = await configRead(db, host, targets);
       expect(rows).toHaveLength(1);
 
-      return rows[0]!.recipient_name as string | null;
+      return readRow(rows[0]).recipient_name;
     };
 
     it("answers exactly the account, the way back and the recipient's name, and nothing else", () =>
@@ -124,7 +146,7 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, hosts } = await world();
         const rows = await configRead(db, hosts.site, [{ fund: fx.A.fund }]);
         expect(rows).toHaveLength(1);
-        expect(Object.keys(rows[0]!).sort()).toEqual([
+        expect(Object.keys(readRow(rows[0])).sort()).toEqual([
           "connected_account_id",
           "recipient_name",
           "way_back_host",
@@ -285,7 +307,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 part C item zero, item 54: a retry needs capacity only where its attempt is not yet held; each row has its own time; the purge's cutoff is fixed once (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -358,15 +380,22 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(times).toHaveLength(2);
-        expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(40);
+        const [first, second] = times;
+        assert.isDefined(first);
+        assert.isDefined(second);
+        expect(second - first).toBeGreaterThanOrEqual(40);
 
-        const fallback = (
-          await db.query(
-            `SELECT column_default FROM information_schema.columns
+        const fallback = readText(
+          readRow(
+            (
+              await db.query(
+                `SELECT column_default FROM information_schema.columns
               WHERE table_schema = 'private' AND table_name = 'intake_rate_attempts'
                 AND column_name = 'created_at'`,
-          )
-        ).rows[0].column_default as string;
+              )
+            ).rows[0],
+          ).column_default,
+        );
 
         expect(fallback).toMatch(/clock_timestamp\(\)/);
       }));
@@ -375,11 +404,15 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        const body = (
-          await db.query(
-            "SELECT pg_get_functiondef('public.purge_intake_attempts()'::regprocedure) AS body",
-          )
-        ).rows[0].body as string;
+        const body = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT pg_get_functiondef('public.purge_intake_attempts()'::regprocedure) AS body",
+              )
+            ).rows[0],
+          ).body,
+        );
 
         const where = body.slice(body.indexOf("WHERE"));
         expect(where).not.toMatch(/clock_timestamp|now\(\)/);
@@ -393,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 part C fix round F7, item 56: a provider result of unknown reported after a disconnect read its waiting set stays linked to the disconnect task (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -403,15 +436,17 @@ describe.skipIf(!ADMIN_URL)(
     const linksOf = async (tenant: string, operation: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT l.task_id AS task, t.issue_type, l.relationship
+      return readRows(
+        (
+          await db.query(
+            `SELECT l.task_id AS task, t.issue_type, l.relationship
              FROM public.mission_control_task_links AS l
              JOIN public.mission_control_tasks AS t ON t.id = l.task_id AND t.tenant_id = l.tenant_id
             WHERE l.tenant_id = $1 AND l.record_id = $2`,
-          [tenant, operation],
-        )
-      ).rows;
+            [tenant, operation],
+          )
+        ).rows,
+      );
     };
 
     it("a first send claimed, the disconnect links it while sending, then its result comes back unknown: it stays linked to that task, its outcome unknown, and it is never sent again", () =>
@@ -433,10 +468,9 @@ describe.skipIf(!ADMIN_URL)(
         const eventId = await accountClosedEvent(db, fx.A);
         await role(db, "service_role");
 
-        const applied = (await db.query(APPLY_SQL, [eventId])).rows[0].r as {
-          task_id: string;
-          status: string;
-        };
+        const applied = readCommand(
+          (await db.query(APPLY_SQL, [eventId])).rows[0],
+        );
 
         await role(db, null);
         expect(applied.status).toBe("disconnected");
@@ -474,7 +508,7 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 part C item zero, item 59: the 2a harness removes the limit's attempt rows with its world (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -498,12 +532,16 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = ANY($1::uuid[])",
-            [[fx.A.tenant, fx.B.tenant]],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM private.intake_rate_attempts WHERE tenant_id = ANY($1::uuid[])",
+                [[fx.A.tenant, fx.B.tenant]],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     });
   },

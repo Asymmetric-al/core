@@ -2,16 +2,16 @@ import { readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-const root = new URL("../../../", import.meta.url);
+const repoRoot = new URL("../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf-8");
+  return readFileSync(new URL(path, repoRoot), "utf-8");
 }
 
 function listRepoFiles(path: string, relativePath = ""): string[] {
   const directoryPath = relativePath ? `${path}/${relativePath}` : path;
 
-  const entries = readdirSync(new URL(directoryPath, root), {
+  const entries = readdirSync(new URL(directoryPath, repoRoot), {
     withFileTypes: true,
   });
 

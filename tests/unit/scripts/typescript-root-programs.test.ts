@@ -8,12 +8,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 
-const manifest: { scripts: Record<string, string> } = JSON.parse(
-  readFileSync(path.join(root, "package.json"), "utf-8"),
-);
+const manifest = z
+  .object({ scripts: z.record(z.string(), z.string()) })
+  .parse(JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")));
 
 const configs = [
   ...(manifest.scripts["typecheck:programs"] ?? "").matchAll(/tsc -p (\S+)/g),

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, expect } from "vitest";
+import { fixtureSetting, readResponseText } from "./harness";
 
 export const url = process.env.WP5_IDENTITY_IT_URL;
 export const database = process.env.WP5_IDENTITY_IT_DATABASE_URL;
@@ -24,64 +25,88 @@ export const WORKERS = ["W", "V", "X"] as const;
 
 export type Person = (typeof PEOPLE)[number];
 
+function personValues(values: Partial<Record<Person, string>>) {
+  return {
+    get admin() {
+      return readResponseText(values, "admin");
+    },
+    get staffB() {
+      return readResponseText(values, "staffB");
+    },
+    get donor() {
+      return readResponseText(values, "donor");
+    },
+    get claimed() {
+      return readResponseText(values, "claimed");
+    },
+    get missionary() {
+      return readResponseText(values, "missionary");
+    },
+    get giver() {
+      return readResponseText(values, "giver");
+    },
+    get plain() {
+      return readResponseText(values, "plain");
+    },
+  } satisfies Record<Person, string>;
+}
+
 export function identityKeysFixture() {
   const TA = randomUUID();
   const TB = randomUUID();
 
-  const ids = Object.fromEntries(
-    [
-      "mAdmin",
-      "mStaffB",
-      "mDonor",
-      "mClaimed",
-      "mMissionary",
-      "pDonor",
-      "pClaimed",
-      "pMissionary",
-      "dDonor",
-      "dClaimed",
-      "mi",
-      "gDonor",
-      "gClaimed",
-      "aDonor",
-      "aClaimed",
-      "mGiver",
-      "pGiver",
-      "dGiver",
-      "pW",
-      "pV",
-      "pX",
-      "mW",
-      "mV",
-      "mX",
-      "gW",
-      "gV",
-      "gX",
-      "plW",
-      "plV",
-      "postW",
-      "postX",
-      "pN",
-      "mN",
-      "mPlain",
-    ].map((k) => [k, randomUUID()]),
-  ) as Record<string, string>;
-
-  const user = {} as Record<Person, string>;
-  const token = {} as Record<Person, string>;
-  const worker = {} as Record<(typeof WORKERS)[number], string>;
-
-  const assignment: Record<Person, [string, string]> = {
-    admin: [TA, ids.mAdmin!],
-    staffB: [TB, ids.mStaffB!],
-    donor: [TA, ids.mDonor!],
-    claimed: [TA, ids.mClaimed!],
-    missionary: [TA, ids.mMissionary!],
-    giver: [TA, ids.mGiver!],
-    plain: [TA, ids.mPlain!],
+  const ids = {
+    mAdmin: randomUUID(),
+    mStaffB: randomUUID(),
+    mDonor: randomUUID(),
+    mClaimed: randomUUID(),
+    mMissionary: randomUUID(),
+    pDonor: randomUUID(),
+    pClaimed: randomUUID(),
+    pMissionary: randomUUID(),
+    dDonor: randomUUID(),
+    dClaimed: randomUUID(),
+    mi: randomUUID(),
+    gDonor: randomUUID(),
+    gClaimed: randomUUID(),
+    aDonor: randomUUID(),
+    aClaimed: randomUUID(),
+    mGiver: randomUUID(),
+    pGiver: randomUUID(),
+    dGiver: randomUUID(),
+    pW: randomUUID(),
+    pV: randomUUID(),
+    pX: randomUUID(),
+    mW: randomUUID(),
+    mV: randomUUID(),
+    mX: randomUUID(),
+    gW: randomUUID(),
+    gV: randomUUID(),
+    gX: randomUUID(),
+    plW: randomUUID(),
+    plV: randomUUID(),
+    postW: randomUUID(),
+    postX: randomUUID(),
+    pN: randomUUID(),
+    mN: randomUUID(),
+    mPlain: randomUUID(),
   };
 
-  const state: { db: pg.Client | undefined } = { db: undefined };
+  const user: Partial<Record<Person, string>> = {};
+  const token: Partial<Record<Person, string>> = {};
+  const worker: Partial<Record<(typeof WORKERS)[number], string>> = {};
+
+  const assignment: Record<Person, [string, string]> = {
+    admin: [TA, ids.mAdmin],
+    staffB: [TB, ids.mStaffB],
+    donor: [TA, ids.mDonor],
+    claimed: [TA, ids.mClaimed],
+    missionary: [TA, ids.mMissionary],
+    giver: [TA, ids.mGiver],
+    plain: [TA, ids.mPlain],
+  };
+
+  let connection: Client | undefined;
 
   async function api(
     path: string,
@@ -96,8 +121,8 @@ export function identityKeysFixture() {
     return await fetch(`${url}/${path}`, {
       method: init.method ?? (init.body === undefined ? "GET" : "POST"),
       headers: {
-        apikey: init.key ?? anon!,
-        Authorization: `Bearer ${init.bearer ?? anon!}`,
+        apikey: init.key ?? fixtureSetting(anon),
+        Authorization: `Bearer ${init.bearer ?? anon}`,
         "Content-Type": "application/json",
         ...init.headers,
       },
@@ -127,7 +152,9 @@ export function identityKeysFixture() {
   const body = async (response: Response) => {
     const text = await response.text();
 
-    return text ? JSON.parse(text) : null;
+    const parsed: unknown = text ? JSON.parse(text) : null;
+
+    return parsed;
   };
 
   beforeAll(async () => {
@@ -156,14 +183,14 @@ export function identityKeysFixture() {
       });
 
       expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
-      user[who] = (await created.json()).id;
+      user[who] = readResponseText(await created.json(), "id");
 
       const login = await api("auth/v1/token?grant_type=password", {
         body: credentials,
       });
 
       expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
-      token[who] = (await login.json()).access_token;
+      token[who] = readResponseText(await login.json(), "access_token");
     }
 
     for (const w of WORKERS) {
@@ -180,11 +207,11 @@ export function identityKeysFixture() {
       expect(created.ok, `Auth fixture worker ${w}: ${created.status}`).toBe(
         true,
       );
-      worker[w] = (await created.json()).id;
+      worker[w] = readResponseText(await created.json(), "id");
     }
 
-    const db = new pg.Client({ connectionString: database });
-    state.db = db;
+    const db = new Client({ connectionString: database });
+    connection = db;
     await db.connect();
     await db.query("begin");
 
@@ -385,7 +412,7 @@ export function identityKeysFixture() {
 
   afterAll(async () => {
     try {
-      const db = state.db;
+      const db = connection;
 
       if (db) {
         try {
@@ -456,15 +483,29 @@ export function identityKeysFixture() {
     TA,
     TB,
     ids,
-    user,
-    token,
-    worker,
+    user: personValues(user),
+    token: personValues(token),
+    worker: {
+      get W() {
+        return readResponseText(worker, "W");
+      },
+      get V() {
+        return readResponseText(worker, "V");
+      },
+      get X() {
+        return readResponseText(worker, "X");
+      },
+    } satisfies Record<(typeof WORKERS)[number], string>,
     assignment,
     api,
     as,
     body,
     get db() {
-      return state.db;
+      if (!connection) {
+        throw new Error("Identity fixture has not connected");
+      }
+
+      return connection;
     },
   };
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { StateConflict } from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
 import {
@@ -83,7 +83,19 @@ describe("scopeDigest", () => {
 });
 
 describe("admissionGates", () => {
-  const gates = (overrides: Record<string, unknown> = {}) =>
+  const gates = (
+    overrides: {
+      existing?: { status: string; areas?: string[] };
+      intakeOpen?: boolean;
+      issueOpen?: boolean;
+      ownersKnown?: boolean;
+      resourcesKnown?: boolean;
+      areas?: string[];
+      reservations?: Record<string, number>;
+      foreignPr?: { html_url: string };
+      capacity?: number;
+    } = {},
+  ) =>
     admissionGates({
       issue: 12,
       existing: null,
@@ -157,7 +169,14 @@ describe("admissionGates", () => {
 });
 
 describe("admissionCheck", () => {
-  const check = (overrides: Record<string, unknown> = {}) =>
+  const check = (
+    overrides: {
+      factory?: typeof RUNNING;
+      scope?: { revision: number; value: typeof SCOPE };
+      recorded?: { scopeRevision: string; scopeDocumentRevision: number };
+      existing?: { status: string };
+    } = {},
+  ) =>
     admissionCheck({
       factory: RUNNING,
       scope: { revision: 7, value: SCOPE },
@@ -326,7 +345,7 @@ function store(seed: Record<string, Doc<StoredValue>>) {
 function abandoned(): Doc {
   const waiting = { ...assign(), status: "waiting", route: "repair", round: 2 };
 
-  const plan = planClaim(
+  const plan: { value: WorkItemValue } = planClaim(
     { name: "core/issues/12", revision: 6, value: waiting, lease: null },
     {
       runId: "run-3",
@@ -585,7 +604,7 @@ describe("observeMerges", () => {
     updatedAt: T0,
   });
 
-  const merged = (number: number, extra: Record<string, unknown> = {}) => ({
+  const merged = (number: number, extra: { base?: { ref: string } } = {}) => ({
     number,
     merged: true,
     merged_at: "2026-11-11T09:30:00Z",
@@ -597,7 +616,11 @@ describe("observeMerges", () => {
 
   const observe = async (
     seed: Record<string, Doc>,
-    pulls: Record<number, unknown>,
+    pulls: Record<
+      number,
+      | ReturnType<typeof merged>
+      | { number: number; merged: false; state: string }
+    >,
     nowMs = Date.parse(T1),
   ) => {
     const state = store(seed);
@@ -744,7 +767,15 @@ describe("observeMerges", () => {
 describe("recoverNativeFaults", () => {
   const NOW_MS = Date.parse(T1);
 
-  const held = (issue: number, fault: Record<string, unknown> = {}) => ({
+  const held = (
+    issue: number,
+    fault: {
+      action?: string;
+      reason?: string;
+      runId?: string;
+      faults?: { resetAt: string | null }[];
+    } = {},
+  ) => ({
     ...assign(issue),
     status: "active",
     run: { id: `run-${issue}`, route: "repair" },
@@ -759,8 +790,10 @@ describe("recoverNativeFaults", () => {
   });
 
   const pass = async (
-    items: [number, Record<string, unknown>][],
-    answer: (issue: number) => unknown = () => ({ ok: true }),
+    items: [number, WorkItemValue][],
+    answer: (issue: number) => { ok: boolean; code?: string } = () => ({
+      ok: true,
+    }),
   ) => {
     const recover = vi.fn(async (issue: number, _runId: string) =>
       answer(issue),
@@ -858,12 +891,12 @@ describe("recoverNativeFaults", () => {
     const long = new Date(NOW_MS - 60 * 60_000).toISOString();
     const recover = vi.fn(async () => ({ ok: true }));
 
-    const waits: Record<string, number | null> = {
-      "run-12": NOW_MS + 7 * 24 * 60 * 60_000,
-      "run-13": NOW_MS - 60_000,
-      "run-14": NOW_MS - 10 * 60_000,
-      "run-15": null,
-    };
+    const waits = new Map<string, number | null>([
+      ["run-12", NOW_MS + 7 * 24 * 60 * 60_000],
+      ["run-13", NOW_MS - 60_000],
+      ["run-14", NOW_MS - 10 * 60_000],
+      ["run-15", null],
+    ]);
 
     const results = await recoverNativeFaults({
       items: new Map(
@@ -879,7 +912,7 @@ describe("recoverNativeFaults", () => {
           throw new Error("engine offline");
         }
 
-        return waits[runId];
+        return waits.get(runId);
       },
     });
 
@@ -968,21 +1001,22 @@ describe("recoverNativeFaults", () => {
       ],
     };
 
-    const answer = (ok: boolean, status: number, body: unknown) =>
-      (async () => ({ ok, status, json: async () => body })) as never;
+    const answer =
+      (status: number, body: typeof paused | { error: string }) => async () =>
+        Response.json(body, { status });
 
     await expect(
       readEngineWait({
         port: 1,
         runId: "run-12",
-        fetchImpl: answer(true, 200, paused),
+        fetchImpl: answer(200, paused),
       }),
     ).resolves.toBe(Date.parse(at));
     await expect(
       readEngineWait({
         port: 1,
         runId: "run-12",
-        fetchImpl: answer(false, 500, { error: "database is locked" }),
+        fetchImpl: answer(500, { error: "database is locked" }),
       }),
     ).rejects.toThrow(/engine answered 500/);
 
@@ -1003,7 +1037,7 @@ describe("recoverNativeFaults", () => {
         readEngineWait({
           port: 1,
           runId,
-          fetchImpl: answer(false, 500, { error: "database is locked" }),
+          fetchImpl: answer(500, { error: "database is locked" }),
         }),
     });
 
@@ -1051,7 +1085,7 @@ describe("recoverNativeFaults", () => {
 describe("pruneFinished", () => {
   const paths = { issues: "/srv/f/issues" };
 
-  const prune = (items: [number, Record<string, unknown>][], has = true) => {
+  const prune = (items: [number, WorkItemValue][], has = true) => {
     const calls: string[] = [];
 
     const results = pruneFinished({
@@ -1062,7 +1096,9 @@ describe("pruneFinished", () => {
 
         return has;
       },
-      removeFile: (file: string) => calls.push(`rm ${file}`),
+      removeFile: (file: string) => {
+        calls.push(`rm ${file}`);
+      },
       removeTrees: (repo: string) => {
         calls.push(`trees ${repo}`);
 
@@ -1129,7 +1165,18 @@ describe("pruneFinished", () => {
 describe("announceBlocked", () => {
   const NOW = Date.parse("2026-11-12T17:00:00Z");
 
-  const blocked = (overrides: Record<string, unknown> = {}) => ({
+  const blocked = (
+    overrides: {
+      status?: string;
+      issue?: number;
+      blocker?: {
+        code: string;
+        detail?: string;
+        recovery?: string;
+        at: string;
+      };
+    } = {},
+  ) => ({
     issue: 12,
     status: "BLOCKED",
     round: 3,
@@ -1145,7 +1192,7 @@ describe("announceBlocked", () => {
 
   const client = (existing: { body: string }[] = []) => ({
     issueComments: vi.fn(async () => existing),
-    comment: vi.fn(async () => ({})),
+    comment: vi.fn(async (_issue: number, _body: string) => ({})),
   });
 
   it("tells the owner once, on the issue, why the factory stopped and what to do", async () => {
@@ -1159,10 +1206,10 @@ describe("announceBlocked", () => {
 
     expect(result).toEqual([{ issue: 12, announced: true }]);
 
-    const [issue, body] = github.comment.mock.calls[0] as unknown as [
-      number,
-      string,
-    ];
+    const call = github.comment.mock.calls[0];
+    assert.isDefined(call);
+
+    const [issue, body] = call;
 
     expect(issue).toBe(12);
     expect(body).toContain("final-inconclusive");

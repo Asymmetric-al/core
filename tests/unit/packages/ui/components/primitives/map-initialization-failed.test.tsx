@@ -3,6 +3,13 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  Map as MapView,
+  MapControls,
+  MapLegend,
+  MapStyleToggle,
+} from "../../../../../../packages/ui/components/primitives/map";
+
 const mapMocks = vi.hoisted(() => {
   class GPUInitializationError extends Error {
     constructor(message = "Failed to initialize WebGL") {
@@ -11,11 +18,13 @@ const mapMocks = vi.hoisted(() => {
     }
   }
 
-  const Map = vi.fn(function MapConstructor() {
+  function MapConstructor() {
     throw new GPUInitializationError(
       "Failed to initialize WebGL: check that WebGL2 is supported",
     );
-  });
+  }
+
+  const Map = vi.fn(MapConstructor);
 
   return {
     GPUInitializationError,
@@ -27,6 +36,7 @@ const mapMocks = vi.hoisted(() => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The fallback must receive MapLibre's GPU initialization exception from the constructor before a worker or tile request can start in jsdom.
 vi.mock("maplibre-gl", () => ({
   GPUInitializationError: mapMocks.GPUInitializationError,
   Map: mapMocks.Map,
@@ -36,43 +46,27 @@ vi.mock("maplibre-gl", () => ({
   setWorkerUrl: mapMocks.setWorkerUrl,
 }));
 
-vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
-
-vi.mock("next-themes", () => ({
-  useTheme: () => ({
-    resolvedTheme: "light",
-    setTheme: vi.fn(),
-  }),
-}));
-
-import {
-  Map,
-  MapControls,
-  MapLegend,
-  MapStyleToggle,
-} from "../../../../../../packages/ui/components/primitives/map";
-
-afterEach(() => {
-  cleanup();
-  vi.restoreAllMocks();
-});
-
 beforeEach(() => {
   mapMocks.Map.mockClear();
   mapMocks.setWorkerUrl.mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
 function renderFailedMap() {
   return render(
-    <Map>
+    <MapView>
       <p>map children</p>
       <MapControls />
       <MapStyleToggle />
       <MapLegend title="Legend">
         <span>Global Workers</span>
       </MapLegend>
-    </Map>,
+    </MapView>,
   );
 }
 

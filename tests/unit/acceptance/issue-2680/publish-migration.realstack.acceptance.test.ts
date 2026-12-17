@@ -3,14 +3,19 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
+import { pgError, ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { ROOT, Replay } from "../issue-2674/privileges-harness";
+import {
+  readColumn,
+  readRequiredRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -30,6 +35,22 @@ function checkBlockOf(text: string) {
     .trim();
 }
 
+async function migrationResult(query: Promise<unknown>) {
+  try {
+    await query;
+
+    return { ok: true, code: null, message: "" };
+  } catch (error) {
+    const failure = pgError(error);
+
+    return {
+      ok: false,
+      code: failure.code ?? null,
+      message: failure.message ?? String(error),
+    };
+  }
+}
+
 function rollbackFilePath() {
   const migDir = path.join(ROOT, "supabase/migrations");
 
@@ -42,7 +63,7 @@ function rollbackFilePath() {
     "expected one standalone rollback_<version>_wp7_3_publish.sql file",
   ).toHaveLength(1);
 
-  return path.join(migDir, found[0]!);
+  return path.join(migDir, readText(found[0]));
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -61,9 +82,9 @@ describe.skipIf(!ADMIN_URL)(
       commandsFile = migration("_wp7_3_publish_commands");
       tablesSql = readFileSync(tablesFile, "utf-8");
       commandsSql = readFileSync(commandsFile, "utf-8");
-      tablesVersion = /(\d{14})_/.exec(tablesFile)![1]!;
-      commandsVersion = /(\d{14})_/.exec(commandsFile)![1]!;
-      replay = new Replay(ADMIN_URL!, false);
+      tablesVersion = readText(/(\d{14})_/.exec(tablesFile)?.[1]);
+      commandsVersion = readText(/(\d{14})_/.exec(commandsFile)?.[1]);
+      replay = new Replay(ADMIN_URL, false);
       await replay.build((file) => file >= tablesVersion);
     }, 600_000);
 
@@ -79,18 +100,18 @@ describe.skipIf(!ADMIN_URL)(
       expect(commandsSql).toContain("wp7_3_publish_commands_busy");
       expect(commandsSql).toContain("NOWAIT");
 
-      const lockRank: Record<string, number> = {
-        AccessShareLock: 1,
-        RowShareLock: 2,
-        RowExclusiveLock: 3,
-        ShareUpdateExclusiveLock: 4,
-        ShareLock: 5,
-        ShareRowExclusiveLock: 6,
-        ExclusiveLock: 7,
-        AccessExclusiveLock: 8,
-      };
+      const lockRank = new Map([
+        ["AccessShareLock", 1],
+        ["RowShareLock", 2],
+        ["RowExclusiveLock", 3],
+        ["ShareUpdateExclusiveLock", 4],
+        ["ShareLock", 5],
+        ["ShareRowExclusiveLock", 6],
+        ["ExclusiveLock", 7],
+        ["AccessExclusiveLock", 8],
+      ]);
 
-      const readHeldLocks = async (client: pg.Client) => {
+      const readHeldLocks = async (client: Client) => {
         const res = await client.query<{ rel: string; mode: string }>(
           `SELECT n.nspname || '.' || c.relname AS rel, l.mode
              FROM pg_catalog.pg_locks AS l
@@ -106,7 +127,7 @@ describe.skipIf(!ADMIN_URL)(
         const map = new Map<string, number>();
 
         for (const row of res.rows) {
-          const rank = lockRank[row.mode] ?? 0;
+          const rank = lockRank.get(row.mode) ?? 0;
 
           if (rank > (map.get(row.rel) ?? 0)) {
             map.set(row.rel, rank);
@@ -130,7 +151,7 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const waitForSleepOrBlock = async (
-        observer: pg.Client,
+        observer: Client,
         pid: number,
         deadlineMs: number,
       ) => {
@@ -151,7 +172,9 @@ describe.skipIf(!ADMIN_URL)(
             return true;
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 25));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
+          });
         }
 
         return false;
@@ -160,10 +183,12 @@ describe.skipIf(!ADMIN_URL)(
       const observer = await replay.db();
       const tablesCheck = checkBlockOf(tablesSql);
       const commandsCheck = checkBlockOf(commandsSql);
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(false);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        false,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(false);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(false);
 
       const checkNoEscalation = async (label: string, sql: string) => {
         const existingBefore = new Set(
@@ -179,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const { locksBlock, rest } = extractLocksAndRest(sql);
-        const tx = new pg.Client({ connectionString: replay.url });
+        const tx = new Client({ connectionString: replay.url });
         await tx.connect();
 
         try {
@@ -213,7 +238,11 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       const preDeleteMediaState = (
-        await observer.query(
+        await observer.query<{
+          definition: string;
+          owner: string;
+          acl: string[];
+        }>(
           `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                   pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                   ARRAY(
@@ -225,7 +254,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_catalog.pg_proc AS p
             WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.delete_media_asset(uuid,uuid)')`,
         )
-      ).rows[0] as { definition: string; owner: string; acl: string[] };
+      ).rows[0];
 
       expect(preDeleteMediaState).toBeTruthy();
 
@@ -249,8 +278,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await checkNoEscalation("T", tablesSql);
 
-      const s1 = new pg.Client({ connectionString: replay.url });
-      const s2 = new pg.Client({ connectionString: replay.url });
+      const s1 = new Client({ connectionString: replay.url });
+      const s2 = new Client({ connectionString: replay.url });
       await s1.connect();
       await s2.connect();
 
@@ -258,22 +287,12 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("BEGIN");
         await s1.query("LOCK TABLE public.media_uses IN ACCESS SHARE MODE");
 
-        const s2Pid = (
-          await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-        ).rows[0]!.pid;
+        const s2Pid = readRequiredRow(
+          (await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+            .rows[0],
+        ).pid;
 
-        const migratingT = s2.query(tablesSql).then(
-          () => ({
-            ok: true as const,
-            code: null as string | null,
-            message: "",
-          }),
-          (error: { code?: string; message?: string }) => ({
-            ok: false as const,
-            code: error.code ?? null,
-            message: error.message ?? String(error),
-          }),
-        );
+        const migratingT = migrationResult(s2.query(tablesSql));
 
         const observedT = await waitForSleepOrBlock(observer, s2Pid, 5000);
         expect(observedT).toBe(true);
@@ -290,10 +309,12 @@ describe.skipIf(!ADMIN_URL)(
         await s2.end().catch(() => undefined);
       }
 
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        false,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(true);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(false);
 
       await expect(observer.query(tablesSql)).rejects.toMatchObject({
         code: "42P07",
@@ -302,8 +323,8 @@ describe.skipIf(!ADMIN_URL)(
 
       await checkNoEscalation("C", commandsSql);
 
-      const c1 = new pg.Client({ connectionString: replay.url });
-      const c2 = new pg.Client({ connectionString: replay.url });
+      const c1 = new Client({ connectionString: replay.url });
+      const c2 = new Client({ connectionString: replay.url });
       await c1.connect();
       await c2.connect();
 
@@ -311,22 +332,12 @@ describe.skipIf(!ADMIN_URL)(
         await c1.query("BEGIN");
         await c1.query("LOCK TABLE public.funds IN ROW EXCLUSIVE MODE");
 
-        const c2Pid = (
-          await c2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
-        ).rows[0]!.pid;
+        const c2Pid = readRequiredRow(
+          (await c2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))
+            .rows[0],
+        ).pid;
 
-        const migratingC = c2.query(commandsSql).then(
-          () => ({
-            ok: true as const,
-            code: null as string | null,
-            message: "",
-          }),
-          (error: { code?: string; message?: string }) => ({
-            ok: false as const,
-            code: error.code ?? null,
-            message: error.message ?? String(error),
-          }),
-        );
+        const migratingC = migrationResult(c2.query(commandsSql));
 
         const observedC = await waitForSleepOrBlock(observer, c2Pid, 5000);
         expect(observedC).toBe(true);
@@ -343,17 +354,17 @@ describe.skipIf(!ADMIN_URL)(
         await c2.end().catch(() => undefined);
       }
 
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        true,
-      );
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(true);
 
       await expect(observer.query(commandsSql)).rejects.toMatchObject({
         code: "42723",
       });
       await observer.query("rollback").catch(() => undefined);
 
-      const busyHolder = new pg.Client({ connectionString: replay.url });
-      const busyRunner = new pg.Client({ connectionString: replay.url });
+      const busyHolder = new Client({ connectionString: replay.url });
+      const busyRunner = new Client({ connectionString: replay.url });
       await busyHolder.connect();
       await busyRunner.connect();
 
@@ -446,15 +457,17 @@ describe.skipIf(!ADMIN_URL)(
       expect(laterRes.status).not.toBe(0);
       expect(laterRes.stderr).toMatch(/wp7_3_publish_down_refused/);
       expect(laterRes.stdout).not.toMatch(/pg_notify|COMMIT/);
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        true,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(true);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(true);
       await observer.query(
         "DELETE FROM supabase_migrations.schema_migrations WHERE version = '20991231000000'",
       );
 
-      const downBusyHolder = new pg.Client({ connectionString: replay.url });
+      const downBusyHolder = new Client({ connectionString: replay.url });
       await downBusyHolder.connect();
 
       try {
@@ -577,10 +590,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(cleanDown.error).toBeUndefined();
       expect(cleanDown.status, cleanDown.stderr).toBe(0);
 
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(false);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        false,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(false);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(false);
 
       const remainingLedger = (
         await observer.query<{ version: string }>(
@@ -592,7 +607,11 @@ describe.skipIf(!ADMIN_URL)(
       expect(remainingLedger).toEqual([]);
 
       const postDeleteMediaState = (
-        await observer.query(
+        await observer.query<{
+          definition: string;
+          owner: string;
+          acl: string[];
+        }>(
           `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                   pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                   ARRAY(
@@ -604,7 +623,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM pg_catalog.pg_proc AS p
             WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.delete_media_asset(uuid,uuid)')`,
         )
-      ).rows[0] as { definition: string; owner: string; acl: string[] };
+      ).rows[0];
 
       expect(postDeleteMediaState).toEqual(preDeleteMediaState);
 
@@ -641,10 +660,12 @@ describe.skipIf(!ADMIN_URL)(
 
       await observer.query(tablesSql);
       await observer.query(commandsSql);
-      expect((await observer.query(tablesCheck)).rows[0].committed).toBe(true);
-      expect((await observer.query(commandsCheck)).rows[0].committed).toBe(
-        true,
-      );
+      expect(
+        readColumn((await observer.query(tablesCheck)).rows[0], "committed"),
+      ).toBe(true);
+      expect(
+        readColumn((await observer.query(commandsCheck)).rows[0], "committed"),
+      ).toBe(true);
     }, 600_000);
   },
 );

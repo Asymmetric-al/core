@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
+
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import {
   contributionDonorDetail,
@@ -11,8 +13,6 @@ import {
   planBulkReceipt,
   summarizeContributions,
 } from "../../../../../apps/admin/app/(app)/contributions/hub-model";
-
-import type { ContributionGridRow as Contribution } from "@asym/api/admin/contributions/types";
 
 describe("matchesContributionSearch", () => {
   const gift = makeMobileContribution({
@@ -378,7 +378,7 @@ describe("planBulkReceipt", () => {
         ...base.shared,
         receiptStatus: "not_sent",
         receiptSuppressed: true,
-      } as Contribution["shared"],
+      },
     });
 
     const notRequired = postedGift({
@@ -418,7 +418,7 @@ describe("planBulkReceipt", () => {
           attemptId: "11111111-1111-4111-8111-111111111119",
           ...(state === "unknown" && receiptStatus === "sent"
             ? { previouslyAccepted: true as const }
-            : {}),
+            : undefined),
         },
       });
 
@@ -541,14 +541,14 @@ describe("planBulkReceipt", () => {
       isLineBasedGift: true,
       stagedGiftStatus: "needs_review",
       status: "completed",
-    } as Partial<ReturnType<typeof makeMobileContribution>>);
+    });
 
     const posted = makeMobileContribution({
       id: "line-posted",
       isLineBasedGift: true,
       stagedGiftStatus: "posted",
       status: "completed",
-    } as Partial<ReturnType<typeof makeMobileContribution>>);
+    });
 
     const plan = planBulkReceipt([unposted, posted]);
     expect(plan.ready.map((row) => row.id)).toEqual(["line-posted"]);

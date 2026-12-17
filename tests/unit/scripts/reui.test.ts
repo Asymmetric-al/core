@@ -8,22 +8,93 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, assert, expect, it, vi } from "vitest";
+import { isString } from "../helpers/workflow-values";
+import { z } from "zod";
 
 import { verifyReui } from "../../../scripts/verify/reui.mjs";
 
 const roots: string[] = [];
 const testLicense = "test-reui-license";
 
-type RpcRequest = {
-  id?: number;
-  method: string;
-  params?: {
-    name?: string;
-    arguments?: Record<string, unknown>;
-    _meta?: Record<string, unknown>;
+const rpcRequest = z.looseObject({
+  id: z.number().optional(),
+  method: z.string(),
+  params: z
+    .looseObject({
+      name: z.string().optional(),
+      arguments: z.record(z.string(), z.unknown()).optional(),
+      _meta: z.record(z.string(), z.unknown()).optional(),
+    })
+    .optional(),
+});
+
+type RpcRequest = z.infer<typeof rpcRequest>;
+
+function remoteResult(body: RpcRequest | undefined) {
+  if (body?.method === "initialize") {
+    return {
+      protocolVersion: "2025-06-18",
+      serverInfo: { name: "ReUI", version: "1.1.0" },
+      capabilities: { tools: {} },
+    };
+  }
+
+  if (body?.method === "tools/list") {
+    return {
+      tools: [
+        "search",
+        "get_block",
+        "get_component",
+        "get_examples",
+        "compose_page",
+        "validate_usage",
+        "get_install_command",
+        "get_project_context",
+        "get_agent_skill",
+        "get_audit_checklist",
+      ].map((name) => ({ name, inputSchema: { type: "object" } })),
+    };
+  }
+
+  const results = {
+    get_project_context: {
+      plan: "pro",
+      projectStyle: { current: { style: "base-maia", base: "base" } },
+    },
+    search: {
+      plan: "pro",
+      results: [
+        {
+          name: "solution-crm-1",
+          type: "block",
+          free: false,
+          requiredPlan: "pro",
+          surface: "card",
+        },
+      ],
+    },
+    get_component: {
+      name: "data-grid",
+      api: "The Base UI DataGrid API.",
+      docsUrl: "https://reui.io/docs/components/base/data-grid?ref=mcp",
+      dependencies: ["@base-ui/react"],
+    },
   };
-};
+
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(
+          Object.entries(results).find(
+            ([name]) => name === body?.params?.name,
+          )?.[1],
+        ),
+      },
+    ],
+  };
+}
 
 function remoteFixture({
   json = false,
@@ -42,7 +113,14 @@ function remoteFixture({
   const requests: { url: string; headers: Headers; body?: RpcRequest }[] = [];
 
   const fetchImpl = vi.fn(async (url: string, options: RequestInit = {}) => {
-    const body = options.body ? JSON.parse(String(options.body)) : undefined;
+    const raw: unknown =
+      options.body === null || options.body === undefined || options.body === ""
+        ? undefined
+        : JSON.parse(z.string().parse(options.body));
+
+    const body = rpcRequest.optional().parse(raw);
+    assert.deepEqual(body, raw);
+
     requests.push({ url, headers: new Headers(options.headers), body });
     const replacement = override?.(body, url);
 
@@ -96,67 +174,13 @@ function remoteFixture({
       return new Response(null, { status: 202 });
     }
 
-    let result: unknown;
+    const result = remoteResult(body);
 
-    if (body?.method === "initialize") {
-      result = {
-        protocolVersion: "2025-06-18",
-        serverInfo: { name: "ReUI", version: "1.1.0" },
-        capabilities: { tools: {} },
-      };
-    } else if (body?.method === "tools/list") {
-      result = {
-        tools: [
-          "search",
-          "get_block",
-          "get_component",
-          "get_examples",
-          "compose_page",
-          "validate_usage",
-          "get_install_command",
-          "get_project_context",
-          "get_agent_skill",
-          "get_audit_checklist",
-        ].map((name) => ({ name, inputSchema: { type: "object" } })),
-      };
-    } else {
-      const results: Record<string, unknown> = {
-        get_project_context: {
-          plan: "pro",
-          projectStyle: { current: { style: "base-maia", base: "base" } },
-        },
-        search: {
-          plan: "pro",
-          results: [
-            {
-              name: "solution-crm-1",
-              type: "block",
-              free: false,
-              requiredPlan: "pro",
-              surface: "card",
-            },
-          ],
-        },
-        get_component: {
-          name: "data-grid",
-          api: "The Base UI DataGrid API.",
-          docsUrl: "https://reui.io/docs/components/base/data-grid?ref=mcp",
-          dependencies: ["@base-ui/react"],
-        },
-      };
-
-      result = {
-        content: [
-          { type: "text", text: JSON.stringify(results[body?.params?.name]) },
-        ],
-      };
-    }
-
-    if (modern && typeof result === "object" && result !== null) {
-      result = { ...result, resultType: "complete" };
-    }
-
-    const message = JSON.stringify({ jsonrpc: "2.0", id: body?.id, result });
+    const message = JSON.stringify({
+      jsonrpc: "2.0",
+      id: body?.id,
+      result: modern ? { ...result, resultType: "complete" } : result,
+    });
 
     if (json) {
       return new Response(message, {
@@ -190,10 +214,7 @@ function fixture() {
   function write(relative: string, value: unknown) {
     const destination = path.join(root, relative);
     mkdirSync(path.dirname(destination), { recursive: true });
-    writeFileSync(
-      destination,
-      typeof value === "string" ? value : JSON.stringify(value),
-    );
+    writeFileSync(destination, isString(value) ? value : JSON.stringify(value));
   }
 
   const skill = "---\nname: reui\ndescription: ReUI workflow\n---\n# ReUI\n";
@@ -217,7 +238,7 @@ function fixture() {
     registries: {
       "@reui": {
         url: "https://reui.io/r/{style}/{name}.json",
-        headers: { Authorization: "Bearer ${REUI_LICENSE_KEY}" },
+        headers: { Authorization: `Bearer \${REUI_LICENSE_KEY}` },
       },
     },
   };
@@ -229,7 +250,7 @@ function fixture() {
         type: "http",
         url: "https://mcp.reui.io",
         headers: {
-          Authorization: "Bearer ${REUI_LICENSE_KEY}",
+          Authorization: `Bearer \${REUI_LICENSE_KEY}`,
           "X-Reui-Style": "base-maia",
         },
       },
@@ -241,7 +262,7 @@ function fixture() {
         type: "http",
         url: "https://mcp.reui.io",
         headers: {
-          Authorization: "Bearer ${env:REUI_LICENSE_KEY}",
+          Authorization: `Bearer \${env:REUI_LICENSE_KEY}`,
           "X-Reui-Style": "base-maia",
         },
       },
@@ -339,11 +360,10 @@ describe("ReUI readiness verification", () => {
         });
       }
 
-      await expect(verifyReui({ root, env: {} })).resolves.toMatchObject({
-        checks: expect.arrayContaining([
-          "canonical ReUI skill and all mirrors",
-        ]),
-      });
+      await expect(verifyReui({ root, env: {} })).resolves.toHaveProperty(
+        "checks",
+        expect.arrayContaining(["canonical ReUI skill and all mirrors"]),
+      );
     },
   );
 
@@ -391,17 +411,19 @@ describe("ReUI readiness verification", () => {
       );
     }
 
-    for (const request of requests.filter((request) => request.body)) {
+    for (const request of requests.filter(({ body }) => body !== undefined)) {
       expect(request.headers.get("X-Reui-Style")).toBe("base-maia");
       expect(request.headers.get("Accept")).toBe(
         "application/json, text/event-stream",
       );
+    }
 
-      if (
-        !["server/discover", "initialize"].includes(request.body?.method ?? "")
-      ) {
-        expect(request.headers.get("Mcp-Session-Id")).toBe("test-session");
+    for (const { body, headers } of requests) {
+      if (!body || ["server/discover", "initialize"].includes(body.method)) {
+        continue;
       }
+
+      expect(headers.get("Mcp-Session-Id")).toBe("test-session");
     }
 
     expect(
@@ -425,11 +447,10 @@ describe("ReUI readiness verification", () => {
         env: { REUI_LICENSE_KEY: testLicense },
         fetchImpl,
       }),
-    ).resolves.toMatchObject({
-      checks: expect.arrayContaining([
-        "paid Base UI registry source retrieval",
-      ]),
-    });
+    ).resolves.toHaveProperty(
+      "checks",
+      expect.arrayContaining(["paid Base UI registry source retrieval"]),
+    );
   }, 500);
 
   it("rejects initialization without a supported negotiated protocol before subsequent requests", async () => {
@@ -470,9 +491,11 @@ describe("ReUI readiness verification", () => {
         env: { REUI_LICENSE_KEY: testLicense },
         fetchImpl,
       }),
-    ).resolves.toMatchObject({
-      checks: expect.arrayContaining(["authenticated MCP tools and Pro plan"]),
-    });
+    ).resolves.toHaveProperty(
+      "checks",
+      expect.arrayContaining(["authenticated MCP tools and Pro plan"]),
+    );
+    assert.isDefined(requests[0]);
     expect(requests[0].body?.method).toBe("server/discover");
     expect(
       requests.some(
@@ -482,14 +505,18 @@ describe("ReUI readiness verification", () => {
       ),
     ).toBe(false);
 
-    for (const request of requests.filter((request) => request.body)) {
+    for (const { body, headers } of requests) {
+      if (body?.method !== "tools/call") {
+        continue;
+      }
+
+      expect(headers.get("Mcp-Name")).toBe(body.params?.name);
+    }
+
+    for (const request of requests.filter(({ body }) => body !== undefined)) {
       expect(request.headers.get("MCP-Protocol-Version")).toBe("2026-07-28");
       expect(request.headers.get("Mcp-Method")).toBe(request.body?.method);
       expect(request.headers.get("Mcp-Session-Id")).toBeNull();
-
-      if (request.body?.method === "tools/call") {
-        expect(request.headers.get("Mcp-Name")).toBe(request.body.params?.name);
-      }
 
       expect(
         request.body?.params?._meta?.[
@@ -596,27 +623,30 @@ describe("ReUI readiness verification", () => {
       const { root } = fixture();
 
       const { fetchImpl, requests } = remoteFixture({
-        override: (body) =>
-          body?.method === "server/discover"
-            ? Response.json(
-                {
-                  jsonrpc: "2.0",
-                  id: body.id,
-                  error: { code, message: "Legacy pre-initialization error" },
+        override: (body) => {
+          if (body?.method === "server/discover") {
+            return Response.json(
+              {
+                jsonrpc: "2.0",
+                id: body.id,
+                error: { code, message: "Legacy pre-initialization error" },
+              },
+              { status: 400 },
+            );
+          }
+
+          return body?.method === "initialize"
+            ? Response.json({
+                jsonrpc: "2.0",
+                id: body.id,
+                result: {
+                  protocolVersion: "2025-11-25",
+                  serverInfo: { name: "ReUI" },
+                  capabilities: { tools: {} },
                 },
-                { status: 400 },
-              )
-            : body?.method === "initialize"
-              ? Response.json({
-                  jsonrpc: "2.0",
-                  id: body.id,
-                  result: {
-                    protocolVersion: "2025-11-25",
-                    serverInfo: { name: "ReUI" },
-                    capabilities: { tools: {} },
-                  },
-                })
-              : undefined,
+              })
+            : undefined;
+        },
       });
 
       await expect(
@@ -626,11 +656,10 @@ describe("ReUI readiness verification", () => {
           env: { REUI_LICENSE_KEY: testLicense },
           fetchImpl,
         }),
-      ).resolves.toMatchObject({
-        checks: expect.arrayContaining([
-          "authenticated MCP tools and Pro plan",
-        ]),
-      });
+      ).resolves.toHaveProperty(
+        "checks",
+        expect.arrayContaining(["authenticated MCP tools and Pro plan"]),
+      );
       expect(
         requests.map((request) => request.body?.method).slice(0, 3),
       ).toEqual(["server/discover", "initialize", "notifications/initialized"]);
@@ -755,9 +784,10 @@ describe("ReUI readiness verification", () => {
         env: { REUI_LICENSE_KEY: testLicense },
         fetchImpl,
       }),
-    ).resolves.toMatchObject({
-      checks: expect.arrayContaining(["authenticated MCP tools and Pro plan"]),
-    });
+    ).resolves.toHaveProperty(
+      "checks",
+      expect.arrayContaining(["authenticated MCP tools and Pro plan"]),
+    );
   });
 
   it.each([
@@ -780,7 +810,7 @@ describe("ReUI readiness verification", () => {
         mcpServers: {
           reui: {
             url: "https://mcp.reui.io",
-            headers: { Authorization: "Bearer ${REUI_LICENSE_KEY}" },
+            headers: { Authorization: `Bearer \${REUI_LICENSE_KEY}` },
           },
         },
       },
@@ -855,11 +885,12 @@ describe("ReUI readiness verification", () => {
       ".codex/config.toml",
       '[mcp_servers.reui]\nurl = "https://mcp.reui.io"\nbearer_token_env_var = "REUI_LICENSE_KEY"\nhttp_headers = { "X-Reui-Style" = "base-maia" }\n# enabled = false\nenabled = true\n[mcp_servers.other]\nenabled = false\n',
     );
-    await expect(verifyReui({ root, env: {} })).resolves.toMatchObject({
-      checks: expect.arrayContaining([
+    await expect(verifyReui({ root, env: {} })).resolves.toHaveProperty(
+      "checks",
+      expect.arrayContaining([
         "Codex, Claude, and Cursor MCP auth/style forwarding",
       ]),
-    });
+    );
   });
 
   it.each(["style", "registry"])(
@@ -930,7 +961,8 @@ describe("ReUI readiness verification", () => {
           fetchImpl,
         });
       } catch (error) {
-        message = (error as Error).message;
+        assert.instanceOf(error, Error);
+        message = error.message;
       }
 
       expect(message).toContain(expected);

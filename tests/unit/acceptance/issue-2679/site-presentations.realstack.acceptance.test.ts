@@ -1,16 +1,37 @@
+import { isJsonValue } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { z } from "zod";
 import { createProviderSession } from "../shared/provider-session";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
-import type { CmsStack, Doc } from "./cms-harness";
+import type { CmsStack } from "./cms-harness";
 import {
   requireDisposableAdmin,
   setDisposableRolePassword,
 } from "./disposable-cluster";
 import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRequiredRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
 vi.mock(
   "@payload-config",
@@ -21,11 +42,11 @@ const REF = "wp6rest1sweeptestref";
 
 type Org = { tenant: string; site: string };
 
-type Query = (options: {
+type QueryOptions = {
   databaseUrl: string;
   sql: string;
   label?: string;
-}) => unknown;
+};
 
 const stepModule = () =>
   import("../../../../apps/admin/src/cms/site-presentation-step");
@@ -39,7 +60,7 @@ const sweepModule = () =>
 const releaseModule = () =>
   import("../../../../scripts/release/release-database.mjs");
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -148,7 +169,7 @@ describe.skipIf(!ADMIN_URL)(
           .catch(() => undefined);
       }
 
-      if (s) {
+      if (s !== undefined) {
         await setDisposableRolePassword({
           adminUrl: ADMIN_URL,
           client: s.admin,
@@ -157,31 +178,32 @@ describe.skipIf(!ADMIN_URL)(
         }).catch(() => undefined);
       }
 
-      vi.doUnmock("@asym/auth/context");
-      vi.doUnmock("../../../../packages/api/src/shared/request-session-client");
       await s?.cleanup();
     });
 
-    async function organizations(count: number): Promise<Org[]> {
-      const orgs: Org[] = [];
+    async function organization(index: number): Promise<Org> {
+      const tenant = randomUUID();
+      const site = randomUUID();
+      await s.admin.query(
+        "insert into public.tenants (id, name, slug) values ($1, $2, $3)",
+        [tenant, `wp6r1 ${index}`, `wp6r1-${tenant}`],
+      );
+      await s.admin.query(
+        "insert into public.sites (id, tenant_id, name, is_default) values ($1, $2, 'Default', true)",
+        [site, tenant],
+      );
+      made.tenants.push(tenant);
+      made.sites.push(site);
 
-      for (let index = 0; index < count; index += 1) {
-        const tenant = randomUUID();
-        const site = randomUUID();
-        await s.admin.query(
-          "insert into public.tenants (id, name, slug) values ($1, $2, $3)",
-          [tenant, `wp6r1 ${index}`, `wp6r1-${tenant}`],
-        );
-        await s.admin.query(
-          "insert into public.sites (id, tenant_id, name, is_default) values ($1, $2, 'Default', true)",
-          [site, tenant],
-        );
-        made.tenants.push(tenant);
-        made.sites.push(site);
-        orgs.push({ tenant, site });
-      }
+      return { tenant, site };
+    }
 
-      return orgs;
+    async function threeOrganizations(): Promise<[Org, Org, Org]> {
+      return [
+        await organization(0),
+        await organization(1),
+        await organization(2),
+      ];
     }
 
     async function administrator(tenant: string) {
@@ -202,12 +224,15 @@ describe.skipIf(!ADMIN_URL)(
 
     function sessionClient() {
       return {
-        async rpc(fn: string, args: Record<string, unknown>) {
+        async rpc(
+          fn: string,
+          args: { p_tenant_id: string; p_touch?: boolean; p_name?: string },
+        ) {
           if (!/^[a-z_][a-z0-9_]*$/.test(fn)) {
             throw new Error(`refused rpc ${fn}`);
           }
 
-          const client = new pg.Client({ connectionString: ADMIN_URL });
+          const client = new Client({ connectionString: ADMIN_URL });
           await client.connect();
 
           try {
@@ -231,19 +256,22 @@ describe.skipIf(!ADMIN_URL)(
 
             const result = await client.query(
               `select public.${fn}(${names.map((name, index) => `${name} => $${index + 1}`).join(", ")}) as result`,
-              names.map((name) => args[name]),
+              Object.values(args),
             );
 
             await client.query("commit");
 
-            return { data: result.rows[0]?.result ?? null, error: null };
+            return {
+              data: readOptionalColumn(result.rows[0], "result") ?? null,
+              error: null,
+            };
           } catch (error) {
             await client.query("rollback").catch(() => undefined);
-            const failure = error as { code?: string; message?: string };
+            const failure = isRecord(error) ? error : undefined;
 
             return {
               data: null,
-              error: { code: failure.code, message: failure.message },
+              error: { code: failure?.code, message: failure?.message },
             };
           } finally {
             await client.end();
@@ -282,24 +310,115 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    let mocked = false;
-
     async function signedIn() {
-      if (!mocked) {
-        vi.doMock("@asym/auth/context", async (original) => ({
-          ...(await original<Record<string, unknown>>()),
-          getAuthContext: async () => authFor(),
-        }));
-        vi.doMock(
-          "../../../../packages/api/src/shared/request-session-client",
-          async (original) => ({
-            ...(await original<Record<string, unknown>>()),
-            requestCarriesSupabaseSession: () => true,
-            createRequestSessionClient: async () => sessionClient(),
-          }),
-        );
-        mocked = true;
-      }
+      const auth = authFor();
+      const unexpected: unknown[] = [];
+
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+
+        if (unexpected.length > 0) {
+          throw new AggregateError(unexpected, "Unexpected site request");
+        }
+      });
+
+      const transport: typeof fetch = async (input, init) => {
+        try {
+          const request = new Request(input, init);
+          const { origin, pathname, searchParams } = new URL(request.url);
+
+          if (
+            origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+            request.headers.get("authorization") !== "Bearer realstack"
+          ) {
+            throw new Error("Unexpected Site caller or origin");
+          }
+
+          if (request.method === "GET" && pathname === "/auth/v1/user") {
+            return Response.json({ id: auth.userId, email: auth.email });
+          }
+
+          if (
+            request.method === "GET" &&
+            pathname === "/rest/v1/profiles" &&
+            searchParams.get("user_id") === `eq.${auth.userId}`
+          ) {
+            return Response.json({ id: auth.profileId });
+          }
+
+          if (
+            request.method === "POST" &&
+            pathname === "/rest/v1/rpc/current_user_assignments"
+          ) {
+            const { assignment } = auth;
+
+            return Response.json([
+              {
+                id: assignment.assignmentId,
+                user_id: assignment.userId,
+                tenant_id: assignment.tenantId,
+                role: assignment.membershipRole,
+                staff_role: assignment.staffRole,
+                is_tenant_admin: assignment.isTenantAdmin,
+                updated_at: assignment.revision,
+              },
+            ]);
+          }
+
+          const fn = pathname.slice("/rest/v1/rpc/".length);
+
+          if (
+            request.method !== "POST" ||
+            !pathname.startsWith("/rest/v1/rpc/") ||
+            ![
+              "create_site",
+              "check_staff_session",
+              "tenant_site_settings_v2",
+            ].includes(fn) ||
+            request.headers.get("x-asym-tenant") !== caller.tenant ||
+            request.headers.get("x-asym-assignment") !== caller.assignment
+          ) {
+            throw new Error(
+              `Unexpected Site request: ${request.method} ${pathname}`,
+            );
+          }
+
+          const args: unknown = await request.json();
+          const tenant = z.literal(caller.tenant);
+
+          const argumentsFor = () => {
+            if (fn === "create_site") {
+              return z.strictObject({
+                p_tenant_id: tenant,
+                p_name: z.string(),
+              });
+            }
+
+            if (fn === "check_staff_session") {
+              return z.strictObject({
+                p_tenant_id: tenant,
+                p_touch: z.boolean().optional(),
+              });
+            }
+
+            return z.strictObject({ p_tenant_id: tenant });
+          };
+
+          const result = await sessionClient().rpc(
+            fn,
+            argumentsFor().parse(args),
+          );
+
+          return result.error
+            ? Response.json(result.error, { status: 400 })
+            : Response.json(result.data);
+        } catch (error) {
+          unexpected.push(error);
+          throw error;
+        }
+      };
+
+      vi.stubGlobal("fetch", transport);
 
       const { NextRequest } = await import("next/server");
 
@@ -308,6 +427,9 @@ describe.skipIf(!ADMIN_URL)(
           method: "POST",
           headers: {
             authorization: "Bearer realstack",
+            "x-asym-role-class": "staff",
+            "x-asym-tenant": caller.tenant,
+            "x-asym-assignment": caller.assignment,
             "content-type": "application/json",
           },
           body: JSON.stringify({ name }),
@@ -316,36 +438,40 @@ describe.skipIf(!ADMIN_URL)(
 
     function coreReader() {
       return async (siteId: string) => {
-        const { rows } = await s.admin.query(
+        const { rows } = await s.admin.query<{ id: string; tenantId: string }>(
           'select id::text as id, tenant_id::text as "tenantId" from public.sites where id = $1',
           [siteId],
         );
 
-        return (
-          (rows[0] as { id: string; tenantId: string } | undefined) ?? null
-        );
+        return rows[0] ?? null;
       };
     }
 
     function scoped(
       orgs: { tenants: string[]; sites: string[] },
       between?: () => void,
-    ): Query {
+    ) {
       let arrays = 0;
 
-      return (options) => {
-        const value = queryJson(options);
+      return (options: QueryOptions) => {
+        const value: unknown = queryJson(options);
 
         if (!Array.isArray(value)) {
+          if (!isJsonValue(value)) {
+            throw new TypeError(
+              "Expected JSON from the site presentation query",
+            );
+          }
+
           return value;
         }
 
         arrays += 1;
 
-        const kept = value.filter(
-          (row: { id: string; tenant?: string; tenantId?: string }) =>
-            orgs.tenants.includes(row.tenant ?? row.tenantId ?? "") ||
-            orgs.sites.includes(row.id),
+        const kept = readRows(value).filter(
+          (row) =>
+            orgs.tenants.includes(readText(row.tenant ?? row.tenantId ?? "")) ||
+            orgs.sites.includes(readRowId(row)),
         );
 
         if (arrays === 1) {
@@ -362,12 +488,16 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function presentationsOf(ids: string[]) {
-      const { rows } = await s.admin.query(
+      const { rows } = await s.admin.query<{
+        id: string;
+        tenant: string;
+        created: string;
+      }>(
         "select id::text as id, tenant, created_at::text as created from cms.site_presentations where id = any($1::uuid[]) order by id",
         [ids],
       );
 
-      return rows as { id: string; tenant: string; created: string }[];
+      return rows;
     }
 
     async function presentationCount() {
@@ -375,10 +505,10 @@ describe.skipIf(!ADMIN_URL)(
         "select count(*)::int as n from cms.site_presentations",
       );
 
-      return rows[0].n as number;
+      return readInteger(readColumn(rows[0], "n"));
     }
 
-    async function sweepInProcess(query: Query) {
+    async function sweepInProcess(query: ReturnType<typeof scoped>) {
       const { readSitePresentationState, judgeSitePresentations } =
         await recordsModule();
 
@@ -388,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
         readSitePresentationState({ databaseUrl: ADMIN_URL, query }),
       );
 
-      const handled = await presentSites(s.payload as never, judged.missing, {
+      const handled = await presentSites(s.payload, judged.missing, {
         log: () => undefined,
       });
 
@@ -408,24 +538,28 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("A's administrator creates a Site through Mission Control's Sites route: exactly one presentation, under the Site's ID and A; New page in A lists it and creates a draft", async () => {
-      const [a] = await organizations(1);
-      await administrator(a!.tenant);
+      const a = await organization(0);
+      await administrator(a.tenant);
       const post = await signedIn();
 
       const route =
         await import("../../../../apps/admin/app/api/admin/sites/route");
 
-      const response = await route.POST(post("Spanish site") as never);
+      const response = await route.POST(post("Spanish site"));
       expect(response.status).toBe(201);
-      const { site } = (await response.json()) as { site: { id: string } };
+
+      const site = {
+        id: readText(readColumn(await response.json(), "site", "id")),
+      };
+
       made.sites.push(site.id);
       expect(
         (await presentationsOf([site.id])).map(({ id, tenant }) => ({
           id,
           tenant,
         })),
-      ).toEqual([{ id: site.id, tenant: a!.tenant }]);
-      const editor = await s.person(a!.tenant);
+      ).toEqual([{ id: site.id, tenant: a.tenant }]);
+      const editor = await s.person(a.tenant);
 
       const listed = await s.restAs(
         editor,
@@ -435,7 +569,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(listed.status).toBe(200);
       expect(
-        ((listed.json?.docs ?? []) as Doc[]).map((doc) => String(doc.id)),
+        z
+          .array(z.looseObject({ id: z.union([z.string(), z.number()]) }))
+          .parse(listed.json?.docs ?? [])
+          .map((doc) => String(doc.id)),
       ).toEqual([site.id]);
 
       const draft = await s.restAs(
@@ -458,12 +595,12 @@ describe.skipIf(!ADMIN_URL)(
         [draft.json?.id],
       );
 
-      expect(rows).toEqual([{ site: site.id, tenant: a!.tenant }]);
+      expect(rows).toEqual([{ site: site.id, tenant: a.tenant }]);
     });
 
     it("with the step made to fail after create_site commits, the Site stands and is answered as created, and the next sweep gives it exactly one presentation", async () => {
-      const [a] = await organizations(1);
-      await administrator(a!.tenant);
+      const a = await organization(0);
+      await administrator(a.tenant);
       const post = await signedIn();
 
       const { createSitePost } =
@@ -473,9 +610,13 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error("the CMS cannot be reached");
       });
 
-      const response = await failing(post("Second site") as never);
+      const response = await failing(post("Second site"));
       expect(response.status).toBe(201);
-      const { site } = (await response.json()) as { site: { id: string } };
+
+      const site = {
+        id: readText(readColumn(await response.json(), "site", "id")),
+      };
+
       made.sites.push(site.id);
 
       const { rows } = await s.admin.query(
@@ -483,40 +624,41 @@ describe.skipIf(!ADMIN_URL)(
         [site.id],
       );
 
-      expect(rows).toEqual([{ tenant: a!.tenant }]);
+      expect(rows).toEqual([{ tenant: a.tenant }]);
       await expect(presentationsOf([site.id])).resolves.toEqual([]);
-      const scope = { tenants: [a!.tenant], sites: [a!.site, site.id] };
+      const scope = { tenants: [a.tenant], sites: [a.site, site.id] };
       await sweepInProcess(scoped(scope));
       expect(
-        (await presentationsOf([site.id, a!.site])).map(({ id, tenant }) => ({
+        (await presentationsOf([site.id, a.site])).map(({ id, tenant }) => ({
           id,
           tenant,
         })),
       ).toEqual(
-        [site.id, a!.site].sort().map((id) => ({ id, tenant: a!.tenant })),
+        [site.id, a.site].sort().map((id) => ({ id, tenant: a.tenant })),
       );
     });
 
     it("refuses a random UUID, and a Site of B while acting for A, and writes nothing", async () => {
       const { ensureSitePresentation } = await stepModule();
-      const [a, b] = await organizations(2);
+      const a = await organization(0);
+      const b = await organization(1);
       const readSite = coreReader();
       const before = await presentationCount();
       await expect(
-        ensureSitePresentation(s.payload as never, {
+        ensureSitePresentation(s.payload, {
           siteId: randomUUID(),
           readSite,
         }),
       ).rejects.toMatchObject({ reason: "not-a-site" });
       await expect(
-        ensureSitePresentation(s.payload as never, {
-          siteId: b!.site,
+        ensureSitePresentation(s.payload, {
+          siteId: b.site,
           readSite,
-          actingTenantId: a!.tenant,
+          actingTenantId: a.tenant,
         }),
       ).rejects.toMatchObject({ reason: "other-organization" });
       await expect(presentationCount()).resolves.toBe(before);
-      await expect(presentationsOf([a!.site, b!.site])).resolves.toEqual([]);
+      await expect(presentationsOf([a.site, b.site])).resolves.toEqual([]);
     });
 
     it("provisioning commits and the step does not run; the same request re-run answers created false with no Site; the sweep finds the default Site and writes one presentation; a second sweep writes nothing", async () => {
@@ -544,7 +686,7 @@ describe.skipIf(!ADMIN_URL)(
       ];
 
       const provision = async () => {
-        const client = new pg.Client({ connectionString: ADMIN_URL });
+        const client = new Client({ connectionString: ADMIN_URL });
         await client.connect();
 
         try {
@@ -561,14 +703,16 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
 
-          const { rows } = await client.query(
+          const { rows } = await client.query<{
+            r: { tenant_id: string; created: boolean };
+          }>(
             "select public.provision_tenant($1, $2, $3, $4, $5, $6) as r",
             request,
           );
 
           await client.query("commit");
 
-          return rows[0].r as { tenant_id: string; created: boolean };
+          return readRequiredRow(rows[0]).r;
         } finally {
           await client.end();
         }
@@ -584,7 +728,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(defaults).toHaveLength(1);
-      const site = defaults[0].id as string;
+      const site = readRowId(defaults[0]);
       made.sites.push(site);
       await expect(presentationsOf([site])).resolves.toEqual([]);
       const again = await provision();
@@ -606,43 +750,44 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two sessions run the step for one Site at once: one row, and both answer it", async () => {
       const { ensureSitePresentation } = await stepModule();
-      const [a] = await organizations(1);
+      const a = await organization(0);
       const readSite = coreReader();
 
       const [one, two] = await Promise.all([
-        ensureSitePresentation(s.payload as never, {
-          siteId: a!.site,
+        ensureSitePresentation(s.payload, {
+          siteId: a.site,
           readSite,
         }),
-        ensureSitePresentation(s.payload as never, {
-          siteId: a!.site,
+        ensureSitePresentation(s.payload, {
+          siteId: a.site,
           readSite,
         }),
       ]);
 
-      expect(String(one.id)).toBe(a!.site);
-      expect(String(two.id)).toBe(a!.site);
-      await expect(presentationsOf([a!.site])).resolves.toHaveLength(1);
+      expect(one.id).toBe(a.site);
+      expect(two.id).toBe(a.site);
+      await expect(presentationsOf([a.site])).resolves.toHaveLength(1);
     });
 
     it("a planted presentation under another tenant for a Site, and one with no Site: the release's check refuses naming each; the step refuses the first and changes nothing", async () => {
       const { ensureSitePresentation } = await stepModule();
       const { checkSitePresentations } = await releaseModule();
-      const [a, b] = await organizations(2);
+      const a = await organization(0);
+      const b = await organization(1);
       const loose = randomUUID();
       made.sites.push(loose);
-      await s.service.createSitePresentation(s.payload as never, {
-        siteId: a!.site,
-        tenantId: b!.tenant,
+      await s.service.createSitePresentation(s.payload, {
+        siteId: a.site,
+        tenantId: b.tenant,
       });
-      await s.service.createSitePresentation(s.payload as never, {
+      await s.service.createSitePresentation(s.payload, {
         siteId: loose,
-        tenantId: a!.tenant,
+        tenantId: a.tenant,
       });
 
       const query = scoped({
-        tenants: [a!.tenant, b!.tenant],
-        sites: [a!.site, b!.site, loose],
+        tenants: [a.tenant, b.tenant],
+        sites: [a.site, b.site, loose],
       });
 
       let refusal = "";
@@ -650,28 +795,28 @@ describe.skipIf(!ADMIN_URL)(
       try {
         checkSitePresentations({ databaseUrl: ADMIN_URL, query });
       } catch (error) {
-        refusal = (error as Error).message;
+        refusal = readText(isRecord(error) ? error.message : undefined);
       }
 
       expect(refusal).toContain(loose);
       expect(refusal).toMatch(
-        new RegExp(`${a!.site}[^;]*${b!.tenant}[^;]*${a!.tenant}`),
+        new RegExp(`${a.site}[^;]*${b.tenant}[^;]*${a.tenant}`),
       );
-      const before = await presentationsOf([a!.site, b!.site, loose]);
+      const before = await presentationsOf([a.site, b.site, loose]);
       await expect(
-        ensureSitePresentation(s.payload as never, {
-          siteId: a!.site,
+        ensureSitePresentation(s.payload, {
+          siteId: a.site,
           readSite: coreReader(),
         }),
       ).rejects.toMatchObject({ reason: "presentation-elsewhere" });
-      await expect(presentationsOf([a!.site, b!.site, loose])).resolves.toEqual(
+      await expect(presentationsOf([a.site, b.site, loose])).resolves.toEqual(
         before,
       );
     });
 
     it("the release's sweep, in its own process as cms_runtime, gives three organizations' Sites one presentation each, and a second sweep writes nothing", async () => {
       const { sweepSitePresentations } = await releaseModule();
-      const orgs = await organizations(3);
+      const orgs = await threeOrganizations();
       const settings = await releaseSettings();
       const query = scoped(scopeOf(orgs));
       expect(
@@ -696,18 +841,18 @@ describe.skipIf(!ADMIN_URL)(
 
     it("where one Site has its presentation, the sweep makes only the others and leaves that one as it was", async () => {
       const { ensureSitePresentation } = await stepModule();
-      const orgs = await organizations(3);
-      await ensureSitePresentation(s.payload as never, {
-        siteId: orgs[0]!.site,
+      const orgs = await threeOrganizations();
+      await ensureSitePresentation(s.payload, {
+        siteId: orgs[0].site,
         readSite: coreReader(),
       });
-      const kept = await presentationsOf([orgs[0]!.site]);
+      const kept = await presentationsOf([orgs[0].site]);
       const swept = await sweepInProcess(scoped(scopeOf(orgs)));
       expect(swept.handled).toBe(2);
       expect(swept.judged.missing.map((site) => site.id).sort()).toEqual(
-        [orgs[1]!.site, orgs[2]!.site].sort(),
+        [orgs[1].site, orgs[2].site].sort(),
       );
-      await expect(presentationsOf([orgs[0]!.site])).resolves.toEqual(kept);
+      await expect(presentationsOf([orgs[0].site])).resolves.toEqual(kept);
       await expect(
         presentationsOf(orgs.map((org) => org.site)),
       ).resolves.toHaveLength(3);
@@ -718,7 +863,7 @@ describe.skipIf(!ADMIN_URL)(
         await recordsModule();
 
       const { presentSites } = await sweepModule();
-      const orgs = await organizations(3);
+      const orgs = await threeOrganizations();
 
       const judged = judgeSitePresentations(
         readSitePresentationState({
@@ -729,28 +874,26 @@ describe.skipIf(!ADMIN_URL)(
 
       let creates = 0;
 
-      const stopping = new Proxy(s.payload as Record<string, unknown>, {
-        get(target, key) {
-          const value = Reflect.get(target, key);
+      const stopping: Parameters<
+        typeof import("../../../../apps/admin/src/cms/site-presentation-step").ensureSitePresentation
+      >[0] = {
+        find: s.payload.find.bind(s.payload),
+        findByID: s.payload.findByID.bind(s.payload),
+        delete: s.payload.delete.bind(s.payload),
+        update: s.payload.update.bind(s.payload),
+        create: async (args) => {
+          creates += 1;
 
-          if (key !== "create" || typeof value !== "function") {
-            return typeof value === "function" ? value.bind(target) : value;
+          if (creates > 1) {
+            throw new Error("the runner was stopped");
           }
 
-          return async (args: unknown) => {
-            creates += 1;
-
-            if (creates > 1) {
-              throw new Error("the runner was stopped");
-            }
-
-            return value.call(target, args);
-          };
+          return await s.payload.create(args);
         },
-      });
+      };
 
       await expect(
-        presentSites(stopping as never, judged.missing, {
+        presentSites(stopping, judged.missing, {
           log: () => undefined,
         }),
       ).rejects.toThrow(/stopped/);
@@ -769,17 +912,19 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a Site created between the sweep's two reads is not called an orphan, and keeps the one presentation its own step made", async () => {
       const { sweepSitePresentations } = await releaseModule();
-      const [a] = await organizations(1);
+      const a = await organization(0);
       const late = randomUUID();
       made.sites.push(late);
-      const scope = { tenants: [a!.tenant], sites: [a!.site, late] };
+      const scope = { tenants: [a.tenant], sites: [a.site, late] };
 
       const lateRow = () =>
-        queryJson({
-          databaseUrl: ADMIN_URL,
-          label: "the late Site's presentation row",
-          sql: `SELECT json_build_object('row', (SELECT xmin::text || '/' || created_at::text FROM cms.site_presentations WHERE id = '${late}'), 'rows', (SELECT count(*) FROM cms.site_presentations WHERE id = '${late}'))::text;`,
-        }) as { row: string | null; rows: number };
+        z.looseObject({ row: z.string().nullable(), rows: z.number() }).parse(
+          queryJson({
+            databaseUrl: ADMIN_URL,
+            label: "the late Site's presentation row",
+            sql: `SELECT json_build_object('row', (SELECT xmin::text || '/' || created_at::text FROM cms.site_presentations WHERE id = '${late}'), 'rows', (SELECT count(*) FROM cms.site_presentations WHERE id = '${late}'))::text;`,
+          }),
+        );
 
       let before: { row: string | null; rows: number } | undefined;
 
@@ -787,8 +932,8 @@ describe.skipIf(!ADMIN_URL)(
         queryJson({
           databaseUrl: ADMIN_URL,
           label: "a Site and its presentation made between the reads",
-          sql: `INSERT INTO public.sites (id, tenant_id, name) VALUES ('${late}', '${a!.tenant}', 'Late');
-INSERT INTO cms.site_presentations (id, tenant) VALUES ('${late}', '${a!.tenant}');
+          sql: `INSERT INTO public.sites (id, tenant_id, name) VALUES ('${late}', '${a.tenant}', 'Late');
+INSERT INTO cms.site_presentations (id, tenant) VALUES ('${late}', '${a.tenant}');
 SELECT json_build_object('made', true)::text;`,
         });
         before = lateRow();
@@ -803,13 +948,11 @@ SELECT json_build_object('made', true)::text;`,
         }),
       ).toEqual({ handed: 2 });
       expect(
-        (await presentationsOf([a!.site, late])).map(({ id, tenant }) => ({
+        (await presentationsOf([a.site, late])).map(({ id, tenant }) => ({
           id,
           tenant,
         })),
-      ).toEqual(
-        [a!.site, late].sort().map((id) => ({ id, tenant: a!.tenant })),
-      );
+      ).toEqual([a.site, late].sort().map((id) => ({ id, tenant: a.tenant })));
       expect(before?.rows).toBe(1);
       expect(lateRow()).toEqual(before);
     });

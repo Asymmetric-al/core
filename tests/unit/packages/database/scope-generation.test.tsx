@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const reloadDocument = vi.hoisted(() => vi.fn());
-
-vi.mock(
-  "../../../../packages/database/document-reload",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    reloadDocument,
-  }),
-);
+const reloadDocument = vi.fn();
 
 const CLAIM = "x-asym-scope-generation";
 
@@ -26,7 +26,7 @@ const AT_8 = { ...SCOPE, generation: 8 };
 
 type Scope = typeof SCOPE & { generation?: number };
 
-const fetchMock = vi.fn();
+const fetchMock = vi.fn<typeof fetch>();
 
 async function load() {
   vi.resetModules();
@@ -45,7 +45,7 @@ async function fix(scope: Scope) {
   window.history.replaceState(null, "", `${scope.addressPrefix}/care`);
 
   const view = render(
-    <loaded.DocumentScopeProvider scope={scope as never}>
+    <loaded.DocumentScopeProvider scope={scope}>
       <Probe label="first" />
     </loaded.DocumentScopeProvider>,
   );
@@ -54,11 +54,32 @@ async function fix(scope: Scope) {
 }
 
 function sent(call = 0): Headers {
-  return fetchMock.mock.calls[call]![1].headers as Headers;
+  const mockCall = fetchMock.mock.calls[call];
+  assert.isDefined(mockCall);
+
+  const headers = mockCall[1]?.headers;
+  assert.instanceOf(headers, Headers);
+
+  return headers;
 }
 
 beforeEach(() => {
   reloadDocument.mockReset();
+  vi.stubGlobal("location", {
+    origin: document.location.origin,
+    protocol: document.location.protocol,
+    host: document.location.host,
+    hostname: document.location.hostname,
+    search: document.location.search,
+    hash: document.location.hash,
+    get href() {
+      return document.location.href;
+    },
+    get pathname() {
+      return document.location.pathname;
+    },
+    reload: reloadDocument,
+  });
   window.sessionStorage.clear();
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
@@ -109,10 +130,16 @@ describe("ownApiFetch sends the document's generation", () => {
   it("retires the scope on the server's generation_mismatch: the next call is never sent (guard by reason)", async () => {
     const { ownApiFetch } = await fix(AT_7);
     fetchMock.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { "x-asym-scope-refused": "generation_mismatch" },
-      }),
+      Response.json(
+        { error: "Unauthorized" },
+        {
+          status: 401,
+          headers: {
+            "content-type": "text/plain;charset=UTF-8",
+            "x-asym-scope-refused": "generation_mismatch",
+          },
+        },
+      ),
     );
     const refused = await ownApiFetch("/api/admin/funds");
     expect(refused.headers.get("x-asym-scope-refused")).toBe(
@@ -129,7 +156,7 @@ describe("a scope of another generation in the same document", () => {
   it("renders the notice and asks one reload when a provider at 8 reaches a document fixed at 7", async () => {
     const { DocumentScopeProvider, getDocumentScope } = await fix(AT_7);
     render(
-      <DocumentScopeProvider scope={AT_8 as never}>
+      <DocumentScopeProvider scope={AT_8}>
         <Probe label="second" />
       </DocumentScopeProvider>,
     );
@@ -141,7 +168,7 @@ describe("a scope of another generation in the same document", () => {
   it("renders the children of a second provider at 7 (guard)", async () => {
     const { DocumentScopeProvider } = await fix(AT_7);
     render(
-      <DocumentScopeProvider scope={{ ...AT_7 } as never}>
+      <DocumentScopeProvider scope={{ ...AT_7 }}>
         <Probe label="second" />
       </DocumentScopeProvider>,
     );

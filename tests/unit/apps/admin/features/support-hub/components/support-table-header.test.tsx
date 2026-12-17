@@ -8,47 +8,36 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 import { SupportTableView } from "../../../../../../../apps/admin/features/support-hub/components/table/SupportTableView";
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const mutations = vi.hoisted(() => ({
-  resolve: vi.fn().mockResolvedValue({}),
-}));
+function renderTable(table: React.ReactElement) {
+  const { client, staffWrapper } = supportQueries();
+  client.setQueryData(keys.labels, []);
+  client.setQueryData(keys.agents, [
+    {
+      id: "fixture-agent",
+      name: "Alex",
+      email: "staff@example.test",
+      avatarUrl: null,
+      title: null,
+    },
+  ]);
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSetSupportConversationStatus: () => ({
-      mutateAsync: mutations.resolve,
-      isPending: false,
-    }),
-    useSnoozeSupportConversation: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-    useAssignSupportConversation: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-    useToggleSupportLabel: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: () => ({ data: [] }) }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => "fixture-agent" }),
-);
-
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
+  return render(table, { wrapper: staffWrapper });
+}
 
 const first: SupportConversation = {
   id: "fixture-conversation-one",
@@ -117,11 +106,11 @@ afterEach(() => {
 
 describe("Support conversation table header", () => {
   it("says how many conversations are listed beside View", () => {
-    render(
+    renderTable(
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
     const region = screen.getByRole("region", { name: "Conversations" });
@@ -129,11 +118,11 @@ describe("Support conversation table header", () => {
   });
 
   it("wraps a long subject to two lines instead of cutting it off", () => {
-    render(
+    renderTable(
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
 
@@ -170,17 +159,19 @@ describe("Support conversation table header", () => {
       ],
     };
 
-    render(
+    renderTable(
       <SupportTableView
         conversations={[urgent]}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
 
     const row = within(screen.getByRole("table"))
       .getByText("Receipt question")
-      .closest("tr")!;
+      .closest("tr");
+
+    assert.isNotNull(row);
 
     // The Priority column already says Urgent; the board drops the twin too.
     expect(within(row).getAllByText("Urgent")).toHaveLength(1);
@@ -188,11 +179,11 @@ describe("Support conversation table header", () => {
   });
 
   it("offers the conversation ID under View, hidden by default", async () => {
-    render(
+    renderTable(
       <SupportTableView
         conversations={rows}
         selectedConversationId={null}
-        onSelectConversation={vi.fn()}
+        onSelectConversation={vi.fn<() => void>()}
       />,
     );
     const table = screen.getByRole("table");
@@ -213,9 +204,9 @@ describe("Support conversation table header", () => {
 
 describe("Support conversation table open state", () => {
   it("marks the open conversation's subject without replacing the focused control", () => {
-    const onSelectConversation = vi.fn();
+    const onSelectConversation = vi.fn<() => void>();
 
-    const view = render(
+    const view = renderTable(
       <SupportTableView
         conversations={rows}
         selectedConversationId={first.id}
@@ -223,8 +214,15 @@ describe("Support conversation table open state", () => {
       />,
     );
 
-    const subject = (text: string) =>
-      within(screen.getByRole("table")).getByText(text).closest("button")!;
+    const subject = (text: string) => {
+      const button = within(screen.getByRole("table"))
+        .getByText(text)
+        .closest("button");
+
+      assert.isNotNull(button);
+
+      return button;
+    };
 
     expect(subject("Receipt question").getAttribute("aria-current")).toBe(
       "true",

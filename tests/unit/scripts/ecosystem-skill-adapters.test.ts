@@ -5,6 +5,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const temporaryRoots: string[] = [];
@@ -60,18 +61,22 @@ async function fixture() {
     "---\nname: fixture\ndescription: Fixture\n---\n",
   );
 
-  const overlays = JSON.parse(
-    await readFile(path.join(root, overlaysPath), "utf-8"),
-  ) as {
-    skills: { name: string; upstreamFrontmatter: string }[];
-    prefixes: { path: string }[];
-  };
+  const overlays = z
+    .object({
+      skills: z.array(
+        z.object({ name: z.string(), upstreamFrontmatter: z.string() }),
+      ),
+      prefixes: z.array(z.object({ path: z.string() })),
+    })
+    .parse(JSON.parse(await readFile(path.join(root, overlaysPath), "utf-8")));
 
-  const guidance = JSON.parse(
-    await readFile(path.join(root, guidancePath), "utf-8"),
-  ) as {
-    replacements: { path: string; upstream: string; core: string }[];
-  };
+  const guidance = z
+    .object({
+      replacements: z.array(
+        z.object({ path: z.string(), upstream: z.string(), core: z.string() }),
+      ),
+    })
+    .parse(JSON.parse(await readFile(path.join(root, guidancePath), "utf-8")));
 
   for (const skill of overlays.skills) {
     await put(
@@ -123,12 +128,16 @@ async function fixture() {
     "utf-8",
   );
 
-  const tableReplacements = JSON.parse(
-    await readFile(
-      path.join(root, "scripts/refresh-overlays/shadcn-ui-data-table.json"),
-      "utf-8",
-    ),
-  ) as { upstream: string; core: string }[];
+  const tableReplacements = z
+    .array(z.object({ upstream: z.string(), core: z.string() }))
+    .parse(
+      JSON.parse(
+        await readFile(
+          path.join(root, "scripts/refresh-overlays/shadcn-ui-data-table.json"),
+          "utf-8",
+        ),
+      ),
+    );
 
   for (const replacement of tableReplacements) {
     expect(table).toContain(replacement.core);
@@ -438,9 +447,15 @@ describe("ecosystem Core adapters through skills:sync", () => {
   it("restores each vercel/next.js Core overlay byte for byte over the raw upstream entrypoint", async () => {
     const { root } = await fixture();
 
-    const lock = JSON.parse(
-      await readFile(path.join(repoRoot, "skills-lock.json"), "utf-8"),
-    ) as { skills: Record<string, { computedHash: string }> };
+    const lock = z
+      .object({
+        skills: z.record(z.string(), z.object({ computedHash: z.string() })),
+      })
+      .parse(
+        JSON.parse(
+          await readFile(path.join(repoRoot, "skills-lock.json"), "utf-8"),
+        ),
+      );
 
     const start = "<!-- CORE-OVERLAY-START -->";
     const end = "<!-- CORE-OVERLAY-END -->";

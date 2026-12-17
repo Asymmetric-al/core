@@ -1,11 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
 
 import { serializePageForPublish } from "../../../apps/admin/src/cms/publish-serializer";
 
-function renderLinkMarkup(url: unknown, fields?: Record<string, unknown>) {
+function renderLinkMarkup(
+  url: unknown,
+  fields?: { linkType: "custom"; url: string; newTab?: boolean },
+) {
   const content = {
     root: {
       children: [
@@ -196,7 +199,7 @@ describe("renderPublicCmsPageContent", () => {
   });
 });
 
-it("preserves published list structure, check states, tabs and separators", () => {
+test("preserves published list structure, check states, tabs and separators", () => {
   const item = (label: string, checked?: boolean) => ({
     type: "listitem",
     checked,

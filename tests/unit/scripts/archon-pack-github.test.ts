@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   GitHubError,
@@ -19,12 +20,19 @@ afterEach(() => {
 });
 
 function json(body: unknown, init: ResponseInit = {}) {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    ...init,
-    headers: { "content-type": "application/json", ...init.headers },
-  });
+  return Response.json(body, init);
 }
+
+function requestBody(call: Call | undefined) {
+  assert.isDefined(call);
+
+  return z.string().parse(call.init.body);
+}
+
+const graphqlRequest = z.object({
+  query: z.string(),
+  variables: z.looseObject({}),
+});
 
 function status(code: number, body = "", headers: Record<string, string> = {}) {
   return new Response(body, { status: code, headers });
@@ -47,7 +55,7 @@ function fakeFetch(...replies: Reply[]) {
       throw reply;
     }
 
-    return typeof reply === "function" ? reply() : reply;
+    return reply instanceof Response ? reply : reply();
   });
 
   return { calls, fetchImpl };
@@ -82,11 +90,26 @@ function client(
   };
 }
 
+const errorDetails = z.object({
+  code: z.string().optional(),
+  status: z.number().optional(),
+  rateLimited: z.boolean().optional(),
+  resetInMs: z.number().optional(),
+  outcome: z.enum(["refused", "unknown"]).optional(),
+});
+
 async function rejection(promise: Promise<unknown>) {
   try {
     await promise;
   } catch (error) {
-    return error as GitHubError & Record<string, unknown>;
+    assert.instanceOf(error, GitHubError);
+
+    return {
+      original: error,
+      cause: error.cause,
+      message: error.message,
+      ...errorDetails.parse(error),
+    };
   }
 
   throw new Error("expected the call to reject");
@@ -125,15 +148,14 @@ describe("request headers", () => {
   it("sends a write as JSON with a content type", async () => {
     const { github, calls } = client([json({ id: 1 }, { status: 201 })]);
     await github.comment(12, "hello");
-    expect([
-      calls[0].url,
-      calls[0].init.method,
-      (calls[0].init.headers as Record<string, string>)["content-type"],
-      calls[0].init.body,
-    ]).toEqual([
+    assert.isDefined(calls[0]);
+    expect(calls[0].init.headers).toHaveProperty(
+      "content-type",
+      "application/json",
+    );
+    expect([calls[0].url, calls[0].init.method, calls[0].init.body]).toEqual([
       `${API}/repos/acme/core/issues/12/comments`,
       "POST",
-      "application/json",
       '{"body":"hello"}',
     ]);
   });
@@ -144,7 +166,7 @@ describe("request headers", () => {
     expect([
       calls[0].url,
       calls[0].init.method,
-      JSON.parse(String(calls[0].init.body)),
+      JSON.parse(requestBody(calls[0])),
     ]).toEqual([
       `${API}/repos/acme/core/pulls/5/merge`,
       "PUT",
@@ -281,7 +303,7 @@ describe("transient retries", () => {
 
     const error = await rejection(github.pull(1));
     expect([
-      error instanceof GitHubError,
+      error.original instanceof GitHubError,
       error.status,
       fetchImpl.mock.calls.length,
     ]).toEqual([true, 503, 3]);
@@ -383,7 +405,7 @@ describe("transient retries", () => {
       json({ number: 2 }),
     ]);
 
-    const result = await github.pull(2);
+    const result: unknown = await github.pull(2);
     expect([result, fetchImpl.mock.calls.length]).toEqual([{ number: 2 }, 2]);
   });
 
@@ -396,7 +418,7 @@ describe("transient retries", () => {
 
     const error = await rejection(github.pull(2));
     expect([
-      error instanceof GitHubError,
+      error.original instanceof GitHubError,
       error.message.includes("unavailable"),
       error.cause,
       error.outcome,
@@ -490,7 +512,7 @@ describe("Retry-After and rate limits", () => {
 
     const error = await rejection(github.pull(1));
     expect([
-      error instanceof GitHubError,
+      error.original instanceof GitHubError,
       error.rateLimited,
       error.status,
       error.resetInMs,
@@ -535,7 +557,7 @@ describe("Retry-After and rate limits", () => {
       json({ id: 9 }, { status: 201 }),
     ]);
 
-    const result = await github.comment(4, "hi");
+    const result: unknown = await github.comment(4, "hi");
     expect([result, fetchImpl.mock.calls.length]).toEqual([{ id: 9 }, 2]);
   });
 
@@ -562,11 +584,11 @@ describe("writes with an uncertain effect", () => {
       github.createPull({ title: "t", head: "h", base: "b" }),
     );
 
-    expect([error instanceof GitHubError, error.outcome, error.cause]).toEqual([
-      true,
-      "unknown",
-      lost,
-    ]);
+    expect([
+      error.original instanceof GitHubError,
+      error.outcome,
+      error.cause,
+    ]).toEqual([true, "unknown", lost]);
   });
 
   it("never retries a write whose response is lost", async () => {
@@ -670,7 +692,7 @@ describe("graphql", () => {
     expect([
       calls[0].url,
       calls[0].init.method,
-      JSON.parse(String(calls[0].init.body)),
+      JSON.parse(requestBody(calls[0])),
     ]).toEqual([
       `${API}/graphql`,
       "POST",
@@ -694,7 +716,7 @@ describe("graphql", () => {
     ]);
 
     const error = await rejection(github.graphql("q", {}));
-    expect([error instanceof GitHubError, error.message]).toEqual([
+    expect([error.original instanceof GitHubError, error.message]).toEqual([
       true,
       "GraphQL: Could not resolve to a node",
     ]);
@@ -735,7 +757,9 @@ describe("graphql", () => {
     const threads = await github.reviewThreads(8);
     expect([
       threads,
-      calls.map((call) => JSON.parse(String(call.init.body)).variables),
+      calls.map(
+        (call) => graphqlRequest.parse(JSON.parse(requestBody(call))).variables,
+      ),
     ]).toEqual([
       [{ id: "a" }, { id: "b" }, { id: "c" }],
       [
@@ -823,7 +847,7 @@ describe("githubToken", () => {
       }),
     );
 
-    expect([error instanceof GitHubError, error.code]).toEqual([
+    expect([error.original instanceof GitHubError, error.code]).toEqual([
       true,
       "github-auth",
     ]);
@@ -840,7 +864,7 @@ describe("githubToken", () => {
       }),
     );
 
-    expect([error instanceof GitHubError, error.code]).toEqual([
+    expect([error.original instanceof GitHubError, error.code]).toEqual([
       true,
       "github-auth",
     ]);
@@ -856,7 +880,7 @@ describe("readiness writes and thread identity", () => {
     expect([
       calls[0].url,
       calls[0].init.method,
-      JSON.parse(String(calls[0].init.body)),
+      JSON.parse(requestBody(calls[0])),
     ]).toEqual([
       `${API}/repos/acme/core/issues/12`,
       "PATCH",
@@ -904,7 +928,7 @@ describe("readiness writes and thread identity", () => {
     ]);
 
     await github.reviewThreads(8);
-    const query = JSON.parse(String(calls[0].init.body)).query as string;
+    const { query } = graphqlRequest.parse(JSON.parse(requestBody(calls[0])));
     expect(query).toMatch(/recent:\s*comments\(last:\s*\d+\)/);
     expect(query).toMatch(/comments\(first:\s*\d+\)/);
   });
@@ -920,15 +944,21 @@ describe("request deadline", () => {
       retries: 0,
       timeoutMs: 20,
       wait: async () => {},
-      fetchImpl: ((_url: string, init: RequestInit) => {
+      fetchImpl: (_url, init) => {
+        assert.isDefined(init);
         signals.push(init.signal ?? undefined);
 
-        return new Promise((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason ?? new Error("aborted")),
-          );
+        return new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            const reason: unknown = init.signal?.reason;
+            reject(
+              reason instanceof Error
+                ? reason
+                : new Error("aborted", { cause: reason }),
+            );
+          });
         });
-      }) as typeof fetch,
+      },
     });
 
     await expect(github.pull(1)).rejects.toThrow(/unavailable/);
@@ -952,7 +982,7 @@ describe("merge through a required merge queue", () => {
   it("enqueues the pull request at the expected head in one GraphQL write", async () => {
     const { github, calls } = client([enqueued()]);
     await github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE });
-    const body = JSON.parse(String(calls[0].init.body));
+    const body = graphqlRequest.parse(JSON.parse(requestBody(calls[0])));
     expect([
       calls.length,
       calls[0].url,
@@ -973,7 +1003,7 @@ describe("merge through a required merge queue", () => {
   it("reports the queue entry, never a merge", async () => {
     const { github } = client([enqueued()]);
 
-    const result = await github.merge(5, {
+    const result: unknown = await github.merge(5, {
       ...queued,
       mergeQueue: true,
       nodeId: NODE,
@@ -986,7 +1016,7 @@ describe("merge through a required merge queue", () => {
   it("keeps today's direct merge request exactly when no queue is required", async () => {
     const { github, calls } = client([json({ merged: true, sha: "m" })]);
 
-    const result = await github.merge(5, {
+    const result: unknown = await github.merge(5, {
       ...queued,
       mergeQueue: false,
       nodeId: NODE,
@@ -1026,7 +1056,7 @@ describe("merge through a required merge queue", () => {
     );
 
     expect([
-      error instanceof GitHubError,
+      error.original instanceof GitHubError,
       error.outcome,
       error.message,
     ]).toEqual([true, "refused", "GraphQL: Pull request is not mergeable"]);
@@ -1081,7 +1111,7 @@ describe("merge through a required merge queue", () => {
       );
 
       expect([
-        error instanceof GitHubError,
+        error.original instanceof GitHubError,
         error.outcome,
         fetchImpl.mock.calls.length,
       ]).toEqual([true, "unknown", 1]);
@@ -1143,7 +1173,7 @@ describe("merge through a required merge queue", () => {
       github.merge(5, { ...queued, mergeQueue: true, nodeId: NODE }),
     );
 
-    expect([error instanceof GitHubError, error.outcome]).toEqual([
+    expect([error.original instanceof GitHubError, error.outcome]).toEqual([
       true,
       "unknown",
     ]);

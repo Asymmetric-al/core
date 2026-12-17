@@ -21,20 +21,17 @@ describe("support snooze wake times", () => {
     );
   });
 
-  it.each([
+  const durations: ["in-1-hour" | "in-4-hours", number][] = [
     ["in-1-hour", 1],
     ["in-4-hours", 4],
-  ])("adds the exact duration for %s", (key, hours) => {
+  ];
+
+  it.each(durations)("adds the exact duration for %s", (key, hours) => {
     const now = new Date(2026, 10, 10, 9);
 
-    const wake = resolveSnoozeUntil(
-      key as "in-1-hour" | "in-4-hours",
-      now.toISOString(),
-    );
+    const wake = resolveSnoozeUntil(key, now.toISOString());
 
-    expect(new Date(wake).getTime() - now.getTime()).toBe(
-      Number(hours) * 3_600_000,
-    );
+    expect(new Date(wake).getTime() - now.getTime()).toBe(hours * 3_600_000);
     expect(formatSnoozeTime(wake, now.toISOString())).toMatch(/^Today,/);
   });
 });

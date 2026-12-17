@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { ESLint } from "eslint";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   designSystemConfig,
@@ -50,19 +51,31 @@ function only(messages: ESLint.LintResult["messages"], ruleId: string) {
 function configuredMessages() {
   const found: string[] = [];
 
+  const messages = z.union([z.string(), z.record(z.string(), z.string())]);
+
   const visit = (value: unknown) => {
     if (Array.isArray(value)) {
       value.forEach(visit);
-    } else if (value && typeof value === "object") {
-      for (const [key, entry] of Object.entries(value)) {
-        if (key === "message" && typeof entry === "string") {
-          found.push(entry);
-        } else if (key === "message" && entry && typeof entry === "object") {
-          found.push(...Object.values(entry as Record<string, string>));
-        } else {
-          visit(entry);
-        }
+
+      return;
+    }
+
+    const group = z.record(z.string(), z.unknown()).safeParse(value);
+
+    if (!group.success) {
+      return;
+    }
+
+    for (const [key, entry] of Object.entries(group.data)) {
+      if (key !== "message") {
+        visit(entry);
+        continue;
       }
+
+      const message = messages.parse(entry);
+      found.push(
+        ...(message instanceof Object ? Object.values(message) : [message]),
+      );
     }
   };
 

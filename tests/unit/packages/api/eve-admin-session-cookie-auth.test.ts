@@ -1,27 +1,90 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import { resolveAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
+import type { AuthContext } from "@asym/auth/context";
 
-const { getAuthContextMock, getSupabasePublicConfigMock, checkBearer } =
-  vi.hoisted(() => ({
-    checkBearer: vi.fn(),
-    getAuthContextMock: vi.fn(),
-    getSupabasePublicConfigMock: vi.fn(),
-  }));
-
-vi.mock("../../../../packages/auth/staff-bearer-session", () => ({
-  readBearerStaffSession: checkBearer,
+const { getAuthContextMock } = vi.hoisted(() => ({
+  getAuthContextMock:
+    vi.fn<
+      (
+        request: Request,
+        options: Parameters<
+          typeof import("@asym/auth/context").getAuthContext
+        >[1],
+      ) => Promise<AuthContext>
+    >(),
 }));
+
+let expired = false;
+let token = "direct-token";
+
+const checks: {
+  method: string;
+  url: string;
+  authorization: string | null;
+  body: string;
+}[] = [];
+
+beforeEach(() => {
+  expired = false;
+  token = "direct-token";
+  checks.length = 0;
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "public-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+
+      const call = {
+        method: request.method,
+        url: request.url,
+        authorization: request.headers.get("authorization"),
+        body: await request.text(),
+      };
+
+      checks.push(call);
+
+      if (
+        request.url !==
+          "https://project.supabase.co/rest/v1/rpc/check_staff_session" ||
+        request.method !== "POST" ||
+        checks.length !== 1
+      ) {
+        throw new Error("Unexpected staff session request");
+      }
+
+      return Response.json(
+        expired
+          ? { state: "expired" }
+          : {
+              state: "active",
+              user_id: "verified-user",
+              session_id: "session",
+              proof: null,
+            },
+      );
+    },
+  );
+});
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: getAuthContextMock,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: getSupabasePublicConfigMock,
-}));
-
-import { resolveAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
-
-import type { AuthContext } from "@asym/auth/context";
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const PROFILE_ID = "00000000-0000-4000-8000-000000000002";
@@ -47,18 +110,7 @@ const verifiedAdmin = {
 
 describe("Eve admin cookie authentication", () => {
   beforeEach(() => {
-    checkBearer.mockReset().mockResolvedValue({
-      state: "active",
-      userId: "verified-user",
-      sessionId: "session",
-      proof: null,
-    });
     getAuthContextMock.mockReset();
-    getSupabasePublicConfigMock.mockReset();
-    getSupabasePublicConfigMock.mockReturnValue({
-      url: "https://project.supabase.co",
-      key: "public-key",
-    });
   });
 
   it('authenticates Request cookies without a Next request scope (D-18, N2 part 1: the unproxied assistant also passes nameTenant: "ignore"; AL-2671 N6 PR 1: over HTTPS the session cookie carries __Host-)', async () => {
@@ -71,6 +123,8 @@ describe("Eve admin cookie authentication", () => {
 
       return verifiedAdmin;
     });
+
+    token = "cookie-access-token";
 
     const cookieSession = Buffer.from(
       JSON.stringify({
@@ -100,16 +154,27 @@ describe("Eve admin cookie authentication", () => {
 
     const result = await resolveAdminEveSessionIdentity(request);
 
-    expect(result).toEqual({
-      ok: true,
-      identity: expect.objectContaining({
-        actorId: "verified-user",
-        actorProfileId: PROFILE_ID,
-        tenantId: TENANT_ID,
-      }),
+    const verifiedIdentity: unknown = expect.objectContaining({
+      actorId: "verified-user",
+      actorProfileId: PROFILE_ID,
+      tenantId: TENANT_ID,
     });
 
-    const verifiedRequest = getAuthContextMock.mock.calls[0]?.[0] as Request;
+    expect(checks).toEqual([
+      {
+        method: "POST",
+        url: "https://project.supabase.co/rest/v1/rpc/check_staff_session",
+        authorization: `Bearer ${token}`,
+        body: JSON.stringify({ p_tenant_id: null, p_touch: false }),
+      },
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      identity: verifiedIdentity,
+    });
+
+    const verifiedRequest = getAuthContextMock.mock.calls[0]?.[0];
+    assert.instanceOf(verifiedRequest, Request);
     expect(verifiedRequest.headers.get("authorization")).toBe(
       "Bearer cookie-access-token",
     );
@@ -132,6 +197,14 @@ describe("Eve admin cookie authentication", () => {
         method: "POST",
       }),
     );
+    expect(checks).toEqual([
+      {
+        method: "POST",
+        url: "https://project.supabase.co/rest/v1/rpc/check_staff_session",
+        authorization: `Bearer ${token}`,
+        body: JSON.stringify({ p_tenant_id: null, p_touch: false }),
+      },
+    ]);
     expect(getAuthContextMock).toHaveBeenCalledWith(expect.any(Request), {
       roleClass: "staff",
       nameTenant: "ignore",
@@ -139,11 +212,11 @@ describe("Eve admin cookie authentication", () => {
   });
 });
 
-it.each([" ", "  "])(
+test.each([" ", "  "])(
   "refuses an expired staff session on the direct Eve channel with separator %j",
   async (space) => {
     getAuthContextMock.mockResolvedValue(verifiedAdmin);
-    checkBearer.mockResolvedValue({ state: "expired" });
+    expired = true;
 
     const req = new Request("https://eve.test/eve/v1/session", {
       headers: { authorization: `Bearer${space}direct-token` },
@@ -153,5 +226,13 @@ it.each([" ", "  "])(
       ok: false,
       reason: "unauthenticated",
     });
+    expect(checks).toEqual([
+      {
+        method: "POST",
+        url: "https://project.supabase.co/rest/v1/rpc/check_staff_session",
+        authorization: `Bearer ${token}`,
+        body: JSON.stringify({ p_tenant_id: null, p_touch: false }),
+      },
+    ]);
   },
 );

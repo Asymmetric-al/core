@@ -32,7 +32,7 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
     async (adminUrl) => {
       const { setDisposableRolePassword } = await load();
       const sql = client();
-      const requireDisposable = vi.fn();
+      const requireDisposable = vi.fn<() => void>();
       await expect(
         setDisposableRolePassword({
           adminUrl,
@@ -73,7 +73,7 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
   it("sets, then clears, the password on a loopback database marked disposable", async () => {
     const { setDisposableRolePassword } = await load();
     const sql = client();
-    const requireDisposable = vi.fn(() => ({ ok: true, kind: "disposable" }));
+    const requireDisposable = vi.fn<() => void>();
 
     for (const password of ["a".repeat(48), null]) {
       await setDisposableRolePassword({
@@ -101,7 +101,7 @@ describe("AL-2679 WP6 rest: a real-stack suite changes a role's password only on
         client: sql,
         role: "cms_runtime; DROP ROLE postgres",
         password: null,
-        requireDisposable: vi.fn(() => ({ ok: true, kind: "disposable" })),
+        requireDisposable: vi.fn<() => void>(),
       }),
     ).rejects.toThrow(/plain role name/);
     expect(sql.sent).toEqual([]);

@@ -1,12 +1,22 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import type {
+  DonorPortalDonation,
+  DonorPortalSnapshot,
+} from "@asym/database/hooks";
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, render, screen, within } from "@testing-library/react";
-import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { assert, beforeEach, afterEach, expect, test, vi } from "vitest";
+import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
 
 const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
 
-const gift = (id: string, amount: number) => ({
+const gift = (id: string, amount: number): DonorPortalDonation => ({
   id,
   date: new Date().toISOString(),
   amount,
@@ -26,55 +36,58 @@ const gift = (id: string, amount: number) => ({
   fund: null,
 });
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: null,
-    data: {
-      profile: { displayName: "Avery Lopez" },
-      summary: { statementYears: [] },
-      donations: [gift("d1", 500), gift("d2", 206.67)],
-      recurringGifts: [],
-    },
-  }),
-  useDonorWallet: () => ({ data: { status: "linked", methods: [] } }),
-  useDonorFeedPosts: () => ({ data: [], isLoading: false, error: null }),
-  mapToRecentUpdate: (post: unknown) => post,
-  formatPostRelativeTime: () => "Today",
-  postAuthorName: () => "Jordan Hale",
-  postImages: () => [],
-  postTitle: () => "",
-}));
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected uncached portal read")),
+  );
+});
 
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+  });
 
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
+  const demo = getDemoDonorPortalSnapshot(
+    "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
+  );
 
-import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
+  const portal: DonorPortalSnapshot = {
+    ...demo,
+    profile: { ...demo.profile, displayName: "Avery Lopez" },
+    summary: { ...demo.summary, statementYears: [] },
+    donations: [gift("d1", 500), gift("d2", 206.67)],
+    recurringGifts: [],
+  };
 
-afterEach(cleanup);
+  client.setQueryData(["donor", "portal"], portal);
+  client.setQueryData(["donor", "wallet"], { status: "linked", methods: [] });
+  client.setQueryData(["donor-feed-posts", "published", 5], []);
+
+  return (
+    <QueryClientProvider client={client}>
+      <ViewTransitionRouteLayerContext value>
+        {children}
+      </ViewTransitionRouteLayerContext>
+    </QueryClientProvider>
+  );
+}
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const year = new Date().getFullYear();
 
-it("sets the two money summaries side by side on phones so the latest update starts sooner", () => {
-  render(<DonorDashboardMainBody />);
+test("sets the two money summaries side by side on phones so the latest update starts sooner", () => {
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 
   const given = screen.getByRole("region", { name: `Given in ${year}` });
   const next = screen.getByRole("region", { name: "Next gift" });
   const supported = screen.getByRole("region", { name: "Who you support" });
-  const grid = given.parentElement!;
+  const grid = given.parentElement;
+  assert.isNotNull(grid);
   expect(next.parentElement).toBe(grid);
   expect(supported.parentElement).toBe(grid);
 
@@ -92,25 +105,27 @@ it("sets the two money summaries side by side on phones so the latest update sta
   expect(within(supported).getByText("Jordan Hale")).toBeTruthy();
 });
 
-it("tightens the page's vertical gaps on phones only", () => {
-  render(<DonorDashboardMainBody />);
+test("tightens the page's vertical gaps on phones only", () => {
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 
   const page = screen
     .getByRole("heading", { level: 1 })
     .closest(".flex-col.gap-4");
 
   expect(page).not.toBeNull();
-  expect(page!.classList.contains("sm:gap-6")).toBe(true);
+  assert.isNotNull(page);
+  expect(page.classList.contains("sm:gap-6")).toBe(true);
 });
 
-it("keeps every summary link reachable, in the card on wider screens and in the tab bar on phones", () => {
-  render(<DonorDashboardMainBody />);
+test("keeps every summary link reachable, in the card on wider screens and in the tab bar on phones", () => {
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
 
   const given = screen.getByRole("region", { name: `Given in ${year}` });
   const link = within(given).getByRole("link", { name: "Giving history" });
   expect(link.getAttribute("href")).toBe("/donor-dashboard/history");
   // The phone tab bar already offers Giving and Recurring one tap away.
-  const action = link.closest('[data-slot="card-action"]')!;
+  const action = link.closest('[data-slot="card-action"]');
+  assert.isNotNull(action);
   expect(action.classList.contains("hidden")).toBe(true);
   expect(action.classList.contains("sm:flex")).toBe(true);
 });

@@ -1,8 +1,17 @@
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
@@ -10,7 +19,7 @@ import {
   removeTenants,
 } from "./no-super-admin-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -56,7 +65,7 @@ const ROWS: [string, User, "TA" | "TB", string, string | null, boolean][] = [
 
 const PEOPLE_ROWS = ROWS.filter(([m]) => m !== "mZ" && m !== "mO");
 
-const TA_STAFF = [
+const TA_STAFF = new Set([
   "mPA",
   "mSGs",
   "mFin",
@@ -65,11 +74,11 @@ const TA_STAFF = [
   "mDev",
   "mMob",
   "mHr",
-];
+]);
 
-const TB_STAFF = ["mPB", "mB"];
+const TB_STAFF = new Set(["mPB", "mB"]);
 
-const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
+const READ_KEYS = {
   audit_logs: { column: "id", keys: ["aA", "aB"] },
   donors: { column: "id", keys: ["dSG", "dMG", "dDON", "dOther", "dB"] },
   support_tickets: { column: "id", keys: ["tkA", "tkB"] },
@@ -82,13 +91,13 @@ const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
   },
   crm_notes: { column: "id", keys: ["nStd", "nRes", "nB"] },
   donor_feed_preferences: { column: "id", keys: ["pDON", "pSG"] },
-};
+} satisfies Record<string, { column: string; keys: string[] }>;
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2675 WP2c rest B: no super-admin branch, and no read gained or lost (real stack, two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const reader = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
+    const reader = new Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
 
     for (const k of [
@@ -104,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     for (const k of "agAdm agDev vWork vAdm vDev vNull vB fpA fpB".split(" ")) {
-      id[k] = `acc2675b-${k}-${id.TA!.slice(0, 8)}`;
+      id[k] = `acc2675b-${k}-${readText(id.TA).slice(0, 8)}`;
     }
 
     const q = (k: string) => `'${id[k]}'`;
@@ -319,8 +328,8 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await removeTenants(
           db,
-          [id.TA!, id.TB!],
-          USERS.map((u) => id[u]!),
+          [readText(id.TA), readText(id.TB)],
+          USERS.map((u) => readText(id[u])),
         );
       } finally {
         await reader.end();
@@ -335,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
       headers: Record<string, string>,
       sql: string,
       aal = "aal1",
-    ): Promise<{ rows: Record<string, unknown>[]; code: string | null }> {
+    ) {
       await reader.query("begin");
 
       try {
@@ -361,9 +370,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        return { rows: (await reader.query(sql)).rows, code: null };
+        return { rows: readRows((await reader.query(sql)).rows), code: null };
       } catch (error) {
-        return { rows: [], code: (error as { code?: string }).code ?? "?" };
+        return { rows: [], code: readText(readRow(error).code ?? "?") };
       } finally {
         await reader.query("rollback");
       }
@@ -375,7 +384,12 @@ describe.skipIf(!ADMIN_URL)(
       table: string,
       aal = "aal1",
     ): Promise<Read> {
-      const { column, keys } = READ_KEYS[table]!;
+      const key = Object.entries(READ_KEYS).find(
+        ([name]) => name === table,
+      )?.[1];
+
+      assert.isDefined(key, table);
+      const { column, keys } = key;
 
       const r = await as(
         who,
@@ -390,15 +404,22 @@ describe.skipIf(!ADMIN_URL)(
       };
     }
 
-    const tenantOf = (m: string) => ROWS.find((r) => r[0] === m)![2];
-    const userOf = (m: string) => ROWS.find((r) => r[0] === m)![1];
+    function assignment(m: string) {
+      const row = ROWS.find((r) => r[0] === m);
+      assert.isDefined(row, m);
+
+      return row;
+    }
+
+    const tenantOf = (m: string) => assignment(m)[2];
+    const userOf = (m: string) => assignment(m)[1];
 
     const under = (m: string) => ({
-      "x-asym-tenant": id[tenantOf(m)]!,
-      "x-asym-assignment": id[m]!,
+      "x-asym-tenant": readText(id[tenantOf(m)]),
+      "x-asym-assignment": readText(id[m]),
     });
 
-    const only = (t: "TA" | "TB") => ({ "x-asym-tenant": id[t]! });
+    const only = (t: "TA" | "TB") => ({ "x-asym-tenant": readText(id[t]) });
 
     const read = (keys: string[]): Read => ({
       keys: [...keys].sort(),
@@ -410,9 +431,9 @@ describe.skipIf(!ADMIN_URL)(
       "donors",
       "support_tickets",
       "field_policies",
-    ];
+    ] satisfies (keyof typeof OWN_A)[];
 
-    const OWN_A: Record<string, string[]> = {
+    const OWN_A = {
       audit_logs: ["aA"],
       donors: ["dSG", "dMG", "dDON", "dOther"],
       support_tickets: ["tkA"],
@@ -422,15 +443,17 @@ describe.skipIf(!ADMIN_URL)(
     describe("the branch is gone", () => {
       it("a profile that says super_admin, with a staff row in A only, reads no row without a tenant header, none under B's, and A's rows only under A's (base: both organizations' rows, and B's)", async () => {
         for (const table of BRANCH_TABLES) {
+          const own = OWN_A[table];
+          assert.isDefined(own, table);
           await expect(reads("UZ", {}, table)).resolves.toEqual(read([]));
           await expect(reads("UZ", only("TB"), table)).resolves.toEqual(
             read([]),
           );
           await expect(reads("UZ", only("TA"), table)).resolves.toEqual(
-            read(OWN_A[table]!),
+            read(own),
           );
           await expect(reads("UZ", under("mZ"), table)).resolves.toEqual(
-            read(OWN_A[table]!),
+            read(own),
           );
         }
       });
@@ -443,7 +466,7 @@ describe.skipIf(!ADMIN_URL)(
             "select count(*)::int n from public.field_policies where tenant_id is null",
           );
 
-        const n = (r: { rows: Record<string, unknown>[] }) => r.rows[0]?.n;
+        const n = (r: Awaited<ReturnType<typeof as>>) => r.rows[0]?.n;
         expect(n(await globals("UDON", under("mDon")))).toBeGreaterThan(0);
         expect(n(await globals("UMIS", under("mMis")))).toBeGreaterThan(0);
         expect(n(await globals("UZ", under("mZ")))).toBeGreaterThan(0);
@@ -475,47 +498,50 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe("no read gained or lost: one policy of each kind, two organizations, every class and staff sub-role (guard: the base gives the same rows)", () => {
-      const expected: Record<string, (m: string) => string[]> = {
-        funds: (m) =>
-          TA_STAFF.includes(m) ? ["fA"] : TB_STAFF.includes(m) ? ["fB"] : [],
-        donations: (m) =>
-          TA_STAFF.includes(m)
-            ? ["g1", "g2", "g3", "g4"]
-            : TB_STAFF.includes(m)
-              ? ["g5"]
-              : ((
-                  {
-                    mSGd: ["g1"],
-                    mMGd: ["g2"],
-                    mMGm: ["g3"],
-                    mDon: ["g4"],
-                    mMis: ["g1", "g2", "g4"],
-                  } as Record<string, string[]>
-                )[m] ?? []),
-        support_saved_views: (m) =>
-          m === "mAdm"
-            ? ["vWork", "vAdm", "vDev", "vNull"]
-            : m === "mDev"
-              ? ["vWork", "vDev", "vNull"]
-              : TA_STAFF.includes(m)
-                ? ["vWork", "vNull"]
-                : TB_STAFF.includes(m)
-                  ? ["vB"]
-                  : [],
+      const staffRows = (m: string, a: string[], b: string[]) => {
+        if (TA_STAFF.has(m)) {
+          return a;
+        }
+
+        return TB_STAFF.has(m) ? b : [];
+      };
+
+      const expected = {
+        funds: (m) => staffRows(m, ["fA"], ["fB"]),
+        donations: (m) => {
+          if (TA_STAFF.has(m) || TB_STAFF.has(m)) {
+            return staffRows(m, ["g1", "g2", "g3", "g4"], ["g5"]);
+          }
+
+          return (
+            {
+              mSGd: ["g1"],
+              mMGd: ["g2"],
+              mMGm: ["g3"],
+              mDon: ["g4"],
+              mMis: ["g1", "g2", "g4"],
+            }[m] ?? []
+          );
+        },
+        support_saved_views: (m) => {
+          if (m === "mAdm") {
+            return ["vWork", "vAdm", "vDev", "vNull"];
+          }
+
+          if (m === "mDev") {
+            return ["vWork", "vDev", "vNull"];
+          }
+
+          return staffRows(m, ["vWork", "vNull"], ["vB"]);
+        },
         crm_notes: (m) =>
-          m === "mAdm"
-            ? ["nStd", "nRes"]
-            : TA_STAFF.includes(m)
-              ? ["nStd"]
-              : TB_STAFF.includes(m)
-                ? ["nB"]
-                : [],
+          m === "mAdm" ? ["nStd", "nRes"] : staffRows(m, ["nStd"], ["nB"]),
         donor_feed_preferences: (m) =>
           ({ mDon: ["pDON"], mSGd: ["pSG"] })[m] ?? [],
         field_policies: (m) => (tenantOf(m) === "TA" ? ["fpA"] : ["fpB"]),
-      };
+      } satisfies Record<string, (m: string) => string[]>;
 
-      const kind: Record<string, string> = {
+      const kind: Record<keyof typeof expected, string> = {
         funds: "a pure staff-wide read moved to the helper",
         donations:
           "a staff-or-own read: staff all, a donor their own gifts, a missionary the gifts to them",
@@ -528,13 +554,25 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       it.each(
-        Object.keys(expected).map((table) => [table, kind[table]] as const),
+        Object.keys(expected).map((table) => {
+          const description = Object.entries(kind).find(
+            ([name]) => name === table,
+          )?.[1];
+
+          return [table, description] satisfies [string, string | undefined];
+        }),
       )(
         "%s, %s: each membership row reads exactly its rows; no header reads none",
         async (table) => {
+          const expectedFor = Object.entries(expected).find(
+            ([name]) => name === table,
+          )?.[1];
+
+          assert.isDefined(expectedFor, table);
+
           for (const [m] of PEOPLE_ROWS) {
             await expect(reads(userOf(m), under(m), table)).resolves.toEqual(
-              read(expected[table]!(m)),
+              read(expectedFor(m)),
             );
           }
 

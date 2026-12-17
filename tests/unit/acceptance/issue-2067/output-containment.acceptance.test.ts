@@ -30,7 +30,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   LOCAL_TARGET_ENV,
@@ -53,6 +53,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The real proof writer must reach its path checks on a clean assessment. The test has no migrated reader database.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 const outsideDir = mkdtempSync(path.join(os.tmpdir(), "acceptance-2067-out-"));
@@ -176,7 +177,9 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
     ]),
   ];
 
-  written.forEach((file) => strayFiles.add(file));
+  written.forEach((file) => {
+    strayFiles.add(file);
+  });
 
   return { result, written };
 }
@@ -185,7 +188,8 @@ describe("issue #2067 addendum 4 — criterion 9 (m3): --out must resolve inside
   it("control: --out docs/ops/document-cutover/proofs records the no_go proof there", async () => {
     const { written } = await runWithOut("no_go", PROOFS_DIR_REL);
     expect(written).toHaveLength(1);
-    expect(path.dirname(written[0] as string)).toBe(PROOFS_DIR);
+    assert.isDefined(written[0]);
+    expect(path.dirname(written[0])).toBe(PROOFS_DIR);
   });
 
   it.each(OUTSIDE_OUT)(

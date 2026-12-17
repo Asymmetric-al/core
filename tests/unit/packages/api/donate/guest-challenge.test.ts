@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import {
   CHALLENGE_VERIFY_URL,
@@ -9,8 +9,12 @@ import {
 const SECRET = "1x0000000000000000000000000000000AA";
 const HOST = "give.example.test";
 
+type ChallengeFetch = NonNullable<
+  Parameters<typeof verifyGuestChallenge>[0]["fetchImpl"]
+>;
+
 function answering(status: number, body: unknown) {
-  return vi.fn(async () => new Response(JSON.stringify(body), { status }));
+  return vi.fn<ChallengeFetch>(async () => Response.json(body, { status }));
 }
 
 describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
@@ -32,17 +36,17 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
     expect(verdict).toEqual({ ok: true });
     expect(fetchImpl).toHaveBeenCalledOnce();
 
-    const [url, init] = fetchImpl.mock.calls[0] as unknown as [
-      string,
-      RequestInit,
-    ];
+    const [firstCall] = fetchImpl.mock.calls;
+    assert.isDefined(firstCall, "the provider was asked");
+    const [url, init] = firstCall;
 
     expect(url).toBe(CHALLENGE_VERIFY_URL);
     expect(url).toBe(
       "https://challenges.cloudflare.com/turnstile/v0/siteverify",
     );
     expect(init.method).toBe("POST");
-    const form = new URLSearchParams(String(init.body));
+    assert.instanceOf(init.body, URLSearchParams);
+    const form = new URLSearchParams(init.body.toString());
     expect(Object.fromEntries(form)).toEqual({
       secret: SECRET,
       response: "token-1",
@@ -192,11 +196,9 @@ describe("AL-2681 PR 2a: the server-verified challenge (plan :1149)", () => {
 
 describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge's hostname must be the request's own host (rule 13)", () => {
   const verdict = (hostname?: string) =>
-    answering(200, {
-      success: true,
-      "error-codes": [],
-      ...(hostname === undefined ? {} : { hostname }),
-    });
+    hostname === undefined
+      ? answering(200, { success: true, "error-codes": [] })
+      : answering(200, { success: true, "error-codes": [], hostname });
 
   const ask = (
     expectedHost: string,
@@ -365,15 +367,20 @@ describe("AL-2681 WP8c fix round R1 and R9: the testing secret's exemption needs
 
   it("without that word (a protected deployment) the testing secret's verdict is held to the host like any other", async () => {
     for (const allowTestingSecret of [false, undefined]) {
+      const input = {
+        token: "token-1",
+        remoteIp: "198.51.100.4",
+        secret: SECRET,
+        expectedHost: HOST,
+        fetchImpl: testing(),
+      };
+
       await expect(
-        verifyGuestChallenge({
-          token: "token-1",
-          remoteIp: "198.51.100.4",
-          secret: SECRET,
-          expectedHost: HOST,
-          ...(allowTestingSecret === undefined ? {} : { allowTestingSecret }),
-          fetchImpl: testing(),
-        }),
+        verifyGuestChallenge(
+          allowTestingSecret === undefined
+            ? input
+            : { ...input, allowTestingSecret },
+        ),
       ).resolves.toEqual({ ok: false, reason: "invalid" });
     }
   });
@@ -391,9 +398,10 @@ describe("AL-2681 WP8c fix round R1 and R9: the testing secret's exemption needs
           token: "token-1",
           remoteIp: "198.51.100.4",
           secret: SECRET,
+          // @ts-expect-error The host may be null, but an explicit undefined must also fail closed.
           expectedHost,
           fetchImpl,
-        } as never),
+        }),
       ).resolves.toEqual({ ok: false, reason: "invalid" });
       expect(fetchImpl).not.toHaveBeenCalled();
     }

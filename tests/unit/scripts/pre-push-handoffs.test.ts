@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { parsePrePushUpdates } from "../../../scripts/git/pre-push-guard.mjs";
 import {
@@ -22,8 +23,6 @@ import {
 const created: string[] = [];
 
 function git(cwd: string, args: string[], env = process.env): string {
-  const isolatedEnv = { ...env };
-
   const identityVariables = new Set([
     "GIT_AUTHOR_NAME",
     "GIT_AUTHOR_EMAIL",
@@ -31,11 +30,11 @@ function git(cwd: string, args: string[], env = process.env): string {
     "GIT_COMMITTER_EMAIL",
   ]);
 
-  for (const key of Object.keys(isolatedEnv)) {
-    if (key.startsWith("GIT_") && !identityVariables.has(key)) {
-      delete isolatedEnv[key];
-    }
-  }
+  const isolatedEnv = Object.fromEntries(
+    Object.entries(env).filter(
+      ([key]) => !key.startsWith("GIT_") || identityVariables.has(key),
+    ),
+  );
 
   const result = spawnSync("git", args, {
     cwd,
@@ -321,9 +320,18 @@ describe("pre-push profile selection", () => {
   });
 
   it("selects the profile from the pushed refs and the selector alone", () => {
+    const updates = z.array(
+      z.looseObject({
+        localRef: z.string(),
+        localSha: z.string(),
+        remoteRef: z.string(),
+        remoteSha: z.string(),
+      }),
+    );
+
     expect(
       selectPreflight({
-        updates: parsePrePushUpdates(FEATURE_PUSH),
+        updates: updates.parse(parsePrePushUpdates(FEATURE_PUSH)),
         env: {},
       }),
     ).toEqual({
@@ -333,7 +341,7 @@ describe("pre-push profile selection", () => {
     });
     expect(
       selectPreflight({
-        updates: parsePrePushUpdates(PRODUCTION_PUSH),
+        updates: updates.parse(parsePrePushUpdates(PRODUCTION_PUSH)),
         env: { ASYM_PRE_PUSH_PROFILE: "fast" },
       }),
     ).toEqual({

@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -22,12 +30,18 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
+import {
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const db = new pg.Client({ connectionString: ADMIN_URL });
+const db = new Client({ connectionString: ADMIN_URL });
 
 const {
   service,
@@ -90,11 +104,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         [id],
       );
 
-      const pending = service(
-        worker,
-        "select public.defer_payment_event($1,$2) r",
-        [id, next.attempt],
-      ).catch((error: unknown) => error);
+      const pending = Promise.allSettled([
+        service(worker, "select public.defer_payment_event($1,$2) r", [
+          id,
+          next.attempt,
+        ]),
+      ]);
 
       const waiting = await blockedBy(db, pid);
       await db.query(
@@ -102,7 +117,11 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         [id],
       );
       await locker.query("commit");
-      const result = await pending;
+      const [settled] = await pending;
+
+      const result: unknown =
+        settled.status === "rejected" ? settled.reason : settled.value;
+
       await worker.query("commit");
       expect(waiting).toBe(true);
       expect(result).toBeInstanceOf(Error);
@@ -159,6 +178,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await age(first, 7);
         await drain(first);
         const [parked] = await cases(A);
+        assert.isDefined(parked);
         await db.query(
           "update public.mission_control_attention_items set status='dismissed',dismissed_at=now() where task_id=$1",
           [first.task],
@@ -219,12 +239,14 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         );
 
         const attention = async () =>
-          (
-            await db.query(
-              "select task_id,status from public.mission_control_attention_items where tenant_id=$1 and status='open'",
-              [A.tenant],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "select task_id,status from public.mission_control_attention_items where tenant_id=$1 and status='open'",
+                [A.tenant],
+              )
+            ).rows,
+          );
 
         await expect(attention()).resolves.toEqual([
           { task_id: second.task, status: "open" },
@@ -256,7 +278,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           ]),
         );
         await expect(
-          post((await giftOf(db, gift.donationId))!.id),
+          post(readStagedGift(await giftOf(db, gift.donationId)).id),
         ).resolves.toMatchObject({ waiting_on: "deferred_event" });
         await drain(two);
         await drain(third);
@@ -266,6 +288,8 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await expect(attention()).resolves.toEqual([
           { task_id: current, status: "open" },
         ]);
+        const dismissedAt: unknown = expect.any(Date);
+
         expect(
           (
             await db.query(
@@ -273,7 +297,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
               [first.task],
             )
           ).rows,
-        ).toEqual([{ status: "dismissed", dismissed_at: expect.any(Date) }]);
+        ).toEqual([{ status: "dismissed", dismissed_at: dismissedAt }]);
       }),
   );
 
@@ -296,8 +320,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         expect((await reduce(event, got.attempt)).outcome).toBe("applied");
         const active = await openTasks(A);
         expect(active).toHaveLength(1);
-        expect(active[0].id).not.toBe(event.task);
-        expect((await fields(event)).task).toBe(active[0].id);
+        const [activeTask] = active;
+        assert.isDefined(activeTask);
+        expect(activeTask.id).not.toBe(event.task);
+        expect((await fields(event)).task).toBe(activeTask.id);
         expect(
           (
             await db.query(
@@ -359,6 +385,8 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
 
       const [one] = await cases(A);
       const [two] = await cases(B);
+      assert.isDefined(one);
+      assert.isDefined(two);
 
       expect(one).toMatchObject({ pi, status: "open" });
       expect(two).toMatchObject({ pi, status: "open" });
@@ -403,8 +431,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           )
         ).rows,
       ).toEqual([{ status: "lost", cents: 1327 }]);
+      const resolvedAt: unknown = expect.any(Date);
+
       await expect(cases(A)).resolves.toMatchObject([
-        { status: "completed", resolved_at: expect.any(Date) },
+        { status: "completed", resolved_at: resolvedAt },
       ]);
       await expect(cases(B)).resolves.toEqual([two]);
       await expect(due([a.id, b.id])).resolves.toEqual([]);
@@ -471,8 +501,8 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         expect((await fields(repeat)).task).toBe(a.task);
         expect(a.description).toMatch(/dispute open.*1,327.*reserved 1,327/i);
         expect(b.description).toMatch(/dispute won.*2,456.*reserved 0/i);
-        expect((await openTasks(A)).map((t) => t.id).sort()).toEqual(
-          [a.task, b.task].sort(),
+        expect((await openTasks(A)).map(readRowId).sort()).toEqual(
+          [readText(a.task), readText(b.task)].sort(),
         );
 
         const links = (
@@ -510,14 +540,15 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           }),
         );
 
-        if (park) {
-          await expect(cases(A)).resolves.toMatchObject([
-            { task: open.task, resolution: "matched", status: "completed" },
-          ]);
-        }
+        const resolved = park ? await cases(A) : [];
+        expect(resolved).toMatchObject(
+          park
+            ? [{ task: open.task, resolution: "matched", status: "completed" }]
+            : [],
+        );
 
         await expect(
-          post((await giftOf(db, gift.donationId))!.id),
+          post(readStagedGift(await giftOf(db, gift.donationId)).id),
         ).resolves.toMatchObject({ waiting_on: "dispute_reserved" });
       }),
   );
@@ -619,10 +650,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         outcome: "applied",
       });
       await expect(due([loss.id, win.id])).resolves.toEqual([]);
+      const resolvedAt: unknown = expect.any(Date);
+
       await expect(cases(A)).resolves.toMatchObject([
         {
           status: "completed",
-          resolved_at: expect.any(Date),
+          resolved_at: resolvedAt,
           resolution: "matched",
         },
       ]);
@@ -635,7 +668,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           loss_posted: false,
         },
       ]);
-      const stage = (await giftOf(db, gift.donationId))!.id;
+      const stage = readStagedGift(await giftOf(db, gift.donationId)).id;
       await expect(due([stage])).resolves.toEqual([stage]);
       expect((await post(stage)).outcome).toBe("posted");
       await expect(amounts(A)).resolves.toEqual({
@@ -686,8 +719,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         posted: 10_000,
         entries: ["refund_reversal:-4000", "refund_reversal:-4000"],
       });
+      const resolvedAt: unknown = expect.any(Date);
+
       await expect(cases(A)).resolves.toMatchObject([
-        { status: "completed", resolved_at: expect.any(Date) },
+        { status: "completed", resolved_at: resolvedAt },
       ]);
       await expect(due([first.id, second.id])).resolves.toEqual([]);
     }));
@@ -707,6 +742,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await age(second, 7);
         const got = await claim(second);
         const [parked] = await cases(A);
+        assert.isDefined(parked);
         await db.query(
           "update public.mission_control_tasks set status='completed',completed_at=clock_timestamp() where id=$1",
           [first.task],
@@ -735,6 +771,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await left.query("begin");
         await right.query("begin");
 
+        let waiting: boolean;
+        let lockAcquired: boolean | undefined;
+        let arrivedTask: unknown;
+
         if (mode === "case lock") {
           await right.query(
             `select pg_advisory_xact_lock(hashtextextended(
@@ -744,7 +784,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           );
           const pid = await pidOf(left);
           const result = reduce(second, got.attempt, left);
-          const waiting = await blockedBy(db, pid);
+          waiting = await blockedBy(db, pid);
 
           const lock = await attempt(
             right,
@@ -755,8 +795,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           await right.query("commit");
           await result;
           await left.query("commit");
-          expect(waiting).toBe(true);
-          expect(lock.ok).toBe(true);
+          lockAcquired = lock.ok;
         } else {
           await reduce(second, got.attempt, left);
           const pid = await pidOf(right);
@@ -767,13 +806,18 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
             [id, next.attempt],
           );
 
-          const waiting = await blockedBy(db, pid);
+          waiting = await blockedBy(db, pid);
           await left.query("commit");
           const arrived = await result;
           await right.query("commit");
-          expect(waiting).toBe(true);
-          expect(arrived.task_id).toBe((await fields(second)).task);
+          arrivedTask = arrived.task_id;
         }
+
+        expect(waiting).toBe(true);
+        expect(lockAcquired).toBe(mode === "case lock" ? true : undefined);
+        expect(arrivedTask).toBe(
+          mode === "case lock" ? undefined : (await fields(second)).task,
+        );
 
         await expect(openTasks(A)).resolves.toHaveLength(1);
         await expect(cases(A)).resolves.toHaveLength(2);

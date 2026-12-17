@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const CACHE_HEADERS = {
   "Cache-Control": "private, no-store",
@@ -7,10 +7,16 @@ const CACHE_HEADERS = {
   Pragma: "no-cache",
 };
 
-vi.mock("@asym/auth", () => ({
-  E2E_AUTH_COOKIE_NAME: "asym_e2e_auth",
-  isE2EAuthBypassEnabled: () => false,
-}));
+beforeEach(() => {
+  vi.stubEnv("E2E_AUTH_BYPASS", "false");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
@@ -42,24 +48,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   hasAnyContextRole: () => true,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://127.0.0.1:54321",
-    key: "test-anon-key",
-  }),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
-  },
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Exercise the cookie adapter with a specific SDK setAll expiry header set and an empty sb-session cookie without making a live sign-out.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -93,7 +82,7 @@ vi.mock("@supabase/ssr", () => ({
         },
       },
       from: () => {
-        const chain: Record<string, unknown> = {
+        const chain = {
           select: () => chain,
           eq: () => chain,
           maybeSingle: async () => {
@@ -111,7 +100,7 @@ vi.mock("@supabase/ssr", () => ({
         return chain;
       },
       rpc: () => {
-        const chain: Record<string, unknown> = {
+        const chain = {
           select: () => chain,
           maybeSingle: async () => {
             refresh();

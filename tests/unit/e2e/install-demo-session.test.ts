@@ -1,27 +1,46 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { installDemoSessionInBrowser } from "../../e2e/helpers/install-demo-session";
 
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 
-function browserPage(
-  answer: Record<string, unknown> = { ok: true, role: "donor", bypass: true },
-) {
+function browserPage(answer?: {
+  ok: boolean;
+  role?: string;
+  bypass?: boolean;
+}) {
   const addCookies = vi.fn().mockResolvedValue(undefined);
-  const route = vi.fn().mockResolvedValue(undefined);
 
-  const post = vi.fn().mockResolvedValue({
-    ok: () => true,
-    status: () => 200,
-    url: () => "http://127.0.0.1:3005/api/auth/demo-account",
-    json: async () => answer,
-  });
+  const route = vi
+    .fn<
+      (
+        matches: (url: URL) => boolean,
+        handler: (route: {
+          request: () => { method: () => string; url: () => string };
+          fulfill: Route["fulfill"];
+          abort: () => Promise<void>;
+        }) => Promise<void>,
+      ) => ReturnType<Page["route"]>
+    >()
+    .mockResolvedValue({
+      dispose: async () => undefined,
+      [Symbol.asyncDispose]: async () => undefined,
+    });
+
+  const post = vi
+    .fn<Parameters<typeof installDemoSessionInBrowser>[0]["request"]["post"]>()
+    .mockResolvedValue({
+      ok: () => true,
+      status: () => 200,
+      url: () => "http://127.0.0.1:3005/api/auth/demo-account",
+      json: async () => answer ?? { ok: true, role: "donor", bypass: true },
+    });
 
   const page = {
     request: { post },
     context: () => ({ addCookies }),
     route,
-  } as unknown as Page;
+  };
 
   return { page, post, addCookies, route };
 }
@@ -34,16 +53,18 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     async (baseURL) => {
       const fixture = browserPage();
       await installDemoSessionInBrowser(fixture.page, "donor", baseURL);
-      expect(fixture.post).toHaveBeenCalledWith(
+      expect(fixture.post).toHaveBeenCalledExactlyOnceWith(
         expect.any(String),
-        expect.objectContaining({
-          headers: expect.objectContaining(
-            baseURL
-              ? { Origin: new URL(baseURL).origin }
-              : { "Sec-Fetch-Site": "same-origin" },
-          ),
-        }),
+        expect.any(Object),
       );
+      const [call] = fixture.post.mock.calls;
+      assert.isDefined(call);
+      expect(call[1]).toMatchObject({
+        data: JSON.stringify({ role: "donor" }),
+        headers: baseURL
+          ? { Origin: new URL(baseURL).origin }
+          : { "Sec-Fetch-Site": "same-origin" },
+      });
     },
   );
 
@@ -73,7 +94,9 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
 
     expect(fixture.addCookies).not.toHaveBeenCalled();
     expect(fixture.route).toHaveBeenCalledOnce();
-    const matches = fixture.route.mock.calls[0]![0] as (url: URL) => boolean;
+    const firstCall = fixture.route.mock.calls[0];
+    assert.isDefined(firstCall);
+    const [matches] = firstCall;
     expect(matches).toBeTypeOf("function");
 
     for (const address of [
@@ -147,7 +170,9 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       const fixture = browserPage({ ok: true, role, bypass: true });
       await installDemoSessionInBrowser(fixture.page, role);
       expect(fixture.route).toHaveBeenCalledOnce();
-      const sessionRoute = fixture.route.mock.calls[0]![1];
+      const [call] = fixture.route.mock.calls;
+      assert.isDefined(call);
+      const sessionRoute = call[1];
       const fulfill = vi.fn().mockResolvedValue(undefined);
       const abort = vi.fn().mockResolvedValue(undefined);
 

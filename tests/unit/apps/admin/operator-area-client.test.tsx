@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
 
+import {
+  registerClientSessionCleanup,
+  registerSessionEndCleanup,
+} from "@asym/auth/client-session";
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
 import {
@@ -11,32 +16,93 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  onTestFinished,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const mfa = vi.hoisted(() => ({
-  readFactorState: vi.fn(),
-  startEnrolment: vi.fn(),
-  verifyCode: vi.fn(),
-  removeFactor: vi.fn(),
-  readPlatformHistory: vi.fn(),
-}));
+import type {
+  Enrolment,
+  FactorState,
+  OperatorMfaFailure,
+  PlatformHistory,
+  VerifiedFactor,
+} from "@asym/auth/operator-mfa";
 
-const session = vi.hoisted(() => ({
-  signOutClientSession: vi.fn(),
+type ActionAnswer = { ok: true } | OperatorMfaFailure;
+
+const mfa = {
+  readFactorState: vi.fn<() => Promise<FactorState>>(),
+  startEnrolment: vi.fn<() => Promise<Enrolment | OperatorMfaFailure>>(),
+  verifyCode:
+    vi.fn<(factorId: string, code: string) => Promise<ActionAnswer>>(),
+  removeFactor: vi.fn<(factorId: string) => Promise<ActionAnswer>>(),
+  readPlatformHistory: vi.fn<() => Promise<PlatformHistory>>(),
+};
+
+const session = {
+  signOutRequest:
+    vi.fn<() => Promise<{ ok: true } | { ok: false; message: string }>>(),
   domAtSignOut: "",
-}));
+};
 
-vi.mock("@asym/auth/operator-mfa-client", () => ({
-  readFactorState: mfa.readFactorState,
-  startEnrolment: mfa.startEnrolment,
-  verifyCode: mfa.verifyCode,
-  removeFactor: mfa.removeFactor,
-  readPlatformHistory: mfa.readPlatformHistory,
-}));
+function postBody(init: RequestInit) {
+  return z.json().parse(JSON.parse(z.string().parse(init.body)));
+}
 
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: session.signOutClientSession,
-}));
+async function operatorResponse(path: string, init: RequestInit) {
+  const request = `${init.method} ${path}`;
+
+  switch (request) {
+    case "GET /api/operator/mfa": {
+      return Response.json(await mfa.readFactorState());
+    }
+
+    case "GET /api/operator/history": {
+      return Response.json(await mfa.readPlatformHistory());
+    }
+
+    case "POST /api/operator/mfa/enrol": {
+      z.strictObject({}).parse(postBody(init));
+
+      return Response.json(await mfa.startEnrolment());
+    }
+
+    case "POST /api/operator/mfa/verify": {
+      const { factorId, code } = z
+        .strictObject({ factorId: z.string(), code: z.string() })
+        .parse(postBody(init));
+
+      return Response.json(await mfa.verifyCode(factorId, code));
+    }
+
+    case "POST /api/operator/mfa/remove": {
+      const { factorId } = z
+        .strictObject({ factorId: z.string() })
+        .parse(postBody(init));
+
+      return Response.json(await mfa.removeFactor(factorId));
+    }
+
+    case "POST /api/auth/signout": {
+      const result = await session.signOutRequest();
+
+      return result.ok
+        ? Response.json(result)
+        : Response.json({ error: result.message }, { status: 500 });
+    }
+
+    default: {
+      throw new Error("Unexpected operator request");
+    }
+  }
+}
 
 const { OperatorAreaClient } =
   await import("../../../../apps/admin/app/(operator)/operator/operator-area-client");
@@ -56,21 +122,23 @@ function base32Secret(): string {
 }
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((done) => {
-    resolve = done;
-  });
-
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 function factorRow(id: string, name: string) {
   return { id, friendlyName: name, createdAt: "2026-11-20T10:00:00Z" };
 }
 
+function codeField() {
+  const field = document.querySelector('[data-slot="input-otp"]');
+  assert.instanceOf(field, HTMLElement);
+
+  return field;
+}
+
 async function typeCode(field: HTMLElement, code: string) {
-  const first = within(field).getAllByRole("textbox")[0]!;
+  const first = within(field).getAllByRole("textbox")[0];
+  assert.isDefined(first);
   fireEvent.paste(first, { clipboardData: { getData: () => code } });
 }
 
@@ -79,8 +147,25 @@ let leaks: string[] = [];
 let cookieSetter: PropertyDescriptor | undefined;
 
 beforeEach(() => {
+  const unexpected: string[] = [];
+
+  onTestFinished(() => {
+    if (unexpected.length > 0) {
+      throw new Error(`Unexpected operator requests: ${unexpected.join(", ")}`);
+    }
+  });
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    try {
+      return await operatorResponse(path, init);
+    } catch (error) {
+      unexpected.push(`${init.method ?? "GET"} ${path}`);
+
+      throw error;
+    }
+  });
   secret = base32Secret();
   leaks = [];
+  const captured = leaks;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -92,7 +177,7 @@ beforeEach(() => {
 
   for (const method of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
-      leaks.push(`console.${method}:${args.map(String).join(" ")}`);
+      captured.push(`console.${method}:${args.map(String).join(" ")}`);
     });
   }
 
@@ -115,13 +200,14 @@ beforeEach(() => {
   mfa.removeFactor.mockReset();
   mfa.readPlatformHistory.mockReset();
   mfa.readPlatformHistory.mockResolvedValue({ kind: "rows", rows: [] });
-  session.signOutClientSession.mockReset();
+  session.signOutRequest.mockReset();
   session.domAtSignOut = "";
-  session.signOutClientSession.mockImplementation(async () => {
-    session.domAtSignOut = document.body.innerHTML;
-
-    return { ok: true, redirected: true };
-  });
+  onTestFinished(
+    registerSessionEndCleanup(() => {
+      session.domAtSignOut = document.body.innerHTML;
+    }),
+  );
+  session.signOutRequest.mockResolvedValue({ ok: true });
   mfa.startEnrolment.mockResolvedValue({
     ok: true,
     factorId: "new-factor",
@@ -142,8 +228,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function groupedSecret() {
+  const groups = secret.match(/.{1,4}/g);
+  assert.isNotNull(groups);
+
+  return groups.join(" ");
+}
+
 function expectSecretAbsent(html = document.body.innerHTML) {
-  const grouped = secret.match(/.{1,4}/g)!.join(" ");
+  const grouped = groupedSecret();
 
   for (const form of [secret, grouped, secret.toLowerCase()]) {
     expect(html).not.toContain(form);
@@ -184,7 +277,7 @@ async function openEnrolment() {
 
 describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("shows a skeleton and nothing about the person while the state loads", () => {
-    mfa.readFactorState.mockReturnValue(new Promise(() => undefined));
+    mfa.readFactorState.mockReturnValue(new Promise(() => {}));
     const { container } = render(<OperatorAreaClient />);
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(container.textContent).toBe("");
@@ -232,21 +325,21 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
 
     const key = screen
       .getByRole("group", { name: "Key" })
-      .querySelector("code")!;
+      .querySelector("code");
 
-    expect(key.textContent).toBe(secret.match(/.{1,4}/g)!.join(" "));
+    assert.isNotNull(key);
+
+    expect(key.textContent).toBe(groupedSecret());
     expect(key.hasAttribute("aria-labelledby")).toBe(false);
     expect(key.closest("[data-sentry-block]")).not.toBeNull();
-    const field = document.querySelector('[data-slot="input-otp"]')!;
+    const field = codeField();
     expect(field.hasAttribute("data-sentry-block")).toBe(true);
-    expect(within(field as HTMLElement).getAllByRole("textbox")).toHaveLength(
-      6,
-    );
-    expect(
-      within(field as HTMLElement)
-        .getAllByRole("textbox")[0]!
-        .getAttribute("autocomplete"),
-    ).toBe("one-time-code");
+    expect(within(field).getAllByRole("textbox")).toHaveLength(6);
+
+    const entry = within(field).getAllByRole("textbox")[0];
+
+    assert.isDefined(entry);
+    expect(entry.getAttribute("autocomplete")).toBe("one-time-code");
     expect(
       screen.getByText("Enter the 6-digit code from the app"),
     ).toBeTruthy();
@@ -268,10 +361,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       kind: "area",
       factors: [factorRow("new-factor", "Authenticator 1")],
     });
-    await typeCode(
-      document.querySelector('[data-slot="input-otp"]') as HTMLElement,
-      "123456",
-    );
+    await typeCode(codeField(), "123456");
     fireEvent.click(
       screen.getByRole("button", { name: "Verify and continue" }),
     );
@@ -297,9 +387,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("clears the enrolment before signing out", async () => {
     await openEnrolment();
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
-    );
+    await waitFor(() => expect(session.signOutRequest).toHaveBeenCalledOnce());
     expectSecretAbsent(session.domAtSignOut);
     expectNothingLeaked();
   });
@@ -307,6 +395,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
   it("keeps the key out of the document once the component unmounts", async () => {
     await openEnrolment();
     cleanup();
+    expect(screen.queryByRole("group", { name: "Key" })).toBeNull();
     expectSecretAbsent();
     expectNothingLeaked();
   });
@@ -344,9 +433,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
       ),
     ).toBeTruthy();
 
-    const field = document.querySelector(
-      '[data-slot="input-otp"]',
-    ) as HTMLElement;
+    const field = codeField();
 
     expect(field.hasAttribute("data-sentry-block")).toBe(true);
     expect(within(field).getAllByRole("textbox")).toHaveLength(6);
@@ -354,7 +441,8 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     const pending = deferred<{ ok: true }>();
     mfa.verifyCode.mockReturnValue(pending.promise);
     const verify = screen.getByRole("button", { name: "Verify" });
-    const form = verify.closest("form")!;
+    const form = verify.closest("form");
+    assert.isNotNull(form);
     fireEvent.click(verify);
     fireEvent.click(verify);
     fireEvent.submit(form);
@@ -377,10 +465,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     });
     render(<OperatorAreaClient />);
     await screen.findByText("Enter your code");
-    await typeCode(
-      document.querySelector('[data-slot="input-otp"]') as HTMLElement,
-      "111111",
-    );
+    await typeCode(codeField(), "111111");
     mfa.verifyCode
       .mockResolvedValueOnce({
         ok: false,
@@ -410,9 +495,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     render(<OperatorAreaClient />);
     await screen.findByText("Enter your code");
 
-    const field = document.querySelector(
-      '[data-slot="input-otp"]',
-    ) as HTMLElement;
+    const field = codeField();
 
     await typeCode(field, "000000");
     mfa.verifyCode.mockResolvedValueOnce({
@@ -511,9 +594,7 @@ describe("AL-2675 WP2c part 2a, T4: the operator area's screens", () => {
     await expect(screen.findByText(REFUSED)).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain(VERIFIED);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
-    );
+    await waitFor(() => expect(session.signOutRequest).toHaveBeenCalledOnce());
   });
 
   it("shows the fixed text when the state cannot be read", async () => {
@@ -559,12 +640,13 @@ const RATE_LIMITED =
 const MISMATCH =
   "That code did not match. Check that your device's clock is right and enter the current code.";
 
-function codeForm(): { field: HTMLElement; form: HTMLFormElement } {
-  const field = document.querySelector(
-    '[data-slot="input-otp"]',
-  ) as HTMLElement;
+function codeForm() {
+  const field = codeField();
 
-  return { field, form: field.closest("form")! };
+  const form = field.closest("form");
+  assert.isNotNull(form);
+
+  return { field, form };
 }
 
 async function showArea(factors: ReturnType<typeof factorRow>[]) {
@@ -659,7 +741,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
 
   it("B1: offers no second removal until the new list is on the screen", async () => {
     await showArea([factorRow("v1", "Phone"), factorRow("v2", "Laptop")]);
-    const nextList = deferred<{ kind: "area"; factors: unknown[] }>();
+    const nextList = deferred<{ kind: "area"; factors: VerifiedFactor[] }>();
     mfa.removeFactor.mockResolvedValue({ ok: true });
     mfa.readFactorState.mockReturnValueOnce(nextList.promise);
     await confirmRemovalOf("Laptop");
@@ -691,7 +773,7 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
 
   it("B2: reads the list again, and invites no second removal, when the factor went but the refresh failed", async () => {
     await showArea([factorRow("v1", "Phone"), factorRow("v2", "Laptop")]);
-    const nextList = deferred<{ kind: "area"; factors: unknown[] }>();
+    const nextList = deferred<{ kind: "area"; factors: VerifiedFactor[] }>();
     mfa.removeFactor.mockResolvedValue({
       ok: false,
       message: GENERIC,
@@ -734,12 +816,12 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
     render(<OperatorAreaClient />);
     await screen.findByText("Enter your code");
     await typeCode(codeForm().field, "444444");
-    const firstVerify = deferred<unknown>();
+    const firstVerify = deferred<ActionAnswer>();
     mfa.verifyCode.mockReturnValueOnce(firstVerify.promise);
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
     expect(mfa.verifyCode).toHaveBeenCalledOnce();
     const signingOut = deferred<{ ok: true; redirected: true }>();
-    session.signOutClientSession.mockReturnValueOnce(signingOut.promise);
+    session.signOutRequest.mockReturnValueOnce(signingOut.promise);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(screen.queryByText("Enter your code")).toBeNull();
     await act(async () =>
@@ -755,30 +837,25 @@ describe("AL-2675 WP2c part 2a, fix round: the operator area's screens", () => {
 
   it("B5: shows the screen again when sign-out finishes without leaving the page", async () => {
     mfa.readFactorState.mockResolvedValue({ kind: "enrol" });
-    session.signOutClientSession.mockResolvedValue({
-      ok: true,
-      redirected: false,
-    });
+    onTestFinished(registerClientSessionCleanup(() => () => false));
+    session.signOutRequest.mockResolvedValue({ ok: true });
     render(<OperatorAreaClient />);
     await screen.findByRole("button", { name: "Set up an authenticator" });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
-    );
+    await waitFor(() => expect(session.signOutRequest).toHaveBeenCalledOnce());
     await expect(
       screen.findByRole("button", { name: "Set up an authenticator" }),
     ).resolves.toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "Sign out" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(false);
+    const signOut = screen.getByRole("button", { name: "Sign out" });
+    assert.instanceOf(signOut, HTMLButtonElement);
+    expect(signOut.disabled).toBe(false);
   });
 });
 
 const TWO_FACTORS = () => [factorRow("v1", "Phone"), factorRow("v2", "Laptop")];
 
 async function startRereadFromArea() {
-  const earlier = deferred<unknown>();
+  const earlier = deferred<FactorState>();
   mfa.readFactorState.mockReturnValueOnce(earlier.promise);
   mfa.startEnrolment.mockResolvedValueOnce({
     ok: false,
@@ -798,9 +875,9 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
   it("F1: offers and confirms no removal while one is pending, though an earlier read resolves in between", async () => {
     await showArea(TWO_FACTORS());
     const earlier = await startRereadFromArea();
-    const fresh = deferred<unknown>();
+    const fresh = deferred<FactorState>();
     mfa.readFactorState.mockReturnValueOnce(fresh.promise);
-    const removal = deferred<unknown>();
+    const removal = deferred<ActionAnswer>();
     mfa.removeFactor.mockReturnValueOnce(removal.promise);
     await confirmRemovalOf("Phone");
     await waitFor(() => expect(mfa.removeFactor).toHaveBeenCalledWith("v1"));
@@ -824,7 +901,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       "asks for a fresh read",
       { ok: false, message: "", reread: true, mismatch: false },
     ],
-  ])(
+  ] as const)(
     "F10: a challenge that %s after sign-out has begun does nothing more",
     async (_label, answer) => {
       mfa.readFactorState.mockResolvedValue({
@@ -834,12 +911,10 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
       render(<OperatorAreaClient />);
       await screen.findByText("Enter your code");
       await typeCode(codeForm().field, "555555");
-      const verify = deferred<unknown>();
+      const verify = deferred<ActionAnswer>();
       mfa.verifyCode.mockReturnValueOnce(verify.promise);
       fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-      session.signOutClientSession.mockReturnValueOnce(
-        new Promise(() => undefined),
-      );
+      session.signOutRequest.mockReturnValueOnce(new Promise(() => {}));
       fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
       await act(async () => verify.resolve(answer));
       expect(mfa.readFactorState).toHaveBeenCalledOnce();
@@ -849,14 +924,12 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
   it("F10: an enrolment whose verification resolves after its panel is gone does nothing more", async () => {
     await openEnrolment();
     await typeCode(codeForm().field, "565656");
-    const verify = deferred<unknown>();
+    const verify = deferred<ActionAnswer>();
     mfa.verifyCode.mockReturnValueOnce(verify.promise);
     fireEvent.click(
       screen.getByRole("button", { name: "Verify and continue" }),
     );
-    session.signOutClientSession.mockReturnValueOnce(
-      new Promise(() => undefined),
-    );
+    session.signOutRequest.mockReturnValueOnce(new Promise(() => {}));
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await act(async () => verify.resolve({ ok: true }));
     expect(mfa.readFactorState).toHaveBeenCalledOnce();
@@ -870,13 +943,12 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
     render(<OperatorAreaClient />);
     await screen.findByText("Enter your code");
     await typeCode(codeForm().field, "666666");
-    const firstVerify = deferred<unknown>();
+    const firstVerify = deferred<ActionAnswer>();
     mfa.verifyCode.mockReturnValueOnce(firstVerify.promise);
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    session.signOutClientSession.mockResolvedValueOnce({
+    session.signOutRequest.mockResolvedValueOnce({
       ok: false,
       message: GENERIC,
-      redirected: false,
     });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await expect(screen.findByText("Enter your code")).resolves.toBeTruthy();
@@ -905,7 +977,7 @@ describe("AL-2675 WP2c part 2a, closing list: the operator area's screens", () =
     await screen.findByRole("img", {
       name: "QR code for your authenticator app",
     });
-    const fresh = deferred<unknown>();
+    const fresh = deferred<FactorState>();
     mfa.readFactorState.mockReturnValueOnce(fresh.promise);
     mfa.removeFactor.mockResolvedValueOnce({ ok: true });
     await confirmRemovalOf("Phone");

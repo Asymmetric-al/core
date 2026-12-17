@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../../fixtures/auth-memberships";
+import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
+import {
+  __resetInMemorySupportHubStore,
+  inMemorySupportHubAdapter,
+} from "../../../../../../packages/api/src/admin/support-hub/adapter";
+import { POST } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/run-macro/route";
 
 const getAuthContextMock = vi.hoisted(() => vi.fn());
 
@@ -7,16 +13,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
 }));
-
-vi.mock(
-  "../../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: vi.fn(async () => ({})),
-  }),
-);
 
 vi.mock(
   "../../../../../../packages/api/src/admin/support-hub/adapter",
@@ -32,15 +28,11 @@ vi.mock(
   },
 );
 
-import { SUPPORT_HUB_DEMO_TENANT_ID } from "../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
-import {
-  __resetInMemorySupportHubStore,
-  inMemorySupportHubAdapter,
-} from "../../../../../../packages/api/src/admin/support-hub/adapter";
-import { POST } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/run-macro/route";
-
 beforeEach(() => {
   __resetInMemorySupportHubStore();
+  vi.stubGlobal("fetch", async () => {
+    throw new Error("Unexpected data call");
+  });
   getAuthContextMock.mockResolvedValue({
     userId: "auth-user-admin",
     email: "admin@givehope.org",
@@ -64,6 +56,7 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetInMemorySupportHubStore();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -97,6 +90,7 @@ describe("POST /api/admin/support/conversations/[id]/run-macro", () => {
           headers: {
             "content-type": "application/json",
             cookie: "__Host-sb-127-auth-token=session",
+            authorization: "Bearer fixture",
           },
           body: JSON.stringify({
             conversationId: conversation.id,

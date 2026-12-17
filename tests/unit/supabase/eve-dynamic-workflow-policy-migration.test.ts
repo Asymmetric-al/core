@@ -1,7 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const migrationPath = path.resolve(
   import.meta.dirname,
@@ -136,31 +136,34 @@ describe("Eve dynamic workflow policy migration", () => {
     expect(constraintMigration).toBeDefined();
     expect(rpcMigration).toBeDefined();
     expect(validationMigration).toBeDefined();
+    assert.isDefined(constraintMigration);
+    assert.isDefined(rpcMigration);
+    assert.isDefined(validationMigration);
     expect(
       Buffer.compare(
-        Buffer.from(constraintMigration!),
-        Buffer.from(rpcMigration!),
+        Buffer.from(constraintMigration),
+        Buffer.from(rpcMigration),
       ),
     ).toBeLessThan(0);
     expect(
       Buffer.compare(
-        Buffer.from(rpcMigration!),
-        Buffer.from(validationMigration!),
+        Buffer.from(rpcMigration),
+        Buffer.from(validationMigration),
       ),
     ).toBeLessThan(0);
 
     const constraintSql = await readFile(
-      path.join(migrationsDirectory, constraintMigration!),
+      path.join(migrationsDirectory, constraintMigration),
       "utf-8",
     );
 
     const rpcSql = await readFile(
-      path.join(migrationsDirectory, rpcMigration!),
+      path.join(migrationsDirectory, rpcMigration),
       "utf-8",
     );
 
     const validationSql = await readFile(
-      path.join(migrationsDirectory, validationMigration!),
+      path.join(migrationsDirectory, validationMigration),
       "utf-8",
     );
 

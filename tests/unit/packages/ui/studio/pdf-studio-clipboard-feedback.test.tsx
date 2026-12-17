@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -13,35 +13,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PDFStudioSetupStatus } from "../../../../../packages/ui/components/studio/PDFStudioSetupStatus";
 
-vi.mock("@asym/config/pdf-studio", () => ({
-  getPDFStudioSetupStatus: () => ({
-    status: "not_configured",
-    message: "Configure the PDF editor",
-    features: [],
-    missingFeatures: [],
-    setupUrl: "https://example.com/setup",
-  }),
-  getUnlayerAccountConfig: () => ({
-    environment: "development",
-    projectId: null,
-    allowedDomains: [],
-    isConfigured: false,
-    isWhiteLabel: false,
-  }),
-  PDF_STUDIO_SETUP_INSTRUCTIONS: {
-    steps: [
-      {
-        step: 1,
-        title: "Set project ID",
-        description: "Add the project setting",
-        code: "NEXT_PUBLIC_UNLAYER_PROJECT_ID=123456",
-      },
-    ],
-    whiteLabelSteps: [],
-  },
-}));
+const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 
 afterEach(() => {
+  if (clipboard) {
+    Object.defineProperty(navigator, "clipboard", clipboard);
+  } else {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
+
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -66,10 +46,15 @@ describe("PDF Studio clipboard feedback", () => {
         }),
     );
 
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     await openSetup();
     fireEvent.click(
-      screen.getByRole("button", { name: "Copy Set project ID setting" }),
+      screen.getByRole("button", {
+        name: "Copy Configure Environment setting",
+      }),
     );
     expect(writeText).toHaveBeenCalledWith(
       "NEXT_PUBLIC_UNLAYER_PROJECT_ID=123456",
@@ -83,10 +68,15 @@ describe("PDF Studio clipboard feedback", () => {
 
   it("reports clipboard failure without a successful copy announcement", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("Clipboard denied"));
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
     await openSetup();
     fireEvent.click(
-      screen.getByRole("button", { name: "Copy Set project ID setting" }),
+      screen.getByRole("button", {
+        name: "Copy Configure Environment setting",
+      }),
     );
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain(

@@ -270,21 +270,32 @@ describe("backfill arguments named like an object's own keys", () => {
   );
 });
 
+type BackfillQuery = {
+  databaseUrl: string;
+  sql: string;
+  psqlBin: string;
+  baseEnv: NodeJS.ProcessEnv;
+  noPassword: boolean;
+  timeoutMs: number;
+};
+
 describe("backfill database runner", () => {
   it("never lets psql ask for a password, gives each call the client deadline (900 seconds unless set), and reads the environment it is given, not the process's", async () => {
-    const calls: Record<string, unknown>[] = [];
+    const calls: BackfillQuery[] = [];
     const env = { PSQL_BIN: " /opt/pg/bin/psql ", PGPASSWORD: "given" };
 
-    const query = (args: Record<string, unknown>) => {
+    const query = (args: BackfillQuery) => {
       calls.push(args);
 
       return "ok \n";
     };
 
-    expect(await databaseRunner(local, env, query)("SELECT 1;")).toBe("ok \n");
-    expect(await databaseRunner(local, env, query, 45_000)("SELECT 2;")).toBe(
+    await expect(databaseRunner(local, env, query)("SELECT 1;")).resolves.toBe(
       "ok \n",
     );
+    await expect(
+      databaseRunner(local, env, query, 45_000)("SELECT 2;"),
+    ).resolves.toBe("ok \n");
     expect(calls).toEqual([
       {
         databaseUrl: local,
@@ -311,17 +322,17 @@ describe("backfill database runner", () => {
       batches: { [`${T1}/start`]: [`ok ${D1}`], [`${T2}/start`]: ["ok "] },
     });
 
-    const calls: Record<string, unknown>[] = [];
+    const calls: BackfillQuery[] = [];
     const lines: string[] = [];
 
     const status = await main(
       ["--all-tenants", "--client-timeout", "45"],
       { BACKFILL_DATABASE_URL: local },
       {
-        query: async (args: Record<string, unknown>) => {
+        query: async (args: BackfillQuery) => {
           calls.push(args);
 
-          return await db.run(String(args.sql));
+          return await db.run(args.sql);
         },
         log: (l: string) => lines.push(l),
         error: (l: string) => lines.push(l),
@@ -390,7 +401,7 @@ describe("backfill target (the release job's one address check)", () => {
     ).toBe(pooled);
   });
 
-  it.each([
+  it.each<[string, Record<string, string>]>([
     ["no URL", {}],
     ["a hosted address with no project ref", { BACKFILL_DATABASE_URL: pooled }],
     [
@@ -417,7 +428,7 @@ describe("backfill target (the release job's one address check)", () => {
     [
       "a hosted address with no CA",
       {
-        BACKFILL_DATABASE_URL: pooled.split("&sslrootcert=")[0],
+        BACKFILL_DATABASE_URL: pooled.replace(/&sslrootcert=.*/, ""),
         BACKFILL_SUPABASE_PROJECT_REF: REF,
       },
     ],
@@ -446,9 +457,13 @@ describe("backfill target (the release job's one address check)", () => {
     let message = "";
 
     try {
-      admitDatabase(env as Record<string, string>);
+      admitDatabase(env);
     } catch (error) {
-      message = (error as Error).message;
+      if (!(error instanceof Error)) {
+        throw error;
+      }
+
+      message = error.message;
     }
 
     expect(message).toMatch(/BACKFILL_/);
@@ -1214,7 +1229,7 @@ describe("the runbook section", () => {
     const at = RUNBOOK.indexOf(HEADING);
     const section = RUNBOOK.slice(at, RUNBOOK.indexOf("\n### ", at + 1));
 
-    expect(section).not.toMatch(/=<ref>/);
+    expect(section).not.toContain("=<ref>");
     expect(section).toContain('BACKFILL_SUPABASE_PROJECT_REF="$PROJECT_REF"');
     expect(section).not.toContain("a second pass changes nothing");
     expect(section).toMatch(/leaves\s+every\s+figure\s+as\s+it\s+was/);

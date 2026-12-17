@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import * as React from "react";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 import { AttachmentChips } from "../../../../apps/admin/features/support-hub/components/detail/composer/AttachmentChips";
 
 afterEach(cleanup);
@@ -48,8 +48,12 @@ describe("attachment identities", () => {
   it("keeps the remaining file's control and focus when equal-named earlier files are removed", () => {
     const view = render(<Fixture />);
     const buttons = view.getAllByRole("button", { name: "Remove notes.txt" });
-    buttons[1]!.focus();
-    fireEvent.click(buttons[0]!);
+    const button = buttons[1];
+    assert.isDefined(button);
+    button.focus();
+    const button1 = buttons[0];
+    assert.isDefined(button1);
+    fireEvent.click(button1);
     expect(view.getByRole("button", { name: "Remove notes.txt" })).toBe(
       buttons[1],
     );

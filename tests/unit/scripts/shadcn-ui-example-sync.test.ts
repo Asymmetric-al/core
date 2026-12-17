@@ -5,6 +5,7 @@ import path from "node:path";
 
 import ts from "typescript";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const root = process.cwd();
 const example = "shadcn-ui/examples/data-table.tsx";
@@ -26,7 +27,7 @@ afterEach(async () => {
   }
 });
 
-function menuShape(source: string) {
+function inspectMenu(source: string) {
   const file = ts.createSourceFile(
     example,
     source,
@@ -40,6 +41,8 @@ function menuShape(source: string) {
   let triggers = 0;
 
   function visit(node: ts.Node, insideGroup = false) {
+    let grouped = insideGroup;
+
     if (ts.isJsxElement(node)) {
       const name = node.openingElement.tagName.getText(file);
 
@@ -51,29 +54,32 @@ function menuShape(source: string) {
         }
       }
 
-      insideGroup ||=
+      grouped ||=
         name === "DropdownMenuGroup" || name === "DropdownMenuRadioGroup";
     }
 
-    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-      if (node.tagName.getText(file) === "DropdownMenuTrigger") {
-        triggers++;
+    if (
+      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+      node.tagName.getText(file) === "DropdownMenuTrigger"
+    ) {
+      triggers++;
 
-        const attributes = node.attributes.properties
+      const attributes = new Set(
+        node.attributes.properties
           .filter(ts.isJsxAttribute)
-          .map((attribute) => attribute.name.getText(file));
+          .map((attribute) => attribute.name.getText(file)),
+      );
 
-        if (attributes.includes("asChild")) {
-          problems.push("obsolete asChild");
-        }
+      if (attributes.has("asChild")) {
+        problems.push("obsolete asChild");
+      }
 
-        if (!attributes.includes("render")) {
-          problems.push("missing render composition");
-        }
+      if (!attributes.has("render")) {
+        problems.push("missing render composition");
       }
     }
 
-    ts.forEachChild(node, (child) => visit(child, insideGroup));
+    ts.forEachChild(node, (child) => visit(child, grouped));
   }
 
   visit(file);
@@ -87,9 +93,9 @@ async function originalExample() {
     "utf-8",
   );
 
-  const replacements = JSON.parse(
-    await readFile(path.join(root, overlay), "utf-8"),
-  ) as { upstream: string; core: string }[];
+  const replacements = z
+    .array(z.looseObject({ upstream: z.string(), core: z.string() }))
+    .parse(JSON.parse(await readFile(path.join(root, overlay), "utf-8")));
 
   for (const { upstream, core } of replacements) {
     source = source.replace(core, upstream);
@@ -155,7 +161,7 @@ describe("shadcn-ui ecosystem example preservation", () => {
         "utf-8",
       );
 
-      expect(menuShape(source)).toEqual({
+      expect(inspectMenu(source)).toEqual({
         labels: 1,
         triggers: 2,
         problems: [],
@@ -180,7 +186,7 @@ describe("shadcn-ui ecosystem example preservation", () => {
 
         expect(source.endsWith(unrelated)).toBe(true);
         expect(hash(source.slice(0, -unrelated.length))).toBe(approvedHash);
-        expect(menuShape(source)).toEqual({
+        expect(inspectMenu(source)).toEqual({
           labels: 1,
           triggers: 2,
           problems: [],
@@ -214,13 +220,13 @@ describe("shadcn-ui ecosystem example preservation", () => {
       .replace("<DropdownMenuGroup>", "<>")
       .replace("</DropdownMenuGroup>", "</>");
 
-    expect(menuShape(bare).problems).toContain("label outside Group");
+    expect(inspectMenu(bare).problems).toContain("label outside Group");
 
     const obsolete = source.replace(
       "<DropdownMenuTrigger",
       "<DropdownMenuTrigger asChild",
     );
 
-    expect(menuShape(obsolete).problems).toContain("obsolete asChild");
+    expect(inspectMenu(obsolete).problems).toContain("obsolete asChild");
   });
 });

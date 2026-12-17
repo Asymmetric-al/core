@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 const root = process.cwd();
 
@@ -29,7 +29,12 @@ const shared = readFileSync(
 function declarations(source: string) {
   return new Map(
     [...source.matchAll(/^\s*(--[\w-]+)\s*:\s*([^;]+);/gm)].map(
-      ([, name, value]) => [name!, value!.trim()],
+      ([, name, value]): [string, string] => {
+        assert.isDefined(name);
+        assert.isDefined(value);
+
+        return [name, value.trim()];
+      },
     ),
   );
 }
@@ -57,7 +62,11 @@ describe("Payload semantic theme contract", () => {
       expect(value, name).not.toMatch(/--ramp-|#[\da-f]+|rgba?\(|hsla?\(/i);
 
       const references = [...value.matchAll(/var\((--[\w-]+)/g)].map(
-        ([, reference]) => reference!,
+        ([, reference]) => {
+          assert.isDefined(reference);
+
+          return reference;
+        },
       );
 
       expect(references.length, name).toBeGreaterThan(0);

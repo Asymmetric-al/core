@@ -1,7 +1,16 @@
-import pg from "pg";
+import { Client } from "pg";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -22,8 +31,28 @@ import { sendEmail } from "../../../../packages/email/resend";
 import { suppressionAudit } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { readRow, readRowId, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected receipt provider request",
+    );
+  }
+});
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -32,7 +61,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3: a send that ended part way is taken up by the mail part, with its own key, or left to a person (real stack)",
   () => {
     let replay: Awaited<ReturnType<typeof openMailReplay>>;
-    let db: pg.Client;
+    let db: Client;
     let files: ReturnType<typeof receiptFiles>;
     const side = (label: string) => files.side(label);
 
@@ -49,7 +78,7 @@ describe.skipIf(!ADMIN_URL)(
         supabaseAdmin: (deps.now
           ? {
               ...receiptClockClient(replay.url, async () =>
-                deps.now!().toISOString(),
+                must(deps.now)().toISOString(),
               ),
               storage: files.storage,
             }
@@ -61,14 +90,14 @@ describe.skipIf(!ADMIN_URL)(
 
     const mailPart = (deps: ReturnType<typeof mailDeps>) =>
       runMailPart({
-        supabaseAdmin: fileClient() as never,
+        supabaseAdmin: fileClient(),
         deps,
         limit: 200,
       });
 
     const callsFor = (p: ReturnType<typeof provider>, s: { tenant: string }) =>
       p.calls.filter((c) =>
-        String(c.options.idempotencyKey ?? "").includes(s.tenant),
+        (c.options.idempotencyKey ?? "").includes(s.tenant),
       );
 
     const ended = async (s: MailSide, requestedMinutes: number) => {
@@ -82,7 +111,7 @@ describe.skipIf(!ADMIN_URL)(
       const [record] = await recordsOf(db, s.tenant);
       expect(record?.status).toBe("submitting");
 
-      return record!;
+      return must(record);
     };
 
     const age = async (
@@ -116,10 +145,13 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in realstack test");
+        const error = new Error("Unexpected external fetch in realstack test");
+
+        transportFailures.push(error);
+        throw error;
       });
       replay = await openMailReplay(ADMIN_URL);
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       files = receiptFiles(db);
     }, 120_000);
@@ -142,26 +174,40 @@ describe.skipIf(!ADMIN_URL)(
         const lost = provider([noAnswer()]);
         await send(s, mailDeps(replay.url, lost.send, { sender }));
         const [record] = await recordsOf(db, s.tenant);
-        expect(record).toMatchObject({ status: "submitting" });
+        const current = build === "current";
+        expect(record).toMatchObject(
+          current
+            ? { status: "submitting", metadata: { address_format: 2 } }
+            : { status: "submitting" },
+        );
 
-        if (build === "current") {
-          expect(record!.metadata).toMatchObject({ address_format: 2 });
-        } else {
+        if (!current) {
           await db.query(
             "UPDATE public.email_send_logs SET metadata=metadata-'address_format' WHERE id=$1",
-            [record!.id],
+            [must(record).id],
           );
         }
 
-        await age(record!.id, "submitting", 30);
-        const keys: string[] = [];
-        const from: string[] = [];
+        await age(must(record).id, "submitting", 30);
+        const keys: (string | null)[] = [];
+        const from: unknown[] = [];
 
         const fetcher = vi
           .spyOn(globalThis, "fetch")
-          .mockImplementation(async (_url, init) => {
-            const payload = JSON.parse(String(init?.body));
-            keys.push(new Headers(init?.headers).get("Idempotency-Key")!);
+          .mockImplementation(async (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+
+            if (
+              url !== "https://api.resend.com/emails" ||
+              init?.method !== "POST"
+            ) {
+              const error = new Error("Expected a Resend email submission");
+              transportFailures.push(error);
+              throw error;
+            }
+
+            const payload = readRow(JSON.parse(readText(init?.body)));
+            keys.push(new Headers(init?.headers).get("Idempotency-Key"));
             from.push(payload.from);
 
             return payload.from === acceptedFrom
@@ -185,14 +231,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.status).toBe("sent");
           expect(from.at(-1)).toBe(acceptedFrom);
 
-          if (build === "current") {
-            expect(from).toEqual([acceptedFrom]);
-          }
-
-          expect(new Set(keys)).toEqual(new Set([record!.idempotency_key]));
+          expect(current ? from : from.slice(-1)).toEqual([acceptedFrom]);
+          expect(new Set(keys)).toEqual(
+            new Set([must(record).idempotency_key]),
+          );
           await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
             receipt_status: "sent",
-            receipt_send_log_id: record!.id,
+            receipt_send_log_id: must(record).id,
           });
           await expect(recordsOf(db, s.tenant)).resolves.toHaveLength(1);
         } finally {
@@ -221,7 +266,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(record).toMatchObject({ status: "sent" });
       await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "sent",
-        receipt_send_log_id: record!.id,
+        receipt_send_log_id: must(record).id,
       });
     });
 
@@ -234,8 +279,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(result.failures).toBe(0);
       const calls = callsFor(p, s);
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
-      expect(JSON.stringify(calls[0]!.options.tags)).toBe(
+      expect(must(calls[0]).options.idempotencyKey).toBe(
+        record.idempotency_key,
+      );
+      expect(JSON.stringify(must(calls[0]).options.tags)).toBe(
         JSON.stringify([{ name: "asym_record", value: "1" }]),
       );
       const [after] = await recordsOf(db, s.tenant);
@@ -265,14 +312,16 @@ describe.skipIf(!ADMIN_URL)(
       await mailPart(mailDeps(replay.url, p.send));
       const calls = callsFor(p, s);
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      expect(must(calls[0]).options.idempotencyKey).toBe(
+        record.idempotency_key,
+      );
       const [after] = await recordsOf(db, s.tenant);
       expect(after).toMatchObject({
         id: record.id,
         status: "sent",
         request_digest: record.request_digest,
       });
-      expect(Number(after!.retry_count)).toBe(1);
+      expect(Number(must(after).retry_count)).toBe(1);
       expect((await giftReceipt(db, s.gift)).receipt_status).toBe("sent");
     });
 
@@ -388,7 +437,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "not_sent",
           error_code: "gift_refunded",
           resend_of: record.id,
-          idempotency_key: `${record.idempotency_key}/after/${record.id}`,
+          idempotency_key: `${readText(record.idempotency_key)}/after/${readRowId(record)}`,
         },
       ]);
       await expect(giftReceipt(db, s.gift)).resolves.toEqual(receipts[0]);
@@ -402,7 +451,9 @@ describe.skipIf(!ADMIN_URL)(
       await mailPart(mailDeps(replay.url, p.send));
       const calls = callsFor(p, s);
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      expect(must(calls[0]).options.idempotencyKey).toBe(
+        record.idempotency_key,
+      );
       await expect(recordsOf(db, s.tenant)).resolves.toMatchObject([
         {
           id: record.id,
@@ -504,12 +555,14 @@ describe.skipIf(!ADMIN_URL)(
       );
       const p = provider([accepted()]);
       await runMailPart({
-        supabaseAdmin: fileClient() as never,
+        supabaseAdmin: fileClient(),
         deps: mailDeps(replay.url, p.send),
       });
       const calls = callsFor(p, s);
       expect(calls).toHaveLength(1);
-      expect(calls[0]!.options.idempotencyKey).toBe(record.idempotency_key);
+      expect(must(calls[0]).options.idempotencyKey).toBe(
+        record.idempotency_key,
+      );
       const records = await recordsOf(db, s.tenant);
       expect(records.filter((r) => r.purpose === "receipt")).toMatchObject([
         { id: record.id, status: "sent" },
@@ -532,7 +585,7 @@ describe.skipIf(!ADMIN_URL)(
         mailDeps(replay.url, provider([noAnswer()]).send, { now: () => past }),
       );
       const [record] = await recordsOf(db, s.tenant);
-      const id = record!.id;
+      const id = must(record).id;
       await age(id, "pending", null);
       const staff = provider([accepted()]);
       const answer = await send(s, mailDeps(replay.url, staff.send));
@@ -596,20 +649,24 @@ describe.skipIf(!ADMIN_URL)(
         `p3-former-${s.tenant.slice(0, 8)}@example.test`,
       ]);
 
-      const party = (
-        await db.query(
-          "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Giver Rematched') RETURNING id",
-          [s.tenant],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Giver Rematched') RETURNING id",
+            [s.tenant],
+          )
+        ).rows[0],
+      );
 
-      const donor = (
-        await db.query(
-          `INSERT INTO public.donors (tenant_id, party_id, name, email)
+      const donor = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.donors (tenant_id, party_id, name, email)
            VALUES ($1, $2, $3, $4) RETURNING id`,
-          [s.tenant, party, "Giver Rematched", s.email],
-        )
-      ).rows[0].id as string;
+            [s.tenant, party, "Giver Rematched", s.email],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "UPDATE public.staged_gifts SET donor_id = $2 WHERE id = $1",
@@ -638,7 +695,7 @@ describe.skipIf(!ADMIN_URL)(
         [[s.donor, first.donor]],
       );
       await send(first, mailDeps(replay.url, provider().send));
-      const audits: Record<string, unknown>[] = [];
+      const audits: NonNullable<Parameters<typeof mailDeps>[2]>["audits"] = [];
       const p = provider([accepted()]);
       await mailPart(mailDeps(replay.url, p.send, { audits }));
       expect(callsFor(p, s)).toHaveLength(0);
@@ -651,7 +708,7 @@ describe.skipIf(!ADMIN_URL)(
         idempotency_key: record.idempotency_key,
         request_digest: record.request_digest,
       });
-      expect(after!.consent).toMatchObject({
+      expect(must(after).consent).toMatchObject({
         allowed: false,
         reason: "do_not_contact",
         flags: { do_not_contact: true },
@@ -671,7 +728,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(audits)).not.toMatch(/@/);
       const keptCalls = callsFor(p, kept);
       expect(keptCalls).toHaveLength(1);
-      expect(keptCalls[0]!.options.idempotencyKey).toBe(
+      expect(must(keptCalls[0]).options.idempotencyKey).toBe(
         keptRecord.idempotency_key,
       );
       expect((await recordsOf(db, kept.tenant))[0]).toMatchObject({
@@ -723,7 +780,7 @@ describe.skipIf(!ADMIN_URL)(
         error_code: "refused_after_call",
         error_message: null,
       });
-      expect(after!.consent).toMatchObject({
+      expect(must(after).consent).toMatchObject({
         allowed: false,
         reason: "do_not_contact",
       });

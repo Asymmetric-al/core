@@ -1,13 +1,16 @@
+import { z } from "zod";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -23,17 +26,23 @@ import {
   laneSender,
   pauseLaneOrgs,
   removeLaneOrgs,
+  serviceClient,
 } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
 import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 import { runEveNotificationSweep } from "../../../../packages/eve-runtime/src/notifications/sweep";
+import { readRow, readRows, readText } from "./postgres-result";
+
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
 
 const WEBHOOK = "https://discord.com/api/webhooks/2681/lane-sweep-token";
 
 type Call = {
   url: string;
   authorization: string | null;
-  body: Record<string, unknown>;
+  body: ReturnType<typeof readRow>;
 };
 
 const http = vi.hoisted(() => ({
@@ -42,53 +51,13 @@ const http = vi.hoisted(() => ({
   status: 200,
 }));
 
-vi.mock("@asym/database/supabase/admin", async () => {
-  const harness = await import("./wp8b-3-p3-harness");
-
-  return {
-    getAdminClient: () => {
-      const client = harness.serviceClient(
-        process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "",
-      );
-
-      return {
-        client: {
-          ...client,
-          rpc: async (name: string, params: Record<string, unknown> = {}) =>
-            name === "claim_eve_notification_record" &&
-            http.faults.has(String(params.p_notification_id))
-              ? {
-                  data: null,
-                  error: { message: "connection reset by peer" },
-                }
-              : await client.rpc(name, params),
-        },
-        error: null,
-      };
-    },
-  };
+vi.hoisted(() => {
+  if (process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL) {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "notification-test-client");
+    vi.stubEnv("RESEND_BASE_URL", "https://api.resend.com");
+  }
 });
-
-vi.mock("@asym/api/eve/governance", () => ({
-  loadEveGovernanceSnapshot: vi.fn(async () => ({
-    source: "persisted",
-    releaseEnabled: true,
-    emergencyOff: false,
-    killSwitchState: {
-      all_automation: false,
-      active_runs: false,
-      github_actions: false,
-      production_writes: false,
-      sandbox_networking: false,
-      dynamic_workflows: false,
-      model_policy_changes: false,
-      force_approval: false,
-    },
-    policyStatus: "ready",
-    stateVersion: 7,
-    updatedAt: new Date().toISOString(),
-  })),
-}));
 
 const consults = vi.hoisted(() => ({
   calls: [] as {
@@ -100,40 +69,12 @@ const consults = vi.hoisted(() => ({
   refused: new Set<string>(),
 }));
 
-vi.mock("@asym/api/eve/approval-budget", () => ({
-  executeEveRuntimePolicyConsult: vi.fn(
-    async (input: {
-      identity: { actorId: string; tenantId: string };
-      sessionId: string;
-      targetKey: string;
-    }) => {
-      consults.calls.push({
-        actorId: input.identity.actorId,
-        sessionId: input.sessionId,
-        targetKey: input.targetKey,
-        tenantId: input.identity.tenantId,
-      });
-      const refused = consults.refused.has(input.identity.tenantId);
-
-      return {
-        actionId: "engineering.notification.deliver",
-        decision: refused ? "pause" : "allow",
-        reason: refused ? "budget_exhausted" : "operational_policy_allowed",
-        trustZone: "engineering",
-        writeClass: "operational",
-      };
-    },
-  ),
-}));
-
 async function provider(input: RequestInfo | URL, init?: RequestInit) {
   const url = String(input instanceof Request ? input.url : input);
   const headers = new Headers(init?.headers);
 
-  const body = JSON.parse(String(init?.body ?? "{}")) as Record<
-    string,
-    unknown
-  >;
+  const inputBody = init?.body ?? "{}";
+  const body = readRow(JSON.parse(readText(inputBody)));
 
   http.calls.push({
     url,
@@ -145,13 +86,215 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
     ? `re_${randomUUID()}`
     : `discord-${randomUUID()}`;
 
-  return new Response(JSON.stringify({ id }), {
-    status: http.status,
-    headers: { "content-type": "application/json" },
-  });
+  return Response.json(
+    { id },
+    {
+      status: http.status,
+      headers: { "content-type": "application/json" },
+    },
+  );
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+const transportFailures: unknown[] = [];
+
+async function sweepRequest(input: RequestInfo | URL, init?: RequestInit) {
+  try {
+    const url = new URL(input instanceof Request ? input.url : input);
+
+    if (
+      init?.method === "POST" &&
+      (url.href === `${WEBHOOK}?wait=true` ||
+        url.href === "https://api.resend.com/emails")
+    ) {
+      return await provider(input, init);
+    }
+
+    if (
+      url.origin !== "https://example.supabase.co" ||
+      new Headers(init?.headers).get("apikey") !== "notification-test-client"
+    ) {
+      throw new Error("Unexpected sweep client");
+    }
+
+    const client = serviceClient(ADMIN_URL);
+    const { pathname, searchParams } = url;
+    const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+    if (rpc && init?.method === "POST" && searchParams.size === 0) {
+      const params = readRow(await new Response(init.body).json());
+
+      if (rpc === "read_eve_governance_for_worker") {
+        return Response.json({
+          release_enabled: true,
+          emergency_off: false,
+          kill_switch_state: {
+            all_automation: false,
+            active_runs: false,
+            github_actions: false,
+            production_writes: false,
+            sandbox_networking: false,
+            dynamic_workflows: false,
+            model_policy_changes: false,
+            force_approval: false,
+          },
+          policy_status: "ready",
+          policy_summary: null,
+          state_version: 7,
+          updated_at: new Date().toISOString(),
+        });
+      }
+
+      if (rpc === "consult_eve_runtime_budget_policy") {
+        const tenantId = readText(params.p_tenant_id);
+
+        if (params.p_action_id !== "engineering.notification.deliver") {
+          throw new Error("Unexpected notification action");
+        }
+
+        consults.calls.push({
+          actorId: readText(params.p_actor_id),
+          sessionId: readText(params.p_session_id),
+          targetKey: readText(params.p_target_key),
+          tenantId,
+        });
+
+        const refused = consults.refused.has(tenantId);
+
+        return Response.json({
+          actionId: "engineering.notification.deliver",
+          decision: refused ? "pause" : "allow",
+          reason: refused ? "budget_exhausted" : "operational_policy_allowed",
+          trustZone: "engineering",
+          writeClass: "operational",
+        });
+      }
+
+      if (
+        rpc === "claim_eve_notification_record" &&
+        http.faults.has(readText(params.p_notification_id))
+      ) {
+        return Response.json(
+          { message: "connection reset by peer" },
+          { status: 400 },
+        );
+      }
+
+      if (
+        ![
+          "due_eve_notification_records",
+          "claim_eve_notification_record",
+          "read_eve_notification_worker_context",
+          "tenant_member_profiles",
+          "complete_eve_notification_attempt",
+          "defer_eve_notification_attempt",
+          "mail_suppression_key",
+          "mail_delivery_open_anchored",
+          "mail_delivery_claim_anchored",
+          "mail_delivery_settle_anchored",
+          "mail_delivery_repair_anchored",
+          "record_mail_suppression_audit",
+        ].includes(rpc)
+      ) {
+        throw new Error(`Unexpected notification RPC ${rpc}`);
+      }
+
+      const { data, error } = await client.rpc(rpc, params);
+
+      return error === null
+        ? Response.json(data)
+        : Response.json(error, { status: 400 });
+    }
+
+    const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+    if (
+      init?.method === "POST" &&
+      searchParams.size === 0 &&
+      (table === "eve_session_ownership" || table === "eve_audit_events")
+    ) {
+      const row = z
+        .record(z.string(), z.json())
+        .parse(await new Response(init.body).json());
+
+      const { data, error } = await client.from(table).insert(row);
+
+      return error === null
+        ? Response.json(data)
+        : Response.json(error, { status: 400 });
+    }
+
+    if (
+      !table ||
+      init?.method !== "GET" ||
+      ![
+        "eve_session_ownership",
+        "profiles",
+        "eve_notification_recipient_configs",
+        "eve_notification_records",
+        "tenant_email_settings",
+        "email_suppressions",
+      ].includes(table)
+    ) {
+      throw new Error(`Unexpected notification read ${pathname}`);
+    }
+
+    const query = client
+      .from(table)
+      .select(readText(searchParams.get("select")));
+
+    for (const [field, value] of searchParams) {
+      if (field === "select" || field === "offset" || field === "limit") {
+        continue;
+      }
+
+      if (value.startsWith("eq.")) {
+        query.eq(field, value.slice(3));
+      } else if (field === "email" && value === "not.is.null") {
+        query.not(field, "is", null);
+      } else if (field === "order" && value === "profile_id.asc") {
+        query.order("profile_id");
+      } else if (field === "id" && /^in\.\([0-9a-f,-]+\)$/.test(value)) {
+        query.in(field, value.slice(4, -1).split(","));
+      } else {
+        throw new Error(`Unexpected notification filter ${field}`);
+      }
+    }
+
+    const offset = searchParams.get("offset");
+    const limit = searchParams.get("limit");
+
+    if (limit !== null || offset !== null) {
+      if (
+        limit === null ||
+        !/^\d+$/.test(limit) ||
+        (offset !== null && !/^\d+$/.test(offset))
+      ) {
+        throw new Error("Invalid notification bounds");
+      }
+
+      const count = Number.parseInt(limit, 10);
+
+      if (offset === null) {
+        query.limit(count);
+      } else {
+        const start = Number.parseInt(offset, 10);
+
+        query.range(start, start + count - 1);
+      }
+    }
+
+    const { data, error } = await query;
+
+    return error === null
+      ? Response.json(data)
+      : Response.json(error, { status: 400 });
+  } catch (error) {
+    transportFailures.push(error);
+    throw error;
+  }
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -159,7 +302,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: the notification sweep serves each record under its own organization, replaced only at the providers' HTTP boundary (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
 
     const org = async (
@@ -174,19 +317,19 @@ describe.skipIf(!ADMIN_URL)(
 
     const sessionOrg = async (id: string, attempt = 1) =>
       (
-        await db.query(
+        await db.query<{ tenant_id: string | null }>(
           "SELECT tenant_id FROM public.eve_session_ownership WHERE session_id = $1",
           [`notification:${id}:${attempt}`],
         )
-      ).rows[0]?.tenant_id as string | undefined;
+      ).rows[0]?.tenant_id;
 
     const auditOrgs = async (id: string) =>
       (
-        await db.query(
+        await db.query<{ tenant_id: string | null }>(
           "SELECT DISTINCT tenant_id FROM public.eve_audit_events WHERE target = $1",
           [`notification:${id}`],
         )
-      ).rows.map((row) => row.tenant_id as string | null);
+      ).rows.map((row) => row.tenant_id);
 
     const mailOrg = async (label: string) => {
       const made = await org(label, null);
@@ -207,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
       vi.stubEnv("EVE_DISCORD_WEBHOOK_URL", WEBHOOK);
-      vi.stubGlobal("fetch", vi.fn(provider));
+      vi.stubGlobal("fetch", sweepRequest);
     });
 
     afterEach(() => {
@@ -217,6 +360,13 @@ describe.skipIf(!ADMIN_URL)(
       consults.calls.length = 0;
       consults.refused.clear();
       vi.useRealTimers();
+
+      if (transportFailures.length > 0) {
+        throw new AggregateError(
+          transportFailures.splice(0),
+          "Unexpected notification traffic",
+        );
+      }
     });
 
     afterAll(async () => {
@@ -272,9 +422,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(discord).toHaveLength(1);
+        const discordMessageId: unknown = expect.stringMatching(/^discord-/u);
+
         await expect(laneRow(db, aRecord)).resolves.toMatchObject({
           status: "delivered",
-          provider_message_id: expect.stringMatching(/^discord-/u),
+          provider_message_id: discordMessageId,
         });
 
         const mails = http.calls.filter((call) =>
@@ -289,8 +441,15 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(sent).toHaveLength(1);
-          expect(String(sent[0]!.body.from)).toContain(side.fromEmail);
-          const to = sent[0]!.body.to as string[];
+          const [delivery] = sent;
+          assert.isDefined(delivery);
+          const { from, to } = delivery.body;
+          expect(String(from)).toContain(side.fromEmail);
+
+          if (!Array.isArray(to) || !to.every(isText)) {
+            throw new TypeError("Expected recipient addresses");
+          }
+
           expect(to).toHaveLength(1);
           expect(to[0]).toContain(side.admin.email);
         }
@@ -375,18 +534,22 @@ describe.skipIf(!ADMIN_URL)(
           { tenant_id: b.tenant, attempt_number: 1, status: "terminal_failed" },
         ]);
 
-        const audits = (
-          await db.query(
-            "SELECT tenant_id, action, to_jsonb(e)::text AS written FROM public.eve_audit_events AS e WHERE target = $1",
-            [`notification:${foreign}`],
-          )
-        ).rows as { tenant_id: string; action: string; written: string }[];
+        const audits = readRows(
+          (
+            await db.query(
+              "SELECT tenant_id, action, to_jsonb(e)::text AS written FROM public.eve_audit_events AS e WHERE target = $1",
+              [`notification:${foreign}`],
+            )
+          ).rows,
+        );
 
         expect(audits.map((row) => [row.tenant_id, row.action])).toEqual([
           [b.tenant, "notification.delivery_failed"],
         ]);
-        expect(audits[0]!.written).not.toContain("workflow:");
-        expect(audits[0]!.written).not.toContain("deterministic checks");
+        expect(readRow(audits[0]).written).not.toContain("workflow:");
+        expect(readRow(audits[0]).written).not.toContain(
+          "deterministic checks",
+        );
 
         http.calls.length = 0;
         await runEveNotificationSweep();
@@ -438,12 +601,14 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const lag = Number(
-            (
-              await db.query(
-                "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
-                [failing],
-              )
-            ).rows[0].s,
+            readRow(
+              (
+                await db.query(
+                  "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+                  [failing],
+                )
+              ).rows[0],
+            ).s,
           );
 
           expect(lag).toBeGreaterThan(50);
@@ -477,9 +642,11 @@ describe.skipIf(!ADMIN_URL)(
           [bRecord, b.tenant],
         ]);
 
-        const mine = consults.calls.filter((call) =>
-          owners.has(call.targetKey.split(":")[1]!),
-        );
+        const mine = consults.calls.filter((call) => {
+          const id = call.targetKey.split(":")[1];
+
+          return id !== undefined && owners.has(id);
+        });
 
         expect(mine.map((call) => call.targetKey).sort()).toEqual(
           [
@@ -489,16 +656,18 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const call of mine) {
-          const id = call.targetKey.split(":")[1]!;
+          const id = readText(call.targetKey.split(":")[1]);
           expect(call.tenantId).toBe(owners.get(id));
           expect(call.sessionId).toBe(`notification:${id}:1`);
 
-          const owner = (
-            await db.query(
-              "SELECT tenant_id, owner_actor_id FROM public.eve_session_ownership WHERE session_id = $1",
-              [call.sessionId],
-            )
-          ).rows[0];
+          const owner = readRows(
+            (
+              await db.query(
+                "SELECT tenant_id, owner_actor_id FROM public.eve_session_ownership WHERE session_id = $1",
+                [call.sessionId],
+              )
+            ).rows,
+          )[0];
 
           expect(owner).toEqual({
             tenant_id: owners.get(id),
@@ -555,11 +724,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const states = (
-          await db.query(
+          await db.query<{ status: string; n: number }>(
             "SELECT status, count(*)::int AS n FROM public.eve_notification_records WHERE id = ANY($1::uuid[]) GROUP BY status",
             [backlog],
           )
-        ).rows as { status: string; n: number }[];
+        ).rows;
 
         const pending = states.find((row) => row.status === "pending")?.n ?? 0;
 
@@ -586,12 +755,16 @@ describe.skipIf(!ADMIN_URL)(
           [session, tenant, actor],
         );
 
-        return (
-          await db.query(
-            "SELECT public.consult_eve_runtime_budget_policy('engineering.notification.deliver', $1, gen_random_uuid(), gen_random_uuid(), $2, $3, $4) AS res",
-            [`eve_notification:${randomUUID()}:1`, session, actor, tenant],
-          )
-        ).rows[0].res as { decision: string; reason: string };
+        return readRow(
+          readRow(
+            (
+              await db.query(
+                "SELECT public.consult_eve_runtime_budget_policy('engineering.notification.deliver', $1, gen_random_uuid(), gen_random_uuid(), $2, $3, $4) AS res",
+                [`eve_notification:${randomUUID()}:1`, session, actor, tenant],
+              )
+            ).rows[0],
+          ).res,
+        );
       };
 
       await db.query("BEGIN");

@@ -46,7 +46,7 @@ describe("workspace-aware design-system lint command", () => {
     (flag) => {
       expect(() =>
         lintInvocation({ rootDir, cwd: rootDir, args: [flag] }),
-      ).toThrow();
+      ).toThrow(/Unknown option/);
     },
   );
 
@@ -91,22 +91,22 @@ describe("workspace-aware design-system lint command", () => {
       validateSuppressions({
         "apps/donor/components/old.tsx": { "no-debugger": { count: 1 } },
       }),
-    ).toThrow();
+    ).toThrow("Invalid or unrelated suppression");
     expect(() =>
       validateSuppressions({
         "packages/api/src/old.ts": { "shadcn/no-restyle": { count: 1 } },
       }),
-    ).toThrow();
+    ).toThrow("Suppression path is outside first-party UI");
     expect(() =>
       validateSuppressions({
         "apps/donor/../other.tsx": { "shadcn/no-restyle": { count: 1 } },
       }),
-    ).toThrow();
+    ).toThrow("Suppression path is outside first-party UI");
     expect(() =>
       validateSuppressions({
         "apps/donor/components/old.tsx": { "shadcn/no-restyle": { count: -1 } },
       }),
-    ).toThrow();
+    ).toThrow("Invalid or unrelated suppression");
   });
 
   it("fails closed on the plugin's operational warnings and preserves native statuses", async () => {
@@ -162,7 +162,7 @@ describe("workspace-aware design-system lint command", () => {
           args: ["--format", "json", "--output-file", report],
         }),
       ).resolves.toBe(2);
-      await expect(access(report)).rejects.toThrow();
+      await expect(access(report)).rejects.toThrow(/ENOENT/);
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }

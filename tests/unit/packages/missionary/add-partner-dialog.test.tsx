@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -11,23 +11,31 @@ import {
   within,
 } from "@testing-library/react";
 import React, { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { AddPartnerDialog } from "../../../../packages/missionary/components/add-partner-dialog";
 
-const boundary = vi.hoisted(() => ({
-  fetch: vi.fn(),
-  success: vi.fn(),
-  error: vi.fn(),
-}));
+const boundary = {
+  fetch: vi.fn<typeof fetch>(),
+  get success() {
+    return vi.mocked(toast.success);
+  },
+  get error() {
+    return vi.mocked(toast.error);
+  },
+};
 
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: boundary.fetch,
-}));
-
-vi.mock("sonner", () => ({
-  toast: { success: boundary.success, error: boundary.error },
-}));
+const failures: unknown[] = [];
 
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -48,7 +56,7 @@ const UNCONFIRMED = [
 ] as const;
 
 function answer(status: number, body: unknown) {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -57,14 +65,18 @@ function answer(status: number, body: unknown) {
 const ADDED = { donorId: "d-1", partyId: "p-1", duplicate: false };
 
 function sent(call: number) {
-  const [path, init] = boundary.fetch.mock.calls[call] as [string, RequestInit];
+  const request = boundary.fetch.mock.calls[call];
+  assert.isDefined(request);
+  const [path, init] = request;
+  assert.isDefined(init);
+  const body: unknown = JSON.parse(z.string().parse(init.body));
   const headers = new Headers(init.headers);
 
   return {
     path,
     method: init.method,
     key: headers.get("Idempotency-Key"),
-    body: JSON.parse(String(init.body)) as Record<string, unknown>,
+    body,
   };
 }
 
@@ -84,7 +96,7 @@ function ControlledDialog({ onChange }: { onChange: (open: boolean) => void }) {
 }
 
 async function openDialog(trigger = "Open partner") {
-  fireEvent.click(screen.getByRole("button", { name: trigger, exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: trigger }));
 
   return await screen.findByRole("dialog", { name: "Add partner" });
 }
@@ -99,7 +111,6 @@ function fillValidFields(name = "Fixture partner") {
 async function submit() {
   const button = screen.getByRole("button", {
     name: "Add Partner",
-    exact: true,
   });
 
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
@@ -108,14 +119,32 @@ async function submit() {
 
 describe("AddPartnerDialog public form behavior", () => {
   beforeEach(() => {
-    boundary.fetch.mockReset().mockResolvedValue(answer(201, ADDED));
-    boundary.success.mockReset();
-    boundary.error.mockReset();
+    boundary.fetch.mockReset().mockImplementation(async () => {
+      throw new Error("Unexpected partner submission");
+    });
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        try {
+          assert.equal(input, "/api/missionary/donors");
+          assert.equal(init?.method, "POST");
+
+          return await boundary.fetch(input, init);
+        } catch (error) {
+          failures.push(error);
+          throw error;
+        }
+      },
+    );
+    vi.spyOn(toast, "success");
+    vi.spyOn(toast, "error");
   });
 
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    assert.deepEqual(failures.splice(0), []);
   });
 
   it.each(["cancel", "escape", "close"] as const)(
@@ -133,22 +162,19 @@ describe("AddPartnerDialog public form behavior", () => {
         fireEvent.click(
           screen.getByRole("button", {
             name: action === "close" ? "Close" : "Cancel",
-            exact: true,
           }),
         );
       }
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await openDialog();
-      expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
-        "",
-      );
+      expect(screen.getByLabelText("Name")).toHaveProperty("value", "");
       expect(boundary.fetch).not.toHaveBeenCalled();
     },
   );
 
   it("honors controlled open changes through the existing trigger and cancel action", async () => {
-    const changes = vi.fn();
+    const changes = vi.fn<() => void>();
     render(<ControlledDialog onChange={changes} />);
     await openDialog();
     expect(changes).toHaveBeenLastCalledWith(true);
@@ -169,12 +195,12 @@ describe("AddPartnerDialog public form behavior", () => {
     await screen.findByText("Name must be at least 2 characters");
     await screen.findByText("Location is required");
     expect(name.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      document.getElementById(name.getAttribute("aria-errormessage")!),
-    ).not.toBeNull();
+    const errorId = name.getAttribute("aria-errormessage");
+    assert.isNotNull(errorId);
+    expect(document.querySelector(`[id="${errorId}"]`)).not.toBeNull();
     expect(
       screen
-        .getByRole("button", { name: "Add Partner", exact: true })
+        .getByRole("button", { name: "Add Partner" })
         .hasAttribute("disabled"),
     ).toBe(true);
     expect(boundary.fetch).not.toHaveBeenCalled();
@@ -191,11 +217,16 @@ describe("AddPartnerDialog public form behavior", () => {
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     await openDialog();
     fillValidFields("Command partner");
+    boundary.fetch.mockResolvedValueOnce(answer(201, ADDED));
     await submit();
     await waitFor(() => expect(boundary.fetch).toHaveBeenCalledOnce());
     const call = sent(0);
     expect(call.path).toBe("/api/missionary/donors");
     expect(call.method).toBe("POST");
+    expect(boundary.fetch.mock.calls[0]?.[1]).toMatchObject({
+      cache: "no-store",
+      credentials: "same-origin",
+    });
     expect(call.key).toMatch(KEY);
     expect(call.body).toEqual({
       name: "Command partner",
@@ -220,7 +251,7 @@ describe("AddPartnerDialog public form behavior", () => {
       .spyOn(console, "error")
       .mockImplementation(() => {});
 
-    const onSuccess = vi.fn();
+    const onSuccess = vi.fn<() => void>();
     render(
       <AddPartnerDialog
         onSuccess={onSuccess}
@@ -236,7 +267,8 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(JSON.stringify(boundary.error.mock.calls)).not.toMatch(
       /tenant_guard|missionary assignment/,
     );
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+    expect(screen.getByLabelText("Name")).toHaveProperty(
+      "value",
       "Refused partner",
     );
     expect(onSuccess).not.toHaveBeenCalled();
@@ -310,18 +342,20 @@ describe("AddPartnerDialog public form behavior", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Repair" }));
     await screen.findByRole("dialog");
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+    expect(screen.getByLabelText("Name")).toHaveProperty(
+      "value",
       "Unconnected partner",
     );
   });
 
   it("after a lost answer the other button, given the same partner, sends the same submission key, so the server answers the partner it stored; a later new partner gets a new key (AL-2678 WP5 rest, brief section 4)", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
+    const lostAnswer = new TypeError("Failed to fetch");
     boundary.fetch
-      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(lostAnswer)
       .mockResolvedValueOnce(answer(200, { ...ADDED, duplicate: true }))
       .mockResolvedValueOnce(answer(201, ADDED));
-    const onSuccess = vi.fn();
+    const onSuccess = vi.fn<() => void>();
     render(
       <>
         <AddPartnerDialog
@@ -354,6 +388,7 @@ describe("AddPartnerDialog public form behavior", () => {
     fillValidFields("Lost answer partner");
     await submit();
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(2));
+    expect(failures.splice(0)).toEqual([lostAnswer]);
     expect(sent(2).key).toMatch(KEY);
     expect(sent(2).key).not.toBe(sent(0).key);
   });
@@ -366,7 +401,7 @@ describe("AddPartnerDialog public form behavior", () => {
           resolveSend = resolve;
         }),
     );
-    const onSuccess = vi.fn();
+    const onSuccess = vi.fn<() => void>();
     render(
       <AddPartnerDialog
         onSuccess={onSuccess}
@@ -379,7 +414,6 @@ describe("AddPartnerDialog public form behavior", () => {
 
     const pending = await screen.findByRole("button", {
       name: "Adding partner",
-      exact: true,
     });
 
     expect(pending.getAttribute("aria-busy")).toBe("true");
@@ -393,7 +427,7 @@ describe("AddPartnerDialog public form behavior", () => {
     expect(onSuccess).toHaveBeenCalledOnce();
     expect(boundary.success).toHaveBeenCalledWith("Partner added successfully");
     await openDialog();
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+    expect(screen.getByLabelText("Name")).toHaveProperty("value", "");
   });
 
   it("parks focus on the form while adding, then returns it to Add Partner on failure", async () => {
@@ -411,7 +445,6 @@ describe("AddPartnerDialog public form behavior", () => {
 
     const save = screen.getByRole("button", {
       name: "Add Partner",
-      exact: true,
     });
 
     await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
@@ -426,7 +459,7 @@ describe("AddPartnerDialog public form behavior", () => {
     });
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: "Add Partner", exact: true }),
+        screen.getByRole("button", { name: "Add Partner" }),
       ),
     );
   });
@@ -437,7 +470,6 @@ describe("AddPartnerDialog public form behavior", () => {
 
     const save = screen.getByRole("button", {
       name: "Add Partner",
-      exact: true,
     });
 
     save.focus();

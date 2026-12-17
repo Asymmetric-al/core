@@ -1,19 +1,33 @@
+import { isObjectValue } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import * as followers from "../../../../../packages/api/src/follower-requests";
 import * as follower from "../../../../../packages/api/src/follower-requests/request";
 import { mapMissionaryTask } from "../../../../../packages/api/src/missionary-portal/model";
 import * as tasks from "../../../../../packages/api/src/missionary-portal/tasks";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { callerFetch } from "../admin/organization-funds-fixture";
 
-import type * as AuthModule from "../../../../../packages/auth/context";
+import type { Json } from "@asym/database/types";
 
-const fake = vi.hoisted(() => ({
+interface Fields {
+  [field: string]: Json | undefined;
+}
+
+const fake = {
   rows: [] as unknown[],
-  row: null as unknown,
+  row: null as Fields | null,
   selects: [] as { name: string; columns: string | undefined }[],
-}));
+};
 
 const tenant = "00000000-0000-4000-8000-0000000000b1";
 const caller = "00000000-0000-4000-8000-0000000000b2";
@@ -21,66 +35,62 @@ const assignment = "00000000-0000-4000-8000-0000000000b3";
 const requestId = "00000000-0000-4000-8000-0000000000b4";
 const donorId = "00000000-0000-4000-8000-0000000000b5";
 
-function chain(name: string, result: () => { data: unknown; error: null }) {
-  const query = {
-    select: (columns?: string) => {
+const rejected: unknown[] = [];
+
+const missionaryCaller = {
+  userId: caller,
+  profileId: caller,
+  tenantId: tenant,
+  assignmentId: assignment,
+  role: "missionary",
+  isTenantAdmin: false,
+  staffRole: null,
+  revision: "1",
+  email: null,
+} as const;
+
+const send = callerFetch(
+  missionaryCaller,
+  async (url, request) => {
+    if (url.origin !== "http://127.0.0.1:54321" || request.method !== "POST") {
+      throw new Error("Unexpected missionary request");
+    }
+
+    const name = url.pathname.slice("/rest/v1/rpc/".length);
+    const columns = url.searchParams.get("select");
+
+    if (columns !== null) {
       fake.selects.push({ name, columns });
+    }
 
-      return query;
-    },
-    eq: () => query,
-    order: () => query,
-    range: () => query,
-    maybeSingle: async () => result(),
-    then: (resolve: (value: unknown) => unknown) => resolve(result()),
-  };
+    switch (url.pathname) {
+      case "/rest/v1/rpc/missionary_own_workspace_record": {
+        return Response.json([{ id: caller }]);
+      }
 
-  return query;
-}
+      case "/rest/v1/rpc/decide_follower_request": {
+        return Response.json(fake.row === null ? [] : [fake.row]);
+      }
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => ({
-      rpc: (name: string) =>
-        chain(name, () => ({
-          data:
-            name === "missionary_own_workspace_record"
-              ? { id: caller }
-              : name === "decide_follower_request"
-                ? fake.row
-                : fake.rows,
-          error: null,
-        })),
-    }),
-  }),
+      case "/rest/v1/rpc/missionary_own_follower_requests":
+      case "/rest/v1/rpc/missionary_own_tasks": {
+        return Response.json(fake.rows);
+      }
+
+      default: {
+        throw new Error(`Unexpected missionary RPC ${name}`);
+      }
+    }
+  },
+  "test-token",
 );
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: async () => ({
-    userId: caller,
-    profileId: caller,
-    tenantId: tenant,
-    isAuthenticated: true,
-    role: "missionary",
-    memberships: membershipsForRole("missionary", tenant),
-    assignment: {
-      assignmentId: assignment,
-      membershipRole: "missionary",
-      tenantId: tenant,
-      userId: caller,
-    },
-  }),
-}));
 
 const OLD_NAMED_SIGNALS = {
   donor_giving_preferences: { defaultAnonymousToRecipient: false },
   donor_is_restricted_party: false,
 };
 
-const WITHOUT_A_NAME: [string, Record<string, unknown>][] = [
+const WITHOUT_A_NAME: [string, Fields][] = [
   ["absent, with the old columns saying named", { ...OLD_NAMED_SIGNALS }],
   ["absent", {}],
   ["null", { donor_named_to_worker: null }],
@@ -95,7 +105,7 @@ const WITHOUT_A_NAME: [string, Record<string, unknown>][] = [
   ],
 ];
 
-const requestRow = (naming: Record<string, unknown>) => ({
+const requestRow = (naming: Fields) => ({
   id: requestId,
   donor_id: donorId,
   status: "pending",
@@ -108,7 +118,7 @@ const requestRow = (naming: Record<string, unknown>) => ({
   ...naming,
 });
 
-const taskRow = (naming: Record<string, unknown>) => ({
+const taskRow = (naming: Fields) => ({
   id: "task-wren",
   tenant_id: tenant,
   donor_id: donorId,
@@ -131,14 +141,20 @@ const taskRow = (naming: Record<string, unknown>) => ({
 const listRequests = async () => {
   const response = await followers.GET(
     new NextRequest("https://app.test/api/follower-requests?status=pending", {
-      headers: { authorization: "Bearer test-token" },
+      headers: {
+        authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
+      },
     }),
   );
 
   expect(response.status).toBe(200);
 
-  return ((await response.json()) as { requests: Record<string, unknown>[] })
-    .requests;
+  const body = z
+    .object({ requests: z.array(z.unknown()) })
+    .parse(await response.json());
+
+  return body.requests;
 };
 
 const decide = async () => {
@@ -147,6 +163,7 @@ const decide = async () => {
       method: "PATCH",
       headers: {
         authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
         "content-type": "application/json",
       },
       body: JSON.stringify({ status: "approved", access_level: "view" }),
@@ -156,30 +173,60 @@ const decide = async () => {
 
   expect(response.status).toBe(200);
 
-  return ((await response.json()) as { request: Record<string, unknown> })
-    .request;
+  const body: unknown = await response.json();
+  assert(isObjectValue(body));
+  assert("request" in body);
+  assert(isObjectValue(body.request));
+
+  return body.request;
 };
 
 const listTasks = async () => {
   const response = await tasks.GET(
     new NextRequest("https://app.test/api/missionary/tasks", {
-      headers: { authorization: "Bearer test-token" },
+      headers: {
+        authorization: "Bearer test-token",
+        "x-asym-role-class": "missionary",
+      },
     }),
   );
 
   expect(response.status).toBe(200);
 
-  return ((await response.json()) as { tasks: Record<string, unknown>[] })
-    .tasks;
+  const body = z
+    .object({ tasks: z.array(z.unknown()) })
+    .parse(await response.json());
+
+  return body.tasks;
 };
 
 const selectOf = (name: string) =>
-  fake.selects.filter((select) => select.name === name).at(-1)?.columns ?? "";
+  fake.selects.findLast((select) => select.name === name)?.columns ?? "";
 
 beforeEach(() => {
+  rejected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await send(input, init);
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
+  );
   fake.rows = [];
   fake.row = null;
   fake.selects = [];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
 });
 
 describe("AL-2671 lane A4b: a follower request names its donor only when the reader's flag is exactly true", () => {
@@ -282,7 +329,7 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
   it("names the donor when the flag is true and keeps the donor id", async () => {
     fake.rows = [taskRow({ donor_named_to_worker: true })];
     const [task] = await listTasks();
-    expect(task!.donor).toEqual({
+    expect(task).toHaveProperty("donor", {
       id: donorId,
       name: "Donor Wren",
       email: "wren@example.test",
@@ -295,7 +342,7 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
     async (_label, naming) => {
       fake.rows = [taskRow(naming)];
       const [task] = await listTasks();
-      expect(task!.donor).toEqual({
+      expect(task).toHaveProperty("donor", {
         id: donorId,
         name: "Anonymous partner",
         email: null,
@@ -310,7 +357,7 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
   it.each(WITHOUT_A_NAME)(
     "the task model names nobody when the donor's flag is %s",
     (_label, naming) => {
-      const donor: Record<string, unknown> = {
+      const donor: Fields = {
         id: donorId,
         name: "Donor Wren",
         email: "wren@example.test",

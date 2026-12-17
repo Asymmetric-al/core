@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { readBrowserStores } from "../../e2e/helpers/browser-stores";
 
@@ -18,12 +18,20 @@ function fakeStorage(items: Record<string, string>) {
   };
 }
 
+class StoreRequest<T> {
+  declare result?: T;
+
+  succeed(result: T) {
+    this.result = result;
+    this.onsuccess?.();
+  }
+
+  onsuccess: null | (() => void) = null;
+  onerror: null | (() => void) = null;
+}
+
 function settle<T>(fails: boolean | undefined, result: T) {
-  const request: {
-    result?: T;
-    onsuccess: null | (() => void);
-    onerror: null | (() => void);
-  } = { onsuccess: null, onerror: null };
+  const request = new StoreRequest<T>();
 
   queueMicrotask(() => {
     if (fails) {
@@ -32,8 +40,7 @@ function settle<T>(fails: boolean | undefined, result: T) {
       return;
     }
 
-    request.result = result;
-    request.onsuccess?.();
+    request.succeed(result);
   });
 
   return request;
@@ -44,14 +51,19 @@ function fakeIndexedDb(databases: Record<string, DatabaseSpec>) {
     databases: async () =>
       Object.keys(databases).map((name) => ({ name, version: 1 })),
     open: (name: string) => {
-      const spec = databases[name]!;
+      const spec = databases[name];
+      assert.isDefined(spec);
 
       return settle(spec.fails, {
         objectStoreNames: Object.keys(spec.stores),
         transaction: () => ({
           objectStore: (store: string) => ({
-            getAll: () =>
-              settle(spec.stores[store]!.fails, spec.stores[store]!.rows),
+            getAll: () => {
+              const contents = spec.stores[store];
+              assert.isDefined(contents);
+
+              return settle(contents.fails, contents.rows);
+            },
           }),
         }),
         close: () => undefined,

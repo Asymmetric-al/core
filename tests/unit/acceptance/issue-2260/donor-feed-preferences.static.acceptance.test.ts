@@ -7,6 +7,7 @@
 import { existsSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 
@@ -31,7 +32,9 @@ describe("#2260 static (17-20)", () => {
         /^\d{14}_donor_feed_preferences_own_rows\.sql$/.test(f),
       ),
     ).toEqual([H.MIGRATION_NAME]);
-    expect(ver(H.MIGRATION_NAME) > H.DEVELOP_LATEST).toBe(true);
+    expect(ver(H.MIGRATION_NAME)).toSatisfy(
+      (version: string) => version > H.DEVELOP_LATEST,
+    );
     expect(all.filter((f) => ver(f) === ver(H.MIGRATION_NAME))).toHaveLength(1);
   });
 
@@ -61,7 +64,10 @@ describe("#2260 static (17-20)", () => {
       .filter((l) => l.includes('"table"'))
       .map((l) => l.trim().replace(/,$/, ""));
 
-    const tables = lines.map((l) => (JSON.parse(l) as { table: string }).table);
+    const tables = lines.map(
+      (l) => z.object({ table: z.string() }).parse(JSON.parse(l)).table,
+    );
+
     expect(tables).not.toContain(H.TABLE);
   });
 
@@ -84,11 +90,11 @@ describe("#2260 static (17-20)", () => {
       return;
     }
 
-    const a = (
-      JSON.parse(H.read(H.ALLOWLIST)) as {
-        entries: { file: string; follow_up: string }[];
-      }
-    ).entries;
+    const a = z
+      .object({
+        entries: z.array(z.object({ file: z.string() })),
+      })
+      .parse(JSON.parse(H.read(H.ALLOWLIST))).entries;
 
     expect(a.map((x) => x.file)).not.toContain(H.ROUTE);
   });

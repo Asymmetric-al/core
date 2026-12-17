@@ -15,6 +15,65 @@ const defaultFiltersSort: CrmGiftHistoryFiltersSortSettings = {
   issue: "all",
 };
 
+function giftRow({
+  amountCents = 2500,
+  correctionState = "none",
+  crmPostStatus = "posted",
+  giftDate = "2026-01-15",
+  id,
+  paymentStatus = "completed",
+}: {
+  amountCents?: number;
+  correctionState?: SharedContributionRowFields["correctionState"];
+  crmPostStatus?: SharedContributionRowFields["crmPostStatus"];
+  giftDate?: string;
+  id: string;
+  paymentStatus?: SharedContributionRowFields["paymentStatus"];
+}): CrmGiftHistoryRow {
+  const shared = {
+    donationId: id,
+    amountCents,
+    currencyCode: "USD",
+    giftDate,
+    donorId: "donor-1",
+    donorName: "Alice Johnson",
+    designationSummary: {
+      fundId: "fund-1",
+      fundName: "Clean Water Initiative",
+      missionaryId: null,
+      missionaryName: null,
+      lineCount: 1,
+    },
+    paymentStatus,
+    receiptStatus: "sent",
+    crmPostStatus,
+    refundState: "none",
+    refundedAmountCents: 0,
+    correctionState,
+    recurringLinkState: "none",
+  } satisfies SharedContributionRowFields;
+
+  return {
+    shared,
+    id,
+    donationId: id,
+    stagedGiftId: null,
+    amountCents,
+    currencyCode: "USD",
+    giftDate,
+    paymentStatus,
+    receiptStatus: shared.receiptStatus,
+    crmPostStatus,
+    refundState: shared.refundState,
+    correctionState,
+    twentyRecordId: null,
+    fundId: shared.designationSummary.fundId,
+    fundName: shared.designationSummary.fundName,
+    missionaryId: shared.designationSummary.missionaryId,
+    missionaryName: shared.designationSummary.missionaryName,
+  };
+}
+
 describe("admin/crm/gift-history-row-model", () => {
   it("filters by payment status and sorts the remaining gifts", () => {
     const rows = [
@@ -88,62 +147,3 @@ describe("admin/crm/gift-history-row-model", () => {
     ]);
   });
 });
-
-function giftRow({
-  amountCents = 2500,
-  correctionState = "none",
-  crmPostStatus = "posted",
-  giftDate = "2026-01-15",
-  id,
-  paymentStatus = "completed",
-}: {
-  amountCents?: number;
-  correctionState?: SharedContributionRowFields["correctionState"];
-  crmPostStatus?: SharedContributionRowFields["crmPostStatus"];
-  giftDate?: string;
-  id: string;
-  paymentStatus?: SharedContributionRowFields["paymentStatus"];
-}): CrmGiftHistoryRow {
-  const shared = {
-    donationId: id,
-    amountCents,
-    currencyCode: "USD",
-    giftDate,
-    donorId: "donor-1",
-    donorName: "Alice Johnson",
-    designationSummary: {
-      fundId: "fund-1",
-      fundName: "Clean Water Initiative",
-      missionaryId: null,
-      missionaryName: null,
-      lineCount: 1,
-    },
-    paymentStatus,
-    receiptStatus: "sent",
-    crmPostStatus,
-    refundState: "none",
-    refundedAmountCents: 0,
-    correctionState,
-    recurringLinkState: "none",
-  } satisfies SharedContributionRowFields;
-
-  return {
-    shared,
-    id,
-    donationId: id,
-    stagedGiftId: null,
-    amountCents,
-    currencyCode: "USD",
-    giftDate,
-    paymentStatus,
-    receiptStatus: shared.receiptStatus,
-    crmPostStatus,
-    refundState: shared.refundState,
-    correctionState,
-    twentyRecordId: null,
-    fundId: shared.designationSummary.fundId,
-    fundName: shared.designationSummary.fundName,
-    missionaryId: shared.designationSummary.missionaryId,
-    missionaryName: shared.designationSummary.missionaryName,
-  };
-}

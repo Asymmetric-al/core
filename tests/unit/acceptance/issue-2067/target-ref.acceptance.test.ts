@@ -48,6 +48,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Pooler and direct URL controls must resolve the intended project without connecting to the fictional hosted projects.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 vi.mock("node:fs", async (importOriginal) =>

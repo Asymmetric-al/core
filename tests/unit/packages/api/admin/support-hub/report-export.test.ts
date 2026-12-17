@@ -1,5 +1,20 @@
-import { createAuditLogger } from "@asym/lib/audit/logger";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { z } from "zod";
+
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { GET } from "../../../../../../packages/api/src/admin/support-hub/report-export";
 import {
@@ -10,33 +25,84 @@ import { buildServerSupportReportSeries } from "../../../../../../packages/api/s
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 import { policies } from "../../projection/fixtures";
 
-const { auditInsert, loadPoliciesMock, tables } = vi.hoisted(() => ({
-  auditInsert: vi.fn(),
-  loadPoliciesMock: vi.fn(),
-  tables: {
-    support_conversations: [] as Record<string, unknown>[],
-    support_messages: [] as Record<string, unknown>[],
-    support_labels: [] as Record<string, unknown>[],
-    support_conversation_labels: [] as Record<string, unknown>[],
-    support_agents: [] as Record<string, unknown>[],
-    support_teams: [] as Record<string, unknown>[],
-    support_business_hours: [] as Record<string, unknown>[],
-  },
-}));
+import type { Tables } from "@asym/database/types";
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+type Conversation = Pick<
+  Tables<"support_conversations">,
+  | "id"
+  | "tenant_id"
+  | "inbox_id"
+  | "status"
+  | "assignee_agent_id"
+  | "team_id"
+  | "first_message_at"
+  | "first_responded_at"
+  | "last_customer_message_at"
+  | "last_message_direction"
+  | "snoozed_until"
+  | "resolved_at"
+  | "created_at"
+>;
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc: auditInsert }),
-}));
+type Message = Pick<
+  Tables<"support_messages">,
+  | "id"
+  | "tenant_id"
+  | "conversation_id"
+  | "type"
+  | "direction"
+  | "is_private"
+  | "posted_at"
+>;
 
-vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-}));
+type LabelLink = Pick<
+  Tables<"support_conversation_labels">,
+  "tenant_id" | "conversation_id" | "label_id"
+>;
 
-vi.mock("../../../../../../packages/api/src/field-policies/reader", () => ({
-  loadFieldPolicies: loadPoliciesMock,
-}));
+interface ReportTables {
+  support_conversations: Conversation[];
+  support_messages: Message[];
+  support_labels: Pick<Tables<"support_labels">, "id" | "tenant_id" | "name">[];
+  support_conversation_labels: LabelLink[];
+  support_agents: Pick<Tables<"support_agents">, "id" | "tenant_id" | "name">[];
+  support_teams: Pick<Tables<"support_teams">, "id" | "tenant_id" | "name">[];
+  support_business_hours: Pick<
+    Tables<"support_business_hours">,
+    "id" | "tenant_id" | "is_default" | "weekly_schedule" | "holidays"
+  >[];
+}
+
+type ReportRow = Partial<Conversation & Message & LabelLink>;
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "report-audit-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+const transportErrors: unknown[] = [];
+
+function checkedTransport(transport: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await transport(input, init);
+    } catch (error) {
+      transportErrors.push(error);
+      throw error;
+    }
+  };
+}
+
+const tables: ReportTables = {
+  support_conversations: [],
+  support_messages: [],
+  support_labels: [],
+  support_conversation_labels: [],
+  support_agents: [],
+  support_teams: [],
+  support_business_hours: [],
+};
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -51,103 +117,112 @@ const ASSIGNMENT = {
   isTenantAdmin: false,
 };
 
-function createPagedSessionClient(
-  source: Record<string, Record<string, unknown>[]>,
-) {
+function createPagedSessionClient(source: ReportTables) {
   const rangeCalls: { table: string; from: number; to: number }[] = [];
 
-  const makeQuery = (table: string, rows: Record<string, unknown>[]) => {
-    const predicates: ((row: Record<string, unknown>) => boolean)[] = [];
+  const reportTables = new Map<string, ReportRow[]>(Object.entries(source));
+
+  const transport: typeof fetch = async (input, init) => {
+    if (
+      init?.method !== "GET" ||
+      !postgrestRequestUrl(input).pathname.startsWith("/rest/v1/")
+    ) {
+      throw new Error("Unexpected report read");
+    }
+
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.slice("/rest/v1/".length);
+    const rows = reportTables.get(table);
+
+    if (!rows) {
+      throw new Error(`Unexpected report table: ${table}`);
+    }
+
+    const predicates: ((row: ReportRow) => boolean)[] = [];
     const orders: [string, boolean][] = [];
-    let slice: [number, number] | null = null;
 
-    const chain: Record<string, unknown> = {
-      select: () => chain,
-      eq: (col: string, val: unknown) => {
-        predicates.push((row) => row[col] === val);
-
-        return chain;
-      },
-      neq: (col: string, val: unknown) => {
-        predicates.push((row) => row[col] !== val);
-
-        return chain;
-      },
-      in: (col: string, vals: unknown[]) => {
-        predicates.push((row) => vals.includes(row[col]));
-
-        return chain;
-      },
-      gte: (col: string, val: unknown) => {
-        predicates.push(
-          (row) => row[col] != null && String(row[col]) >= String(val),
-        );
-
-        return chain;
-      },
-      lt: (col: string, val: unknown) => {
-        predicates.push(
-          (row) => row[col] != null && String(row[col]) < String(val),
-        );
-
-        return chain;
-      },
-      order: (col: string, opts?: { ascending?: boolean }) => {
-        orders.push([col, opts?.ascending ?? true]);
-
-        return chain;
-      },
-      range: (from: number, to: number) => {
-        rangeCalls.push({ table, from, to });
-        slice = [from, to];
-
-        return chain;
-      },
-      then(
-        resolve: (value: {
-          data: Record<string, unknown>[];
-          error: null;
-        }) => void,
+    for (const [column, filter] of searchParams) {
+      if (column === "order") {
+        for (const rule of filter.split(",")) {
+          const [key, direction] = rule.split(".");
+          orders.push([z.string().parse(key), direction !== "desc"]);
+        }
+      } else if (
+        column !== "offset" &&
+        column !== "limit" &&
+        column !== "select"
       ) {
-        let out = rows.filter((row) => predicates.every((fn) => fn(row)));
+        const value = filter.slice(filter.indexOf(".") + 1);
+        predicates.push((row) => {
+          const field = Object.entries(row).find(
+            ([key]) => key === column,
+          )?.[1];
 
-        if (orders.length > 0) {
-          out = [...out].sort((a, b) => {
-            for (const [col, asc] of orders) {
-              const av = String(a[col] ?? "");
-              const bv = String(b[col] ?? "");
+          if (filter.startsWith("in.(")) {
+            return value
+              .slice(1, -1)
+              .split(",")
+              .some((item) => item === field);
+          }
 
-              if (av !== bv) {
-                return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
-              }
-            }
+          if (filter.startsWith("gte.")) {
+            return field !== null && field !== undefined && field >= value;
+          }
 
-            return 0;
-          });
+          if (filter.startsWith("lt.")) {
+            return field !== null && field !== undefined && field < value;
+          }
+
+          const expected = column === "is_private" ? value === "true" : value;
+
+          if (filter.startsWith("eq.")) {
+            return field === expected;
+          }
+
+          if (filter.startsWith("neq.")) {
+            return field !== expected;
+          }
+
+          throw new Error(`Unsupported report filter ${filter}`);
+        });
+      }
+    }
+
+    const out = rows.filter((row) => predicates.every((keep) => keep(row)));
+    out.sort((a, b) => {
+      for (const [column, asc] of orders) {
+        const av = Object.entries(a).find(([key]) => key === column)?.[1] ?? "";
+        const bv = Object.entries(b).find(([key]) => key === column)?.[1] ?? "";
+
+        if (av !== bv) {
+          return av < bv === asc ? -1 : 1;
         }
+      }
 
-        if (slice) {
-          out = out.slice(slice[0], slice[1] + 1);
-        }
+      return 0;
+    });
+    const offset = searchParams.get("offset");
+    const limit = searchParams.get("limit");
 
-        resolve({ data: out, error: null });
-      },
-    };
+    if (offset !== null && limit !== null) {
+      const from = Number(offset);
+      const to = from + Number(limit) - 1;
+      rangeCalls.push({ table, from, to });
 
-    return chain;
+      return Response.json(out.slice(from, to + 1));
+    }
+
+    return Response.json(out);
   };
 
   return {
+    client: createFakeSupabaseClient(checkedTransport(transport)),
     rangeCalls,
-    client: {
-      from: vi.fn((table: string) => makeQuery(table, source[table] ?? [])),
-    },
+    transport,
   };
 }
 
-function makeConv(
-  overrides: Partial<Record<string, unknown>> & { id: string },
-): Record<string, unknown> {
+function makeConv(overrides: Partial<Conversation> & { id: string }) {
   return {
     tenant_id: TENANT_ID,
     inbox_id: "inbox-1",
@@ -166,27 +241,119 @@ function makeConv(
 }
 
 function callExportRoute(queryString: string) {
-  const { client } = createPagedSessionClient(tables);
+  const { transport } = createPagedSessionClient(tables);
+  vi.stubGlobal(
+    "fetch",
+    checkedTransport(async (input, init) => {
+      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
 
-  const auth = {
-    isAuthenticated: true,
-    tenantId: TENANT_ID,
-    userId: USER_ID,
-    assignment: ASSIGNMENT,
-  };
+      if (origin !== "http://127.0.0.1:54321") {
+        throw new Error("Unexpected report origin");
+      }
 
-  const request = new Request(
-    `http://localhost/api/admin/support/reports/export?${queryString}`,
-    { headers: { "sec-fetch-site": "same-origin" } },
+      if (
+        init?.method === "POST" &&
+        pathname === "/rest/v1/rpc/record_export_audit" &&
+        new Headers(init.headers).get("authorization") ===
+          "Bearer report-audit-fixture"
+      ) {
+        z.object({
+          p_membership_id: z.literal(ASSIGNMENT.assignmentId),
+          p_actor_user_id: z.literal(USER_ID),
+          p_action: z.literal("support_report_exported"),
+          p_resource_type: z.literal("support_report"),
+        }).parse(await new Request(input, init).json());
+
+        return Response.json(null);
+      }
+
+      if (
+        new Headers(init?.headers).get("authorization") !==
+        "Bearer report-fixture"
+      ) {
+        throw new Error("Missing report session");
+      }
+
+      if (init?.method === "GET" && pathname === "/auth/v1/user") {
+        return Response.json({ id: USER_ID });
+      }
+
+      if (
+        init?.method === "GET" &&
+        pathname === "/rest/v1/profiles" &&
+        searchParams.get("user_id") === `eq.${USER_ID}`
+      ) {
+        return Response.json({ id: USER_ID });
+      }
+
+      if (
+        init?.method === "POST" &&
+        pathname === "/rest/v1/rpc/current_user_assignments"
+      ) {
+        return Response.json([
+          {
+            id: ASSIGNMENT.assignmentId,
+            user_id: ASSIGNMENT.userId,
+            tenant_id: ASSIGNMENT.tenantId,
+            role: ASSIGNMENT.membershipRole,
+            staff_role: ASSIGNMENT.staffRole,
+            is_tenant_admin: ASSIGNMENT.isTenantAdmin,
+            updated_at: ASSIGNMENT.revision,
+          },
+        ]);
+      }
+
+      if (
+        init?.method === "POST" &&
+        pathname === "/rest/v1/rpc/check_staff_session"
+      ) {
+        return Response.json({
+          state: "active",
+          user_id: USER_ID,
+          session_id: "session",
+          proof: "password",
+        });
+      }
+
+      if (init?.method === "GET" && pathname === "/rest/v1/field_policies") {
+        if (
+          searchParams.get("record_type") !== `eq.${supportReportRecordType}` ||
+          searchParams.get("surface") !== "eq.mission_control" ||
+          searchParams.get("tenant_id") !== "is.null"
+        ) {
+          throw new Error("Wrong support policy scope");
+        }
+
+        return Response.json(
+          ["key", "label", "value", "secondary"].map((fieldKey) => ({
+            record_type: supportReportRecordType,
+            field_key: fieldKey,
+            surface: "mission_control",
+            tenant_id: null,
+            visible: true,
+            editable: false,
+            exportable: true,
+            sensitivity_category: fieldKey === "label" ? "contact" : "public",
+          })),
+        );
+      }
+
+      return await transport(input, init);
+    }),
   );
 
-  return GET({
-    auth,
-    request,
-    audit: createAuditLogger(auth as never),
-    requestId: "req-export-parity",
-    sessionClient: client,
-  } as never);
+  const request = new NextRequest(
+    `http://localhost/api/admin/support/reports/export?${queryString}`,
+    {
+      headers: {
+        "sec-fetch-site": "same-origin",
+        authorization: "Bearer report-fixture",
+        "x-asym-role-class": "staff",
+      },
+    },
+  );
+
+  return GET(request);
 }
 
 describe("Support Hub server report export series parity", () => {
@@ -199,35 +366,17 @@ describe("Support Hub server report export series parity", () => {
     tables.support_agents = [];
     tables.support_teams = [];
     tables.support_business_hours = [];
-    auditInsert.mockResolvedValue({ error: null });
-    loadPoliciesMock.mockResolvedValue(
-      policies("mission_control", supportReportRecordType, [
-        {
-          fieldKey: "key",
-          visible: true,
-          exportable: true,
-          sensitivityCategory: "public",
-        },
-        {
-          fieldKey: "label",
-          visible: true,
-          exportable: true,
-          sensitivityCategory: "contact",
-        },
-        {
-          fieldKey: "value",
-          visible: true,
-          exportable: true,
-          sensitivityCategory: "public",
-        },
-        {
-          fieldKey: "secondary",
-          visible: true,
-          exportable: true,
-          sensitivityCategory: "public",
-        },
-      ]),
-    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+
+    if (transportErrors.length > 0) {
+      throw new AggregateError(
+        transportErrors.splice(0),
+        "Unexpected report transport",
+      );
+    }
   });
 
   it("paginates beyond 1,000 rows without truncation", async () => {
@@ -239,22 +388,18 @@ describe("Support Hub server report export series parity", () => {
     );
     const { client, rangeCalls } = createPagedSessionClient(tables);
 
-    const series = await buildServerSupportReportSeries(
-      client as never,
-      TENANT_ID,
-      {
-        slice: "volume",
-        format: "json",
-        from: "2026-06-01T00:00:00.000Z",
-        to: "2026-06-02T00:00:00.000Z",
-        groupBy: "day",
-        scopeKind: "all",
-        scopeId: null,
-        businessHoursOnly: false,
-        tz: "UTC",
-        columns: null,
-      },
-    );
+    const series = await buildServerSupportReportSeries(client, TENANT_ID, {
+      slice: "volume",
+      format: "json",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+      groupBy: "day",
+      scopeKind: "all",
+      scopeId: null,
+      businessHoursOnly: false,
+      tz: "UTC",
+      columns: null,
+    });
 
     expect(series.total).toBe(1250);
     expect(series.buckets).toHaveLength(1);
@@ -275,7 +420,7 @@ describe("Support Hub server report export series parity", () => {
     const { client } = createPagedSessionClient(tables);
     await expect(
       buildServerSupportReportSeries(
-        client as never,
+        client,
         TENANT_ID,
         {
           slice: "volume",
@@ -339,13 +484,9 @@ describe("Support Hub server report export series parity", () => {
 
     expect(res.status).toBe(200);
 
-    const body = (await res.json()) as {
-      total: number;
-      buckets: { key: string; value: number }[];
-    };
-
-    expect(body.total).toBe(1);
-    expect(body.buckets).toEqual([
+    const body: unknown = await res.json();
+    expect(body).toHaveProperty("total", 1);
+    expect(body).toHaveProperty("buckets", [
       { key: "2026-06-01", label: "2026-06-01", value: 1, secondary: null },
     ]);
   });
@@ -380,7 +521,7 @@ describe("Support Hub server report export series parity", () => {
     const { client } = createPagedSessionClient(tables);
 
     const series = await buildServerSupportReportSeries(
-      client as never,
+      client,
       TENANT_ID,
       {
         slice: "customer-waiting",
@@ -420,11 +561,10 @@ describe("Support Hub server report export series parity", () => {
 
     expect(nyRes.status).toBe(200);
 
-    const nyBody = (await nyRes.json()) as {
-      buckets: { key: string; value: number }[];
-    };
-
-    expect(nyBody.buckets[0]?.key).toBe("2026-06-01");
+    await expect(nyRes.json()).resolves.toHaveProperty(
+      "buckets.0.key",
+      "2026-06-01",
+    );
 
     const utcRes = await callExportRoute(
       "slice=volume&format=json&from=2026-06-01T00:00:00.000Z&to=2026-06-03T00:00:00.000Z&tz=UTC",
@@ -432,11 +572,10 @@ describe("Support Hub server report export series parity", () => {
 
     expect(utcRes.status).toBe(200);
 
-    const utcBody = (await utcRes.json()) as {
-      buckets: { key: string; value: number }[];
-    };
-
-    expect(utcBody.buckets[0]?.key).toBe("2026-06-02");
+    await expect(utcRes.json()).resolves.toHaveProperty(
+      "buckets.0.key",
+      "2026-06-02",
+    );
 
     const invalidTz = await callExportRoute(
       "slice=volume&format=json&tz=Mars/Olympus_Mons",
@@ -465,22 +604,18 @@ describe("Support Hub server report export series parity", () => {
     const { client } = createPagedSessionClient(tables);
 
     for (const slice of ["first-response", "resolution"] as const) {
-      const series = await buildServerSupportReportSeries(
-        client as never,
-        TENANT_ID,
-        {
-          slice,
-          format: "json",
-          from: "2026-06-01T00:00:00.000Z",
-          to: "2026-06-03T00:00:00.000Z",
-          groupBy: "day",
-          scopeKind: "all",
-          scopeId: null,
-          businessHoursOnly: false,
-          tz: "UTC",
-          columns: null,
-        },
-      );
+      const series = await buildServerSupportReportSeries(client, TENANT_ID, {
+        slice,
+        format: "json",
+        from: "2026-06-01T00:00:00.000Z",
+        to: "2026-06-03T00:00:00.000Z",
+        groupBy: "day",
+        scopeKind: "all",
+        scopeId: null,
+        businessHoursOnly: false,
+        tz: "UTC",
+        columns: null,
+      });
 
       expect(series.buckets.map((b) => b.value)).toEqual([10, 20]);
       expect(series.total).toBe(15);
@@ -496,22 +631,18 @@ describe("Support Hub server report export series parity", () => {
     ];
     const { client } = createPagedSessionClient(tables);
 
-    const series = await buildServerSupportReportSeries(
-      client as never,
-      TENANT_ID,
-      {
-        slice: "open-count",
-        format: "json",
-        from: "2026-06-01T00:00:00.000Z",
-        to: "2026-06-02T00:00:00.000Z",
-        groupBy: "day",
-        scopeKind: "all",
-        scopeId: null,
-        businessHoursOnly: false,
-        tz: "UTC",
-        columns: null,
-      },
-    );
+    const series = await buildServerSupportReportSeries(client, TENANT_ID, {
+      slice: "open-count",
+      format: "json",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+      groupBy: "day",
+      scopeKind: "all",
+      scopeId: null,
+      businessHoursOnly: false,
+      tz: "UTC",
+      columns: null,
+    });
 
     expect(series.total).toBe(3);
     expect(
@@ -543,7 +674,7 @@ describe("Support Hub server report export series parity", () => {
     const { client } = createPagedSessionClient(tables);
 
     const series = await buildServerSupportReportSeries(
-      client as never,
+      client,
       TENANT_ID,
       {
         slice: "snoozed-count",
@@ -585,22 +716,18 @@ describe("Support Hub server report export series parity", () => {
     ];
     const { client } = createPagedSessionClient(tables);
 
-    const series = await buildServerSupportReportSeries(
-      client as never,
-      TENANT_ID,
-      {
-        slice: "label-mix",
-        format: "json",
-        from: "2026-06-01T00:00:00.000Z",
-        to: "2026-06-02T00:00:00.000Z",
-        groupBy: "day",
-        scopeKind: "all",
-        scopeId: null,
-        businessHoursOnly: false,
-        tz: "UTC",
-        columns: null,
-      },
-    );
+    const series = await buildServerSupportReportSeries(client, TENANT_ID, {
+      slice: "label-mix",
+      format: "json",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+      groupBy: "day",
+      scopeKind: "all",
+      scopeId: null,
+      businessHoursOnly: false,
+      tz: "UTC",
+      columns: null,
+    });
 
     expect(series.total).toBe(2);
     expect(series.buckets.map((b) => b.value)).toEqual([2, 1]);
@@ -662,10 +789,10 @@ describe("Support Hub server report export series parity", () => {
       null,
     );
 
-    const parsed = JSON.parse(jsonOut.body) as Record<string, unknown>;
-    expect("total" in parsed).toBe(false);
-    expect(parsed.columns).toEqual(["key", "label", "secondary"]);
-    expect(parsed.buckets).toEqual([
+    const parsed: unknown = JSON.parse(jsonOut.body);
+    expect(parsed).not.toHaveProperty("total");
+    expect(parsed).toHaveProperty("columns", ["key", "label", "secondary"]);
+    expect(parsed).toHaveProperty("buckets", [
       { key: "2026-06-01", label: "2026-06-01", secondary: null },
     ]);
 

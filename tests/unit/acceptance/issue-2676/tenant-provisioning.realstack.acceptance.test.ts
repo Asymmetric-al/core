@@ -1,8 +1,18 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { claimSql, resolveAsAnon, snapshot } from "./site-fixture";
 import { migrationBody } from "../issue-2674/harness";
@@ -15,6 +25,16 @@ import {
   read,
 } from "../issue-2675/harness";
 import type { Outcome } from "../issue-2675/harness";
+import {
+  readBoolean,
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { readMembershipIds } from "./membership-ids";
 
 const SEED = [
   "00000000-0000-0000-0000-000000000001",
@@ -97,7 +117,7 @@ type Request = {
   reason: string | null;
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -105,8 +125,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676 WP3a part 2a: provisioning, the default Site, home record and brand of every organization (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
-    const id = fixtureIds();
+    const db = new Client({ connectionString: ADMIN_URL });
+    const id = readMembershipIds(fixtureIds());
 
     for (const key of ["UOP", "tbSite", "tbHome", "tbEntity", "tbFund"]) {
       id[key] = randomUUID();
@@ -147,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
           "select to_jsonb(t) as v from public.tenants t where t.id = any($1::uuid[]) order by to_jsonb(t)::text",
           [tenants],
         )
-      ).rows.map((r) => r.v);
+      ).rows.map((r) => readColumn(r, "v"));
 
       for (const table of TENANT_TABLES) {
         out[table] = (
@@ -155,7 +175,7 @@ describe.skipIf(!ADMIN_URL)(
             `select to_jsonb(t) as v from ${table} t where t.tenant_id = any($1::uuid[]) order by to_jsonb(t)::text`,
             [tenants],
           )
-        ).rows.map((r) => r.v);
+        ).rows.map((r) => readColumn(r, "v"));
       }
 
       return out;
@@ -165,15 +185,19 @@ describe.skipIf(!ADMIN_URL)(
       const out: Record<string, number> = {};
 
       for (const table of ["public.tenants", ...TENANT_TABLES]) {
-        out[table] = (await db.query(`select count(*)::int as n from ${table}`))
-          .rows[0].n as number;
+        out[table] = readInteger(
+          readColumn(
+            (await db.query(`select count(*)::int as n from ${table}`)).rows[0],
+            "n",
+          ),
+        );
       }
 
       return out;
     }
 
     async function expectTbUnchanged() {
-      await expect(rowsOf([id.TB!])).resolves.toEqual(tbBaseline);
+      await expect(rowsOf([id.TB])).resolves.toEqual(tbBaseline);
     }
 
     async function tx(fn: () => Promise<void>) {
@@ -181,7 +205,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await db.query(fixture());
-        tbBaseline = await rowsOf([id.TB!]);
+        tbBaseline = await rowsOf([id.TB]);
         await fn();
         await expectTbUnchanged();
       } finally {
@@ -197,6 +221,8 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<Outcome> {
       await db.query("savepoint acc2676p");
 
+      let rows: unknown[];
+
       try {
         const sessionId = await fixtureSessionId(
           db,
@@ -210,8 +236,8 @@ describe.skipIf(!ADMIN_URL)(
         const claims = JSON.stringify({
           session_id: sessionId,
           role,
-          ...(who.sub ? { sub: id[who.sub] } : {}),
-          ...(who.aal ? { aal: who.aal } : {}),
+          sub: who.sub ? id[who.sub] : undefined,
+          aal: who.aal || undefined,
         });
 
         await db.query(
@@ -220,25 +246,25 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.headers', $2, true)`,
           [claims, who.headers ? JSON.stringify(who.headers) : ""],
         );
-        const result = await db.query(sql, params);
+        rows = (await db.query(sql, params)).rows;
         await db.query("reset role");
         await db.query("release savepoint acc2676p");
-
-        return {
-          rows: result.rows as Record<string, unknown>[],
-          code: null,
-          message: "",
-        };
       } catch (error) {
         await db.query("rollback to savepoint acc2676p");
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
           rows: [],
-          code: err.code ?? "?",
-          message: err.message ?? String(error),
+          code: readText(err?.code ?? "?"),
+          message: readText(err?.message ?? String(error)),
         };
       }
+
+      return {
+        rows: readRows(rows),
+        code: null,
+        message: "",
+      };
     }
 
     function request(overrides: Partial<Request> = {}): Request {
@@ -275,10 +301,7 @@ describe.skipIf(!ADMIN_URL)(
       const out = await provision(OPERATOR, r, fn);
       expect(out.message).toBe("");
 
-      return out.rows[0]!.r as Record<string, unknown> & {
-        tenant_id: string;
-        invitation: Record<string, unknown>;
-      };
+      return readRow(readColumn(out.rows[0], "r"));
     }
 
     async function refused(
@@ -304,14 +327,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function homeIffBrand(tenants: string[]) {
       return (
-        await db.query(
+        await db.query<{ tenant: string; home: boolean; brand: boolean }>(
           `select t.id::text as tenant,
                   exists (select 1 from public.donor_portal_hosts h where h.tenant_id = t.id) as home,
                   exists (select 1 from public.donor_account_brands b where b.tenant_id = t.id) as brand
              from public.tenants t where t.id = any($1::uuid[]) order by 1`,
           [tenants],
         )
-      ).rows as { tenant: string; home: boolean; brand: boolean }[];
+      ).rows;
     }
 
     async function kinds(tenants: string[]) {
@@ -333,7 +356,7 @@ describe.skipIf(!ADMIN_URL)(
            ) x order by 1`,
           [tenants],
         )
-      ).rows.map((r) => r.k as string);
+      ).rows.map((r) => readText(readColumn(r, "k")));
     }
 
     async function runBackfill() {
@@ -354,20 +377,27 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function homeRows(tenant: string) {
-      return (
-        await db.query(
-          `select
+      const { rows } = await db.query<{
+        sites:
+          | {
+              id: string;
+              name: string;
+              status: string;
+              primary_domain: string | null;
+            }[]
+          | null;
+        homes: { id: string; primary_domain: string | null }[] | null;
+        brands: string[] | null;
+      }>(
+        `select
              (select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'status', s.status, 'primary_domain', s.primary_domain) order by s.id)
                 from public.sites s where s.tenant_id = $1 and s.is_default) as sites,
              (select jsonb_agg(jsonb_build_object('id', h.id, 'primary_domain', h.primary_domain)) from public.donor_portal_hosts h where h.tenant_id = $1) as homes,
              (select jsonb_agg(b.display_name) from public.donor_account_brands b where b.tenant_id = $1) as brands`,
-          [tenant],
-        )
-      ).rows[0] as {
-        sites: Record<string, unknown>[] | null;
-        homes: Record<string, unknown>[] | null;
-        brands: string[] | null;
-      };
+        [tenant],
+      );
+
+      return readRequiredRow(rows[0]);
     }
 
     it("test 9: the step record is forced, has no policy and no grant; the helper and both commands have exactly the grants they need", () =>
@@ -410,12 +440,17 @@ describe.skipIf(!ADMIN_URL)(
             expect([
               role,
               privilege,
-              (
-                await db.query(
-                  "select has_table_privilege($1, 'platform.tenant_provisioning', $2) as ok",
-                  [role, privilege],
-                )
-              ).rows[0].ok,
+              readBoolean(
+                readColumn(
+                  (
+                    await db.query(
+                      "select has_table_privilege($1, 'platform.tenant_provisioning', $2) as ok",
+                      [role, privilege],
+                    )
+                  ).rows[0],
+                  "ok",
+                ),
+              ),
             ]).toEqual([role, privilege, false]);
           }
         }
@@ -468,12 +503,15 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           expect([
             role,
-            (
-              await db.query(
-                "select has_function_privilege($1, 'private.ensure_tenant_home(uuid)', 'EXECUTE') as ok",
-                [role],
-              )
-            ).rows[0].ok,
+            readColumn(
+              (
+                await db.query(
+                  "select has_function_privilege($1, 'private.ensure_tenant_home(uuid)', 'EXECUTE') as ok",
+                  [role],
+                )
+              ).rows[0],
+              "ok",
+            ),
           ]).toEqual([role, false]);
         }
 
@@ -483,7 +521,7 @@ describe.skipIf(!ADMIN_URL)(
               where p.pronamespace = 'platform'::regnamespace
                 and has_function_privilege('authenticated', p.oid, 'EXECUTE') order by 1`,
           )
-        ).rows.map((r) => r.fn as string);
+        ).rows.map((r) => readText(readColumn(r, "fn")));
 
         expect(commands).toContain(
           "platform.provision_tenant(text,text,text,text,text,text)",
@@ -494,12 +532,14 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const taken = await provisioned(request());
 
-        const takenRow = (
-          await db.query(
-            "select t.slug, p.provisioning_key from public.tenants t join platform.tenant_provisioning p on p.tenant_id = t.id where t.id = $1",
-            [taken.tenant_id],
-          )
-        ).rows[0] as { slug: string; provisioning_key: string };
+        const takenRow = readRequiredRow(
+          (
+            await db.query<{ slug: string; provisioning_key: string }>(
+              "select t.slug, p.provisioning_key from public.tenants t join platform.tenant_provisioning p on p.tenant_id = t.id where t.id = $1",
+              [readText(taken.tenant_id)],
+            )
+          ).rows[0],
+        );
 
         const inputs: Request[] = [
           request(),
@@ -526,8 +566,8 @@ describe.skipIf(!ADMIN_URL)(
               sub: "UADM",
               aal: "aal2",
               headers: {
-                "x-asym-tenant": id.TA!,
-                "x-asym-assignment": id.mAdm!,
+                "x-asym-tenant": id.TA,
+                "x-asym-assignment": id.mAdm,
               },
             },
             NOT_OPERATOR,
@@ -560,23 +600,29 @@ describe.skipIf(!ADMIN_URL)(
             expect([
               fn,
               role,
-              (
-                await db.query(
-                  `select has_function_privilege($1, '${fn}${SIGNATURE}', 'EXECUTE') as ok`,
-                  [role],
-                )
-              ).rows[0].ok,
+              readColumn(
+                (
+                  await db.query(
+                    `select has_function_privilege($1, '${fn}${SIGNATURE}', 'EXECUTE') as ok`,
+                    [role],
+                  )
+                ).rows[0],
+                "ok",
+              ),
             ]).toEqual([fn, role, role === "authenticated"]);
           }
 
           expect(
-            (
-              await db.query(
-                `select exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+            readColumn(
+              (
+                await db.query(
+                  `select exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                                 where a.grantee = 0 and a.privilege_type = 'EXECUTE') as public_execute
                    from pg_proc p where p.oid = '${fn}${SIGNATURE}'::regprocedure`,
-              )
-            ).rows[0].public_execute,
+                )
+              ).rows[0],
+              "public_execute",
+            ),
           ).toBe(false);
           const served = await provisioned(request(), fn);
           expect(served.created).toBe(true);
@@ -591,16 +637,9 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const out = await provisioned(r);
-        const tenant = out.tenant_id;
+        const tenant = readText(out.tenant_id);
 
-        const invitation = out.invitation as {
-          invitation_id: string;
-          tenant_id: string;
-          selector: string;
-          verifier: string;
-          expires_at: string;
-          staff_role: string;
-        };
+        const invitation = readRow(out.invitation);
 
         expect(Object.keys(out).sort()).toEqual([
           "created",
@@ -710,12 +749,26 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows["authz.memberships"]).toEqual([]);
         expect(rows["public.payment_account_bindings"]).toEqual([]);
 
-        const digest = (
-          await db.query(
-            "select encode(sha256(convert_to(jsonb_build_array($1::text, $2::text, $3::text, $4::text)::text, 'UTF8')), 'hex') as d",
-            [r.name, r.slug, "first.admin+mission@example.org", "development"],
-          )
-        ).rows[0].d as string;
+        const digest = readText(
+          readColumn(
+            (
+              await db.query(
+                "select encode(sha256(convert_to(jsonb_build_array($1::text, $2::text, $3::text, $4::text)::text, 'UTF8')), 'hex') as d",
+                [
+                  r.name,
+                  r.slug,
+                  "first.admin+mission@example.org",
+                  "development",
+                ],
+              )
+            ).rows[0],
+            "d",
+          ),
+        );
+
+        const completedAt: unknown = expect.any(String);
+
+        const createdAt: unknown = expect.any(String);
 
         expect(rows["platform.tenant_provisioning"]).toEqual([
           {
@@ -724,27 +777,28 @@ describe.skipIf(!ADMIN_URL)(
             request_digest: digest,
             requested_by: id.UOP,
             admin_invitation_id: invitation.invitation_id,
-            core_completed_at: expect.any(String),
-            created_at: expect.any(String),
+            core_completed_at: completedAt,
+            created_at: createdAt,
           },
         ]);
         expect(
           JSON.stringify(rows["platform.tenant_provisioning"]),
         ).not.toContain("@");
 
-        const audits = rows["public.audit_logs"] as {
-          action: string;
-          user_id: string;
-          resource_type: string;
-          resource_id: string;
-          details: Record<string, unknown>;
-        }[];
+        const auditRows = rows["public.audit_logs"];
+        assert(auditRows !== undefined);
 
-        expect(audits.map((a) => a.action).sort()).toEqual([
+        const audits = readRows(auditRows);
+
+        expect(audits.map((a) => readText(a.action)).sort()).toEqual([
           "operator_admin_invitation_issued",
           "tenant_provisioned",
         ]);
-        const audit = audits.find((a) => a.action === "tenant_provisioned")!;
+
+        const audit = readRequiredRow(
+          audits.find((a) => a.action === "tenant_provisioned"),
+        );
+
         expect(audit).toMatchObject({
           user_id: id.UOP,
           resource_type: "tenant",
@@ -770,12 +824,12 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const staffRole of STAFF_ROLES) {
           const named = await provisioned(request({ staffRole }));
-          expect(named.invitation.staff_role).toBe(staffRole);
+          expect(readColumn(named.invitation, "staff_role")).toBe(staffRole);
           expect(
             (
               await db.query(
                 "select staff_role::text as s from public.membership_invitations where tenant_id = $1",
-                [named.tenant_id],
+                [readText(named.tenant_id)],
               )
             ).rows,
           ).toEqual([{ s: staffRole }]);
@@ -785,7 +839,7 @@ describe.skipIf(!ADMIN_URL)(
     it("test 3 (Q2): the provisioned row kinds are the seed fixture's, less only the claimed name, the designated home and the second Site", () =>
       tx(async () => {
         const out = await provisioned(request());
-        const mine = await kinds([out.tenant_id]);
+        const mine = await kinds([readText(out.tenant_id)]);
         const seed = await kinds(SEED);
         expect(mine.filter((k) => !seed.includes(k))).toEqual([]);
         expect(seed.filter((k) => !mine.includes(k))).toEqual([
@@ -856,7 +910,7 @@ describe.skipIf(!ADMIN_URL)(
         const r = request({ email: "Re-Run@Example.org" });
         const first = await provisioned(r);
         const before = await totals();
-        const rowsBefore = await rowsOf([first.tenant_id]);
+        const rowsBefore = await rowsOf([readText(first.tenant_id)]);
         expect(rowsBefore["platform.tenant_provisioning"]).toHaveLength(1);
         expect(rowsBefore["public.membership_invitations"]).toHaveLength(1);
 
@@ -869,12 +923,14 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           const again = await provision(OPERATOR, same);
           expect(again.message).toBe("");
-          expect(again.rows[0]!.r).toEqual({
-            tenant_id: first.tenant_id,
+          expect(readColumn(again.rows[0], "r")).toEqual({
+            tenant_id: readText(first.tenant_id),
             created: false,
           });
           await expect(totals()).resolves.toEqual(before);
-          await expect(rowsOf([first.tenant_id])).resolves.toEqual(rowsBefore);
+          await expect(rowsOf([readText(first.tenant_id)])).resolves.toEqual(
+            rowsBefore,
+          );
         }
 
         for (const other of [
@@ -910,19 +966,24 @@ describe.skipIf(!ADMIN_URL)(
           `${r.slug}.localhost`,
           `${r.slug}.localhost.`,
           `${r.slug}.localhost:3000`,
-          r.slug!,
+          readText(r.slug),
           `${r.slug}.example.org`,
         ]) {
           expect([host, await resolveAsAnon(db, host)]).toEqual([host, []]);
         }
 
         expect(
-          (
-            await db.query(
-              "select count(*)::int as n from public.site_domains where tenant_id = $1",
-              [out.tenant_id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int as n from public.site_domains where tenant_id = $1",
+                  [readText(out.tenant_id)],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
       }));
 
@@ -933,7 +994,7 @@ describe.skipIf(!ADMIN_URL)(
         const both = (tenants: string[]) =>
           tenants.map((tenant) => ({ tenant, home: true, brand: true }));
 
-        const afterProvisioning = [out.tenant_id, ...SEED].sort();
+        const afterProvisioning = [readText(out.tenant_id), ...SEED].sort();
         await expect(homeIffBrand(afterProvisioning)).resolves.toEqual(
           both(afterProvisioning),
         );
@@ -946,11 +1007,11 @@ describe.skipIf(!ADMIN_URL)(
         await runBackfill();
 
         const afterBackfill = [
-          out.tenant_id,
+          readText(out.tenant_id),
           homeOnly.tenant,
           bare.tenant,
-          id.TA!,
-          id.TB!,
+          id.TA,
+          id.TB,
           ...SEED,
         ].sort();
 
@@ -993,20 +1054,21 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const unrelated = await plant("acc2676 untouched while refused");
         await db.query("savepoint backfill_refused");
-        let refusal: { code?: string; message?: string; detail?: string } = {};
+        let refusal: unknown;
 
         try {
           await runBackfill();
         } catch (error) {
-          refusal = error as typeof refusal;
+          refusal = error;
         }
 
         await db.query("rollback to savepoint backfill_refused");
+        assert(isRecord(refusal));
         expect([refusal.code, refusal.message]).toEqual([
           "22023",
           BACKFILL_REFUSAL(2),
         ]);
-        const said = `${refusal.message} ${JSON.stringify(refusal)}`;
+        const said = `${readText(refusal.message)} ${JSON.stringify(refusal)}`;
 
         for (const secret of [padded.tenant, long.tenant, "Padded", "LLLL"]) {
           expect(said).not.toContain(secret);
@@ -1065,7 +1127,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.sites (id, tenant_id, name, is_default) values ($1, $2, 'TA Website', true)",
           [siteA, id.TA],
         );
-        await db.query(claimSql({ host, tenant: id.TA!, site: siteA }));
+        await db.query(claimSql({ host, tenant: id.TA, site: siteA }));
         await db.query(
           "update public.sites set primary_domain = $1 where id = $2",
           [host, siteA],
@@ -1084,8 +1146,8 @@ describe.skipIf(!ADMIN_URL)(
           {
             sub: "UADM",
             headers: {
-              "x-asym-tenant": id.TA!,
-              "x-asym-assignment": id.mAdm!,
+              "x-asym-tenant": id.TA,
+              "x-asym-assignment": id.mAdm,
             },
           },
           "select public.set_account_brand($1, 'Renamed By Command') as r",
@@ -1098,17 +1160,23 @@ describe.skipIf(!ADMIN_URL)(
           siteOnly: await homeRows(siteOnly.tenant),
           homeAndBrand: await homeRows(homeAndBrand.tenant),
           homeNoBrand: await homeRows(homeNoBrand.tenant),
-          full: await homeRows(id.TA!),
+          full: await homeRows(id.TA),
         };
 
         await runBackfill();
 
         const name = async (tenant: string) =>
-          (
-            await db.query("select name from public.tenants where id = $1", [
-              tenant,
-            ])
-          ).rows[0].name as string;
+          readText(
+            readColumn(
+              (
+                await db.query(
+                  "select name from public.tenants where id = $1",
+                  [tenant],
+                )
+              ).rows[0],
+              "name",
+            ),
+          );
 
         const after = async (tenant: string) => {
           const rows = await homeRows(tenant);
@@ -1119,7 +1187,9 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           expect([tenant, rows.brands?.length]).toEqual([tenant, 1]);
 
-          return rows;
+          assert(rows.sites !== null && rows.homes !== null);
+
+          return { ...rows, sites: rows.sites, homes: rows.homes };
         };
 
         const siteOnlyAfter = await after(siteOnly.tenant);
@@ -1128,7 +1198,7 @@ describe.skipIf(!ADMIN_URL)(
         const homeAndBrandAfter = await after(homeAndBrand.tenant);
         expect(homeAndBrandAfter.homes).toEqual(planted.homeAndBrand.homes);
         expect(homeAndBrandAfter.brands).toEqual(["Kept Brand Name"]);
-        expect(homeAndBrandAfter.sites![0]).toMatchObject({
+        expect(homeAndBrandAfter.sites[0]).toMatchObject({
           name: await name(homeAndBrand.tenant),
           status: "active",
           primary_domain: null,
@@ -1141,22 +1211,24 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const tenant of [suspended.tenant, closed.tenant]) {
           const rows = await after(tenant);
-          expect(rows.sites![0]).toMatchObject({
+          expect(rows.sites[0]).toMatchObject({
             name: await name(tenant),
             status: "active",
             primary_domain: null,
           });
-          expect(rows.homes![0]).toMatchObject({ primary_domain: null });
+          expect(rows.homes[0]).toMatchObject({ primary_domain: null });
           expect(rows.brands).toEqual([await name(tenant)]);
         }
 
         const secondOnlyAfter = await after(secondOnly.tenant);
-        expect(secondOnlyAfter.sites![0]).toMatchObject({
+        expect(secondOnlyAfter.sites[0]).toMatchObject({
           name: await name(secondOnly.tenant),
           status: "active",
           primary_domain: null,
         });
-        expect(secondOnlyAfter.sites![0]!.id).not.toBe(secondSite);
+        expect(readRequiredRow(secondOnlyAfter.sites[0]).id).not.toBe(
+          secondSite,
+        );
         expect(secondOnlyAfter.brands).toEqual([await name(secondOnly.tenant)]);
         expect(
           (
@@ -1166,29 +1238,34 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual(secondSiteBefore);
-        await expect(homeRows(id.TA!)).resolves.toEqual(planted.full);
+        await expect(homeRows(id.TA)).resolves.toEqual(planted.full);
         expect(planted.full.brands).toEqual(["Renamed By Command"]);
-        expect(planted.full.sites![0]).toMatchObject({
+        expect(planted.full.sites?.[0]).toMatchObject({
           name: "TA Website",
           primary_domain: host,
         });
         await expect(snapshot(db, SEED)).resolves.toEqual(seedBefore);
 
-        const domains = (
-          await db.query(
-            "select count(*)::int as n from public.site_domains where tenant_id = any($1::uuid[])",
-            [
-              [
-                siteOnly.tenant,
-                homeAndBrand.tenant,
-                homeNoBrand.tenant,
-                suspended.tenant,
-                closed.tenant,
-                secondOnly.tenant,
-              ],
-            ],
-          )
-        ).rows[0].n;
+        const domains = readInteger(
+          readColumn(
+            (
+              await db.query(
+                "select count(*)::int as n from public.site_domains where tenant_id = any($1::uuid[])",
+                [
+                  [
+                    siteOnly.tenant,
+                    homeAndBrand.tenant,
+                    homeNoBrand.tenant,
+                    suspended.tenant,
+                    closed.tenant,
+                    secondOnly.tenant,
+                  ],
+                ],
+              )
+            ).rows[0],
+            "n",
+          ),
+        );
 
         expect(domains).toBe(0);
 
@@ -1199,8 +1276,8 @@ describe.skipIf(!ADMIN_URL)(
           suspended.tenant,
           closed.tenant,
           secondOnly.tenant,
-          id.TA!,
-          id.TB!,
+          id.TA,
+          id.TB,
           ...SEED,
         ]);
 
@@ -1215,8 +1292,8 @@ describe.skipIf(!ADMIN_URL)(
             suspended.tenant,
             closed.tenant,
             secondOnly.tenant,
-            id.TA!,
-            id.TB!,
+            id.TA,
+            id.TB,
             ...SEED,
           ]),
         ).resolves.toEqual(everything);
@@ -1228,9 +1305,13 @@ describe.skipIf(!ADMIN_URL)(
           [suspended.tenant],
         );
 
-        expect(rerun.rows[0]!.r).toEqual({
-          site_id: (await homeRows(suspended.tenant)).sites![0]!.id,
-          home_id: (await homeRows(suspended.tenant)).homes![0]!.id,
+        expect(readColumn(rerun.rows[0], "r")).toEqual({
+          site_id: readRequiredRow(
+            (await homeRows(suspended.tenant)).sites?.[0],
+          ).id,
+          home_id: readRequiredRow(
+            (await homeRows(suspended.tenant)).homes?.[0],
+          ).id,
           site_created: false,
           home_created: false,
           brand_created: false,
@@ -1270,7 +1351,7 @@ describe.skipIf(!ADMIN_URL)(
     it("test 8: the helper for one organization and provisioning leave every other organization unchanged", () =>
       tx(async () => {
         const seedBefore = await rowsOf(SEED);
-        const taBefore = await rowsOf([id.TA!]);
+        const taBefore = await rowsOf([id.TA]);
 
         const helper = await act(
           "postgres",
@@ -1280,13 +1361,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(helper.message).toBe("");
-        const created = helper.rows[0]!.r as Record<string, unknown>;
+        const created = readRow(readColumn(helper.rows[0], "r"));
         expect(created).toMatchObject({
           site_created: true,
           home_created: true,
           brand_created: true,
         });
-        await expect(homeRows(id.TA!)).resolves.toEqual({
+        await expect(homeRows(id.TA)).resolves.toEqual({
           sites: [
             {
               id: created.site_id,
@@ -1300,12 +1381,12 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expectTbUnchanged();
         await expect(rowsOf(SEED)).resolves.toEqual(seedBefore);
-        const taAfterHelper = await rowsOf([id.TA!]);
+        const taAfterHelper = await rowsOf([id.TA]);
         expect(taAfterHelper["public.tenants"]).toEqual(
           taBefore["public.tenants"],
         );
         await provisioned(request());
-        await expect(rowsOf([id.TA!])).resolves.toEqual(taAfterHelper);
+        await expect(rowsOf([id.TA])).resolves.toEqual(taAfterHelper);
         await expectTbUnchanged();
         await expect(rowsOf(SEED)).resolves.toEqual(seedBefore);
       }));
@@ -1319,19 +1400,24 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("test 4 (two connections): a call with another key and the same slug waits for the first and gets the slug refusal; two calls with one key and one request end as one organization, created once", async () => {
-      const a = new pg.Client({ connectionString: ADMIN_URL });
-      const b = new pg.Client({ connectionString: ADMIN_URL });
+      const a = new Client({ connectionString: ADMIN_URL });
+      const b = new Client({ connectionString: ADMIN_URL });
       const operator = randomUUID();
       const keys: string[] = [];
       const pending: Promise<unknown>[] = [];
-      let failure: unknown = null;
+      let failure: unknown;
       const cleanupErrors: unknown[] = [];
-      const connected = new Set<pg.Client>();
+      const connected = new Set<Client>();
 
-      const pidOf = async (c: pg.Client) =>
-        (await c.query("select pg_backend_pid() as p")).rows[0].p as number;
+      const pidOf = async (c: Client) =>
+        readInteger(
+          readColumn(
+            (await c.query("select pg_backend_pid() as p")).rows[0],
+            "p",
+          ),
+        );
 
-      const begin = async (c: pg.Client) => {
+      const begin = async (c: Client) => {
         await c.query("begin");
         await c.query("set local role authenticated");
         await c.query(
@@ -1348,7 +1434,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       };
 
-      const call = (c: pg.Client, r: Request) =>
+      const call = (c: Client, r: Request) =>
         c.query("select public.provision_tenant($1, $2, $3, $4, $5, $6) as r", [
           r.key,
           r.name,
@@ -1360,22 +1446,36 @@ describe.skipIf(!ADMIN_URL)(
 
       type Settled = {
         error: { code?: string; message?: string } | null;
-        rows: Record<string, unknown>[];
+        rows: ReturnType<typeof readRows>;
       };
 
-      const start = (c: pg.Client, r: Request) => {
-        keys.push(r.key!);
-        const state: { done: Settled | null } = { done: null };
+      type QueryState = { done: Settled | null };
 
-        const settled = call(c, r).then(
-          (res): Settled =>
-            (state.done = {
-              error: null,
-              rows: res.rows as Record<string, unknown>[],
-            }),
-          (error: { code?: string; message?: string }): Settled =>
-            (state.done = { error, rows: [] }),
-        );
+      const start = (c: Client, r: Request) => {
+        keys.push(readText(r.key));
+        const state: QueryState = { done: null };
+
+        async function run() {
+          let rows: unknown[];
+
+          try {
+            rows = (await call(c, r)).rows;
+          } catch (error) {
+            if (!isRecord(error)) {
+              throw error;
+            }
+
+            state.done = { error, rows: [] };
+
+            return state.done;
+          }
+
+          state.done = { error: null, rows: readRows(rows) };
+
+          return state.done;
+        }
+
+        const settled = run();
 
         pending.push(settled);
 
@@ -1385,7 +1485,7 @@ describe.skipIf(!ADMIN_URL)(
       const waitsOn = async (
         waiter: number,
         holder: number,
-        state: { done: Settled | null },
+        state: QueryState,
       ) => {
         const deadline = Date.now() + 15_000;
 
@@ -1403,25 +1503,29 @@ describe.skipIf(!ADMIN_URL)(
             [waiter, holder],
           );
 
-          if (rows[0].waiting) {
+          if (readBoolean(readColumn(rows[0], "waiting"))) {
             return "waiting";
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 50));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 50);
+          });
         }
 
         return "timed out";
       };
 
       const counts = async (slug: string) =>
-        (
-          await db.query(
-            `select (select count(*)::int from public.tenants t where t.slug = $1) as organizations,
+        readRows(
+          (
+            await db.query(
+              `select (select count(*)::int from public.tenants t where t.slug = $1) as organizations,
                     (select count(*)::int from platform.tenant_provisioning p join public.tenants t on t.id = p.tenant_id where t.slug = $1) as steps,
                     (select count(*)::int from public.membership_invitations i join public.tenants t on t.id = i.tenant_id where t.slug = $1) as invitations`,
-            [slug],
-          )
-        ).rows[0];
+              [slug],
+            )
+          ).rows,
+        )[0];
 
       try {
         await a.connect();
@@ -1441,9 +1545,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const first = request();
         const sameSlug = request({ slug: first.slug });
-        keys.push(first.key!);
+        keys.push(readText(first.key));
         await begin(a);
-        expect((await call(a, first)).rows[0].r.created).toBe(true);
+        expect(readColumn((await call(a, first)).rows[0], "r", "created")).toBe(
+          true,
+        );
         await begin(b);
         const raced = start(b, sameSlug);
         await expect(waitsOn(pidB, pidA, raced.state)).resolves.toBe("waiting");
@@ -1454,28 +1560,30 @@ describe.skipIf(!ADMIN_URL)(
           "23505",
           SLUG_TAKEN,
         ]);
-        await expect(counts(first.slug!)).resolves.toEqual({
+        await expect(counts(readText(first.slug))).resolves.toEqual({
           organizations: 1,
           steps: 1,
           invitations: 1,
         });
         expect(
-          (
-            await db.query(
-              "select count(*)::int as n from platform.tenant_provisioning where provisioning_key = $1",
-              [sameSlug.key],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int as n from platform.tenant_provisioning where provisioning_key = $1",
+                  [sameSlug.key],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
 
         const once = request();
-        keys.push(once.key!);
+        keys.push(readText(once.key));
         await begin(a);
 
-        const created = (await call(a, once)).rows[0].r as {
-          tenant_id: string;
-          created: boolean;
-        };
+        const created = readRow(readColumn((await call(a, once)).rows[0], "r"));
 
         expect(created.created).toBe(true);
         await begin(b);
@@ -1486,10 +1594,10 @@ describe.skipIf(!ADMIN_URL)(
         await a.query("commit");
         const settled = await repeated.settled;
         expect(settled.error).toBeNull();
-        const again = settled.rows[0]!.r;
+        const again = readColumn(settled.rows[0], "r");
         await b.query("commit");
         expect(again).toEqual({ tenant_id: created.tenant_id, created: false });
-        await expect(counts(once.slug!)).resolves.toEqual({
+        await expect(counts(readText(once.slug))).resolves.toEqual({
           organizations: 1,
           steps: 1,
           invitations: 1,
@@ -1516,7 +1624,7 @@ describe.skipIf(!ADMIN_URL)(
             "select tenant_id from platform.tenant_provisioning where provisioning_key = any($1::text[])",
             [keys],
           )
-        ).rows.map((row) => row.tenant_id as string);
+        ).rows.map((row) => readText(readColumn(row, "tenant_id")));
 
         for (const table of [
           "platform.tenant_provisioning",
@@ -1567,14 +1675,16 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      if (failure && cleanupErrors.length > 0) {
+      const failed = Boolean(failure);
+
+      if (failed && cleanupErrors.length > 0) {
         throw new AggregateError(
           [failure, ...cleanupErrors],
           "the two-connection case failed, and so did its cleanup",
         );
       }
 
-      if (failure) {
+      if (failed) {
         throw failure;
       }
 

@@ -14,7 +14,7 @@ const UNREAD = "The moderation data couldn’t be read.";
 
 const author = { first_name: "Lee", last_name: null, avatar_url: null };
 
-function waitingRow(fields: Record<string, unknown> = {}) {
+function waitingRow(fields: { review_state?: string } = {}) {
   return {
     id: "waiting",
     title: "Clinic opens",

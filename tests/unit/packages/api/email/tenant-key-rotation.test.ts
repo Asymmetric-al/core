@@ -1,7 +1,8 @@
+import { z } from "zod";
 import { spawnSync } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 import {
   decryptResendApiKey,
@@ -14,27 +15,35 @@ import { runReencryption } from "../../../../../scripts/email/reencrypt-tenant-e
 
 type Config = { current: string; previous?: string };
 
+function lastReport(lines: string[]) {
+  const line = lines.at(-1);
+  assert.isDefined(line);
+
+  return z.record(z.string(), z.json()).parse(JSON.parse(line));
+}
+
 const newKey = () => randomBytes(32).toString("base64url");
 const newApiKey = () => `re_${randomBytes(12).toString("hex")}`;
 
-const NAMES = [
-  "RESEND_ENCRYPTION_KEY",
-  "RESEND_ENCRYPTION_KEY_PREVIOUS",
-] as const;
-
 function hold(config: Config): () => void {
-  const before = NAMES.map((name) => process.env[name]);
+  const current = process.env.RESEND_ENCRYPTION_KEY;
+  const previous = process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
   process.env.RESEND_ENCRYPTION_KEY = config.current;
   process.env.RESEND_ENCRYPTION_KEY_PREVIOUS = config.previous ?? "";
 
-  return () =>
-    NAMES.forEach((name, index) => {
-      if (before[index] === undefined) {
-        delete process.env[name];
-      } else {
-        process.env[name] = before[index];
-      }
-    });
+  return () => {
+    if (current === undefined) {
+      delete process.env.RESEND_ENCRYPTION_KEY;
+    } else {
+      process.env.RESEND_ENCRYPTION_KEY = current;
+    }
+
+    if (previous === undefined) {
+      delete process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
+    } else {
+      process.env.RESEND_ENCRYPTION_KEY_PREVIOUS = previous;
+    }
+  };
 }
 
 function as<T>(config: Config, fn: () => T): T {
@@ -173,9 +182,11 @@ function rollout(
   stopAfter = deployments.length,
 ) {
   const saveFromEach = () =>
-    deployments.forEach((config) =>
-      table.save(config, TENANTS[table.saves % TENANTS.length]!),
-    );
+    deployments.forEach((config) => {
+      const tenant = TENANTS[table.saves % TENANTS.length];
+      assert.isDefined(tenant);
+      table.save(config, tenant);
+    });
 
   saveFromEach();
   checks.push(unreadable(table, deployments));
@@ -219,9 +230,8 @@ function documentedSteps() {
 
 describe("issue 2760: tenant email keys read with a current and a previous key", () => {
   afterEach(() => {
-    for (const name of NAMES) {
-      delete process.env[name];
-    }
+    delete process.env.RESEND_ENCRYPTION_KEY;
+    delete process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
   });
 
   it("writes the v2 format with a key ID and never the key, and reads it back", () => {
@@ -253,9 +263,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(as(steps.stage, () => decryptResendApiKey(underK2))).toBe(plain);
     expect(as(steps.swap, () => isUnderCurrentResendKey(underK1))).toBe(false);
     expect(as(steps.stage, () => isUnderCurrentResendKey(underK2))).toBe(false);
-    expect(() =>
-      as(steps.before, () => decryptResendApiKey(underK2)),
-    ).toThrow();
+    expect(() => as(steps.before, () => decryptResendApiKey(underK2))).toThrow(
+      "Stored tenant API key was encrypted with a key this deployment does not hold.",
+    );
   });
 
   it("refuses a value of a key the deployment does not hold, naming no key", () => {
@@ -291,15 +301,22 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     rollout(table, deployments, steps.stage, checks);
     rollout(table, deployments, steps.swap, checks);
 
-    table.afterReplace = () => checks.push(unreadable(table, deployments));
+    table.afterReplace = () => {
+      checks.push(unreadable(table, deployments));
+    };
+
     table.beforeReplace = (tenantId) => {
       table.beforeReplace = null;
-      table.save(deployments[1]!, tenantId);
+      const second = deployments[1];
+      assert.isDefined(second);
+      table.save(second, tenantId);
     };
 
     const reports = await reencryptUntilSettled(table, steps.swap);
     table.afterReplace = null;
-    expect(reports[0]!.conflicted).toBe(1);
+    const report1 = reports[0];
+    assert.isDefined(report1);
+    expect(report1.conflicted).toBe(1);
     expect(reports.at(-1)).toMatchObject({
       changed: 0,
       conflicted: 0,
@@ -362,7 +379,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         rollout(table, deployments, steps.stage, checks);
       }
 
-      table.afterReplace = () => checks.push(unreadable(table, deployments));
+      table.afterReplace = () => {
+        checks.push(unreadable(table, deployments));
+      };
+
       await reencryptUntilSettled(table, steps.stage);
       table.afterReplace = null;
       rollout(table, deployments, steps.before, checks);
@@ -370,10 +390,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       expect(checks.flat()).toEqual([]);
 
       for (const [tenantId, plain] of table.saved) {
+        const encrypted = table.rows.get(tenantId);
+        assert.isDefined(encrypted);
         expect(
-          as(steps.before, () =>
-            decryptResendApiKey(table.rows.get(tenantId)!),
-          ),
+          as(steps.before, () => decryptResendApiKey(encrypted)),
           tenantId,
         ).toBe(plain);
       }
@@ -388,7 +408,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
 
     const cut = (value: string, index: number, bytes: number) => {
       const parts = value.split(":");
-      parts[index] = Buffer.from(parts[index]!, "base64url")
+      const part = parts[index];
+      assert.isDefined(part);
+      parts[index] = Buffer.from(part, "base64url")
         .subarray(0, bytes)
         .toString("base64url");
 
@@ -410,7 +432,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       ["v2, 8-byte IV", cut(current, 2, 8)],
       ["v1, 8-byte IV", cut(fromBase, 1, 8)],
     ] as const) {
-      let refusal: unknown = null;
+      let refusal: unknown;
 
       try {
         as({ current: key }, () => decryptResendApiKey(value));
@@ -458,7 +480,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       expect(as(config, () => isUnderCurrentResendKey(stored))).toBe(false);
     }
 
-    expect(() => as(steps.after, () => decryptResendApiKey(stored))).toThrow();
+    expect(() => as(steps.after, () => decryptResendApiKey(stored))).toThrow(
+      "Stored tenant API key decryption failed.",
+    );
   });
 
   it("the re-encryption is idempotent and reports how many rows it changed, skipped, lost to a race or could not read", async () => {
@@ -494,9 +518,11 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(table.rows.get("tenant-d")).toBe(strangerRow);
 
     for (const tenantId of ["tenant-a", "tenant-b", "tenant-c"]) {
-      expect(
-        as(steps.after, () => decryptResendApiKey(table.rows.get(tenantId)!)),
-      ).toBe(table.saved.get(tenantId));
+      const encrypted = table.rows.get(tenantId);
+      assert.isDefined(encrypted);
+      expect(as(steps.after, () => decryptResendApiKey(encrypted))).toBe(
+        table.saved.get(tenantId),
+      );
     }
   });
 
@@ -523,7 +549,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         argv: WRITE_LOCAL,
         databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(store, options),
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       }),
     );
 
@@ -556,22 +584,24 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           databaseUrl: LOCAL_DATABASE,
           reencrypt: (options) =>
             reencryptStoredTenantEmailKeys(table, options),
-          write: (line) => lines.push(line),
+          write: (line) => {
+            lines.push(line);
+          },
         }),
       );
 
     await expect(run()).resolves.toBe(1);
-    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+    expect(lastReport(lines)).toMatchObject({
       conflicted: 1,
       changed: 0,
     });
     await expect(run()).resolves.toBe(0);
-    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+    expect(lastReport(lines)).toMatchObject({
       conflicted: 0,
       changed: 1,
     });
     await expect(run()).resolves.toBe(0);
-    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+    expect(lastReport(lines)).toMatchObject({
       conflicted: 0,
       changed: 0,
       unreadable: 0,
@@ -582,8 +612,12 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const steps = documentedSteps();
     const table = new Table();
     table.save(steps.swap, "tenant-a");
-    const parts = table.rows.get("tenant-a")!.split(":");
-    const payload = Buffer.from(parts[4]!, "base64url");
+    const encrypted = table.rows.get("tenant-a");
+    assert.isDefined(encrypted);
+    const parts = encrypted.split(":");
+    const part1 = parts[4];
+    assert.isDefined(part1);
+    const payload = Buffer.from(part1, "base64url");
     payload.writeUInt8(payload.readUInt8(0) ^ 0xff, 0);
     parts[4] = payload.toString("base64url");
     const damaged = parts.join(":");
@@ -597,12 +631,14 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         argv: WRITE_LOCAL,
         databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       }),
     );
 
     expect(exitCode).toBe(1);
-    expect(JSON.parse(lines.at(-1)!)).toMatchObject({
+    expect(lastReport(lines)).toMatchObject({
       changed: 0,
       skipped: 0,
       conflicted: 0,
@@ -632,17 +668,19 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           databaseUrl: LOCAL_DATABASE,
           reencrypt: (options: { write: boolean }) =>
             reencryptStoredTenantEmailKeys(table, options),
-          write: (line) => lines.push(line),
+          write: (line) => {
+            lines.push(line);
+          },
         }),
       );
 
     await expect(run([])).resolves.toBe(0);
     expect(replaceCalls).toBe(0);
     expect(table.rows).toEqual(before);
-    const scanned = JSON.parse(lines.at(-1)!);
+    const scanned = lastReport(lines);
 
     await expect(run(WRITE_LOCAL)).resolves.toBe(0);
-    const wrote = JSON.parse(lines.at(-1)!);
+    const wrote = lastReport(lines);
 
     expect(scanned).toEqual({
       mode: "scan",
@@ -661,7 +699,8 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const steps = documentedSteps();
     const table = new Table();
     table.save(steps.swap, "tenant-a");
-    const stored = table.rows.get("tenant-a")!;
+    const stored = table.rows.get("tenant-a");
+    assert.isDefined(stored);
     const lines: string[] = [];
 
     const failWith = (error: unknown) =>
@@ -671,7 +710,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         reencrypt: async () => {
           throw error;
         },
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       });
 
     await expect(
@@ -715,14 +756,18 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         argv: WRITE_LOCAL,
         databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       }),
     );
 
     expect(exitCode).toBe(0);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(LOCAL_HOST_LINE);
-    expect(JSON.parse(lines[1]!)).toEqual({
+    const line1 = lines[1];
+    assert.isDefined(line1);
+    expect(JSON.parse(line1)).toEqual({
       mode: "write",
       changed: 1,
       skipped: 0,
@@ -730,11 +775,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       unreadable: 0,
     });
 
-    for (const secret of [
-      steps.swap.current,
-      steps.swap.previous,
-      table.saved.get("tenant-a")!,
-    ]) {
+    const saved = table.saved.get("tenant-a");
+    assert.isDefined(saved);
+
+    for (const secret of [steps.swap.current, steps.swap.previous, saved]) {
       expect(lines.join("\n")).not.toContain(secret);
     }
 
@@ -745,12 +789,14 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         argv: WRITE_LOCAL,
         databaseUrl: LOCAL_DATABASE,
         reencrypt: (options) => reencryptStoredTenantEmailKeys(table, options),
-        write: (line) => lines.push(line),
+        write: (line) => {
+          lines.push(line);
+        },
       }),
     );
 
     expect(failed).toBe(1);
-    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ unreadable: 1 });
+    expect(lastReport(lines)).toMatchObject({ unreadable: 1 });
   });
 
   function targetedRuns() {
@@ -771,7 +817,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
 
             return reencryptStoredTenantEmailKeys(table, options);
           },
-          write: (line) => lines.push(line),
+          write: (line) => {
+            lines.push(line);
+          },
         }),
       );
 
@@ -840,13 +888,17 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(table.rows).toEqual(before);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(HOSTED_HOST_LINE);
-    expect(JSON.parse(lines[1]!)).toMatchObject({ mode: "scan", changed: 1 });
+    const line2 = lines[1];
+    assert.isDefined(line2);
+    expect(JSON.parse(line2)).toMatchObject({ mode: "scan", changed: 1 });
 
     await expect(
       run(["--write", "--project-ref", PROJECT_REF], HOSTED_DATABASE),
     ).resolves.toBe(0);
     expect(lines[2]).toBe(HOSTED_HOST_LINE);
-    expect(JSON.parse(lines[3]!)).toMatchObject({ mode: "write", changed: 1 });
+    const line3 = lines[3];
+    assert.isDefined(line3);
+    expect(JSON.parse(line3)).toMatchObject({ mode: "write", changed: 1 });
     expect(table.rows.get("tenant-a")).not.toBe(before.get("tenant-a"));
 
     for (const address of [

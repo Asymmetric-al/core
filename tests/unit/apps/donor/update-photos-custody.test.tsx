@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { FeaturedUpdateHero } from "../../../../apps/donor/features/donor/components/featured-update-hero";
 import { UpdateRailThumbnail } from "../../../../apps/donor/features/donor/components/update-rail-thumbnail";
@@ -12,7 +12,7 @@ afterEach(() => {
   cleanup();
 });
 
-it("WP7 2a: the updates rail loads an update's custody photo from its own address, unoptimized", () => {
+test("WP7 2a: the updates rail loads an update's custody photo from its own address, unoptimized", () => {
   const { container } = render(
     <UpdateRailThumbnail image={ADDRESS} initials="AL" />,
   );
@@ -22,7 +22,7 @@ it("WP7 2a: the updates rail loads an update's custody photo from its own addres
   );
 });
 
-it("WP7 2b: the updates rail loads an author's custody photo from its own address, unoptimized", () => {
+test("WP7 2b: the updates rail loads an author's custody photo from its own address, unoptimized", () => {
   const { container } = render(
     <UpdateRailThumbnail image={null} authorAvatar={ADDRESS} initials="AL" />,
   );
@@ -32,12 +32,19 @@ it("WP7 2b: the updates rail loads an author's custody photo from its own addres
   );
 });
 
-it("WP7 2a: the featured update loads its custody photo from its own address, unoptimized", () => {
+test("WP7 2a: the featured update loads its custody photo from its own address, unoptimized", () => {
   const { container } = render(
     <FeaturedUpdateHero
       isLoading={false}
       post={{
         id: "post-1",
+        tenant_id: "tenant-1",
+        ministry_assignment_id: "worker-1",
+        like_count: 0,
+        prayer_count: 0,
+        fires_count: 0,
+        comment_count: 0,
+        updated_at: "2026-11-01T10:00:00.000Z",
         title: "New classroom",
         content: "<p>We opened it.</p>",
         created_at: "2026-11-01T10:00:00.000Z",

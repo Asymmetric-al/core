@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import {
+  loadSupportHubReadModel,
+  loadSupportContacts,
+  loadSupportTicketIntake,
+  loadSupportTicketDetail,
+  loadSupportTicketList,
+} from "../../../../packages/api/src/admin/support/loaders";
 
 const {
   createClientMock,
@@ -26,15 +33,6 @@ vi.mock("@asym/database/supabase/server", () => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
-  requireRole: vi.fn((context, roles: string[]) => {
-    if (!context?.isAuthenticated || !context.userId || !context.tenantId) {
-      throw new Error("Unauthorized");
-    }
-
-    if (!roles.includes(context.role)) {
-      throw new Error(`Forbidden: requires one of ${roles.join(", ")} role`);
-    }
-  }),
 }));
 
 vi.mock("../../../../packages/api/src/admin/support/service", () => ({
@@ -44,14 +42,6 @@ vi.mock("../../../../packages/api/src/admin/support/service", () => ({
   listSupportTickets: listSupportTicketsMock,
   listSupportContacts: listSupportContactsMock,
 }));
-
-import {
-  loadSupportHubReadModel,
-  loadSupportContacts,
-  loadSupportTicketIntake,
-  loadSupportTicketDetail,
-  loadSupportTicketList,
-} from "../../../../packages/api/src/admin/support/loaders";
 
 const authContext = {
   assignment: {
@@ -124,6 +114,7 @@ describe("admin support server loaders", () => {
     });
     await expect(loadSupportContacts()).rejects.toThrow("Forbidden");
     await expect(loadSupportTicketIntake()).rejects.toThrow("Forbidden");
+    expect(createClientMock).not.toHaveBeenCalled();
     expect(listSupportContactsMock).not.toHaveBeenCalled();
     expect(getSupportMetadataMock).not.toHaveBeenCalled();
   });

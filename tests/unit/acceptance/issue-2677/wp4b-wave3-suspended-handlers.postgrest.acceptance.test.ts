@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
@@ -84,24 +83,25 @@ import {
   pdfTemplateAnswerSchema,
   pdfTemplatesAnswerSchema,
 } from "../../../../packages/api/src/pdf-templates/answers";
+import { readRowId } from "../../../fixtures/pg-results";
 
-vi.mock("@asym/database/supabase/admin", () => {
-  let client: ReturnType<typeof createClient> | undefined;
-
-  const serviceClient = () =>
-    (client ??= createClient(
-      process.env.WP3_TENANT_IT_URL ?? "http://127.0.0.1:1",
-      process.env.WP3_TENANT_IT_SERVICE_KEY ?? "no-key",
-      {
-        auth: { persistSession: false, autoRefreshToken: false },
-        global: { fetch: (...args) => globalThis.fetch(...args) },
-      },
-    ));
-
-  return {
-    getAdminClient: () => ({ client: serviceClient(), error: null }),
-    createAdminClient: () => serviceClient(),
-  };
+vi.hoisted(() => {
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_URL",
+    process.env.WP3_TENANT_IT_URL ?? "http://127.0.0.1:1",
+  );
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    process.env.WP3_TENANT_IT_ANON_KEY,
+  );
+  vi.stubEnv(
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    process.env.WP3_TENANT_IT_ANON_KEY,
+  );
+  vi.stubEnv(
+    "SUPABASE_SERVICE_ROLE_KEY",
+    process.env.WP3_TENANT_IT_SERVICE_KEY ?? "no-key",
+  );
 });
 
 const FROM = "team@example.test";
@@ -146,13 +146,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [post, o.tenant],
       );
 
-      const [kept, removed] = (
+      const comments = (
         await db.query(
           `INSERT INTO public.post_comments (post_id, user_id, content)
            VALUES ($1, $2, 'kept before'), ($1, $2, 'removed before') RETURNING id`,
           [post, o.staff.user],
         )
-      ).rows.map((row) => row.id as string);
+      ).rows;
+
+      const kept = readRowId(comments[0]);
+      const removed = readRowId(comments[1]);
 
       const edited = CommentAnswer.parse(
         await ok(
@@ -161,7 +164,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             call(o.staff, "PATCH", `/api/admin/comments/${kept}`, {
               content: "edited",
             }),
-            route({ commentId: kept! }),
+            route({ commentId: kept }),
           ),
         ),
       );
@@ -172,7 +175,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "DELETE",
           deleteComment(
             call(o.staff, "DELETE", `/api/admin/comments/${removed}`),
-            route({ commentId: removed! }),
+            route({ commentId: removed }),
           ),
         ),
       ).resolves.toEqual({ success: true });
@@ -193,7 +196,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           call(o.staff, "PATCH", `/api/admin/comments/${kept}`, {
             content: "after",
           }),
-          route({ commentId: kept! }),
+          route({ commentId: kept }),
         ),
         "edited",
       );
@@ -201,7 +204,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "DELETE",
         deleteComment(
           call(o.staff, "DELETE", `/api/admin/comments/${kept}`),
-          route({ commentId: kept! }),
+          route({ commentId: kept }),
         ),
       );
       await expect(tenantState(o.tenant)).resolves.toEqual(before);
@@ -216,13 +219,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [post, o.tenant],
       );
 
-      const comment = (
-        await db.query(
-          `INSERT INTO public.post_comments (post_id, user_id, content)
+      const comment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.post_comments (post_id, user_id, content)
            VALUES ($1, $2, 'listed comment') RETURNING id`,
-          [post, o.staff.user],
-        )
-      ).rows[0].id as string;
+            [post, o.staff.user],
+          )
+        ).rows[0],
+      );
 
       const path = `/api/admin/comments?postId=${post}`;
 
@@ -230,10 +235,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await ok("GET", listComments(call(o.staff, "GET", path))),
       );
 
+      const author: unknown = expect.objectContaining({ id: o.staff.user });
+
       expect(listed.comments).toEqual([
         expect.objectContaining({
           id: comment,
-          author: expect.objectContaining({ id: o.staff.user }),
+          author,
         }),
       ]);
       const before = await tenantState(o.tenant);
@@ -255,22 +262,26 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         [o.tenant],
       );
 
-      const party = (
-        await db.query(
-          "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Wave3 picker worker') RETURNING id",
-          [o.tenant],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Wave3 picker worker') RETURNING id",
+            [o.tenant],
+          )
+        ).rows[0],
+      );
 
-      const worker = (
-        await db.query(
-          "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
-          [o.tenant, party],
-        )
-      ).rows[0].id as string;
+      const worker = readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
+            [o.tenant, party],
+          )
+        ).rows[0],
+      );
 
       const location = (title: string, id?: string) => ({
-        ...(id ? { id } : {}),
+        ...(id && { id }),
         title,
         lat: 1,
         lng: 2,
@@ -366,6 +377,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         compileSimpleAutomation({
           name,
           when: "receipt_failed",
+          // oxlint-disable-next-line unicorn/no-thenable -- AL-2728: The automation schema requires a non-callable then field naming the action for a failed receipt.
           then: "create_task",
         });
 

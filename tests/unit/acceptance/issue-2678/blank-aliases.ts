@@ -25,10 +25,13 @@ export const BLANK_ALIASES = [
 export const REAL_ALIAS = `${String.fromCodePoint(0x20_0b)}Oak${String.fromCodePoint(0x00_a0)}Two${String.fromCodePoint(0x20_60, 0x00_09)}`;
 
 export function codePoints(text: string) {
-  return [...text]
-    .map(
-      (c) =>
-        `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`,
-    )
-    .join(" ");
+  return Array.from(text, (c) => {
+    const point = c.codePointAt(0);
+
+    if (point === undefined) {
+      throw new TypeError("Expected a Unicode character");
+    }
+
+    return `U+${point.toString(16).toUpperCase().padStart(4, "0")}`;
+  }).join(" ");
 }

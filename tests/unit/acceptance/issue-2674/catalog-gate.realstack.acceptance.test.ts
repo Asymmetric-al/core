@@ -17,10 +17,18 @@
  *
  * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts).
  */
+import {
+  readInteger,
+  readRow,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { z } from "zod";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
@@ -34,21 +42,57 @@ import {
   stripComments,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const json = (file: string) =>
-  JSON.parse(readFileSync(file, "utf-8")) as unknown;
+function allowlistEntries(value: unknown) {
+  if (!isRecord(value) || !Array.isArray(value.entries)) {
+    throw new TypeError("Expected allowlist entries");
+  }
 
-type Failure = { code: string; table?: string; function?: string };
+  const entries: unknown[] = value.entries;
+
+  return entries;
+}
+
+function json(file: string) {
+  const value: unknown = JSON.parse(readFileSync(file, "utf-8"));
+
+  if (!isRecord(value)) {
+    throw new TypeError("Expected a catalog policy document");
+  }
+
+  return value;
+}
+
+function catalogSnapshot(result: unknown) {
+  if (!isRecord(result) || !Array.isArray(result.rows)) {
+    throw new TypeError("Expected a catalog result");
+  }
+
+  const row = readRow(result.rows[0]);
+
+  return readRow(JSON.parse(readText(Object.values(row)[0])));
+}
+
+const catalogFailures = z.array(
+  z.looseObject({
+    code: z.string(),
+    table: z.string().nullish(),
+    function: z.string().nullish(),
+  }),
+);
 
 /** Every function this suite plants is named acc2674_*. */
-const planted = (failures: Failure[]) =>
+const planted = (failures: z.infer<typeof catalogFailures>) =>
   failures
-    .filter((f) => String(f.function ?? f.table).includes("acc2674_"))
-    .map((f) => `${f.code} ${f.function ?? f.table}`)
+    .flatMap((f) =>
+      String(f.function ?? f.table).includes("acc2674_")
+        ? [`${f.code} ${f.function ?? f.table}`]
+        : [],
+    )
     .sort();
 
 const DEF = (schema: string, name: string, extra = "set search_path = ''") =>
@@ -340,7 +384,7 @@ const CASES: [string, string, string[], unknown?][] = [
 ];
 
 describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -357,11 +401,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         await db.query(sql);
       }
 
-      const r = await queryTenantRlsCatalog(db);
-
-      const snapshot = JSON.parse(
-        Object.values(r.rows[0] as object)[0] as string,
-      );
+      const snapshot = catalogSnapshot(await queryTenantRlsCatalog(db));
 
       // Amended by AL-2675 (WP2b, second release; record D-18): the gate
       // reads a fourth list, the reviewed policy exceptions, as its runner
@@ -409,23 +449,29 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     const CALL =
       /(?:^|[^A-Za-z0-9_$."])"?(?:tenant_guard|platform)"?\s*\.\s*"?[a-z_][a-z0-9_$]*"?\s*\(/i;
 
+    const row = readRow(rows[0]);
+
     return {
-      human: rows[0].human as number,
-      platform: rows[0].platform as number,
-      wrappers: (rows[0].bodies as string[]).filter((body) =>
+      human: readInteger(row.human),
+      platform: readInteger(row.platform),
+      wrappers: readStrings(row.bodies).filter((body) =>
         CALL.test(stripComments(body)),
       ).length,
     };
   }
 
   it("the migrated database passes the gate's runner, and its counts match the catalog", async () => {
-    const r = runTenantRlsCatalogGate({ databaseUrl: ADMIN_URL });
+    const r = runTenantRlsCatalogGate({
+      databaseUrl: ADMIN_URL,
+      appliedThrough: undefined,
+      authenticatedDefiners: undefined,
+    });
+
     expect(r.failures).toEqual([]);
     expect(r.ok).toBe(true);
     const own = await ownCounts();
     expect(r.counts).toMatchObject({
-      anonAllowed: (json(ANON_DEFINER_ALLOWLIST_PATH) as { entries: unknown[] })
-        .entries.length,
+      anonAllowed: allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH)).length,
       humanEntryPoints: own.human,
       platformCommands: own.platform,
       wrappers: own.wrappers,
@@ -454,10 +500,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
       );
       const after = await ownCounts();
       expect(after.wrappers).toBe(before.wrappers + 1);
-      const r = await queryTenantRlsCatalog(db);
+      const snapshot = catalogSnapshot(await queryTenantRlsCatalog(db));
 
       const gate = evaluateTenantRlsCatalog(
-        JSON.parse(Object.values(r.rows[0] as object)[0] as string),
+        snapshot,
         json(TENANT_RLS_EXCEPTIONS_PATH),
         json(ANON_DEFINER_ALLOWLIST_PATH),
         json(TENANT_POLICY_EXCEPTIONS_PATH),
@@ -509,9 +555,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         { function: "public.admit_public_media(p_host text, p_asset_id uuid)" },
       ],
     });
-    expect(
-      (json(ANON_DEFINER_ALLOWLIST_PATH) as { entries: unknown[] }).entries,
-    ).toHaveLength(12);
+    expect(allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH))).toHaveLength(
+      12,
+    );
   });
 
   it.each(CASES)(
@@ -519,28 +565,32 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     async (_name, sql, expected, allowlist) => {
       const r = await judge(
         sql,
-        allowlist
-          ? {
+        allowlist === undefined
+          ? json(ANON_DEFINER_ALLOWLIST_PATH)
+          : {
               entries: [
-                ...(json(ANON_DEFINER_ALLOWLIST_PATH) as { entries: unknown[] })
-                  .entries,
-                ...(allowlist as { entries: unknown[] }).entries,
+                ...allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH)),
+                ...allowlistEntries(allowlist),
               ],
-            }
-          : json(ANON_DEFINER_ALLOWLIST_PATH),
+            },
       );
 
-      if (expected.length) {
-        expect(planted(r.failures)).toEqual(expected);
-      } else {
-        expect(
-          r.failures.map((f: Failure) => `${f.code} ${f.function ?? f.table}`),
-        ).toEqual([
-          "DEFINER_PUBLIC_EXECUTE public.handle_new_user()",
-          "DEFINER_ANON_EXECUTE public.handle_new_user()",
-        ]);
-      }
+      const failures = catalogFailures.parse(r.failures);
 
+      const observed =
+        expected.length > 0
+          ? planted(failures)
+          : failures.map((f) => `${f.code} ${f.function ?? f.table}`);
+
+      const wanted =
+        expected.length > 0
+          ? expected
+          : [
+              "DEFINER_PUBLIC_EXECUTE public.handle_new_user()",
+              "DEFINER_ANON_EXECUTE public.handle_new_user()",
+            ];
+
+      expect(observed).toEqual(wanted);
       expect(r.ok).toBe(false);
     },
   );
@@ -551,8 +601,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
        ${REVOKE("public.acc2674_ok()")} grant execute on function public.acc2674_ok() to anon;`,
       {
         entries: [
-          ...(json(ANON_DEFINER_ALLOWLIST_PATH) as { entries: unknown[] })
-            .entries,
+          ...allowlistEntries(json(ANON_DEFINER_ALLOWLIST_PATH)),
           { function: "public.acc2674_ok()", reason: "fixture" },
         ],
       },

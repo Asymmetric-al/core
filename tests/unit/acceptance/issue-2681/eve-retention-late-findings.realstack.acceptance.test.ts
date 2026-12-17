@@ -1,7 +1,20 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -23,9 +36,26 @@ import type { LaneOrg } from "./eve-retention-lane-harness";
 import { asCaller, inTx, verifiedOperator } from "./eve-human-commands-harness";
 import { expireEveReplayArtifacts } from "../../../../packages/api/src/eve/retention/expiry";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -33,7 +63,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: a held summary keeps its organization, a release clears only its own claim's start, a finalize names a hold, and the enqueue locks its finding (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
     const summaries: string[] = [];
     let a: LaneOrg;
@@ -68,7 +98,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(answer.error).toBeNull();
 
-      return answer.rows[0]?.res as Record<string, unknown>;
+      return readRow(answer.rows[0]?.res);
     };
 
     const enqueueOf = (findingId: string, seed: string) =>
@@ -85,10 +115,10 @@ describe.skipIf(!ADMIN_URL)(
     async function whileDeleted<T>(
       findingId: string,
       fn: string,
-      call: (caller: pg.Client) => Promise<T>,
+      call: (caller: Client) => Promise<T>,
     ) {
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
-      const caller = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
+      const caller = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
       await caller.connect();
 
@@ -172,7 +202,9 @@ describe.skipIf(!ADMIN_URL)(
             }
 
             if (next === "transport_failure") {
-              outstanding.push(() => present.delete(key));
+              outstanding.push(() => {
+                present.delete(key);
+              });
               throw new TypeError("fetch failed: socket hang up");
             }
 
@@ -188,27 +220,56 @@ describe.skipIf(!ADMIN_URL)(
       artifacts: string[],
       storage: ReturnType<typeof storageDouble>,
     ) => {
-      const service = serviceClient(ADMIN_URL);
+      const client = serviceClient(ADMIN_URL);
 
       return expireEveReplayArtifacts({
         limit: 10,
-        supabaseAdmin: {
-          ...service,
-          rpc: async (name: string, params?: Record<string, unknown>) => {
-            const answer = await service.rpc(name, params);
+        removeStorageObject: (bucket, path) =>
+          storage.from(bucket).remove([path]),
+        supabaseAdmin: createFakeSupabaseClient(async (input, init) => {
+          try {
+            const { origin, pathname, searchParams } =
+              postgrestRequestUrl(input);
 
-            return name === "expired_eve_replay_artifacts" &&
-              Array.isArray(answer.data)
-              ? {
-                  ...answer,
-                  data: (answer.data as { id: string }[]).filter((row) =>
-                    artifacts.includes(row.id),
-                  ),
-                }
-              : answer;
-          },
-          storage: { from: storage.from },
-        } as unknown as AdminSupabaseClient,
+            if (origin !== FAKE_SUPABASE_URL) {
+              throw new Error("Unexpected Supabase origin");
+            }
+
+            const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+            if (
+              init?.method !== "POST" ||
+              searchParams.size !== 0 ||
+              !name ||
+              ![
+                "expired_eve_replay_artifacts",
+                "claim_eve_replay_artifact_expiry",
+                "finalize_eve_replay_artifact_expiry",
+                "release_eve_replay_artifact_deletion",
+              ].includes(name)
+            ) {
+              throw new Error(`Unexpected RPC request ${pathname}`);
+            }
+
+            const params = readRow(await new Response(init.body).json());
+            const { data, error } = await client.rpc(name, params);
+
+            if (error) {
+              return Response.json(error, { status: 400 });
+            }
+
+            return Response.json(
+              name === "expired_eve_replay_artifacts" && Array.isArray(data)
+                ? readRows(data).filter((row) =>
+                    artifacts.includes(readText(row.id)),
+                  )
+                : data,
+            );
+          } catch (error) {
+            transportFailures.push(error);
+            throw error;
+          }
+        }),
       });
     };
 
@@ -225,12 +286,16 @@ describe.skipIf(!ADMIN_URL)(
       });
 
     const activeHolds = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.eve_retention_holds WHERE tenant_id = $1 AND status = 'active'",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.eve_retention_holds WHERE tenant_id = $1 AND status = 'active'",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     const objectOf = async (artifact: string) => {
       const row = await rowOf(db, "eve_replay_artifacts", artifact);
@@ -354,7 +419,9 @@ describe.skipIf(!ADMIN_URL)(
       });
       const held = await legalHold("artifact", artifact);
       expect(held).toMatchObject({ ok: true });
-      expect(held.rows[0]?.r).toMatchObject({ holdId: expect.any(String) });
+      const holdId: unknown = expect.any(String);
+
+      expect(held.rows[0]?.r).toMatchObject({ holdId });
     });
 
     it.each(["run_summary", "category"] as const)(
@@ -438,22 +505,28 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(answer.error).toBeNull();
 
-        return answer.rows[0]?.res as Record<string, unknown>;
+        return readRow(answer.rows[0]?.res);
       };
 
       const startIs = async (start: string | null) =>
-        (
-          await db.query(
-            "SELECT deletion_started_at IS NOT DISTINCT FROM $2::timestamptz AS same FROM public.eve_replay_artifacts WHERE id = $1",
-            [artifact, start],
-          )
-        ).rows[0].same as boolean;
+        readBoolean(
+          readRow(
+            (
+              await db.query(
+                "SELECT deletion_started_at IS NOT DISTINCT FROM $2::timestamptz AS same FROM public.eve_replay_artifacts WHERE id = $1",
+                [artifact, start],
+              )
+            ).rows[0],
+          ).same,
+        );
 
       const first = await claim(artifact);
+      const startTime: unknown = expect.any(String);
+
       expect(first).toMatchObject({
         tenant_id: a.tenant,
         claimed: true,
-        deletion_started_at: expect.any(String),
+        deletion_started_at: startTime,
       });
       const firstStart = String(first.deletion_started_at);
       await expect(startIs(firstStart)).resolves.toBe(true);
@@ -509,7 +582,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(answer.error).toBeNull();
 
-        return answer.rows[0]?.res as Record<string, unknown>;
+        return readRow(answer.rows[0]?.res);
       };
 
       const kept = await replayArtifact(db, a);
@@ -575,12 +648,16 @@ describe.skipIf(!ADMIN_URL)(
         code: "42501",
       });
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
-            [a.tenant],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.eve_notification_channel_configs WHERE tenant_id = $1",
+                [a.tenant],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     });
 
@@ -610,19 +687,23 @@ describe.skipIf(!ADMIN_URL)(
         code: "42501",
       });
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.eve_notification_records WHERE tenant_id = $1 AND dedupe_key = $2",
-            [a.tenant, dedupeFor(seed)],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.eve_notification_records WHERE tenant_id = $1 AND dedupe_key = $2",
+                [a.tenant, dedupeFor(seed)],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     });
 
     it("a lock on B's finding holds up neither A's channel setup nor A's enqueue", async () => {
       const foundA = await finding(db, a);
       const foundB = await finding(db, b);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -645,22 +726,25 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const answer = await Promise.race([
             ask(),
-            new Promise<"waited">((resolve) =>
-              setTimeout(() => resolve("waited"), 4000),
-            ),
+            new Promise<"waited">((resolve) => {
+              setTimeout(() => resolve("waited"), 4000);
+            }),
           ]);
 
           expect({ name, waited: answer === "waited" }).toEqual({
             name,
             waited: false,
           });
-          expect(
-            (answer as { error: unknown; rows: { res: unknown }[] }).error,
-          ).toBeNull();
-          expect(
-            (answer as { error: unknown; rows: { res: unknown }[] }).rows[0]
-              ?.res,
-          ).toMatchObject({ tenant_id: a.tenant, finding_id: foundA.finding });
+
+          if (answer === "waited") {
+            throw new Error("Unexpected wait");
+          }
+
+          expect(answer.error).toBeNull();
+          expect(answer.rows[0]?.res).toMatchObject({
+            tenant_id: a.tenant,
+            finding_id: foundA.finding,
+          });
         }
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);

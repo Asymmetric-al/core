@@ -1,65 +1,70 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   areChromeTablePropsInterchangeable,
   areDataTableChromeActionsEqual,
 } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-chrome-memo";
 
+import {
+  dataTableFeatures,
+  useTable,
+} from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 import type {
-  RowData,
+  ColumnDef,
   Table,
 } from "../../../../../../packages/ui/components/shadcn/data-table/tanstack";
 
 type Person = { id: string; name: string };
 
-function makeTableWrapper<TData extends RowData>(
-  atoms: object,
-  options: {
-    columns?: readonly unknown[];
-    data?: readonly unknown[];
-    pageCount?: number;
-    rowCount?: number;
-  },
-): Table<TData> {
-  return { atoms, options } as Table<TData>;
+function makeTable(options: {
+  data: Person[];
+  columns: ColumnDef<Person>[];
+  pageCount?: number;
+  rowCount?: number;
+}) {
+  const tables: Table<Person>[] = [];
+
+  function TableFixture() {
+    const table = useTable({ features: dataTableFeatures, ...options });
+    tables.push(table);
+
+    return null;
+  }
+
+  renderToStaticMarkup(createElement(TableFixture));
+  const [table] = tables;
+  assert.isDefined(table);
+
+  return table;
 }
 
 describe("areChromeTablePropsInterchangeable", () => {
-  const atoms = {};
-
   it("treats fresh wrappers as interchangeable when atoms and option inputs match", () => {
     const data: Person[] = [];
     const columnDefs = [{ id: "name" }];
 
-    const previous = makeTableWrapper(atoms, {
+    const previous = makeTable({
       columns: columnDefs,
       data,
       pageCount: 2,
       rowCount: 10,
     });
 
-    const next = makeTableWrapper(atoms, {
-      columns: columnDefs,
-      data,
-      pageCount: 2,
-      rowCount: 10,
-    });
+    const next = { ...previous, options: { ...previous.options } };
 
     expect(areChromeTablePropsInterchangeable(previous, next)).toBe(true);
   });
 
   it("returns false when columns change without a new atoms map", () => {
     const data: Person[] = [];
+    const previous = makeTable({ columns: [{ id: "name" }], data });
 
-    const previous = makeTableWrapper(atoms, {
-      columns: [{ id: "name" }],
-      data,
-    });
-
-    const next = makeTableWrapper(atoms, {
-      columns: [{ id: "email" }],
-      data,
-    });
+    const next = {
+      ...previous,
+      options: { ...previous.options, columns: [{ id: "email" }] },
+    };
 
     expect(areChromeTablePropsInterchangeable(previous, next)).toBe(false);
   });

@@ -1,10 +1,19 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   createE2EAuthCookieValue,
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * The tenant in the page address (plan 5.2; AL-2675, WP2b). The proxy reads
@@ -36,22 +45,28 @@ function row(
   };
 }
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
-  rpcError: null as unknown,
+type MiddlewareState = {
+  userId: string | null;
+  rows: ReturnType<typeof row>[];
+  rpcError: {
+    code: string;
+    message?: string;
+    details?: string;
+    hint?: string;
+  } | null;
+  rpcCalls: number;
+  refreshCookie: boolean;
+};
+
+const state = vi.hoisted((): MiddlewareState => ({
+  userId: null,
+  rows: [],
+  rpcError: null,
   rpcCalls: 0,
   refreshCookie: false,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Drive the SSR refresh callback and assignment failures independently to verify that a tenant rewrite preserves refreshed cookies and refuses an unreadable membership.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -84,7 +99,7 @@ vi.mock("@supabase/ssr", () => ({
       }
 
       return {
-        data: state.rpcError ? null : state.rows,
+        data: state.rpcError === null ? state.rows : null,
         error: state.rpcError,
       };
     },
@@ -153,11 +168,15 @@ function location(response: Response) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = USER;
   state.rows = [];
   state.rpcError = null;
   state.rpcCalls = 0;
   state.refreshCookie = false;
+
+  return restorePublicEnv;
 });
 
 describe("a tenant address: the membership decision before the page shell", () => {
@@ -521,6 +540,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
     state.rows = [row(TA, "staff", "finance")];
     const first = await adminProxy()(request(`/${TA}/care`));
     const marker = forwarded(first, "x-asym-tenant-rewrite");
+    assert.isNotNull(marker);
     expect(marker).toMatch(/\S/);
 
     // What Next does with an external rewrite: fetch the inner path over HTTP
@@ -529,7 +549,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
       request("/care", {
         "x-asym-tenant": TA,
         "x-asym-address-prefix": `/${TA}`,
-        "x-asym-tenant-rewrite": marker!,
+        "x-asym-tenant-rewrite": marker,
       }),
     );
 
@@ -551,6 +571,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
     state.rows = [row(TA, "staff", "finance")];
     const first = await adminProxy()(request(`/${TA}/care`));
     const marker = forwarded(first, "x-asym-tenant-rewrite");
+    assert.isNotNull(marker);
     expect(marker).toMatch(/\S/);
 
     vi.resetModules();
@@ -575,7 +596,7 @@ describe("the rewrite stays inside the server (record D-19)", () => {
       request("/care", {
         "x-asym-tenant": TA,
         "x-asym-address-prefix": `/${TA}`,
-        "x-asym-tenant-rewrite": marker!,
+        "x-asym-tenant-rewrite": marker,
       }),
     );
 

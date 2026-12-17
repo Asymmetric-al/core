@@ -33,7 +33,7 @@ const WORKFLOW_PATH = ".github/workflows/ci-integration.yml";
 type RunsOnExpectation = "ubuntu-latest" | "ubuntu-slim";
 
 /** Complete job inventory, with the hosted-CI routing amendment. */
-const EXPECTED_RUNS_ON: Record<string, RunsOnExpectation> = {
+const EXPECTED_RUNS_ON = {
   ...Object.fromEntries(
     MIGRATION_JOBS.map((id) => [id, "ubuntu-latest" as const]),
   ),
@@ -44,7 +44,7 @@ const EXPECTED_RUNS_ON: Record<string, RunsOnExpectation> = {
   "instant-nav": "ubuntu-latest",
   "integration-gate": "ubuntu-slim",
   "e2e-gate": "ubuntu-latest",
-};
+} satisfies Record<string, RunsOnExpectation>;
 
 /** Spec rev 3 line 358 — exact timeout-minutes where rev 3 states the value for that moved job. */
 const MOVED_JOBS = [
@@ -75,32 +75,33 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   const jobs = loadWorkflowJobs(WORKFLOW_PATH);
   const jobIds = Object.keys(jobs).sort();
 
+  function jobFor(id: string) {
+    const job = jobs[id];
+
+    if (!job) {
+      throw new Error(`Missing workflow job ${id}`);
+    }
+
+    return job;
+  }
+
   it("includes exactly the spec job inventory (no missing/extra jobs)", () => {
     expect(jobIds).toEqual(Object.keys(EXPECTED_RUNS_ON).sort());
   });
 
   describe("(a) complete hosted runner mapping", () => {
     it.each(Object.entries(EXPECTED_RUNS_ON))("%s → %s", (jobId, expected) => {
-      const job = jobs[jobId];
+      const job = jobFor(jobId);
       expect(job).toBeDefined();
 
       const runsOn = jobRunsOn(job);
 
-      switch (expected) {
-        case "ubuntu-latest": {
-          expect(isHostedUbuntuLatest(runsOn)).toBe(true);
-          break;
-        }
+      const matches = {
+        "ubuntu-latest": isHostedUbuntuLatest,
+        "ubuntu-slim": isHostedUbuntuSlim,
+      } satisfies Record<RunsOnExpectation, (runner: typeof runsOn) => boolean>;
 
-        case "ubuntu-slim": {
-          expect(isHostedUbuntuSlim(runsOn)).toBe(true);
-          break;
-        }
-
-        default: {
-          throw new Error(`Unhandled expectation ${expected}`);
-        }
-      }
+      expect(matches[expected](runsOn)).toBe(true);
     });
   });
 
@@ -108,7 +109,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
     it.each(REQUIRED_CHECK_JOB_IDS)(
       "job id %s exists and has no check-renaming name:",
       (checkId) => {
-        const job = jobs[checkId];
+        const job = jobFor(checkId);
         expect(job).toBeDefined();
         expect(job.name).toBeUndefined();
       },
@@ -122,7 +123,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
         expect(() =>
           assertMovedJobTimeoutMinutes(
             id,
-            { ...jobs[id], "timeout-minutes": 6 },
+            { ...jobFor(id), "timeout-minutes": 6 },
             MOVED_JOB_EXACT_TIMEOUT_MINUTES,
           ),
         ).toThrow(/must be 50/);
@@ -135,7 +136,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
         expect(() =>
           assertMovedJobTimeoutMinutes(
             jobId,
-            jobs[jobId],
+            jobFor(jobId),
             MOVED_JOB_EXACT_TIMEOUT_MINUTES,
           ),
         ).not.toThrow();
@@ -147,7 +148,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
     it.each(MOVED_JOBS)(
       "%s checkouts set persist-credentials: false",
       (jobId) => {
-        const checkouts = checkoutSteps(jobs[jobId]);
+        const checkouts = checkoutSteps(jobFor(jobId));
         expect(checkouts.length).toBeGreaterThan(0);
 
         for (const step of checkouts) {
@@ -161,34 +162,30 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
     it.each(["test-e2e-smoke", "test-e2e"] as const)(
       "%s skips fork PRs via G",
       (jobId) => {
-        const expr = ifExpression(jobs[jobId]);
+        const expr = ifExpression(jobFor(jobId));
         expect(expr.length).toBeGreaterThan(0);
         expect(containsSameRepoGuard(expr)).toBe(true);
       },
     );
 
     it("instant-nav keeps production/dispatch if and adds G", () => {
-      const expr = ifExpression(jobs["instant-nav"]);
+      const expr = ifExpression(jobFor("instant-nav"));
       expect(expr).toContain("workflow_dispatch");
       expect(expr).toContain("production");
       expect(containsSameRepoGuard(expr)).toBe(true);
     });
 
     it("smoke keeps needs: migrate (fork path fails closed instead of G skip)", () => {
-      expect(needsList(jobs.smoke)).toContain("migrate");
-      const expr = ifExpression(jobs.smoke);
+      expect(needsList(jobFor("smoke"))).toContain("migrate");
+      const expr = ifExpression(jobFor("smoke"));
 
-      if (expr.length > 0) {
-        expect(containsSameRepoGuard(expr)).toBe(false);
-      }
+      expect(expr.length > 0 && containsSameRepoGuard(expr)).toBe(false);
     });
 
     it("migrate does not skip fork PRs via G (required checks fail closed instead)", () => {
-      const expr = ifExpression(jobs.migrate);
+      const expr = ifExpression(jobFor("migrate"));
 
-      if (expr.length > 0) {
-        expect(containsSameRepoGuard(expr)).toBe(false);
-      }
+      expect(expr.length > 0 && containsSameRepoGuard(expr)).toBe(false);
     });
   });
 
@@ -196,32 +193,32 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
     it.each(FORK_REJECT_REQUIRED)(
       "%s uses hosted Ubuntu and fails with maintainer message",
       (jobId) => {
-        expect(requiredJobFailsClosedOnFork(jobs[jobId])).toBe(true);
+        expect(requiredJobFailsClosedOnFork(jobFor(jobId))).toBe(true);
       },
     );
   });
 
   describe("(e) hosted gates fail closed when heavy needs skipped on fork", () => {
     it("e2e-smoke-gate uses if: always() and needs all five database jobs, smoke and browser smoke", () => {
-      expect(isAlwaysExpression(ifExpression(jobs["e2e-smoke-gate"]))).toBe(
+      expect(isAlwaysExpression(ifExpression(jobFor("e2e-smoke-gate")))).toBe(
         true,
       );
-      expect(needsList(jobs["e2e-smoke-gate"])).toEqual(SMOKE_GATE_NEEDS);
+      expect(needsList(jobFor("e2e-smoke-gate"))).toEqual(SMOKE_GATE_NEEDS);
     });
 
     it("e2e-smoke-gate fails closed when test-e2e-smoke was skipped", () => {
       expect(
-        hostedGateFailsClosedWhenHeavyNeedsSkipped(jobs["e2e-smoke-gate"], [
+        hostedGateFailsClosedWhenHeavyNeedsSkipped(jobFor("e2e-smoke-gate"), [
           "test-e2e-smoke",
         ]),
       ).toBe(true);
     });
 
     it("integration-gate uses if: always() and needs migrate, smoke, e2e-smoke-gate", () => {
-      expect(isAlwaysExpression(ifExpression(jobs["integration-gate"]))).toBe(
+      expect(isAlwaysExpression(ifExpression(jobFor("integration-gate")))).toBe(
         true,
       );
-      expect(needsList(jobs["integration-gate"])).toEqual([
+      expect(needsList(jobFor("integration-gate"))).toEqual([
         "migrate",
         "smoke",
         "e2e-smoke-gate",
@@ -230,7 +227,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
 
     it("integration-gate fails closed when fork-driven dependencies were skipped", () => {
       expect(
-        hostedGateFailsClosedWhenHeavyNeedsSkipped(jobs["integration-gate"], [
+        hostedGateFailsClosedWhenHeavyNeedsSkipped(jobFor("integration-gate"), [
           "migrate",
           "smoke",
           "e2e-smoke-gate",
@@ -240,22 +237,20 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
   });
 
   describe("fork safety: hosted jobs retain the original trust boundary", () => {
-    const selfHosted = jobIds.filter((jobId) => isSelfHostedJob(jobs[jobId]));
+    const selfHosted = jobIds.filter((jobId) => isSelfHostedJob(jobFor(jobId)));
 
     it("discovery finds no self-hosted jobs; all five former local jobs are present and literal hosted", () => {
       expect(selfHosted).toEqual([]);
 
       for (const jobId of MOVED_JOBS) {
-        expect(jobs[jobId]).toBeDefined();
-        expect(jobRunsOn(jobs[jobId])).toBe("ubuntu-latest");
+        expect(jobFor(jobId)).toBeDefined();
+        expect(jobRunsOn(jobFor(jobId))).toBe("ubuntu-latest");
       }
     });
 
     it.each(
       MOVED_JOBS.map((jobId) => {
-        const forkReachable = FORK_REJECT_REQUIRED.includes(
-          jobId as (typeof FORK_REJECT_REQUIRED)[number],
-        );
+        const forkReachable = FORK_REJECT_REQUIRED.includes(jobId);
 
         return [
           jobId,
@@ -268,15 +263,15 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
     )(
       "%s: fork events %s; same-repo events use hosted Ubuntu",
       (jobId, _description, forkReachable) => {
-        const report = analyzeSelfHostedForkSafety(jobs[jobId]);
+        const report = analyzeSelfHostedForkSafety(jobFor(jobId));
         expect(report.problems).toEqual([]);
         expect(report.runsForSomeSameRepo).toBe(true);
         expect(report.forkReachable).toBe(forkReachable);
         expect(report.runsForEveryFork).toBe(forkReachable);
 
-        if (forkReachable) {
-          expect(forkRejectStepIndex(jobs[jobId])).toBe(0);
-        }
+        expect(!forkReachable || forkRejectStepIndex(jobFor(jobId)) === 0).toBe(
+          true,
+        );
       },
     );
   });

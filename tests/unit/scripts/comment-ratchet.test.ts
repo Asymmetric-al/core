@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   compareToBaseline,
@@ -68,15 +69,23 @@ function run(root: string, ...args: string[]) {
     root,
     args: ["--base", "develop", ...args],
     env: {},
-    log: (line: string) => output.push(line),
-    error: (line: string) => output.push(line),
+    log: (line: string) => {
+      output.push(line);
+    },
+    error: (line: string) => {
+      output.push(line);
+    },
   });
 
   return { status, output: output.join("\n") };
 }
 
 const baselineOf = (root: string): Record<string, number> =>
-  JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf-8"));
+  z
+    .record(z.string(), z.number())
+    .parse(
+      JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf-8")),
+    );
 
 afterEach(() => {
   for (const root of repositories.splice(0)) {
@@ -301,8 +310,12 @@ describe("the comment ratchet", () => {
         root,
         args: ["--write"],
         env: {},
-        log: (line: string) => output.push(line),
-        error: (line: string) => output.push(line),
+        log: (line: string) => {
+          output.push(line);
+        },
+        error: (line: string) => {
+          output.push(line);
+        },
       }),
     ).toBe(1);
     expect(output.join("\n")).toContain("--base");
@@ -330,8 +343,12 @@ describe("the comment ratchet", () => {
         root,
         args: [],
         env: { COMMENT_RATCHET_PUSHED_FROM: pushedFrom },
-        log: (line: string) => output.push(line),
-        error: (line: string) => output.push(line),
+        log: (line: string) => {
+          output.push(line);
+        },
+        error: (line: string) => {
+          output.push(line);
+        },
       });
 
       return { status, output: output.join("\n") };
@@ -377,8 +394,12 @@ describe("the comment ratchet", () => {
       root,
       args: [],
       env: { COMMENT_RATCHET_PUSHED_FROM: replaced },
-      log: (line: string) => output.push(line),
-      error: (line: string) => output.push(line),
+      log: (line: string) => {
+        output.push(line);
+      },
+      error: (line: string) => {
+        output.push(line);
+      },
     });
 
     expect(status).toBe(1);

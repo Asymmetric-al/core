@@ -9,10 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  Subscribe,
-  useTable,
-} from "../../../../packages/ui/components/data-grid-panel/data-grid-engine";
+import { useTable } from "../../../../packages/ui/components/data-grid-panel/data-grid-engine";
 import {
   DataGrid,
   dataGridFeatures,
@@ -88,8 +85,7 @@ function HeaderFixture({
       tableLayout={tableLayout}
       i18n={i18n}
     >
-      <Subscribe
-        source={table.store}
+      <table.Subscribe
         selector={(state) => ({
           sorting: state.sorting,
           columnOrder: state.columnOrder,
@@ -103,15 +99,19 @@ function HeaderFixture({
               ...table.getStartVisibleLeafColumns(),
               ...table.getCenterVisibleLeafColumns(),
               ...table.getEndVisibleLeafColumns(),
-            ].map((column) => (
-              <DataGridColumnHeader
-                key={`${column.getIsPinned() || "center"}-${column.id}`}
-                column={column}
-                visibility
-                filter={column.id === "name" ? filter : undefined}
-                title={column.id === "name" ? title : undefined}
-              />
-            ))}
+            ].map((column) => {
+              const position = column.getIsPinned();
+
+              return (
+                <DataGridColumnHeader
+                  key={`${position === false ? "center" : position}-${column.id}`}
+                  column={column}
+                  visibility
+                  filter={column.id === "name" ? filter : undefined}
+                  title={column.id === "name" ? title : undefined}
+                />
+              );
+            })}
             <output aria-label="Column order">
               {JSON.stringify(state.columnOrder)}
             </output>
@@ -126,7 +126,7 @@ function HeaderFixture({
             </output>
           </div>
         )}
-      </Subscribe>
+      </table.Subscribe>
     </DataGrid>
   );
 }

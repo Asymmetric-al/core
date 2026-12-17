@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import { resolveCmsMigrationDatabaseUrl } from "../../../scripts/cms/lib/migration-connection.mjs";
 
 import {
@@ -164,7 +164,7 @@ describe("AL-2671: the organization's mail in the auth email journeys", () => {
   });
 });
 
-it("keeps migrations and browser requests on the stack selected for the CMS journey", () => {
+test("keeps migrations and browser requests on the stack selected for the CMS journey", () => {
   const inherited = {
     E2E_AUTH_MAIL_DB_URL: "postgresql://localhost:39900/selected",
     PAYLOAD_MIGRATION_DATABASE_URI: "postgresql://localhost:39800/other",
@@ -182,9 +182,10 @@ it("keeps migrations and browser requests on the stack selected for the CMS jour
   expect(env.PLAYWRIGHT_DONOR_URL).toBe("http://localhost:39912");
 });
 
-it("passes the seeded login into a strict CMS run and preserves an explicit test login", () => {
+test("passes the seeded login into a strict CMS run and preserves an explicit test login", () => {
   const seeded = authMailCmsEnv({});
-  expect(Boolean(seeded.DEMO_ADMIN_EMAIL && seeded.DEMO_PASSWORD)).toBe(true);
+  expect(seeded.DEMO_ADMIN_EMAIL).toBeTruthy();
+  expect(seeded.DEMO_PASSWORD).toBeTruthy();
 
   const explicit = {
     DEMO_ADMIN_EMAIL: "staff@example.test",

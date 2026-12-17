@@ -292,6 +292,33 @@ async function loadDesignationMissionaries(
   }));
 }
 
+export function readDesignationAllocation(
+  row: JsonObject,
+): DesignationAllocationInput {
+  return {
+    id: asString(row.id) ?? "",
+    line_number: isNumber(row.line_number) ? row.line_number : null,
+    amount: asNullableNumber(row.amount) ?? 0,
+    fund_id: asString(row.fund_id),
+    missionary_id: asString(row.missionary_id),
+    memo: asString(row.memo),
+    is_fee_cover: asNullableBoolean(row.is_fee_cover),
+  };
+}
+
+export function readDesignationFund(row: JsonObject): DesignationFundInput {
+  return {
+    id: asString(row.id) ?? "",
+    name: asString(row.name),
+    missionary_id: asString(row.missionary_id),
+    goal_amount: asNullableNumber(row.goal_amount),
+    start_date: asString(row.start_date),
+    end_date: asString(row.end_date),
+    system_purpose: asString(row.system_purpose),
+    fund_kind: asString(row.fund_kind),
+  };
+}
+
 export async function loadDesignationSetData(
   input: ContributionDetailReader & {
     tenantId: string;
@@ -320,15 +347,9 @@ export async function loadDesignationSetData(
 
   assertNoError(allocationsResult.error, "Failed to load designation lines.");
 
-  const allocations = (allocationsResult.data ?? []).map((row) => ({
-    id: asString(row.id) ?? "",
-    line_number: isNumber(row.line_number) ? row.line_number : null,
-    amount: asNullableNumber(row.amount) ?? 0,
-    fund_id: asString(row.fund_id),
-    missionary_id: asString(row.missionary_id),
-    memo: asString(row.memo),
-    is_fee_cover: asNullableBoolean(row.is_fee_cover),
-  }));
+  const allocations = (allocationsResult.data ?? []).map(
+    readDesignationAllocation,
+  );
 
   const fundIds = uniqueReferenceIds([
     input.donationFundId,
@@ -362,16 +383,7 @@ export async function loadDesignationSetData(
     "Failed to load contribution fund metadata.",
   );
 
-  const funds = (fundsResult.data ?? []).map((row) => ({
-    id: asString(row.id) ?? "",
-    name: asString(row.name),
-    missionary_id: asString(row.missionary_id),
-    goal_amount: asNullableNumber(row.goal_amount),
-    start_date: asString(row.start_date),
-    end_date: asString(row.end_date),
-    system_purpose: asString(row.system_purpose),
-    fund_kind: asString(row.fund_kind),
-  }));
+  const funds = (fundsResult.data ?? []).map(readDesignationFund);
 
   return { allocations, funds, missionaries };
 }

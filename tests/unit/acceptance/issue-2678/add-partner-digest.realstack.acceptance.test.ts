@@ -1,20 +1,27 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { addPartnerHarness } from "./add-partner.harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, migration } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRow,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2 item zero (c) and (f) (moved from add-partner.realstack, fix round F9 of pull request 2859): Add Partner's command log keeps only the submission's digest, the migration rewrites earlier payloads to theirs, and a hand-added partner prefers a channel it has",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -28,23 +35,25 @@ describe.skipIf(!ADMIN_URL)(
         const first = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, { name: "Partner Pat", phone: "+1 555 0100" }),
+          partner(id.TA, key, { name: "Partner Pat", phone: "+1 555 0100" }),
         );
 
         expect(first.code).toBeNull();
 
-        const row = (
-          await db.query(
-            `select command_payload, to_jsonb(l)::text whole,
+        const row = readRow(
+          (
+            await db.query(
+              `select command_payload, to_jsonb(l)::text whole,
                     command_payload = jsonb_build_object('sha256', encode(sha256(convert_to(
                       jsonb_build_object('name', 'Partner Pat', 'phone', '+1 555 0100', 'type', 'Individual', 'frequency', 'Monthly', 'location', 'Kampala')::text,
                       'UTF8')), 'hex')) digest_of_canonical
                from public.crm_command_logs l where l.id = $1`,
-            [first.r!.commandLogId],
-          )
-        ).rows[0];
+              [readColumn(first.r, "commandLogId")],
+            )
+          ).rows[0],
+        );
 
-        expect(Object.keys(row.command_payload)).toEqual(["sha256"]);
+        expect(Object.keys(readRow(row.command_payload))).toEqual(["sha256"]);
         expect(row.digest_of_canonical).toBe(true);
 
         for (const typed of ["Partner Pat", "555 0100", "Kampala"]) {
@@ -54,18 +63,18 @@ describe.skipIf(!ADMIN_URL)(
         const retry = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, {
+          partner(id.TA, key, {
             name: " Partner  Pat ",
             phone: " +1 555 0100 ",
           }),
         );
 
-        expect(retry.r).toEqual({ ...first.r, duplicate: true });
+        expect(retry.r).toEqual({ ...readRow(first.r), duplicate: true });
 
         const other = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, { name: "Someone Else", phone: "+1 555 0100" }),
+          partner(id.TA, key, { name: "Someone Else", phone: "+1 555 0100" }),
         );
 
         expect([other.code, other.hint]).toEqual(["23505", "add_partner_key"]);
@@ -86,13 +95,13 @@ describe.skipIf(!ADMIN_URL)(
         const first = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, { phone: "+1 555 0100" }),
+          partner(id.TA, key, { phone: "+1 555 0100" }),
         );
 
         expect(first.code).toBeNull();
         await db.query(
           `update public.crm_command_logs set command_payload = jsonb_build_object('name', 'Partner Pat', 'phone', '+1 555 0100', 'type', 'Individual', 'frequency', 'Monthly', 'location', 'Kampala') where id = $1`,
-          [first.r!.commandLogId],
+          [readColumn(first.r, "commandLogId")],
         );
         await db.query(
           `insert into public.crm_command_logs (tenant_id, actor_user_id, action, resource_type, idempotency_key, status, command_payload) values
@@ -103,20 +112,30 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const exposed = async () =>
-          (
-            await db.query(
-              "select count(*)::int n from public.crm_command_logs where tenant_id = any($1::uuid[]) and action = 'missionary.partner.create' and command_payload - 'sha256' <> '{}'::jsonb",
-              [[id.TA, id.TB]],
-            )
-          ).rows[0].n as number;
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int n from public.crm_command_logs where tenant_id = any($1::uuid[]) and action = 'missionary.partner.create' and command_payload - 'sha256' <> '{}'::jsonb",
+                  [[id.TA, id.TB]],
+                )
+              ).rows[0],
+              "n",
+            ),
+          );
 
         const typedAnywhere = async () =>
-          (
-            await db.query(
-              "select count(*)::int n from public.crm_command_logs where tenant_id = any($1::uuid[]) and command_payload::text ~ 'Planted|Kampala|Gulu|Jinja|555 01'",
-              [[id.TA, id.TB]],
-            )
-          ).rows[0].n as number;
+          readInteger(
+            readColumn(
+              (
+                await db.query(
+                  "select count(*)::int n from public.crm_command_logs where tenant_id = any($1::uuid[]) and command_payload::text ~ 'Planted|Kampala|Gulu|Jinja|555 01'",
+                  [[id.TA, id.TB]],
+                )
+              ).rows[0],
+              "n",
+            ),
+          );
 
         await expect(exposed()).resolves.toBe(3);
         await expect(typedAnywhere()).resolves.toBe(3);
@@ -135,10 +154,10 @@ describe.skipIf(!ADMIN_URL)(
         const retry = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, key, { phone: "+1 555 0100" }),
+          partner(id.TA, key, { phone: "+1 555 0100" }),
         );
 
-        expect(retry.r).toEqual({ ...first.r, duplicate: true });
+        expect(retry.r).toEqual({ ...readRow(first.r), duplicate: true });
       }));
 
     it("WP5 rest 2 item zero (f): a partner added with a phone and no e-mail prefers the phone, one with neither prefers no channel (red: both prefer e-mail)", () =>
@@ -146,31 +165,36 @@ describe.skipIf(!ADMIN_URL)(
         const withPhone = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, randomUUID(), { phone: "+1 555 0100" }),
+          partner(id.TA, randomUUID(), { phone: "+1 555 0100" }),
         );
 
         const without = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
-          partner(id.TA!, randomUUID(), { name: "No Phone", phone: " " }),
+          partner(id.TA, randomUUID(), { name: "No Phone", phone: " " }),
         );
 
         expect(
           (
             await db.query(
               "select id, email, phone, preferred_contact from public.donors where id = any($1::uuid[]) order by phone nulls last",
-              [[withPhone.r!.donorId, without.r!.donorId]],
+              [
+                [
+                  readColumn(withPhone.r, "donorId"),
+                  readColumn(without.r, "donorId"),
+                ],
+              ],
             )
           ).rows,
         ).toEqual([
           {
-            id: withPhone.r!.donorId,
+            id: readColumn(withPhone.r, "donorId"),
             email: null,
             phone: "+1 555 0100",
             preferred_contact: "phone",
           },
           {
-            id: without.r!.donorId,
+            id: readColumn(without.r, "donorId"),
             email: null,
             phone: null,
             preferred_contact: null,
@@ -192,16 +216,21 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const phone of ["+1 555 0100", null, "+1 555 0102"]) {
           added.push(
-            (
-              await attempt(
-                id,
-                caller(id, "UM", "mM", "TA"),
-                partner(id.TA!, randomUUID(), {
-                  name: `Added ${phone ?? "none"}`,
-                  phone,
-                }),
-              )
-            ).r!.donorId as string,
+            readText(
+              readColumn(
+                (
+                  await attempt(
+                    id,
+                    caller(id, "UM", "mM", "TA"),
+                    partner(id.TA, randomUUID(), {
+                      name: `Added ${phone ?? "none"}`,
+                      phone,
+                    }),
+                  )
+                ).r,
+                "donorId",
+              ),
+            ),
           );
         }
 
@@ -214,17 +243,20 @@ describe.skipIf(!ADMIN_URL)(
           [added[2]],
         );
 
-        const other = (
-          await db.query(
-            "insert into public.donors (tenant_id, party_id, name, phone) values ($1, public.donor_party_for_insert($1, null, 'Staff made', null), 'Staff made', '+1 555 0103') returning id",
-            [id.TA],
-          )
-        ).rows[0].id as string;
+        const other = readRowId(
+          (
+            await db.query(
+              "insert into public.donors (tenant_id, party_id, name, phone) values ($1, public.donor_party_for_insert($1, null, 'Staff made', null), 'Staff made', '+1 555 0103') returning id",
+              [id.TA],
+            )
+          ).rows[0],
+        );
 
         const notices: string[] = [];
 
-        const listen = (m: { message?: string }) =>
+        const listen = (m: { message?: string }) => {
           notices.push(m.message ?? "");
+        };
 
         db.on("notice", listen);
 
@@ -236,7 +268,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(
           (
-            await db.query(
+            await db.query<{ id: string; preferred_contact: string | null }>(
               "select id, preferred_contact from public.donors where id = any($1::uuid[])",
               [[...added, other]],
             )
@@ -247,12 +279,16 @@ describe.skipIf(!ADMIN_URL)(
             { id: added[1], preferred_contact: null },
             { id: added[2], preferred_contact: "email" },
             { id: other, preferred_contact: "email" },
-          ].sort((a, b) => a.id!.localeCompare(b.id!)),
+          ].sort((a, b) => readText(a.id).localeCompare(readText(b.id))),
         );
 
-        const said = notices
-          .map((m) => /preferred contact was corrected: (\d+)/.exec(m)?.[1])
-          .filter(Boolean);
+        const said = notices.flatMap((notice) => {
+          const count = /preferred contact was corrected: (\d+)/.exec(
+            notice,
+          )?.[1];
+
+          return count === undefined ? [] : [count];
+        });
 
         expect(said).toHaveLength(1);
         expect(Number(said[0])).toBeGreaterThanOrEqual(2);

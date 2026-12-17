@@ -21,14 +21,14 @@ describe("useFocusReturn", () => {
   it("restores focus to the originating element after unmount", async () => {
     const trigger = document.createElement("button");
     trigger.textContent = "Open";
-    document.body.appendChild(trigger);
+    document.body.append(trigger);
     trigger.focus();
     expect(document.activeElement).toBe(trigger);
 
     const { unmount } = render(<Detail active />);
     // Move focus elsewhere, simulating the detail panel taking focus.
     const decoy = document.createElement("input");
-    document.body.appendChild(decoy);
+    document.body.append(decoy);
     decoy.focus();
     expect(document.activeElement).toBe(decoy);
 
@@ -42,12 +42,12 @@ describe("useFocusReturn", () => {
   it("returns focus when active flips from true to false", async () => {
     const trigger = document.createElement("button");
     trigger.textContent = "Open";
-    document.body.appendChild(trigger);
+    document.body.append(trigger);
     trigger.focus();
 
     const { rerender } = render(<Detail active />);
     const decoy = document.createElement("input");
-    document.body.appendChild(decoy);
+    document.body.append(decoy);
     decoy.focus();
     expect(document.activeElement).toBe(decoy);
 
@@ -73,7 +73,7 @@ function Pane({ recordKey }: { recordKey: string }) {
 function button(name: string) {
   const element = document.createElement("button");
   element.textContent = name;
-  document.body.appendChild(element);
+  document.body.append(element);
 
   return element;
 }

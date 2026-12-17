@@ -1,8 +1,9 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterEach, beforeEach, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -21,7 +22,7 @@ const PR2_MIGRATION =
 const WAVE3_MIGRATION =
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql";
 
-async function wave3PolicyName(db: pg.Client) {
+async function wave3PolicyName(db: Client) {
   const result = await db.query<{ polname: string }>(
     `SELECT polname FROM pg_policy
       WHERE polrelid = 'public.workflow_dispatch_requests'::regclass
@@ -63,23 +64,19 @@ function extractUpBodySql(filePath: string) {
   const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
   const beginIndex = lines.findIndex((line) => /^\s*BEGIN\s*;\s*$/i.test(line));
-  let commitIndex = -1;
 
-  for (let i = lines.length - 1; i > beginIndex; i -= 1) {
-    if (/^\s*COMMIT\s*;\s*$/i.test(lines[i]!)) {
-      commitIndex = i;
-      break;
-    }
-  }
+  const commitIndex = lines.findLastIndex(
+    (line, index) => index > beginIndex && /^\s*COMMIT\s*;\s*$/i.test(line),
+  );
 
-  if (beginIndex === -1 || commitIndex < 0) {
+  if (beginIndex === -1 || commitIndex === -1) {
     throw new Error(`Could not locate BEGIN/COMMIT body in ${filePath}`);
   }
 
   return lines.slice(beginIndex + 1, commitIndex).join("\n");
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
@@ -117,7 +114,7 @@ function dropBracketProblems(downSql: string) {
       /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
 
     if (match && !inRole) {
-      problems.push(`unbracketed DROP ${match[1]!}`);
+      problems.push(`unbracketed DROP ${match[1]}`);
     }
   }
 
@@ -152,28 +149,30 @@ const CREATE_BRACKET_ORDER: [string, RegExp][] = [
 function createBracketProblems(downSql: string) {
   const code = withoutDollarBodies(downSql);
   const problems: string[] = [];
-  const positions: number[] = [];
+  const positions: { label: string; index: number }[] = [];
 
   for (const [label, pattern] of CREATE_BRACKET_ORDER) {
-    const found = [...code.matchAll(pattern)].map((match) => match.index!);
+    const found = [...code.matchAll(pattern)].map((match) => match.index);
 
     if (found.length !== 1) {
       problems.push(`${label} occurs ${found.length} times, not once`);
     }
 
-    positions.push(found[0] ?? -1);
+    positions.push({ label, index: found[0] ?? -1 });
   }
 
   if (problems.length > 0) {
     return problems;
   }
 
-  for (let i = 1; i < positions.length; i += 1) {
-    if (positions[i]! < positions[i - 1]!) {
-      problems.push(
-        `${CREATE_BRACKET_ORDER[i]![0]} comes before ${CREATE_BRACKET_ORDER[i - 1]![0]}`,
-      );
+  let previous;
+
+  for (const position of positions) {
+    if (previous !== undefined && position.index < previous.index) {
+      problems.push(`${position.label} comes before ${previous.label}`);
     }
+
+    previous = position;
   }
 
   return problems;
@@ -255,10 +254,10 @@ describe("WP4b Wave 1 (#3128 and #3129) Down ownership brackets", () => {
 describe.skipIf(!ADMIN_URL)(
   "WP4b Wave 1 (#3128 and #3129) real-stack Down and re-apply round-trip",
   () => {
-    let db: pg.Client;
+    let db: Client;
 
     beforeEach(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("BEGIN");
     });
@@ -421,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
         } catch (error) {
           await db.query("rollback to savepoint act");
 
-          return (error as { code?: string }).code ?? "?";
+          return isRecord(error) ? (error.code ?? "?") : "?";
         }
       };
 
@@ -439,7 +438,10 @@ describe.skipIf(!ADMIN_URL)(
 
       const notes = async (column: string, value: string) =>
         (
-          await db.query(
+          await db.query<{
+            tenant_id: string;
+            author_profile_id: string | null;
+          }>(
             `select tenant_id, author_profile_id from public.crm_notes where ${column} = $1`,
             [value],
           )

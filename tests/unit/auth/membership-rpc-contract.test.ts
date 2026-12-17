@@ -25,7 +25,7 @@ const MIGRATION =
 describe("edge membership read stays inside the Data API", () => {
   it("exposes only public and graphql_public", () => {
     const config = read("supabase/config.toml");
-    const schemas = config.match(/^schemas\s*=\s*\[(.*)\]/m)?.[1];
+    const schemas = /^schemas\s*=\s*\[(.*)\]/m.exec(config)?.[1];
 
     // The rest of this suite exists because `authz` is not here. If that ever
     // changes deliberately, this is the assertion to revisit first.

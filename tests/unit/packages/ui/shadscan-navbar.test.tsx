@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -12,7 +12,7 @@ import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   SiteChromeProvider,
@@ -24,6 +24,7 @@ import { NavbarClient } from "../../../../packages/ui/components/public/navbar-c
 
 const navigation = vi.hoisted(() => ({ pathname: "/", reads: 0 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The server-render check counts pathname reads even when no current link is marked. A pathname provider alone cannot detect that read before hydration.
 vi.mock("next/navigation", () => ({
   usePathname: () => {
     navigation.reads += 1;
@@ -67,7 +68,7 @@ function publicNavbar() {
   );
 }
 
-it("removes closed mobile links from keyboard navigation and owns dismissal with a dialog", async () => {
+test("removes closed mobile links from keyboard navigation and owns dismissal with a dialog", async () => {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -80,7 +81,7 @@ it("removes closed mobile links from keyboard navigation and owns dismissal with
       shortName="GH"
     />,
   );
-  expect(document.getElementById("mobile-menu")).toBeNull();
+  expect(document.querySelector("#mobile-menu")).toBeNull();
   const trigger = screen.getByRole("button", { name: "Open menu" });
   fireEvent.click(trigger);
   await expect(
@@ -90,7 +91,7 @@ it("removes closed mobile links from keyboard navigation and owns dismissal with
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it("shows the name alone, with no link, no menu, no navigation landmark and no listener, when it has no home or links", () => {
+test("shows the name alone, with no link, no menu, no navigation landmark and no listener, when it has no home or links", () => {
   const matchMedia = vi.fn(() => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -111,7 +112,7 @@ it("shows the name alone, with no link, no menu, no navigation landmark and no l
   expect(scroll.mock.calls.map(([type]) => type)).not.toContain("scroll");
 });
 
-it("shows an organization's Site by its own name and initials, links the name home and draws its menu", () => {
+test("shows an organization's Site by its own name and initials, links the name home and draws its menu", () => {
   render(
     <SiteNavbar
       site={{
@@ -132,7 +133,7 @@ it("shows an organization's Site by its own name and initials, links the name ho
   ).toEqual(["/", "/about-us"]);
 });
 
-it("shows neither Core's name nor any other while the Site is not known, and no menu", () => {
+test("shows neither Core's name nor any other while the Site is not known, and no menu", () => {
   render(<SiteNavbar site={null} />);
   const banner = screen.getByRole("banner");
   expect(banner.textContent).toBe("Skip to main content");
@@ -142,7 +143,7 @@ it("shows neither Core's name nor any other while the Site is not known, and no 
   ).toEqual(["#main-content"]);
 });
 
-it("keeps a Site's menu and links no name home when the name cannot be shown", () => {
+test("keeps a Site's menu and links no name home when the name cannot be shown", () => {
   render(
     <SiteNavbar
       site={{ name: null, menu: [{ label: "About us", href: "/about-us" }] }}
@@ -156,7 +157,7 @@ it("keeps a Site's menu and links no name home when the name cannot be shown", (
   ).toEqual(["/about-us"]);
 });
 
-it("links the name home only when it is given a home address", () => {
+test("links the name home only when it is given a home address", () => {
   render(publicNavbar());
   const nav = screen.getByRole("navigation", { name: "Main navigation" });
   expect(
@@ -166,7 +167,7 @@ it("links the name home only when it is given a home address", () => {
   ).toEqual(["/", "/about", "/workers"]);
 });
 
-it("marks the open section in the desktop links and the phone menu", async () => {
+test("marks the open section in the desktop links and the phone menu", async () => {
   navigation.pathname = "/workers/42";
   render(publicNavbar());
 
@@ -198,7 +199,7 @@ it("marks the open section in the desktop links and the phone menu", async () =>
   ).toBe(false);
 });
 
-it("moves the mark when the visitor goes to another page", async () => {
+test("moves the mark when the visitor goes to another page", async () => {
   navigation.pathname = "/about";
   const { rerender } = render(publicNavbar());
   const mission = screen.getByRole("link", { name: "Mission" });
@@ -231,7 +232,7 @@ it("moves the mark when the visitor goes to another page", async () => {
 
 // The public routes prerender their navbar; a pathname read there is request
 // data for every route with a dynamic param (static-shell-contract.test.ts).
-it("reads no URL on the server and marks the current page once hydrated", async () => {
+test("reads no URL on the server and marks the current page once hydrated", async () => {
   navigation.pathname = "/workers";
   const html = renderToString(publicNavbar());
   expect(navigation.reads).toBe(0);
@@ -249,7 +250,9 @@ it("reads no URL on the server and marks the current page once hydrated", async 
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   await act(async () => {
     root = hydrateRoot(container, publicNavbar(), {
-      onRecoverableError: (error) => errors.push(error),
+      onRecoverableError: (error) => {
+        errors.push(error);
+      },
     });
   });
 
@@ -266,7 +269,7 @@ it("reads no URL on the server and marks the current page once hydrated", async 
   expect(link.getAttribute("aria-current")).toBe("page");
 });
 
-it("gives a 12-link mobile menu a vertically scrollable container so all links stay reachable on short screens", async () => {
+test("gives a 12-link mobile menu a vertically scrollable container so all links stay reachable on short screens", async () => {
   const navLinks = Array.from({ length: 12 }, (_, index) => ({
     label: `Page ${index + 1}`,
     href: `/page-${index + 1}`,
@@ -289,7 +292,7 @@ it("gives a 12-link mobile menu a vertically scrollable container so all links s
   expect(scrollRegion?.className).toContain("min-h-0");
 });
 
-it("updates mounted header menu and footer brand immediately when a navigated page syncs fresh Site chrome", async () => {
+test("updates mounted header menu and footer brand immediately when a navigated page syncs fresh Site chrome", async () => {
   const initial = {
     name: "Harbor Light Mission",
     menu: [

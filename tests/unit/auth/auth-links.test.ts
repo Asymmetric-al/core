@@ -1,5 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "../../../packages/api/node_modules/zod/index.js";
+import * as links from "../../../packages/api/src/auth/auth-links";
 
 const URL_BASE = "https://links-fixture.supabase.co";
 const SECRET = "sb_secret_links-fixture-secret";
@@ -10,16 +19,6 @@ const TOKEN_HASH =
   "pkce_9d3e7a5b1c2f4e6a8b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c";
 
 const USER_ID = "4a1d2c3b-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: URL_BASE,
-    key: PUBLIC_KEY,
-    keyType: "publishable",
-  }),
-}));
-
-import * as links from "../../../packages/api/src/auth/auth-links";
 
 const generateBody = z.object({
   type: z.enum(["recovery", "signup"]),
@@ -43,11 +42,13 @@ function stubProvider(
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : null;
 
+      const body = z.string().parse(init?.body ?? "");
+
       const call: Call = {
-        url: request ? request.url : String(input),
+        url: input instanceof Request ? input.url : input.toString(),
         method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
         headers: new Headers(init?.headers ?? request?.headers),
-        body: init?.body ? JSON.parse(String(init.body)) : null,
+        body: body === "" ? null : z.json().parse(JSON.parse(body)),
       };
 
       calls.push(call);
@@ -60,7 +61,7 @@ function stubProvider(
 }
 
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), {
+  Response.json(body, {
     status,
     headers: { "content-type": "application/json" },
   });
@@ -77,6 +78,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       });
     }
 
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", URL_BASE);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", PUBLIC_KEY);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
     vi.stubEnv("SUPABASE_SECRET_KEY", SECRET);
   });
 
@@ -86,8 +90,8 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     vi.restoreAllMocks();
 
     for (const line of logs) {
-      expect(line).not.toContain(TOKEN_HASH);
-      expect(line).not.toContain(SECRET);
+      assert.notInclude(line, TOKEN_HASH);
+      assert.notInclude(line, SECRET);
     }
   });
 
@@ -136,6 +140,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     });
     expect(calls).toHaveLength(1);
     const [call] = calls;
+    assert.isDefined(call);
     expect(call.url).toBe(`${URL_BASE}/auth/v1/admin/generate_link`);
     expect(call.method).toBe("POST");
     expect(call.headers.get("apikey")).toBe(SECRET);
@@ -147,7 +152,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     });
 
     await links.generateProviderToken("recovery", "known@example.test", null);
-    expect(calls[1].headers.has("sb-forwarded-for")).toBe(false);
+    const second = calls[1];
+    assert.isDefined(second);
+    expect(second.headers.has("sb-forwarded-for")).toBe(false);
   });
 
   it("answers no token for an unknown address and unavailable when the provider fails, never throwing", async () => {
@@ -197,10 +204,12 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       refreshToken: "refresh-fixture",
       userId: USER_ID,
     });
-    expect(calls[0].url).toBe(`${URL_BASE}/auth/v1/verify`);
-    expect(calls[0].method).toBe("POST");
-    expect(calls[0].body).toEqual({ type: "recovery", token_hash: TOKEN_HASH });
-    expect(calls[0].headers.get("sb-forwarded-for")).toBe(VISITOR);
+    const verify = calls[0];
+    assert.isDefined(verify);
+    expect(verify.url).toBe(`${URL_BASE}/auth/v1/verify`);
+    expect(verify.method).toBe("POST");
+    expect(verify.body).toEqual({ type: "recovery", token_hash: TOKEN_HASH });
+    expect(verify.headers.get("sb-forwarded-for")).toBe(VISITOR);
 
     stubProvider(() => json(403, { error_code: "otp_expired" }));
     await expect(
@@ -275,7 +284,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
     );
 
     await links.generateProviderToken("recovery", "known@example.test", null);
-    expect(calls[0]!.body).toEqual({
+    const call1 = calls[0];
+    assert.isDefined(call1);
+    expect(call1.body).toEqual({
       type: "recovery",
       email: "known@example.test",
     });
@@ -286,7 +297,9 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       refreshToken: "refresh-fixture",
       userId: USER_ID,
     });
-    expect(calls[1]!.body).toEqual({ type: "signup", token_hash: TOKEN_HASH });
+    const call2 = calls[1];
+    assert.isDefined(call2);
+    expect(call2.body).toEqual({ type: "signup", token_hash: TOKEN_HASH });
   });
 
   it("reads a provider that refuses Core's own key (401) as unavailable, never as an unknown address or a refused token (issue 2877 item 24)", async () => {
@@ -320,7 +333,8 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
 
   it("forwards the visitor's address on the provider's Auth calls only, with the secret key, and never to the Data API", async () => {
     const calls = stubProvider(() => json(200, {}));
-    const forward = links.visitorForwardingFetch(VISITOR)!;
+    const forward = links.visitorForwardingFetch(VISITOR);
+    assert.isDefined(forward);
     expect(forward).toBeTypeOf("function");
 
     await forward(`${URL_BASE}/auth/v1/token?grant_type=password`, {
@@ -328,41 +342,50 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       headers: { apikey: PUBLIC_KEY, Authorization: `Bearer ${PUBLIC_KEY}` },
       body: "{}",
     });
-    expect(calls[0].headers.get("sb-forwarded-for")).toBe(VISITOR);
-    expect(calls[0].headers.get("apikey")).toBe(SECRET);
-    expect(calls[0].headers.get("authorization")).toBe(`Bearer ${SECRET}`);
+    const first = calls[0];
+    assert.isDefined(first);
+    expect(first.headers.get("sb-forwarded-for")).toBe(VISITOR);
+    expect(first.headers.get("apikey")).toBe(SECRET);
+    expect(first.headers.get("authorization")).toBe(`Bearer ${SECRET}`);
 
     await forward(`${URL_BASE}/auth/v1/user`, {
       method: "PUT",
       headers: { apikey: PUBLIC_KEY, Authorization: "Bearer user-session-jwt" },
       body: "{}",
     });
-    expect(calls[1].headers.get("authorization")).toBe(
-      "Bearer user-session-jwt",
-    );
-    expect(calls[1].headers.get("sb-forwarded-for")).toBe(VISITOR);
+    const second = calls[1];
+    assert.isDefined(second);
+    expect(second.headers.get("authorization")).toBe("Bearer user-session-jwt");
+    expect(second.headers.get("sb-forwarded-for")).toBe(VISITOR);
 
     await forward(`${URL_BASE}/rest/v1/profiles?select=id`, {
       headers: { apikey: PUBLIC_KEY },
     });
-    expect(calls[2].headers.get("apikey")).toBe(PUBLIC_KEY);
-    expect(calls[2].headers.has("sb-forwarded-for")).toBe(false);
+    const third = calls[2];
+    assert.isDefined(third);
+    expect(third.headers.get("apikey")).toBe(PUBLIC_KEY);
+    expect(third.headers.has("sb-forwarded-for")).toBe(false);
 
     await forward(`https://elsewhere.example/auth/v1/token`, {
       method: "POST",
       headers: { apikey: PUBLIC_KEY },
       body: "{}",
     });
-    expect(calls[3].headers.get("apikey")).toBe(PUBLIC_KEY);
+    const fourth = calls[3];
+    assert.isDefined(fourth);
+    expect(fourth.headers.get("apikey")).toBe(PUBLIC_KEY);
 
-    await expect(forward(`${URL_BASE}/auth/v1/admin/users`)).rejects.toThrow();
+    await expect(forward(`${URL_BASE}/auth/v1/admin/users`)).rejects.toThrow(
+      "Visitor forwarding refuses provider administration.",
+    );
     expect(calls).toHaveLength(4);
     expect(links.visitorForwardingFetch(null)).toBeUndefined();
   });
 
   it("AL-2910 (audit M-2): keeps the secret key to the GoTrue allowlist, refuses administration in any case and follows no redirect", async () => {
     const calls = stubProvider(() => json(200, {}));
-    const forward = links.visitorForwardingFetch(VISITOR)!;
+    const forward = links.visitorForwardingFetch(VISITOR);
+    assert.isDefined(forward);
 
     for (const path of ["admin", "admin/users", "ADMIN/users", "Admin/"]) {
       await expect(
@@ -415,7 +438,18 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
 
     expect(
       vi.mocked(globalThis.fetch).mock.calls.map(([, init]) => init?.redirect),
-    ).toEqual([...Array(5).fill(undefined), ...Array(5).fill("error")]);
+    ).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      "error",
+      "error",
+      "error",
+      "error",
+      "error",
+    ]);
   });
 });
 
@@ -425,6 +459,9 @@ const addressBody = z
 
 describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
   beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", URL_BASE);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", PUBLIC_KEY);
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", undefined);
     vi.stubEnv("SUPABASE_SECRET_KEY", SECRET);
   });
   afterEach(() => {
@@ -441,7 +478,8 @@ describe("AL-2671 N4 2c (rulings D2 and D3): the one address update", () => {
       links.setLoginAddress(USER_ID, "next@example.test"),
     ).resolves.toBe("changed");
     expect(calls).toHaveLength(1);
-    const call = calls[0]!;
+    const call = calls[0];
+    assert.isDefined(call);
     expect(call.method).toBe("PUT");
     expect(call.url).toBe(`${URL_BASE}/auth/v1/admin/users/${USER_ID}`);
     expect(addressBody.parse(call.body)).toEqual({

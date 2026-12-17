@@ -1,7 +1,8 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   CATALOG_RULES_SINCE,
@@ -9,24 +10,43 @@ import {
   evaluateTenantRlsCatalog,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
-type Failure = { code: string; table: string; detail: string };
+const keyFailures = z.array(
+  z.looseObject({
+    code: z.string(),
+    table: z.string(),
+    detail: z.string(),
+  }),
+);
+
+const catalogFailures = z.array(z.looseObject({ code: z.string() }));
 
 const EXCEPTIONS_PATH = "docs/security/same-tenant-key-exceptions.json";
 
-const readExceptions = () =>
-  JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf-8")) as {
-    description: string;
-    reasons: Record<string, string>;
-    entries: {
-      child: string;
-      constraint: string;
-      column: string;
-      parent: string;
-      reason: string;
-    }[];
-  };
+const exceptionsDocument = z.object({
+  description: z.string(),
+  reasons: z.record(z.string(), z.string()),
+  entries: z.array(
+    z.object({
+      child: z.string(),
+      constraint: z.string(),
+      column: z.string(),
+      parent: z.string(),
+      reason: z.string(),
+    }),
+  ),
+});
 
-const reference = (over: Record<string, unknown> = {}) => ({
+const readExceptions = () =>
+  exceptionsDocument.parse(JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf-8")));
+
+type ReferenceOverrides = {
+  columns?: string[];
+  pairs?: string[][];
+  parent?: string;
+  constraint?: string;
+};
+
+const reference = (over: ReferenceOverrides = {}) => ({
   table: "public.gift_notes",
   constraint: "gift_notes_gift_id_fkey",
   columns: ["gift_id"],
@@ -45,7 +65,7 @@ const scopedReference = () =>
     ],
   });
 
-const coveringKey = (over: Record<string, unknown> = {}) =>
+const coveringKey = (over: ReferenceOverrides = {}) =>
   reference({
     constraint: "gift_notes_tenant_gift_fkey",
     columns: ["tenant_id", "gift_id"],
@@ -56,7 +76,9 @@ const coveringKey = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
-const entry = (over: Record<string, unknown> = {}) => ({
+const entry = (
+  over: { parent?: string; reason?: string; constraint?: string } = {},
+) => ({
   child: "public.gift_notes",
   constraint: "gift_notes_gift_id_fkey",
   column: "gift_id",
@@ -66,11 +88,15 @@ const entry = (over: Record<string, unknown> = {}) => ({
 });
 
 const list = (
-  entries: Record<string, unknown>[],
-  reasons: Record<string, string> = {
+  entries: ReturnType<typeof entry>[],
+  reasons?: Record<string, string>,
+) => ({
+  description: "reviewed",
+  reasons: reasons ?? {
     notes: "a note may follow its gift's donor into another organization",
   },
-) => ({ description: "reviewed", reasons, entries });
+  entries,
+});
 
 const setNullKey = (
   columns: [string, boolean][],
@@ -86,59 +112,71 @@ const judge = (
   snapshot: { tenant_references?: unknown[]; set_null_keys?: unknown[] },
   exceptions: unknown = list([], {}),
 ) =>
-  (
-    evaluateSameTenantKeys(
-      { tenant_references: [], set_null_keys: [], ...snapshot },
-      exceptions,
-    ) as Failure[]
-  ).map((f) => `${f.code} ${f.table}`);
+  keyFailures
+    .parse(
+      evaluateSameTenantKeys(
+        { tenant_references: [], set_null_keys: [], ...snapshot },
+        exceptions,
+      ),
+    )
+    .map((f) => `${f.code} ${f.table}`);
 
 const failingKeys = (
   references: unknown[],
   exceptions: unknown = list([], {}),
 ) =>
-  (
-    evaluateSameTenantKeys(
-      { tenant_references: references, set_null_keys: [] },
-      exceptions,
-    ) as Failure[]
-  ).map((f) => `${f.code} ${f.detail.split(" ")[0]}`);
+  keyFailures
+    .parse(
+      evaluateSameTenantKeys(
+        { tenant_references: references, set_null_keys: [] },
+        exceptions,
+      ),
+    )
+    .map((f) => `${f.code} ${f.detail.split(" ")[0]}`);
 
 const sameTenantCounts = (references: unknown[]) =>
-  (
-    evaluateTenantRlsCatalog(
-      {
-        tables: [],
-        definers: [],
-        commands: [],
-        wrappers: [],
-        grants: [],
-        policies: [],
-        published: [],
-        tenant_delete_violations: [],
-        tenant_update_violations: [],
-        tenant_keys: [],
-        tenant_references: references,
-        set_null_keys: [],
-      },
-      { entries: [] },
-    ) as { counts: { sameTenantKeys?: unknown } }
+  evaluateTenantRlsCatalog(
+    {
+      tables: [],
+      definers: [],
+      commands: [],
+      wrappers: [],
+      grants: [],
+      policies: [],
+      published: [],
+      tenant_delete_violations: [],
+      tenant_update_violations: [],
+      tenant_keys: [],
+      tenant_references: references,
+      set_null_keys: [],
+    },
+    { entries: [] },
   ).counts.sameTenantKeys;
 
 describe("same-tenant keys: a foreign key between two tenant tables carries tenant_id on both sides", () => {
   it("fails an unscoped key that no entry lists, naming its constraint, columns and parent", () => {
-    const failures = evaluateSameTenantKeys(
-      { tenant_references: [reference()], set_null_keys: [] },
-      list([], {}),
-    ) as Failure[];
+    const failures = keyFailures.parse(
+      evaluateSameTenantKeys(
+        { tenant_references: [reference()], set_null_keys: [] },
+        list([], {}),
+      ),
+    );
 
     expect(failures.map((f) => `${f.code} ${f.table}`)).toEqual([
       "SAME_TENANT_KEY_UNSCOPED public.gift_notes",
     ]);
-    expect(failures[0]!.detail).toContain("gift_notes_gift_id_fkey");
-    expect(failures[0]!.detail).toContain("(gift_id)");
-    expect(failures[0]!.detail).toContain("public.gifts");
-    expect(failures[0]!.detail).toContain(EXCEPTIONS_PATH);
+    const failure = failures[0];
+    assert.isDefined(failure);
+    expect(failure.detail).toContain("gift_notes_gift_id_fkey");
+    const failure1 = failures[0];
+    assert.isDefined(failure1);
+    expect(failure1.detail).toContain("(gift_id)");
+    const failure2 = failures[0];
+    assert.isDefined(failure2);
+    expect(failure2.detail).toContain("public.gifts");
+    const failure3 = failures[0];
+    assert.isDefined(failure3);
+    expect(failure3.detail).toContain(EXCEPTIONS_PATH);
   });
 
   it("passes the same key once an entry lists it with a reviewed reason", () => {
@@ -349,10 +387,12 @@ describe("the reviewed same-tenant key exceptions", () => {
         set_null_keys: [],
       },
       { entries: [] },
-    ) as { failures: Failure[] };
+    );
 
     expect(
-      failures.filter((f) => f.code === "SAME_TENANT_KEY_EXCEPTION_STALE"),
+      catalogFailures
+        .parse(failures)
+        .filter((f) => f.code === "SAME_TENANT_KEY_EXCEPTION_STALE"),
     ).toHaveLength(entries.length);
   });
 
@@ -399,12 +439,10 @@ describe("the reviewed same-tenant key exceptions", () => {
         undefined,
         undefined,
         appliedThrough,
-      ) as {
-        failures: Failure[];
-        counts: { sameTenantKeys?: unknown };
-      };
+      );
 
-      const codes = evaluated.failures
+      const codes = catalogFailures
+        .parse(evaluated.failures)
         .map((f) => f.code)
         .filter((code) => /^(SAME_TENANT_KEY|SET_NULL_KEY)_/.test(code));
 
@@ -439,7 +477,7 @@ describe("the reviewed same-tenant key exceptions", () => {
 
     const allowed = new Set(base.map(identity));
 
-    return current.filter((entry) => !allowed.has(identity(entry)));
+    return current.filter((candidate) => !allowed.has(identity(candidate)));
   }
 
   it("detects replacing one exception with another even if the total stays fixed", () => {
@@ -465,11 +503,12 @@ describe("the reviewed same-tenant key exceptions", () => {
       },
     );
 
+    expect(
+      listing.status === 0 || process.env.GITHUB_ACTIONS !== "true",
+      "CI must have origin/develop",
+    ).toBe(true);
+
     if (listing.status !== 0) {
-      expect(
-        process.env.GITHUB_ACTIONS,
-        "CI must have origin/develop",
-      ).not.toBe("true");
       ctx.skip("no origin/develop in this checkout");
 
       return;
@@ -477,19 +516,26 @@ describe("the reviewed same-tenant key exceptions", () => {
 
     const { entries } = readExceptions();
 
-    if (!listing.stdout.trim()) {
-      expect(entries, "initial reviewed list").toHaveLength(200);
+    const previous =
+      listing.stdout.trim() === ""
+        ? null
+        : exceptionsDocument.parse(
+            JSON.parse(
+              execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
+                encoding: "utf-8",
+              }),
+            ),
+          );
 
-      return;
-    }
+    const actual =
+      previous === null ? entries.length : additions(previous.entries, entries);
 
-    const previous = JSON.parse(
-      execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
-        encoding: "utf-8",
-      }),
-    ) as ReturnType<typeof readExceptions>;
-
-    expect(additions(previous.entries, entries)).toEqual([]);
+    expect(
+      actual,
+      previous === null
+        ? "initial reviewed list"
+        : "new or repurposed exceptions",
+    ).toEqual(previous === null ? 200 : []);
   });
 
   it("gives each exception a reviewed reason and lists it only once", () => {

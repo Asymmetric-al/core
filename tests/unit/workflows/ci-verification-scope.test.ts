@@ -6,7 +6,8 @@
  * tests/unit/scripts/unit-test-shards.test.ts checks which files the shards
  * run.
  */
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { SMOKE_GATE_NEEDS } from "../helpers/migrate-jobs";
 import {
@@ -17,35 +18,50 @@ import {
   needsList,
   scenarioContext,
 } from "../helpers/workflow-yaml";
-import type { WorkflowJob } from "../helpers/workflow-yaml";
+import type {
+  WorkflowJob,
+  WorkflowJobs,
+  WorkflowStep,
+} from "../helpers/workflow-yaml";
 
-type Step = Record<string, unknown> & {
-  name?: string;
-  run?: string;
-  uses?: string;
-  if?: string;
-  id?: string;
-  env?: Record<string, string>;
-  with?: Record<string, unknown>;
-};
+const strategySchema = z.object({
+  "fail-fast": z.boolean().optional(),
+  "max-parallel": z.number().optional(),
+});
+
+const githubScenarioSchema = z.object({
+  event_name: z.string(),
+  base_ref: z.string(),
+  ref: z.string(),
+});
 
 const CI = loadWorkflowJobs(".github/workflows/ci.yml");
 const CII = loadWorkflowJobs(".github/workflows/ci-integration.yml");
 
-const stepsOf = (job: WorkflowJob | undefined) =>
-  ((job?.steps ?? []) as Step[]).filter(Boolean);
+function requireJob(jobs: WorkflowJobs, id: string): WorkflowJob {
+  const found = jobs[id];
+
+  if (!found) {
+    throw new Error(`Missing job "${id}"`);
+  }
+
+  return found;
+}
+
+const stepsOf = (job: WorkflowJob | undefined): WorkflowStep[] =>
+  (job?.steps ?? []).filter(Boolean);
 
 const checkoutOf = (job: WorkflowJob | undefined) =>
   stepsOf(job).find((step) => step.uses?.startsWith("actions/checkout@"));
 
 const PR_SHAS = {
-  CI_BASE_SHA: "${{ github.event.pull_request.base.sha }}",
-  CI_HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
+  CI_BASE_SHA: `\${{ github.event.pull_request.base.sha }}`,
+  CI_HEAD_SHA: `\${{ github.event.pull_request.head.sha }}`,
 };
 
 describe("test-unit runs every unit test as shards", () => {
-  const job = CI["test-unit"]!;
-  const strategy = (job.strategy ?? {}) as Record<string, unknown>;
+  const job = requireJob(CI, "test-unit");
+  const strategy = strategySchema.parse(job.strategy ?? {});
   const steps = stepsOf(job);
   const tests = steps.find((s) => s.name === "Run unit tests");
 
@@ -56,7 +72,7 @@ describe("test-unit runs every unit test as shards", () => {
 
   it("hands each shard its index and the shard count, and nothing else", () => {
     expect(tests?.run).toBe(
-      "bun run test:unit --shard=${{ matrix.shard }}/${{ strategy.job-total }}",
+      `bun run test:unit --shard=\${{ matrix.shard }}/\${{ strategy.job-total }}`,
     );
     expect(tests?.env).toBeUndefined();
     expect(tests?.if).toBeUndefined();
@@ -69,16 +85,14 @@ describe("test-unit runs every unit test as shards", () => {
     );
 
     expect(upload?.if).toBe("always()");
-    expect(String(upload?.with?.name)).toBe(
-      "unit-test-coverage-${{ matrix.shard }}",
-    );
+    expect(upload?.with?.name).toBe(`unit-test-coverage-\${{ matrix.shard }}`);
   });
 
   it("is still needed and read by ci-gate, which accepts only success", () => {
-    const gate = CI["ci-gate"]!;
+    const gate = requireJob(CI, "ci-gate");
     expect(needsList(gate)).toContain("test-unit");
     expect(JSON.stringify(gate.steps)).toContain(
-      '\\"unit\\":\\"${{ needs.test-unit.result }}\\"',
+      `\\"unit\\":\\"\${{ needs.test-unit.result }}\\"`,
     );
   });
 });
@@ -103,15 +117,14 @@ describe("lint enforces the design-system configuration", () => {
     );
 
     expect(matching).toHaveLength(1);
-    const step = matching[0]!;
+    const step = matching[0];
+    assert.isDefined(step);
     expect(step.run).toBe(run);
     expect(step.if).toBeUndefined();
     expect(step["continue-on-error"]).toBeUndefined();
     expect(step.env).toEqual({
-      SERVICE_ROLE_CEILING_BASE:
-        "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
-      SERVICE_ROLE_CEILING_PUSHED_FROM:
-        "${{ github.event_name == 'push' && github.event.before || '' }}",
+      SERVICE_ROLE_CEILING_BASE: `\${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}`,
+      SERVICE_ROLE_CEILING_PUSHED_FROM: `\${{ github.event_name == 'push' && github.event.before || '' }}`,
     });
 
     const ratchet = steps.findIndex(
@@ -145,22 +158,24 @@ describe("a failed build prints prerender diagnostics", () => {
   // job's budget, so the job would end cancelled at its limit instead of
   // failed with the compile step's error.
   it("bounds the rebuild by its own timeout, at most half the job's budget", () => {
-    const stepLimit = steps[debug]?.["timeout-minutes"];
+    const rawStepLimit = steps[debug]?.["timeout-minutes"];
     const jobLimit = CI.build?.["timeout-minutes"];
-    expect(Number.isInteger(stepLimit)).toBe(true);
-    expect(stepLimit as number).toBeGreaterThan(0);
-    expect(2 * (stepLimit as number)).toBeLessThanOrEqual(jobLimit as number);
+    expect(Number.isInteger(rawStepLimit)).toBe(true);
+    const stepLimit = z.number().parse(rawStepLimit);
+    assert.isDefined(jobLimit);
+    expect(stepLimit).toBeGreaterThan(0);
+    expect(2 * stepLimit).toBeLessThanOrEqual(jobLimit);
   });
 });
 
 describe("the required browser smoke starts beside migrate", () => {
   it("test-e2e-smoke waits for no other job", () => {
-    expect(needsList(CII["test-e2e-smoke"]!)).toEqual([]);
+    expect(needsList(requireJob(CII, "test-e2e-smoke"))).toEqual([]);
   });
 
   it("Run Playwright smoke suite runs unconditionally and blocks on failure", () => {
     const step = stepsOf(CII["test-e2e-smoke"]).find(
-      (step) => step.name === "Run Playwright smoke suite",
+      (candidate) => candidate.name === "Run Playwright smoke suite",
     );
 
     expect(step?.run).toBe("bun run test:e2e:smoke");
@@ -175,16 +190,18 @@ describe("the required browser smoke starts beside migrate", () => {
   });
 
   it("smoke still waits for migrate and the gate reads all seven dependencies", () => {
-    expect(needsList(CII.smoke!)).toEqual(["migrate"]);
-    expect(needsList(CII["e2e-smoke-gate"]!)).toEqual(SMOKE_GATE_NEEDS);
+    expect(needsList(requireJob(CII, "smoke"))).toEqual(["migrate"]);
+    expect(needsList(requireJob(CII, "e2e-smoke-gate"))).toEqual(
+      SMOKE_GATE_NEEDS,
+    );
   });
 });
 
 describe("instant-nav runs on develop pull requests as a non-required job", () => {
-  const job = CII["instant-nav"]!;
+  const job = requireJob(CII, "instant-nav");
 
   const github = (scenario: (typeof EVENT_SCENARIOS)[number]) =>
-    scenario.github as { event_name: string; base_ref: string; ref: string };
+    githubScenarioSchema.parse(scenario.github);
 
   it.each(EVENT_SCENARIOS.map((scenario) => [scenario.label, scenario]))(
     "%s",
@@ -210,10 +227,16 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
     (s) => s.run === "node scripts/verify/instant-navigation-scope.mjs",
   );
 
+  if (!scope) {
+    throw new Error("Missing instant-navigation-scope step");
+  }
+
+  const scopeId = z.string().parse(scope.id);
+
   // Every step after the scope step does the guards' work, except the report
   // upload, which runs always().
   const work = steps
-    .slice(steps.indexOf(scope!) + 1)
+    .slice(steps.indexOf(scope) + 1)
     .filter((step) => step.if !== "always()");
 
   const GUARD_STEPS = [
@@ -265,10 +288,10 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
       const { event_name, base_ref } = github(scenario);
       const ctx = scenarioContext(scenario, {});
       ctx.contexts.steps = {
-        [scope!.id!]: {
+        [scopeId]: {
           outputs: {
-            run: JSON.parse(run) as string,
-            idle: JSON.parse(idle) as string,
+            run: z.string().parse(JSON.parse(run)),
+            idle: z.string().parse(JSON.parse(idle)),
           },
         },
       };
@@ -280,29 +303,37 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
       const idleLimit = !(developPullRequest && idle === '"false"');
 
       for (const step of work) {
-        const expected = GUARD_STEPS.includes(step.name ?? "")
-          ? guards
-          : step.name === IDLE_LIMIT_STEP
-            ? idleLimit
-            : guards || idleLimit;
+        let expected = guards || idleLimit;
+
+        if (GUARD_STEPS.includes(step.name ?? "")) {
+          expected = guards;
+        } else if (step.name === IDLE_LIMIT_STEP) {
+          expected = idleLimit;
+        }
 
         expect(evaluateIfCondition(step.if, ctx), step.name).toBe(expected);
       }
     },
   );
 
-  const DEVELOP_PULL_REQUEST = RUNS_JOB.find((scenario) => {
+  const loadedDevelopPullRequest = RUNS_JOB.find((scenario) => {
     const { event_name, base_ref } = github(scenario);
 
     return event_name === "pull_request" && base_ref === "develop";
-  })!;
+  });
+
+  if (!loadedDevelopPullRequest) {
+    throw new Error("Missing develop pull_request scenario");
+  }
+
+  const DEVELOP_PULL_REQUEST = loadedDevelopPullRequest;
 
   it.each(["maybe", "0", "no", "true ", " false", "false\n", "falsey"])(
     "a develop pull request whose scope step wrote %j runs every step",
     (output) => {
       const ctx = scenarioContext(DEVELOP_PULL_REQUEST, {});
       ctx.contexts.steps = {
-        [scope!.id!]: { outputs: { run: output, idle: output } },
+        [scopeId]: { outputs: { run: output, idle: output } },
       };
 
       for (const step of work) {
@@ -316,7 +347,7 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
     (output) => {
       const ctx = scenarioContext(DEVELOP_PULL_REQUEST, {});
       ctx.contexts.steps = {
-        [scope!.id!]: { outputs: { run: output, idle: output } },
+        [scopeId]: { outputs: { run: output, idle: output } },
       };
 
       for (const step of work) {
@@ -344,7 +375,7 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
       const ctx = scenarioContext(scenario, {});
       // It wrote nothing, which GitHub reads as ''.
       ctx.contexts.steps = {
-        [scope!.id!]: { outputs: { run: "", idle: "" } },
+        [scopeId]: { outputs: { run: "", idle: "" } },
       };
       ctx.status = { success: false, failure: true, cancelled: false };
 
@@ -365,12 +396,14 @@ describe("instant-nav runs on develop pull requests as a non-required job", () =
   });
 
   it("feeds no develop gate; only the production e2e-gate needs it", () => {
-    for (const [id, other] of Object.entries(CII)) {
-      if (id !== "e2e-gate") {
-        expect(needsList(other!), id).not.toContain("instant-nav");
-      }
+    const nonE2eGateEntries = Object.entries(CII).filter(
+      ([id]) => id !== "e2e-gate",
+    );
+
+    for (const [id, other] of nonE2eGateEntries) {
+      expect(needsList(other), id).not.toContain("instant-nav");
     }
 
-    expect(needsList(CII["e2e-gate"]!)).toContain("instant-nav");
+    expect(needsList(requireJob(CII, "e2e-gate"))).toContain("instant-nav");
   });
 });

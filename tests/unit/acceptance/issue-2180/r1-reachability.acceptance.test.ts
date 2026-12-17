@@ -101,10 +101,10 @@ describe("#2180 criterion 2: R1 runs-on mutations fail, naming file and job", ()
     ["proxmox alone", "proxmox"],
     ["a custom label", "build-box-7"],
     ["{group: proxmox}", "\n      group: proxmox"],
-    ["${{ vars.RUNNER }}", "${{ vars.RUNNER }}"],
+    [`\${{ vars.RUNNER }}`, `\${{ vars.RUNNER }}`],
     [
       "an expression that evaluates hosted (fails closed)",
-      "${{ 'ubuntu-latest' }}",
+      `\${{ 'ubuntu-latest' }}`,
     ],
     ["a non-ubuntu hosted label (OQ-4)", "windows-latest"],
     ["macos (OQ-4)", "macos-latest"],
@@ -132,7 +132,7 @@ describe("#2180 criterion 2: R1 runs-on mutations fail, naming file and job", ()
     const tree = mutated(
       "shadscan.yml",
       "  report:\n    runs-on: ubuntu-latest\n",
-      "  report:\n    strategy:\n      matrix:\n        runner: [ubuntu-latest]\n    runs-on: ${{ matrix.runner }}\n",
+      `  report:\n    strategy:\n      matrix:\n        runner: [ubuntu-latest]\n    runs-on: \${{ matrix.runner }}\n`,
     );
 
     expectProblem(
@@ -166,16 +166,19 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
     async (file) => {
       const g = await guard();
       const tree = mutated(file, "\non:\n", "\non:\n  workflow_call:\n");
-      tree[file] = tree[file]!.replace(
+      const source = tree[file];
+
+      if (source === undefined) {
+        throw new Error(`Missing workflow: ${file}`);
+      }
+
+      tree[file] = source.replace(
         "\njobs:\n",
         `\njobs:\n  probe:\n${runsOnJob(PROXMOX)}\n`,
       );
-      expectProblem(
-        g.selfHostedRunnerProblems(tree),
-        file,
-        2,
-        "on",
-        "workflow_call",
+      const problems = g.selfHostedRunnerProblems(tree);
+      expect(matching(problems, file, 2, "on")).toContainEqual(
+        expect.stringContaining("workflow_call"),
       );
     },
   );
@@ -190,7 +193,13 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
     );
 
     const tree = treeWith("caller.yml", caller);
-    tree["ci-integration.yml"] = tree["ci-integration.yml"]!.replace(
+    const source = tree["ci-integration.yml"];
+
+    if (source === undefined) {
+      throw new Error("Missing workflow: ci-integration.yml");
+    }
+
+    tree["ci-integration.yml"] = source.replace(
       "\njobs:\n",
       `\njobs:\n  probe:\n${runsOnJob(PROXMOX)}\n`,
     );
@@ -210,18 +219,24 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
       ),
       "b.yml": workflow(
         "pull_request",
-        `${callJob("./.github/workflows/ci.yml")}`,
+        callJob("./.github/workflows/ci.yml"),
         "to-ci",
       ),
     };
 
-    tree["ci.yml"] = tree["ci.yml"]!.replace(
+    const source = tree["ci.yml"];
+
+    if (source === undefined) {
+      throw new Error("Missing workflow: ci.yml");
+    }
+
+    tree["ci.yml"] = source.replace(
       "\njobs:\n",
       `\njobs:\n  probe:\n${runsOnJob(PROXMOX)}\n`,
     );
     const problems = g.selfHostedRunnerProblems(tree);
-    expectProblem(problems, "a.yml", 1, "to-b");
-    expectProblem(problems, "b.yml", 1, "to-ci");
+    expect(matching(problems, "a.yml", 1, "to-b")).not.toHaveLength(0);
+    expect(matching(problems, "b.yml", 1, "to-ci")).not.toHaveLength(0);
   });
 
   it("control: calling the hosted shadscan.yml stays unreachable", async () => {
@@ -255,7 +270,9 @@ describe("#2180 criterion 3: reusable-workflow paths fail", () => {
         `\njobs:\n  remote:\n${callJob(REMOTE)}\n`,
       );
 
-      expectProblem(g.selfHostedRunnerProblems(tree), file, 1, "remote");
+      expect(
+        matching(g.selfHostedRunnerProblems(tree), file, 1, "remote"),
+      ).not.toHaveLength(0);
     },
   );
 

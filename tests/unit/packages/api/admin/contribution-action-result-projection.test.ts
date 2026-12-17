@@ -1,4 +1,5 @@
 import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { projectContributionActionResultForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
@@ -13,6 +14,19 @@ const DONOR_CARE_CAPABILITIES = [
 ];
 
 const PROVIDER_CAPABILITIES = ["contributions.use_provider_actions"];
+
+const projectedStripe = z.object({
+  payment: z.object({
+    stripe: z.object({
+      paymentIntentId: z.string().nullable(),
+      chargeId: z.string().nullable(),
+    }),
+  }),
+});
+
+const projectedAvailability = z.object({
+  actionAvailability: z.array(z.object({ actionType: z.string() })),
+});
 
 function makeResult(): ContributionActionResult<ContributionDetail> {
   return {
@@ -76,9 +90,9 @@ describe("admin/contribution-operations route action-result projection", () => {
       DONOR_CARE_CAPABILITIES,
     );
 
-    const canonical = projected.canonicalContribution;
+    assert.exists(projected.canonicalContribution);
 
-    assert.exists(canonical);
+    const canonical = projectedStripe.parse(projected.canonicalContribution);
 
     expect(canonical.payment.stripe.paymentIntentId).toBeNull();
     expect(canonical.payment.stripe.chargeId).toBeNull();
@@ -97,9 +111,9 @@ describe("admin/contribution-operations route action-result projection", () => {
       PROVIDER_CAPABILITIES,
     );
 
-    const canonical = projected.canonicalContribution;
+    assert.exists(projected.canonicalContribution);
 
-    assert.exists(canonical);
+    const canonical = projectedStripe.parse(projected.canonicalContribution);
 
     expect(canonical.payment.stripe.paymentIntentId).toBe("pi_proof");
     expect(canonical.payment.stripe.chargeId).toBe("ch_proof");
@@ -139,9 +153,11 @@ describe("admin/contribution-operations route action-result projection", () => {
       },
     );
 
-    const canonical = projected.canonicalContribution;
+    assert.exists(projected.canonicalContribution);
 
-    assert.exists(canonical);
+    const canonical = projectedAvailability.parse(
+      projected.canonicalContribution,
+    );
 
     const actionTypes = canonical.actionAvailability.map(
       (entry) => entry.actionType,
@@ -158,9 +174,11 @@ describe("admin/contribution-operations route action-result projection", () => {
       DONOR_CARE_CAPABILITIES,
     );
 
-    const defaultedCanonical = defaulted.canonicalContribution;
+    assert.exists(defaulted.canonicalContribution);
 
-    assert.exists(defaultedCanonical);
+    const defaultedCanonical = projectedAvailability.parse(
+      defaulted.canonicalContribution,
+    );
 
     expect(
       defaultedCanonical.actionAvailability.map((entry) => entry.actionType),

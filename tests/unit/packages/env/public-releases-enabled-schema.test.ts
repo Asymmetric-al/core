@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { z } from "zod";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const BASE = {
@@ -75,16 +77,24 @@ describe("where validation runs, PUBLIC_RELEASES_ENABLED reads as every other bo
 
   it("each app's build hashes the variable, so a changed value is never served from the build cache (PR 3028 review, note 14)", () => {
     const buildEnv = (file: string): string[] | undefined =>
-      JSON.parse(readFileSync(file, "utf-8")).tasks?.build?.env;
+      z
+        .object({
+          tasks: z
+            .object({
+              build: z
+                .object({ env: z.array(z.string()).optional() })
+                .optional(),
+            })
+            .optional(),
+        })
+        .parse(JSON.parse(readFileSync(file, "utf-8"))).tasks?.build?.env;
 
     expect(buildEnv("turbo.json")).toContain("PUBLIC_RELEASES_ENABLED");
 
     for (const app of ["admin", "donor", "missionary"]) {
       const env = buildEnv(`apps/${app}/turbo.json`);
 
-      if (env) {
-        expect(env[0], app).toBe("$TURBO_EXTENDS$");
-      }
+      expect(env === undefined || env[0] === "$TURBO_EXTENDS$", app).toBe(true);
     }
   });
 });

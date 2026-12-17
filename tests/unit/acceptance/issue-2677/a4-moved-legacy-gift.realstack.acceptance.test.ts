@@ -1,8 +1,28 @@
+import { entryAt } from "../../../../packages/api/tests/fixtures/defined";
+import {
+  callerTransport,
+  postgrestResult,
+} from "../issue-2678/worker-record.postgrest-fixture";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { readPgFailure } from "../issue-2678/harness";
+import type { JsonObject, Tables } from "@asym/database/types";
+import { z } from "zod";
+import { readRequiredRow } from "../../../fixtures/pg-results";
+import type { readRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { mapContributionAdjustmentRow } from "../../../../packages/api/src/admin/contribution-shared/effective-values";
 import {
@@ -16,26 +36,9 @@ import {
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
-const staffSession = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
-
-vi.mock("@asym/auth/context", async (load) => ({
-  ...(await load<typeof import("@asym/auth/context")>()),
-  getAuthContext: staffSession.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (load) => ({
-    ...(await load<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: staffSession.client,
-  }),
-);
-
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate job requires TENANT_GUARD_IT_ADMIN_DATABASE_URL",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -66,7 +69,7 @@ type AdjustmentRow = {
   id: string;
   donation_id: string;
   status: string;
-  effective_values: Record<string, unknown>;
+  effective_values: JsonObject;
   created_at: string;
 };
 
@@ -79,7 +82,7 @@ type PartnerRow = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 lane A4 (audit C1 N7, fix round): each worker's raw legacy readers return that worker's own share of a moved or split gift, name a donor only for a gift given to that worker, and nothing to a former worker (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     let seq = 0;
 
     const id = {
@@ -163,7 +166,7 @@ describe.skipIf(!ADMIN_URL)(
       id.tenantBGift,
     ];
 
-    async function asCaller<T extends pg.QueryResultRow>(
+    async function asCaller<T extends QueryResultRow>(
       ctx: Ctx,
       sql: string,
       params: unknown[] = [],
@@ -203,9 +206,16 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
         await db.query(`RELEASE SAVEPOINT ${sp}`);
-        const e = error as { code?: string; message?: string };
+        const e = readPgFailure(error);
+        const message = e.message ?? String(error);
 
-        return { ok: false, code: e.code, message: e.message ?? String(error) };
+        if (error === null || error === undefined) {
+          throw new TypeError("Expected a PostgreSQL failure", {
+            cause: error,
+          });
+        }
+
+        return { ok: false, code: e.code, message };
       }
     }
 
@@ -260,13 +270,18 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
     async function staffRuleNetShares(workerId: string, giftIds: string[]) {
-      const gifts = await db.query<Record<string, unknown>>(
+      const gifts = await db.query<
+        Pick<
+          Tables<"donations">,
+          "id" | "currency" | "status" | "fund_id" | "missionary_id"
+        > & { amount: string; refund_amount: string }
+      >(
         `SELECT id, amount, refund_amount, currency, status, fund_id, missionary_id
            FROM public.donations WHERE id = ANY ($1::uuid[])`,
         [giftIds],
       );
 
-      const adjustments = await db.query<Record<string, unknown>>(
+      const adjustments = await db.query<AdjustmentRow>(
         `SELECT id, donation_id, status, effective_values, created_at::text AS created_at
            FROM public.contribution_adjustments
           WHERE donation_id = ANY ($1::uuid[]) AND status = 'applied'
@@ -276,10 +291,12 @@ describe.skipIf(!ADMIN_URL)(
 
       return Object.fromEntries(
         giftIds.map((giftId) => {
-          const gift = gifts.rows.find((row) => row.id === giftId)!;
+          const gift = readRequiredRow(
+            gifts.rows.find((row) => row.id === giftId),
+          );
 
           const worker = toWorkerLegacyGift(
-            gift as never,
+            gift,
             adjustments.rows
               .filter((row) => row.donation_id === giftId)
               .map((row) => mapContributionAdjustmentRow(row)),
@@ -288,21 +305,46 @@ describe.skipIf(!ADMIN_URL)(
 
           return [
             giftId,
-            worker ? { net: worker.amount, status: worker.status } : null,
+            worker === null
+              ? null
+              : { net: worker.amount, status: worker.status },
           ];
         }),
       );
     }
 
-    function jsonAt(row: Record<string, unknown>, column: string) {
-      const [head, ...path] = column.split(/->>?/);
-      let value: unknown = row[head!];
+    type StaffRow = ReturnType<typeof readRow>;
+
+    function isText(value: unknown): value is string {
+      return typeof value === "string";
+    }
+
+    function isJsonContainer(value: unknown): value is StaffRow | unknown[] {
+      return isRecord(value) || Array.isArray(value);
+    }
+
+    function jsonField(value: StaffRow | unknown[], key: string) {
+      if (isRecord(value)) {
+        return value[key];
+      }
+
+      if (key === "length") {
+        return value.length;
+      }
+
+      const index = Number(key);
+
+      return String(index) === key && Number.isInteger(index)
+        ? value[index]
+        : undefined;
+    }
+
+    function jsonAt(row: StaffRow, column: string) {
+      const path = column.split(/->>?/);
+      let value: unknown = row;
 
       for (const key of path) {
-        value =
-          value && typeof value === "object"
-            ? (value as Record<string, unknown>)[key]
-            : undefined;
+        value = isJsonContainer(value) ? jsonField(value, key) : undefined;
       }
 
       return value;
@@ -318,12 +360,11 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      if (needle && typeof needle === "object") {
+      if (isRecord(needle)) {
         return (
-          !!haystack &&
-          typeof haystack === "object" &&
+          isJsonContainer(haystack) &&
           Object.entries(needle).every(([key, want]) =>
-            containsAll((haystack as Record<string, unknown>)[key], want),
+            containsAll(jsonField(haystack, key), want),
           )
         );
       }
@@ -331,11 +372,9 @@ describe.skipIf(!ADMIN_URL)(
       return haystack === needle;
     }
 
-    function staffReaderOver(
-      tables: Record<string, Record<string, unknown>[]>,
-    ) {
-      const builder = (source: Record<string, unknown>[]) => {
-        const filters: ((row: Record<string, unknown>) => boolean)[] = [];
+    function staffReaderOver(tables: Record<string, StaffRow[]>) {
+      const builder = (source: StaffRow[]) => {
+        const filters: ((row: StaffRow) => boolean)[] = [];
         const orders: string[] = [];
         let window: [number, number] | null = null;
         let selection = "";
@@ -380,8 +419,7 @@ describe.skipIf(!ADMIN_URL)(
             return query;
           },
           contains(column: string, value: unknown) {
-            const needle =
-              typeof value === "string" ? JSON.parse(value) : value;
+            const needle: unknown = isText(value) ? JSON.parse(value) : value;
 
             filters.push((row) => containsAll(jsonAt(row, column), needle));
 
@@ -411,7 +449,7 @@ describe.skipIf(!ADMIN_URL)(
 
             return { data: rows[0] ?? null, error: null };
           },
-          then(resolve: (value: unknown) => unknown) {
+          execute() {
             let rows = source.filter((row) => filters.every((f) => f(row)));
             rows = [...rows].sort((left, right) => {
               for (const column of orders) {
@@ -446,7 +484,7 @@ describe.skipIf(!ADMIN_URL)(
               }));
             }
 
-            return Promise.resolve({ data: rows, error: null }).then(resolve);
+            return { data: rows, error: null };
           },
         };
 
@@ -472,7 +510,25 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function staffTenantTables() {
-      const donations = await asCaller<Record<string, unknown>>(
+      const donations = await asCaller<
+        Pick<
+          Tables<"donations">,
+          | "id"
+          | "tenant_id"
+          | "donor_id"
+          | "is_anonymous"
+          | "missionary_id"
+          | "fund_id"
+          | "currency"
+          | "status"
+          | "donation_type"
+          | "intake_format"
+          | "gift_date"
+          | "created_at"
+          | "amount"
+          | "refund_amount"
+        > & { donor_worker_id: string | null }
+      >(
         staffCtx,
         `SELECT gift.id::text AS id, gift.tenant_id::text AS tenant_id, gift.donor_id::text AS donor_id,
                 gift.is_anonymous, donor.ministry_assignment_id AS donor_worker_id,
@@ -486,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
         [id.tenantA],
       );
 
-      const adjustments = await asCaller<Record<string, unknown>>(
+      const adjustments = await asCaller<AdjustmentRow & { tenant_id: string }>(
         staffCtx,
         `SELECT id::text AS id, tenant_id::text AS tenant_id, donation_id::text AS donation_id,
                 status, effective_values,
@@ -758,8 +814,14 @@ describe.skipIf(!ADMIN_URL)(
         "worker B: net 3,866 and refund 133, on B's fund, with no donor named for a gift corrected onto B",
       ).toEqual([[id.split, 3999, 133, id.fundB, null, null, "completed"]]);
       expect(
-        Number(giftsA.find((gift) => gift.id === id.split)!.refund_amount) +
-          Number(giftsB.find((gift) => gift.id === id.split)!.refund_amount),
+        Number(
+          readRequiredRow(giftsA.find((gift) => gift.id === id.split))
+            .refund_amount,
+        ) +
+          Number(
+            readRequiredRow(giftsB.find((gift) => gift.id === id.split))
+              .refund_amount,
+          ),
       ).toBe(333);
       expect(JSON.stringify(giftsB)).not.toContain(id.fundA);
       expect(JSON.stringify(giftsB)).not.toContain(id.workerA);
@@ -770,7 +832,7 @@ describe.skipIf(!ADMIN_URL)(
     it("B1: the SQL split share is the app's splitCents share, line by line and for several lines together, over seeded totals and weights with zeros and ties", async () => {
       let seed = 2671;
 
-      const next = (bound: number) => {
+      const draw = (bound: number) => {
         seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
 
         return seed % bound;
@@ -779,10 +841,10 @@ describe.skipIf(!ADMIN_URL)(
       const mismatches: unknown[] = [];
 
       for (let round = 0; round < 300; round += 1) {
-        const lines = 1 + next(5);
+        const lines = 1 + draw(5);
 
         const weights = Array.from({ length: lines }, () => {
-          const pick = next(6);
+          const pick = draw(6);
 
           if (pick === 0) {
             return 0;
@@ -792,10 +854,10 @@ describe.skipIf(!ADMIN_URL)(
             return 2500;
           }
 
-          return next(20_000);
+          return draw(20_000);
         });
 
-        const total = next(4) === 0 ? next(10) : next(1_000_000);
+        const total = draw(4) === 0 ? draw(10) : draw(1_000_000);
         const expected = splitCents(total, weights);
 
         const masks = weights.map((_, index) =>
@@ -818,7 +880,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const want = masks.map((mask) =>
           mask.reduce(
-            (sum, mine, index) => sum + (mine ? expected[index]! : 0),
+            (sum, mine, index) => sum + (mine ? entryAt(expected, index) : 0),
             0,
           ),
         );
@@ -886,20 +948,79 @@ describe.skipIf(!ADMIN_URL)(
 
     it("N3: staff metrics match each worker's Home amounts and donor visibility for every gift", async () => {
       const tables = await staffTenantTables();
-      staffSession.client.mockReturnValue(staffReaderOver(tables));
-      staffSession.auth.mockResolvedValue({
-        isAuthenticated: true,
-        role: "admin",
-        ...staffCtx,
-        assignment: staffCtx,
-        memberships: [
-          {
-            tenantId: id.tenantA,
-            role: "staff",
-            staffRole: "development",
-            isActive: true,
-          },
-        ],
+      const reader = staffReaderOver(tables);
+      callerTransport(staffCtx, "staff", async (address, request) => {
+        const resource = address.pathname.replace("/rest/v1/", "");
+
+        if (resource === "rpc/staff_donor_recipient_anonymity") {
+          const args = z
+            .object({ p_donor_ids: z.array(z.string()) })
+            .parse(await request.json());
+
+          const result = await reader.rpc(
+            "staff_donor_recipient_anonymity",
+            args,
+          );
+
+          if (!("data" in result)) {
+            throw new Error("Expected anonymity rows");
+          }
+
+          return postgrestResult(result);
+        }
+
+        if (resource === "rpc/posted_gift_effective_lines_for_staff") {
+          const empty = reader.rpc("posted_gift_effective_lines_for_staff", {});
+
+          if (!("execute" in empty)) {
+            throw new Error("Expected posted lines");
+          }
+
+          return postgrestResult(empty.execute());
+        }
+
+        if (!Object.hasOwn(tables, resource) && resource !== "posted_gifts") {
+          throw new Error(`Unexpected staff read ${resource}`);
+        }
+
+        expect(request.method).toBe("GET");
+        const query = reader.from(resource);
+        const params = address.searchParams;
+        const offset = Number(params.get("offset") ?? 0);
+
+        for (const [column, value] of params) {
+          if (column === "select") {
+            query.select(value);
+          } else if (column === "order") {
+            for (const item of value.split(",")) {
+              query.order(item.replace(/[.]asc$/, ""));
+            }
+          } else if (column === "limit") {
+            query.range(offset, offset + Number(value) - 1);
+          } else if (column === "offset") {
+            continue;
+          } else if (value.startsWith("eq.")) {
+            query.eq(column, value.slice(3));
+          } else if (value.startsWith("neq.")) {
+            query.neq(column, value.slice(4));
+          } else if (value.startsWith("gte.")) {
+            query.gte(column, value.slice(4));
+          } else if (value.startsWith("in.(")) {
+            query.in(column, value.slice(4, -1).split(","));
+          } else if (value.startsWith("cs.")) {
+            query.filter(column, "cs", value.slice(3));
+          } else {
+            throw new Error(`Unexpected staff filter ${column}`);
+          }
+        }
+
+        if (resource === "missionaries") {
+          const result = await query.maybeSingle();
+
+          return Response.json(result.data === null ? [] : [result.data]);
+        }
+
+        return postgrestResult(query.execute());
       });
 
       for (const [ctx, workerId] of [
@@ -909,21 +1030,30 @@ describe.skipIf(!ADMIN_URL)(
         const response = await GET(
           new NextRequest(
             `http://localhost/api/missionaries/${workerId}/metrics`,
-            { headers: { authorization: "Bearer fixture" } },
+            {
+              headers: {
+                authorization: "Bearer fixture",
+                "x-asym-role-class": "staff",
+              },
+            },
           ),
           { params: Promise.resolve({ id: workerId }) },
         );
 
         expect(response.status).toBe(200);
 
-        const staff: {
-          donations: {
-            id: string;
-            amount: number;
-            status: string;
-            donor_id: string | null;
-          }[];
-        } = await response.json();
+        const staff = z
+          .object({
+            donations: z.array(
+              z.looseObject({
+                id: z.string(),
+                amount: z.number(),
+                status: z.string(),
+                donor_id: z.string().nullable(),
+              }),
+            ),
+          })
+          .parse(await response.json());
 
         const home = projectMetricsMoney(
           (await giftsFor(ctx)).map((gift) => ({
@@ -1034,16 +1164,27 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("N2: the partner reader returns the derived naming flag and no preferences object, with the same rule as the gift reader", async () => {
+      const compareProjection = (left: unknown[], right: unknown[]) => {
+        const a = String(left);
+        const b = String(right);
+
+        if (a === b) {
+          return 0;
+        }
+
+        return a < b ? -1 : 1;
+      };
+
       const toA = await partnersFor(ctxA, [id.donor, id.donorAnon]);
       expect(
         toA
           .map((row) => [row.id, row.named_to_worker, row.giving_preferences])
-          .sort(),
+          .sort(compareProjection),
       ).toEqual(
         [
           [id.donor, true, null],
           [id.donorAnon, false, null],
-        ].sort(),
+        ].sort(compareProjection),
       );
       const toB = await partnersFor(ctxB, [id.donor]);
       expect(
@@ -1058,11 +1199,8 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT id FROM public.missionary_own_legacy_gifts()",
       );
 
-      expect(refused.ok).toBe(false);
-
-      if (!refused.ok) {
-        expect(refused.code).toBe("42501");
-      }
+      assert.isFalse(refused.ok);
+      expect(refused.code).toBe("42501");
     });
 
     it("is a definer reader owned by postgres that only authenticated may execute", async () => {

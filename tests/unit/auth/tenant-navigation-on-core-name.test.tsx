@@ -1,72 +1,52 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render as renderView,
+  screen,
+} from "@testing-library/react";
 import { Component } from "react";
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type * as DocumentReload from "../../../packages/database/document-reload";
-import type * as FormatUrl from "next/dist/shared/lib/router/utils/format-url";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import type { useRouter } from "next/navigation";
 
-const nav = vi.hoisted(() => ({
+const nav = {
   pathname: "/",
   push: vi.fn<ReturnType<typeof useRouter>["push"]>(),
   replace: vi.fn(),
   prefetch: vi.fn(),
   refresh: vi.fn(),
-}));
+  back: vi.fn(),
+  forward: vi.fn(),
+  bfcacheId: "tenant",
+};
 
-const reloadDocument = vi.hoisted(() => vi.fn());
+const reloadDocument = vi.fn();
+const assign = vi.fn<(href: string) => void>();
+const replace = vi.fn<(href: string) => void>();
 
-const loadDocument = vi.hoisted(() =>
-  vi.fn<typeof DocumentReload.loadDocument>(),
-);
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => nav.pathname,
-  useRouter: () => ({
-    push: nav.push,
-    replace: nav.replace,
-    prefetch: nav.prefetch,
-    back: vi.fn(),
-    forward: vi.fn(),
-    refresh: nav.refresh,
-  }),
-}));
-
-vi.mock("next/link", async () => {
-  const { formatUrl } = await vi.importActual<typeof FormatUrl>(
-    "next/dist/shared/lib/router/utils/format-url",
+function Navigation({ children }: { children: ReactNode }) {
+  return (
+    <AppRouterContext value={nav}>
+      <PathnameContext value={nav.pathname}>{children}</PathnameContext>
+    </AppRouterContext>
   );
+}
 
-  return {
-    default: ({
-      href,
-      children,
-      prefetch: _prefetch,
-      replace: _replace,
-      ...props
-    }: {
-      href: string | Parameters<typeof formatUrl>[0];
-      children: ReactNode;
-      prefetch?: boolean | null;
-      replace?: boolean;
-    }) => (
-      <a href={typeof href === "string" ? href : formatUrl(href)} {...props}>
-        {children}
-      </a>
-    ),
-  };
-});
-
-vi.mock(
-  "../../../packages/database/document-reload",
-  async (importOriginal) => {
-    const actual = await importOriginal<Record<string, unknown>>();
-
-    return { ...actual, reloadDocument, loadDocument };
-  },
-);
+function render(element: ReactNode) {
+  return renderView(element, { wrapper: Navigation });
+}
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -142,7 +122,10 @@ class Boundary extends Component<
   { children: ReactNode },
   { error: Error | null }
 > {
-  state = { error: null as Error | null };
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
@@ -163,12 +146,32 @@ beforeEach(() => {
   loadDocumentAt(nav.pathname);
   nav.push.mockReset();
   reloadDocument.mockReset();
-  loadDocument.mockReset();
+  assign.mockReset();
+  replace.mockReset();
+  const { href, origin, pathname, search, hash } = window.location;
+  vi.stubGlobal(
+    "window",
+    Object.create(window, {
+      location: {
+        value: {
+          href,
+          origin,
+          pathname,
+          search,
+          hash,
+          assign,
+          replace,
+          reload: reloadDocument,
+        },
+      },
+    }),
+  );
   window.sessionStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
@@ -258,10 +261,9 @@ describe("with paths on, pages on Core's name keep the organization in their add
       `/${TA}~finance/care`,
     );
 
-    const studio = new URL(
-      screen.getByText("Web Studio").getAttribute("href")!,
-      "https://one.asymmetric.al",
-    );
+    const href = screen.getByText("Web Studio").getAttribute("href");
+    assert.isNotNull(href);
+    const studio = new URL(href, "https://one.asymmetric.al");
 
     expect(studio.pathname).toBe("/web-studio");
     expect(studio.searchParams.get("organization")).toBe(TA);
@@ -343,17 +345,22 @@ describe("each branch of the document's address prefix, a link's segment and a c
       </mod.TenantSegmentBoundary>,
     );
     fireEvent.click(screen.getByRole("button", { name: "go" }));
-    const loads = loadDocument.mock.calls;
+    const loads = [...assign.mock.calls, ...replace.mock.calls];
     const soft = nav.push.mock.calls;
 
     if (loads.length === 1 && soft.length === 0) {
-      const [address, options] = loads[0]!;
+      const load1 = loads[0];
+      assert.isDefined(load1);
+      const [address] = load1;
 
-      return `load ${address}${options?.replace ? " replacing" : ""}`;
+      return `load ${address}${replace.mock.calls.length === 1 ? " replacing" : ""}`;
     }
 
     if (loads.length === 0 && soft.length === 1) {
-      return `soft ${soft[0]!.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
+      const soft1 = soft[0];
+      assert.isDefined(soft1);
+
+      return `soft ${soft1[0]}${soft1.length > 1 ? " with options" : ""}`;
     }
 
     return `loads ${loads.length}, soft ${soft.length}`;

@@ -1,19 +1,15 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const state = vi.hoisted(() => ({
   getUserCalls: 0,
   rpcCalls: 0,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+beforeEach(() => stubSupabasePublicEnv());
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Invite entry promises zero getUser and RPC calls. A real empty cookie jar can answer locally and would hide an unwanted getUser call.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -77,9 +73,9 @@ describe.each([
 
     const res = await proxy(req);
     expect(res.status).toBe(307);
-    expect(new URL(res.headers.get("location")!).pathname).toBe(
-      `/invite/${SELECTOR}`,
-    );
+    const redirect = res.headers.get("location");
+    assert.isNotNull(redirect);
+    expect(new URL(redirect).pathname).toBe(`/invite/${SELECTOR}`);
   });
 
   it("enforces same-origin JSON admission on POST /api/invitations/accept", async () => {

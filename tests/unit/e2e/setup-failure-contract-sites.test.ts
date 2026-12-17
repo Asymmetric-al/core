@@ -1,18 +1,28 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import type * as CmsHelpers from "../../e2e/cms-skip-if-no-payload";
-import type { Page } from "@playwright/test";
 
 const pw = vi.hoisted(() => {
-  class Skipped extends Error {}
+  class SkippedError extends Error {
+    override name = "SkippedError";
+  }
 
   type Body = (fixtures: { page: unknown }) => Promise<void>;
 
   const cases = new Map<string, Body>();
 
-  const skip = vi.fn((condition?: unknown, description?: string) => {
+  const skip = vi.fn((condition?: boolean, description?: string) => {
     if (condition) {
-      throw new Skipped(String(description));
+      throw new SkippedError(String(description));
     }
   });
 
@@ -27,13 +37,14 @@ const pw = vi.hoisted(() => {
     },
   );
 
-  const expect = () => {
+  const productAssertion = () => {
     throw new Error("the setup branch reached a product assertion");
   };
 
-  return { Skipped, cases, skip, test, expect };
+  return { Skipped: SkippedError, cases, skip, test, expect: productAssertion };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Playwright registers specs and implements test.skip through its runner at import and execution. No injected runner adapter or HTTP transport can capture those cases and skips in Vitest.
 vi.mock("@playwright/test", () => ({ test: pw.test, expect: pw.expect }));
 
 const CMS_FLAG = "ASYM_E2E_REQUIRE_CMS_FIXTURES";
@@ -41,11 +52,23 @@ const REQUIRED = /^Required E2E setup unavailable: /;
 const PAYLOAD_DOWN_REASON = /^Payload cannot reach Postgres\./;
 const PROOF_USER_REASON = /^Payload CMS proof user is not available/;
 
+function skippedSetup(reason: RegExp) {
+  return z.strictObject({
+    kind: z.literal("skipped"),
+    message: z.string().regex(reason),
+  });
+}
+
 function caseTitled(pattern: RegExp) {
   const titles = [...pw.cases.keys()].filter((title) => pattern.test(title));
   expect(titles, String(pattern)).toHaveLength(1);
 
-  return pw.cases.get(titles[0]!)!;
+  const [title] = titles;
+  assert.isDefined(title);
+  const body = pw.cases.get(title);
+  assert.isDefined(body);
+
+  return body;
 }
 
 function locator(visible: boolean) {
@@ -78,18 +101,20 @@ function webStudioPage(state: {
       textContent: async () => state.body,
     }),
     on: vi.fn(),
-  } as unknown as Page;
+  };
 }
 
-async function outcome(run: () => Promise<unknown>) {
+async function outcome<Result>(run: () => Promise<Result>) {
   try {
     await run();
 
     return { kind: "passed" as const, message: "" };
   } catch (error) {
+    assert.instanceOf(error, Error);
+
     return {
       kind: error instanceof pw.Skipped ? ("skipped" as const) : "failed",
-      message: (error as Error).message,
+      message: error.message,
     };
   }
 }
@@ -140,10 +165,9 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
 
     vi.stubEnv("CI", "1");
     const optional = await outcome(() => run(helpers));
-    expect(optional, "CI without the CMS flag").toEqual({
-      kind: "skipped",
-      message: expect.stringMatching(reason),
-    });
+    expect(optional, "CI without the CMS flag").toEqual(
+      expect.schemaMatching(skippedSetup(reason)),
+    );
 
     pw.skip.mockClear();
     vi.stubEnv(CMS_FLAG, "1");
@@ -174,12 +198,11 @@ describe("CMS helpers: Payload setup failures fail only under the CMS fixture fl
 });
 
 describe("CMS tenant isolation: a 5xx on the missing-page route", () => {
-  const serverError = () =>
-    ({
-      goto: vi.fn(async () => ({ status: () => 503 })),
-      content: async () => "<html><body></body></html>",
-      locator: () => ({ innerText: async () => "" }),
-    }) as unknown as Page;
+  const serverError = () => ({
+    goto: vi.fn(async () => ({ status: () => 503 })),
+    content: async () => "<html><body></body></html>",
+    locator: () => ({ innerText: async () => "" }),
+  });
 
   it("skips without the CMS flag, even under CI, and fails with the flag before any isolation assertion", async () => {
     await import("../../e2e/cms-tenant-isolation.spec");
@@ -187,12 +210,13 @@ describe("CMS tenant isolation: a 5xx on the missing-page route", () => {
 
     vi.stubEnv("CI", "1");
     const optional = await outcome(() => isolation({ page: serverError() }));
-    expect(optional).toEqual({
-      kind: "skipped",
-      message: expect.stringMatching(
-        /^Payload public CMS route is unavailable in this environment/,
+    expect(optional).toEqual(
+      expect.schemaMatching(
+        skippedSetup(
+          /^Payload public CMS route is unavailable in this environment/,
+        ),
       ),
-    });
+    );
 
     pw.skip.mockClear();
     vi.stubEnv(CMS_FLAG, "1");
@@ -222,7 +246,7 @@ describe("donate: a failed donor demo session before the giving-off checkout", (
       on: vi.fn(),
       waitForResponse: vi.fn(),
       goto,
-    } as unknown as Page;
+    };
 
     return { page, goto };
   };

@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import { checkPattern } from "@ui-sdk/core/testing";
 import { createPortal } from "react-dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import { Button } from "../../../../../../packages/ui/components/shadcn/button";
 import {
@@ -52,10 +52,12 @@ describe("Toolbar", () => {
       await checkPattern(toolbar, "toolbar");
     });
     const [bold, , link] = screen.getAllByRole("button");
-    act(() => bold!.focus());
-    fireEvent.keyDown(bold!, { key: "End" });
+    assert.isDefined(bold);
+    assert.isDefined(link);
+    act(() => bold.focus());
+    fireEvent.keyDown(bold, { key: "End" });
     expect(document.activeElement).toBe(link);
-    fireEvent.keyDown(link!, { key: "Home" });
+    fireEvent.keyDown(link, { key: "Home" });
     expect(document.activeElement).toBe(bold);
   });
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -19,9 +19,16 @@ import {
   staff,
   worker,
 } from "./wp8a-rest2a-harness";
-import type { Row, Side, Staff } from "./wp8a-rest2a-harness";
+import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -31,7 +38,7 @@ const TAX_ID = "99-0011223";
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 (a): intake finds the worker who owns a line's fund, so a gift to a restricted worker's own fund is held at staging and approval by hand sees the hold (real stack, single session, rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -63,35 +70,43 @@ describe.skipIf(!ADMIN_URL)(
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
            VALUES ($1, $2, 'Free text fund name', $3, 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity, missionaryId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity, missionaryId],
+          )
+        ).rows[0],
+      );
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
-      return outcomeOf(
-        await asCaller(
-          db,
-          admin,
-          "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
-          [side.tenant, side.entity, name],
+      return readRowId(
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', 'listed', NULL) AS r",
+            [side.tenant, side.entity, name],
+          ),
         ),
-      ).id as string;
+      );
     }
 
     async function restrict(admin: Staff, missionaryId: string) {
       await role(db, null);
 
-      const party = (
-        await db.query(
-          "SELECT party_id FROM public.missionaries WHERE id = $1",
-          [missionaryId],
-        )
-      ).rows[0].party_id as string;
+      const party = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT party_id FROM public.missionaries WHERE id = $1",
+              [missionaryId],
+            )
+          ).rows[0],
+        ).party_id,
+      );
 
       outcomeOf(
         await asCaller(
@@ -106,27 +121,31 @@ describe.skipIf(!ADMIN_URL)(
     async function stateOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0] as Row;
+      return readRow(
+        (
+          await db.query(
+            "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [giftId],
+          )
+        ).rows[0],
+      );
     }
 
     async function postedOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function approve(finance: Staff, giftId: string) {
-      const rev = (await stateOf(giftId)).updated_at as string;
+      const rev = readText((await stateOf(giftId)).updated_at);
 
       return await asCaller(
         db,
@@ -138,9 +157,9 @@ describe.skipIf(!ADMIN_URL)(
 
     async function staged(intake: Awaited<ReturnType<typeof giftIntake>>) {
       const paid = await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-      return { paid, id: gift.id as string };
+      return { paid, id: gift.id };
     }
 
     it("a gift to the own fund of a worker restricted after checkout but before payment is held restricted_worker at staging, naming that worker once, and approval by hand is refused staged_gift_held and posts nothing", () =>
@@ -173,10 +192,13 @@ describe.skipIf(!ADMIN_URL)(
           review_reason: "held",
         });
 
+        const heldMessage: unknown =
+          expect.stringContaining("staged_gift_held");
+
         await expect(approve(financeA, id)).resolves.toMatchObject({
           ok: false,
           code: "23514",
-          message: expect.stringContaining("staged_gift_held"),
+          message: heldMessage,
         });
         await expect(postedOf(id)).resolves.toEqual([]);
       }));
@@ -254,15 +276,17 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        const defs = (
-          await db.query(
-            `SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
+        const defs = readRows(
+          (
+            await db.query(
+              `SELECT p.oid::regprocedure::text AS fn, pg_get_functiondef(p.oid) AS def
                FROM pg_proc AS p
               WHERE p.oid IN ('tenant_guard.money_apply_payment_event(uuid)'::regprocedure,
                               'tenant_guard.auto_post_staged_gift(uuid,uuid)'::regprocedure)
               ORDER BY 1`,
-          )
-        ).rows as { fn: string; def: string }[];
+            )
+          ).rows,
+        ).map(({ fn, def }) => ({ fn: readText(fn), def: readText(def) }));
 
         expect(defs.map((d) => d.fn)).toEqual([
           "tenant_guard.auto_post_staged_gift(uuid,uuid)",

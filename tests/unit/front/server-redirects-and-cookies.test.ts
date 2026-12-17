@@ -1,43 +1,167 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { NextRequest } from "next/server";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import type { ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies";
+
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 
 const USER = "00000000-0000-4000-8000-0000000000c1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const ROW_A = "00000000-0000-4000-8000-0000000000a1";
 
-const state = vi.hoisted(() => ({
+type RedirectState = {
+  requestHeaders: Headers;
+  setCookies: ResponseCookie[];
+  signedIn: Awaited<
+    ReturnType<
+      typeof import("../../../packages/auth/context").getSignedInAssignments
+    >
+  >;
+};
+
+const state = vi.hoisted((): RedirectState => ({
   requestHeaders: new Headers(),
-  setCookies: [] as Record<string, unknown>[],
-  signedIn: {} as unknown,
+  setCookies: [],
+  signedIn: { kind: "signed_out" },
 }));
 
-class RedirectThrown extends Error {
-  constructor(
-    public readonly target: string,
-    public readonly permanent: boolean = false,
-  ) {
-    super(`NEXT_REDIRECT:${target}`);
-  }
+function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: request.nextUrl.pathname,
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: vi.fn<(callback: () => void) => void>(),
+      onAfterTaskError: undefined,
+    },
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, async () => {
+      try {
+        return await read();
+      } finally {
+        state.setCookies.push(
+          ...store.mutableCookies
+            .getAll()
+            .filter((cookie) => cookie.name !== "sb-example-auth-token"),
+        );
+      }
+    }),
+  );
 }
 
-vi.mock("next/headers", () => ({
-  headers: async () => state.requestHeaders,
-  cookies: async () => ({
-    set: (cookie: Record<string, unknown>) => state.setCookies.push(cookie),
-  }),
-}));
+const token = "fixture-access";
 
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectThrown(target, false);
-  },
-  permanentRedirect: (target: string) => {
-    throw new RedirectThrown(target, true);
-  },
-}));
+function cookieFor(userId: string) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: userId },
+  };
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
+
+const unexpected: string[] = [];
+
+async function provider(input: RequestInfo | URL, init?: RequestInit) {
+  const req = new Request(input, init);
+  const user = state.signedIn;
+
+  if (
+    req.headers.get("authorization") === `Bearer ${token}` &&
+    req.headers.get("apikey") === "anon-key"
+  ) {
+    if (
+      req.method === "GET" &&
+      req.url === "https://example.supabase.co/auth/v1/user"
+    ) {
+      return Response.json({ id: USER });
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+    ) {
+      if (user?.kind === "unavailable") {
+        return Response.json({ message: "unavailable" }, { status: 400 });
+      }
+
+      if (user?.kind === "signed_in") {
+        return Response.json(
+          user.assignments.map((row) => ({
+            id: row.assignmentId,
+            user_id: row.userId,
+            tenant_id: row.tenantId,
+            role: row.membershipRole,
+            staff_role: row.staffRole,
+            is_tenant_admin: row.isTenantAdmin,
+            updated_at: row.revision,
+          })),
+        );
+      }
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_organizations"
+    ) {
+      if (user?.kind === "unavailable") {
+        return Response.json([]);
+      }
+
+      if (user?.kind === "signed_in") {
+        return Response.json(
+          Array.from(user.organizationNames, ([tenant_id, name]) => ({
+            tenant_id,
+            name,
+          })),
+        );
+      }
+    }
+  }
+
+  unexpected.push(`${req.method} ${req.url}`);
+  throw new Error("Unexpected organization lookup");
+}
 
 const { redirectInTenant, permanentRedirectInTenant } =
   await import("../../../packages/auth/tenant-server");
@@ -83,15 +207,16 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("E2E_AUTH_BYPASS", "false");
-  vi.spyOn(globalThis, "fetch").mockImplementation(
-    async () => new Response("", { status: 204 }),
-  );
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal("fetch", provider);
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   global.fetch = ORIGINAL_FETCH;
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 function form(fields: Record<string, string>) {
@@ -106,10 +231,20 @@ function form(fields: Record<string, string>) {
 
 async function catchRedirect(fn: () => Promise<never>): Promise<string> {
   try {
-    await fn();
+    const headers = new Headers(state.requestHeaders);
+    headers.set("host", "localhost");
+
+    if (state.signedIn.kind === "signed_in") {
+      headers.set("cookie", `sb-example-auth-token=${cookieFor(USER)}`);
+    }
+
+    await inRequest(
+      new NextRequest("http://localhost/web-studio/organization", { headers }),
+      fn,
+    );
   } catch (error) {
-    if (error instanceof RedirectThrown) {
-      return error.target;
+    if (isRedirectError(error)) {
+      return getURLFromRedirectError(error);
     }
 
     throw error;
@@ -228,10 +363,12 @@ describe("WP7 item zero (#2839, 27 November 09:54): the organization choice mark
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : "0");
       vi.stubEnv("CORE_APP_BASE_PATH", on ? "/admin" : "");
 
-      for (const headers of [
+      const cases: Record<string, string>[] = [
         { "next-action": "action-hash-123", "x-asym-name-tenant": TA },
         { "x-asym-name-tenant": TA },
-      ]) {
+      ];
+
+      for (const headers of cases) {
         state.requestHeaders = new Headers(headers);
         state.setCookies = [];
         await catchRedirect(() =>

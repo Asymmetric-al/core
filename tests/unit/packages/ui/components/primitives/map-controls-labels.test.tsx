@@ -3,8 +3,13 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  Map as MapView,
+  MapControls,
+} from "../../../../../../packages/ui/components/primitives/map";
+
 const mapMocks = vi.hoisted(() => {
-  const Map = vi.fn(function MapConstructor() {
+  function MapConstructor() {
     return {
       loaded: () => true,
       on: vi.fn(),
@@ -16,7 +21,9 @@ const mapMocks = vi.hoisted(() => {
       zoomIn: vi.fn(),
       zoomOut: vi.fn(),
     };
-  });
+  }
+
+  const Map = vi.fn(MapConstructor);
 
   return {
     Map,
@@ -27,6 +34,7 @@ const mapMocks = vi.hoisted(() => {
   };
 });
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: jsdom has no WebGL renderer or map worker. Supply map readiness and control methods so accessible names, icons and loading state can be checked without fetching tiles.
 vi.mock("maplibre-gl", () => ({
   GPUInitializationError: class extends Error {},
   Map: mapMocks.Map,
@@ -36,25 +44,14 @@ vi.mock("maplibre-gl", () => ({
   setWorkerUrl: mapMocks.setWorkerUrl,
 }));
 
-vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
-
-vi.mock("next-themes", () => ({
-  useTheme: () => ({ resolvedTheme: "light", setTheme: vi.fn() }),
-}));
-
-import {
-  Map,
-  MapControls,
-} from "../../../../../../packages/ui/components/primitives/map";
-
 afterEach(cleanup);
 
 describe("MapControls labels", () => {
   it("names each control in sentence case and hides its decorative icon", async () => {
     render(
-      <Map>
+      <MapView>
         <MapControls />
-      </Map>,
+      </MapView>,
     );
 
     for (const name of [
@@ -75,9 +72,9 @@ describe("MapControls labels", () => {
 
 function renderControls() {
   render(
-    <Map>
+    <MapView>
       <MapControls />
-    </Map>,
+    </MapView>,
   );
 
   const result = mapMocks.Map.mock.results.at(-1);
@@ -94,9 +91,9 @@ describe("Map status", () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
 
     const beforeLoad = renderToStaticMarkup(
-      <Map>
+      <MapView>
         <MapControls />
-      </Map>,
+      </MapView>,
     );
 
     expect(beforeLoad).toContain("Loading Map");

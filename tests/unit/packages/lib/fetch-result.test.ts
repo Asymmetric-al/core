@@ -10,7 +10,7 @@ import {
 const fetchMock = vi.fn<typeof fetch>();
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
+  return Response.json(body, {
     status,
     headers: { "Content-Type": "application/json" },
   });

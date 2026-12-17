@@ -11,7 +11,8 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, assert, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   requirePreviewUrl,
   sceneScreenshotName,
@@ -93,7 +94,9 @@ describe("Core taste browser boundaries", () => {
       [0, "../../outside"],
       [0, "/outside"],
     ]) {
-      expect(() => sceneScreenshotName(index, label)).toThrow();
+      expect(() => sceneScreenshotName(index, label)).toThrow(
+        "Invalid scene screenshot identity",
+      );
     }
   });
 
@@ -223,20 +226,37 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toBe("");
 
-    const report = JSON.parse(
+    const report: unknown = JSON.parse(
       await readFile(
         path.join(root, ".taste-skill/inspect/report.json"),
         "utf-8",
       ),
     );
 
-    expect(report.url).toBe(url);
-    expect(report.viewports).toHaveLength(1);
-    expect(report.viewports[0]).toMatchObject({ width: 390, load: "load" });
-    expect(report.findings).toEqual([]);
+    const {
+      url: reportedUrl,
+      viewports,
+      findings,
+      images: [imageSet],
+    } = z
+      .looseObject({
+        url: z.string(),
+        viewports: z.array(z.unknown()),
+        findings: z.array(z.unknown()),
+        images: z.array(
+          z.looseObject({ fold: z.string(), pages: z.array(z.string()) }),
+        ),
+      })
+      .parse(report);
+
+    assert.isDefined(imageSet);
+    expect(reportedUrl).toBe(url);
+    expect(viewports).toHaveLength(1);
+    expect(viewports[0]).toMatchObject({ width: 390, load: "load" });
+    expect(findings).toEqual([]);
     expect(JSON.parse(result.stdout)).toEqual(report);
 
-    for (const image of [report.images[0].fold, ...report.images[0].pages]) {
+    for (const image of [imageSet.fold, ...imageSet.pages]) {
       await expect(readFile(image, "utf-8")).resolves.toBe(
         "synthetic screenshot",
       );

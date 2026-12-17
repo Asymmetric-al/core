@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { inTx, role } from "./wp8a-p2r1a-harness";
 import { person } from "./wp8a-rest1-harness";
@@ -25,6 +25,13 @@ import {
 } from "../../../../scripts/release/migration-heads.mjs";
 import { Replay } from "../issue-2674/privileges-harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
 const CONTRACT_VERSION = "20261201030000";
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
@@ -69,9 +76,11 @@ const downBody = () => {
   );
 };
 
-const MANIFEST = JSON.parse(
-  readFileSync("docs/security/field-policies/manifest.json", "utf-8"),
-) as { record_types: { donations: Record<string, unknown> } };
+const manifest = readRow(
+  JSON.parse(
+    readFileSync("docs/security/field-policies/manifest.json", "utf-8"),
+  ),
+);
 
 const DROPPED = [
   "public.begin_donation_saga(uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,text,jsonb)",
@@ -95,7 +104,7 @@ const KEPT = [
   "public.checkout_giving_config(text,jsonb,text,uuid)",
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -103,7 +112,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b pull request 1: the line-based intake is the contract (real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -131,9 +140,9 @@ describe.skipIf(!ADMIN_URL)(
         return "ok";
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8b_as");
-        const err = error as { code?: string; message?: string };
+        const err = readRow(error);
 
-        return `${err.code} ${err.message}`;
+        return `${String(err.code)} ${String(err.message)}`;
       } finally {
         await role(db, null);
       }
@@ -151,13 +160,12 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8b_body");
 
-        const err = error as {
-          code?: string;
-          message?: string;
-          detail?: string;
-        };
+        const err = readRow(error);
 
-        return { code: `${err.code} ${err.message}`, detail: err.detail ?? "" };
+        return {
+          code: `${String(err.code)} ${String(err.message)}`,
+          detail: readText(err.detail ?? ""),
+        };
       }
     }
 
@@ -179,8 +187,8 @@ describe.skipIf(!ADMIN_URL)(
       donor: string | null = null,
       updatedDays: number = ageDays,
     ) {
-      return await replica(
-        async () =>
+      return await replica(async () =>
+        readRowId(
           (
             await db.query(
               `INSERT INTO public.donations (tenant_id, donor_id, amount, currency, status, intake_format, created_at, updated_at)
@@ -188,7 +196,8 @@ describe.skipIf(!ADMIN_URL)(
                RETURNING id`,
               [side.tenant, donor, status, ageDays, updatedDays],
             )
-          ).rows[0].id as string,
+          ).rows[0],
+        ),
       );
     }
 
@@ -226,7 +235,12 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<{
+          links: number;
+          audits: number;
+          raw_triggers: number;
+          donation_keys: number;
+        }>(
           `SELECT (SELECT count(*)::int FROM public.account_links) AS links,
                   (SELECT count(*)::int FROM public.audit_logs) AS audits,
                   (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.stripe_raw_events'::regclass AND NOT tgisinternal) AS raw_triggers,
@@ -238,27 +252,27 @@ describe.skipIf(!ADMIN_URL)(
     async function tried(pid: number) {
       for (let i = 0; i < 200; i += 1) {
         const r = (
-          await db.query(
+          await db.query<{ wait_event: string | null; blockers: number }>(
             "SELECT wait_event, cardinality(pg_catalog.pg_blocking_pids(pid)) AS blockers FROM pg_catalog.pg_stat_activity WHERE pid = $1",
             [pid],
           )
-        ).rows[0] as
-          | { wait_event: string | null; blockers: number }
-          | undefined;
+        ).rows[0];
 
         if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) {
           return true;
         }
 
-        await new Promise((resolve) => setTimeout(resolve, 25));
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
       }
 
       return false;
     }
 
     async function liveFirst(
-      s1: pg.Client,
-      s2: pg.Client,
+      s1: Client,
+      s2: Client,
       first: [string, unknown[]],
       second: [string, unknown[]],
     ) {
@@ -310,12 +324,14 @@ describe.skipIf(!ADMIN_URL)(
         [party, side.tenant],
       );
 
-      return (
-        await db.query(
-          "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Planted Donor') RETURNING id",
-          [side.tenant, party],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Planted Donor') RETURNING id",
+            [side.tenant, party],
+          )
+        ).rows[0],
+      );
     }
 
     async function planted<T>(fn: () => Promise<T>) {
@@ -339,95 +355,95 @@ describe.skipIf(!ADMIN_URL)(
         const LEGACY =
           /legacy intakes pending or processing within 30 days: 1;/;
 
-        const kinds: [string, RegExp, () => Promise<unknown>][] = [
+        const kinds: [string, RegExp, () => Promise<void> | Promise<string>][] =
           [
-            "a legacy saga outbox row not completed",
-            /legacy saga outbox rows not completed: 1;/,
-            async () =>
-              await legacyOutbox(
-                w.A,
-                await legacyGift(w.A, "completed", 90),
-                await donorOf(w.A),
-                "pending",
-              ),
-          ],
-          ...["received", "processing", "failed", "dead_letter"].map(
-            (status) =>
-              [`a raw event ${status}`, RAW, () => rawEvent(w.A, status)] as [
-                string,
-                RegExp,
-                () => Promise<unknown>,
-              ],
-          ),
-          [
-            "a legacy gift pending within 30 days",
-            LEGACY,
-            () => legacyGift(w.A, "pending", 29),
-          ],
-          [
-            "a legacy gift processing within 30 days",
-            LEGACY,
-            () => legacyGift(w.A, "processing", 2),
-          ],
-          [
-            "a legacy gift created 31 days ago and updated yesterday",
-            LEGACY,
-            () => legacyGift(w.A, "pending", 31, null, 1),
-          ],
-          [
-            "a legacy gift created 2 days ago whose updated time reads 40 days ago (the later of the two times counts, not the updated time alone; addendum C6 c)",
-            LEGACY,
-            () => legacyGift(w.A, "pending", 2, null, 40),
-          ],
-          [
-            "a staged gift with another organization's donor",
-            /staged gifts with another organization's donor: 1;/,
-            async () => {
-              const gift = await legacyGift(w.A, "completed", 90);
-              const foreign = await donorOf(w.B);
-              await replica(() =>
-                db.query(
-                  `INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency, intake_format)
-                   VALUES ($1, $2, $3, 1000, 'usd', 'legacy_header')`,
-                  [w.A.tenant, gift, foreign],
+            [
+              "a legacy saga outbox row not completed",
+              /legacy saga outbox rows not completed: 1;/,
+              async () =>
+                await legacyOutbox(
+                  w.A,
+                  await legacyGift(w.A, "completed", 90),
+                  await donorOf(w.A),
+                  "pending",
                 ),
-              );
-            },
-          ],
-          [
-            "an outbox row with another organization's donor",
-            /outbox rows with another or no organization's donor: 1;/,
-            async () =>
-              await legacyOutbox(
-                w.A,
-                await legacyGift(w.A, "completed", 90),
-                await donorOf(w.B),
-                "completed",
-              ),
-          ],
-          [
-            "an outbox row whose donor is in no organization (its donor id names no donor; a donor row without one cannot exist, donors_party_requires_tenant)",
-            /outbox rows with another or no organization's donor: 1;/,
-            async () =>
-              await legacyOutbox(
-                w.A,
-                await legacyGift(w.A, "completed", 90),
-                randomUUID(),
-                "completed",
-              ),
-          ],
-          [
-            "an outbox row of one organization naming another organization's gift",
-            /outbox rows naming another organization's gift: 1\./,
-            async () =>
-              await legacyOutbox(
-                w.B,
-                await legacyGift(w.A, "completed", 90),
-                await donorOf(w.B),
-                "completed",
-              ),
-          ],
-        ];
+            ],
+            ...["received", "processing", "failed", "dead_letter"].map(
+              (status): [string, RegExp, () => Promise<void>] => [
+                `a raw event ${status}`,
+                RAW,
+                () => rawEvent(w.A, status),
+              ],
+            ),
+            [
+              "a legacy gift pending within 30 days",
+              LEGACY,
+              () => legacyGift(w.A, "pending", 29),
+            ],
+            [
+              "a legacy gift processing within 30 days",
+              LEGACY,
+              () => legacyGift(w.A, "processing", 2),
+            ],
+            [
+              "a legacy gift created 31 days ago and updated yesterday",
+              LEGACY,
+              () => legacyGift(w.A, "pending", 31, null, 1),
+            ],
+            [
+              "a legacy gift created 2 days ago whose updated time reads 40 days ago (the later of the two times counts, not the updated time alone; addendum C6 c)",
+              LEGACY,
+              () => legacyGift(w.A, "pending", 2, null, 40),
+            ],
+            [
+              "a staged gift with another organization's donor",
+              /staged gifts with another organization's donor: 1;/,
+              async () => {
+                const gift = await legacyGift(w.A, "completed", 90);
+                const foreign = await donorOf(w.B);
+                await replica(() =>
+                  db.query(
+                    `INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency, intake_format)
+                   VALUES ($1, $2, $3, 1000, 'usd', 'legacy_header')`,
+                    [w.A.tenant, gift, foreign],
+                  ),
+                );
+              },
+            ],
+            [
+              "an outbox row with another organization's donor",
+              /outbox rows with another or no organization's donor: 1;/,
+              async () =>
+                await legacyOutbox(
+                  w.A,
+                  await legacyGift(w.A, "completed", 90),
+                  await donorOf(w.B),
+                  "completed",
+                ),
+            ],
+            [
+              "an outbox row whose donor is in no organization (its donor id names no donor; a donor row without one cannot exist, donors_party_requires_tenant)",
+              /outbox rows with another or no organization's donor: 1;/,
+              async () =>
+                await legacyOutbox(
+                  w.A,
+                  await legacyGift(w.A, "completed", 90),
+                  randomUUID(),
+                  "completed",
+                ),
+            ],
+            [
+              "an outbox row of one organization naming another organization's gift",
+              /outbox rows naming another organization's gift: 1\./,
+              async () =>
+                await legacyOutbox(
+                  w.B,
+                  await legacyGift(w.A, "completed", 90),
+                  await donorOf(w.B),
+                  "completed",
+                ),
+            ],
+          ];
 
         for (const [name, count, plant] of kinds) {
           const r = await planted(async () => {
@@ -464,22 +480,27 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const signature of DROPPED) {
           expect(
-            (
-              await db.query("SELECT to_regprocedure($1) IS NULL AS gone", [
-                signature,
-              ])
-            ).rows[0].gone,
+            readRow(
+              (
+                await db.query("SELECT to_regprocedure($1) IS NULL AS gone", [
+                  signature,
+                ])
+              ).rows[0],
+            ).gone,
             signature,
           ).toBe(true);
         }
 
         for (const signature of KEPT) {
           expect(
-            (
-              await db.query("SELECT to_regprocedure($1) IS NOT NULL AS kept", [
-                signature,
-              ])
-            ).rows[0].kept,
+            readRow(
+              (
+                await db.query(
+                  "SELECT to_regprocedure($1) IS NOT NULL AS kept",
+                  [signature],
+                )
+              ).rows[0],
+            ).kept,
             signature,
           ).toBe(true);
         }
@@ -540,12 +561,14 @@ describe.skipIf(!ADMIN_URL)(
         const second = await legacyGift(w.A, "completed", 90);
         await role(db, null);
 
-        const stagedId = (
-          await db.query(
-            "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 1000, 'usd') RETURNING id",
-            [w.A.tenant, gift],
-          )
-        ).rows[0].id as string;
+        const stagedId = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 1000, 'usd') RETURNING id",
+              [w.A.tenant, gift],
+            )
+          ).rows[0],
+        );
 
         const repoint =
           "UPDATE public.staged_gifts SET donation_id = $2 WHERE id = $1";
@@ -554,12 +577,14 @@ describe.skipIf(!ADMIN_URL)(
           as("service_role", repoint, [stagedId, second]),
         ).resolves.toMatch(/^23514 staged_gift_legacy_retired/);
         expect(
-          (
-            await db.query(
-              "SELECT donation_id FROM public.staged_gifts WHERE id = $1",
-              [stagedId],
-            )
-          ).rows[0].donation_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT donation_id FROM public.staged_gifts WHERE id = $1",
+                [stagedId],
+              )
+            ).rows[0],
+          ).donation_id,
         ).toBe(gift);
         await expect(as(null, repoint, [stagedId, second])).resolves.toBe("ok");
 
@@ -572,8 +597,8 @@ describe.skipIf(!ADMIN_URL)(
         try {
           await db.query(insertGift("legacy_header"));
         } catch (error) {
-          const err = error as { code?: string; message?: string };
-          named = `${err.code} ${err.message}`;
+          const err = readRow(error);
+          named = `${String(err.code)} ${String(err.message)}`;
         }
 
         await db.query("ROLLBACK TO SAVEPOINT wp8b_guard");
@@ -618,20 +643,24 @@ describe.skipIf(!ADMIN_URL)(
         const own = await donorOf(w.A);
         await role(db, null);
 
-        const staged = (
-          await db.query(
-            "INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency) VALUES ($1, $2, $3, 1000, 'usd') RETURNING id",
-            [w.A.tenant, gift, own],
-          )
-        ).rows[0].id as string;
+        const staged = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.staged_gifts (tenant_id, donation_id, donor_id, amount, currency) VALUES ($1, $2, $3, 1000, 'usd') RETURNING id",
+              [w.A.tenant, gift, own],
+            )
+          ).rows[0],
+        );
 
-        const outbox = (
-          await db.query(
-            `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status)
+        const outbox = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key, status)
              VALUES ($1, $2, $3, 1000, 'usd', $4, 'completed') RETURNING id`,
-            [w.A.tenant, gift, own, randomUUID()],
-          )
-        ).rows[0].id as string;
+              [w.A.tenant, gift, own, randomUUID()],
+            )
+          ).rows[0],
+        );
 
         await expect(
           as(null, "DELETE FROM public.donors WHERE id = $1", [own]),
@@ -665,7 +694,10 @@ describe.skipIf(!ADMIN_URL)(
     it("never 4: a signed-in person reads exactly the manifest's columns of donations (fix round R9 T6); a column the manifest does not name is not readable", () =>
       inTx(db, async () => {
         await role(db, null);
-        const columns = Object.keys(MANIFEST.record_types.donations);
+
+        const columns = Object.keys(
+          readRow(readRow(manifest.record_types).donations),
+        );
 
         const readable = (
           await db.query(
@@ -673,39 +705,47 @@ describe.skipIf(!ADMIN_URL)(
               WHERE a.attrelid = 'public.donations'::regclass AND a.attnum > 0 AND NOT a.attisdropped
                 AND has_column_privilege('authenticated', 'public.donations', a.attname, 'SELECT')`,
           )
-        ).rows.map((r) => r.name as string);
+        ).rows.map((r) => readText(readRow(r).name));
 
         expect([...readable].sort()).toEqual([...columns].sort());
         expect(columns).toHaveLength(40);
 
         for (const column of columns) {
           expect(
-            (
-              await db.query(
-                "SELECT has_column_privilege('authenticated', 'public.donations', $1, 'SELECT') AS may",
-                [column],
-              )
-            ).rows[0].may,
+            readRow(
+              (
+                await db.query(
+                  "SELECT has_column_privilege('authenticated', 'public.donations', $1, 'SELECT') AS may",
+                  [column],
+                )
+              ).rows[0],
+            ).may,
             column,
           ).toBe(true);
         }
 
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'donations' AND grantee = 'authenticated' AND privilege_type = 'SELECT'",
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'donations' AND grantee = 'authenticated' AND privilege_type = 'SELECT'",
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
         await db.query(
           "ALTER TABLE public.donations ADD COLUMN wp8b_unlisted TEXT",
         );
         expect(
-          (
-            await db.query(
-              "SELECT has_column_privilege('authenticated', 'public.donations', 'wp8b_unlisted', 'SELECT') AS may",
-            )
-          ).rows[0].may,
+          readRow(
+            (
+              await db.query(
+                "SELECT has_column_privilege('authenticated', 'public.donations', 'wp8b_unlisted', 'SELECT') AS may",
+              )
+            ).rows[0],
+          ).may,
         ).toBe(false);
       }));
 
@@ -742,8 +782,12 @@ describe.skipIf(!ADMIN_URL)(
             sharedDonor.user,
           ],
         );
-        await expectSecondDonorRefused(db, w.A.tenant, claimer.party!);
-        await expectSecondDonorRefused(db, w.A.tenant, sharedWorker.party!);
+        await expectSecondDonorRefused(db, w.A.tenant, readText(claimer.party));
+        await expectSecondDonorRefused(
+          db,
+          w.A.tenant,
+          readText(sharedWorker.party),
+        );
         const second = randomUUID();
         await db.query(
           "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Second Party')",
@@ -754,11 +798,15 @@ describe.skipIf(!ADMIN_URL)(
           [w.A.tenant, w.A.entity, second, twoParties.user],
         );
 
-        const hasDeletedAt = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'users' AND column_name = 'deleted_at'",
-          )
-        ).rows[0].n as number;
+        const hasDeletedAt = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = 'auth' AND table_name = 'users' AND column_name = 'deleted_at'",
+              )
+            ).rows[0],
+          ).n,
+        );
 
         if (!hasDeletedAt) {
           await db.query(
@@ -772,22 +820,26 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const audits = async () =>
-          (
-            await db.query(
-              "SELECT user_id, resource_id, details FROM public.audit_logs WHERE tenant_id = $1 AND action = 'account_link_catch_up' ORDER BY created_at, id",
-              [w.A.tenant],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "SELECT user_id, resource_id, details FROM public.audit_logs WHERE tenant_id = $1 AND action = 'account_link_catch_up' ORDER BY created_at, id",
+                [w.A.tenant],
+              )
+            ).rows,
+          );
 
         await db.query(catchUp());
 
         const links = async (user: string) =>
-          (
-            await db.query(
-              "SELECT party_id, linked_via FROM public.account_links WHERE tenant_id = $1 AND user_id = $2",
-              [w.A.tenant, user],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "SELECT party_id, linked_via FROM public.account_links WHERE tenant_id = $1 AND user_id = $2",
+                [w.A.tenant, user],
+              )
+            ).rows,
+          );
 
         await expect(links(unlinked.user)).resolves.toEqual([
           { party_id: unlinked.party, linked_via: "profile_backfill" },
@@ -821,29 +873,39 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         expect(
-          (
-            await db.query(
-              "SELECT profile_id FROM public.donors WHERE id = $1",
-              [unlinked.donor],
-            )
-          ).rows[0].profile_id,
+          readRow(
+            (
+              await db.query(
+                "SELECT profile_id FROM public.donors WHERE id = $1",
+                [unlinked.donor],
+              )
+            ).rows[0],
+          ).profile_id,
         ).toBe(unlinked.user);
 
-        const linksBefore = (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.account_links WHERE tenant_id = $1",
-            [w.A.tenant],
-          )
-        ).rows[0].n as number;
+        const linksBefore = readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM public.account_links WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         await db.query(catchUp());
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.account_links WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.account_links WHERE tenant_id = $1",
+                  [w.A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(linksBefore);
         await expect(audits()).resolves.toHaveLength(1);
       }));
@@ -868,30 +930,30 @@ describe.skipIf(!ADMIN_URL)(
                     unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) AS p(priv)
               WHERE has_table_privilege(r.name, 'public.stripe_raw_events', p.priv)`,
           )
-        ).rows.map((r) => r.grant as string);
+        ).rows.map((r) => readText(readRow(r).grant));
 
         expect(held).toEqual([]);
         await expect(as(null, insert)).resolves.toMatch(
           /^23514 stripe_raw_events_sealed/,
         );
 
-        const planted = await replica(
-          async () =>
-            (await db.query(`${insert} RETURNING id`)).rows[0].id as string,
+        const rawId = await replica(async () =>
+          readRowId((await db.query(`${insert} RETURNING id`)).rows[0]),
         );
 
         await expect(
           as(
             null,
             "UPDATE public.stripe_raw_events SET processing_status = 'processed' WHERE id = $1",
-            [planted],
+            [rawId],
           ),
         ).resolves.toMatch(/^23514 stripe_raw_events_sealed/);
         await expect(
           as(null, "DELETE FROM public.stripe_raw_events WHERE id = $1", [
-            planted,
+            rawId,
           ]),
         ).resolves.toMatch(/^23514 stripe_raw_events_sealed/);
+
         await expect(
           as(null, "TRUNCATE public.stripe_raw_events CASCADE"),
         ).resolves.toMatch(/^23514 stripe_raw_events_sealed/);
@@ -913,6 +975,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("addendum C1, two sessions, the payment paths' order: a live writer holds an outbox row, the Up starts, the writer then writes its intake and commits; the Up never waits holding a lock, and completes after it or stops having changed nothing", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        expect.hasAssertions();
         const g = await committedGift(fx, hosts);
         await liveFirst(
           s1,
@@ -930,6 +993,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("addendum C1, two sessions, a guest checkout's order (20261201000100:1722,1766): a live writer writes donations, the Up starts, the writer then takes the outbox and commits", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        expect.hasAssertions();
         const g = await committedGift(fx, hosts);
         await liveFirst(
           s1,
@@ -947,6 +1011,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("addendum C1, two sessions, a signed-in checkout's order (20261201000200:737,753): a live reader of donors, the Up starts, the reader then reads the outbox and commits", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
+        expect.hasAssertions();
         await liveFirst(
           s1,
           s2,
@@ -963,6 +1028,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("addendum C1, two sessions, a staff relink's order (20261130051200:666,734): a live reader of staging, the Up starts, the relink then writes donations and commits", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
+        expect.hasAssertions();
         const g = await committedGift(fx, hosts);
         await liveFirst(
           s1,
@@ -1005,7 +1071,7 @@ describe.skipIf(!ADMIN_URL)(
                 "SELECT user_id FROM public.account_links WHERE tenant_id = $1 AND party_id = $2 ORDER BY user_id",
                 [fx.A.tenant, candidate.party],
               )
-            ).rows.map((r) => r.user_id as string)
+            ).rows.map((r) => readText(readRow(r).user_id))
           : [];
 
         await s2.query("ROLLBACK");
@@ -1024,12 +1090,14 @@ describe.skipIf(!ADMIN_URL)(
         await legacyOutbox(w.A, gift, donor, "completed");
         await role(db, null);
 
-        const row = (
-          await db.query(
-            "SELECT id FROM public.donation_saga_outbox WHERE donation_id = $1",
-            [gift],
-          )
-        ).rows[0].id as string;
+        const row = readRowId(
+          (
+            await db.query(
+              "SELECT id FROM public.donation_saga_outbox WHERE donation_id = $1",
+              [gift],
+            )
+          ).rows[0],
+        );
 
         await db.query(
           "GRANT SELECT, UPDATE, DELETE, TRUNCATE ON public.donation_saga_outbox TO service_role",
@@ -1039,10 +1107,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const r of (
-          await db.query(
+          await db.query<{ t: string }>(
             "SELECT DISTINCT conrelid::regclass::text AS t FROM pg_catalog.pg_constraint WHERE contype = 'f' AND confrelid = 'public.donation_saga_outbox'::regclass",
           )
-        ).rows as { t: string }[]) {
+        ).rows) {
           await db.query(`GRANT TRUNCATE ON ${r.t} TO service_role`);
         }
 
@@ -1085,17 +1153,21 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe("ok");
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
-              [row],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
+                  [row],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
     it("addendum C2: run as written with plain psql, a Down that cannot go on ends psql with a non-zero status, and nothing after the error runs", async () => {
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -1122,21 +1194,32 @@ describe.skipIf(!ADMIN_URL)(
 
       await role(db, null);
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM pg_catalog.pg_trigger WHERE tgname = 'stripe_raw_events_sealed' AND tgrelid = 'public.stripe_raw_events'::regclass",
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "SELECT count(*)::int AS n FROM pg_catalog.pg_trigger WHERE tgname = 'stripe_raw_events_sealed' AND tgrelid = 'public.stripe_raw_events'::regclass",
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(1);
     }, 180_000);
 
-    const checkContractRollback = (db: pg.Client, schema: "live" | "cutoff") =>
-      inTx(db, async () => {
-        await role(db, null);
+    const checkContractRollback = (
+      connection: Client,
+      schema: "live" | "cutoff",
+    ) =>
+      inTx(connection, async () => {
+        await role(connection, null);
 
         const fnState = async (name: string) =>
           (
-            await db.query(
+            await connection.query<{
+              definition: string;
+              owner: string;
+              acl: string[];
+            }>(
               `SELECT pg_catalog.pg_get_functiondef(p.oid) AS definition,
                       pg_catalog.pg_get_userbyid(p.proowner) AS owner,
                       ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
@@ -1146,70 +1229,93 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0] ?? null;
 
+        function aclOf(row: unknown) {
+          const { acl } = readRow(row);
+
+          if (!Array.isArray(acl)) {
+            throw new TypeError("Expected an array of access privileges");
+          }
+
+          return acl.map(readText);
+        }
+
         const savedAcl = async (
           acl: string | null,
-          owner: string,
+          owner: string | null,
           kind: string,
         ) =>
-          (
-            await db.query(
-              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+          aclOf(
+            (
+              await connection.query(
+                `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(COALESCE($1::aclitem[], pg_catalog.acldefault($3::"char", $2::regrole))) AS x ORDER BY 1) AS acl`,
-              [acl, owner, kind],
-            )
-          ).rows[0].acl as string[];
+                [acl, owner, kind],
+              )
+            ).rows[0],
+          );
 
         const tableAcl = async (table: string) =>
-          (
-            await db.query(
-              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+          aclOf(
+            (
+              await connection.query(
+                `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(COALESCE(c.relacl, pg_catalog.acldefault('r', c.relowner))) AS x ORDER BY 1) AS acl
                  FROM pg_catalog.pg_class AS c WHERE c.oid = $1::regclass`,
-              [table],
-            )
-          ).rows[0].acl as string[];
+                [table],
+              )
+            ).rows[0],
+          );
 
         const columnAcls = async () =>
-          (
-            await db.query(
-              `SELECT a.attname::text AS name,
+          readRows(
+            (
+              await connection.query(
+                `SELECT a.attname::text AS name,
                       ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode(a.attacl) AS x ORDER BY 1) AS acl
                  FROM pg_catalog.pg_attribute AS a
                 WHERE a.attrelid = 'public.donations'::regclass AND a.attnum > 0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
                 ORDER BY 1`,
-            )
-          ).rows;
+              )
+            ).rows,
+          );
 
         const columnSet = async (acl: string | null) =>
-          (
-            await db.query(
-              `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
+          aclOf(
+            (
+              await connection.query(
+                `SELECT ARRAY(SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE x.grantee::regrole::text END || ':' || x.privilege_type || ':' || x.is_grantable || ':' || x.grantor::regrole::text
                               FROM pg_catalog.aclexplode($1::aclitem[]) AS x ORDER BY 1) AS acl`,
-              [acl],
-            )
-          ).rows[0].acl as string[];
+                [acl],
+              )
+            ).rows[0],
+          );
 
-        const keyDef = async (table: string, name: string) =>
+        const keyDef = async (
+          table: string | undefined,
+          name: string | undefined,
+        ) =>
           (
-            await db.query(
+            await connection.query<{ def: string }>(
               "SELECT pg_catalog.pg_get_constraintdef(oid) AS def FROM pg_catalog.pg_constraint WHERE conrelid = $1::regclass AND conname = $2",
               [table, name],
             )
           ).rows[0]?.def ?? null;
 
         const added = async () =>
-          (
-            await db.query(
-              `SELECT (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.stripe_raw_events'::regclass AND NOT tgisinternal) AS raw_triggers,
+          readRows(
+            (
+              await connection.query(
+                `SELECT (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.stripe_raw_events'::regclass AND NOT tgisinternal) AS raw_triggers,
                       (pg_catalog.to_regprocedure('private.stripe_raw_events_sealed()') IS NOT NULL) AS seal,
                       (pg_catalog.to_regclass('private.wp8b_contract_down') IS NOT NULL) AS record,
                       (pg_catalog.to_regclass('public.donations_tenant_id_id_key') IS NOT NULL) AS donation_index,
                       (SELECT count(*)::int FROM pg_catalog.pg_constraint WHERE conname = 'donation_saga_outbox_donation_same_tenant_fk') AS donation_keys,
                       (SELECT count(*)::int FROM pg_catalog.pg_trigger WHERE tgrelid = 'public.donation_saga_outbox'::regclass AND tgname LIKE 'donation_saga_outbox_legacy_%') AS legacy_triggers,
                       (pg_catalog.to_regprocedure('private.donation_saga_outbox_legacy_frozen()') IS NOT NULL) AS legacy_freeze`,
-            )
-          ).rows[0];
+              )
+            ).rows,
+          )[0];
 
         const postState = async () => ({
           dropped: await Promise.all(DROPPED.map((name) => fnState(name))),
@@ -1237,16 +1343,16 @@ describe.skipIf(!ADMIN_URL)(
         const before = await postState();
 
         const saved = (
-          await db.query(
+          await connection.query<{
+            kind: string;
+            name: string;
+            definition: string | null;
+            owner: string | null;
+            acl: string | null;
+          }>(
             "SELECT kind, name, definition, owner, acl FROM private.wp8b_contract_down ORDER BY kind, name",
           )
-        ).rows as {
-          kind: string;
-          name: string;
-          definition: string | null;
-          owner: string | null;
-          acl: string | null;
-        }[];
+        ).rows;
 
         const of = (kind: string) => saved.filter((r) => r.kind === kind);
         expect(
@@ -1258,7 +1364,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const row of of("function")) {
           expect(
-            (await savedAcl(row.acl, row.owner!, "f")).filter((g) =>
+            (await savedAcl(row.acl, row.owner, "f")).filter((g) =>
               /^(PUBLIC|anon|authenticated):/.test(g),
             ),
             row.name,
@@ -1266,15 +1372,17 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         if (schema === "live") {
-          await db.query("CREATE SCHEMA IF NOT EXISTS supabase_migrations");
-          await db.query(
+          await connection.query(
+            "CREATE SCHEMA IF NOT EXISTS supabase_migrations",
+          );
+          await connection.query(
             "CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY)",
           );
-          await db.query(
+          await connection.query(
             "INSERT INTO supabase_migrations.schema_migrations (version) SELECT '20991231000000' WHERE NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations WHERE version > $1)",
             [CONTRACT_VERSION],
           );
-          await expect(db.query(downBody())).rejects.toMatchObject({
+          await expect(connection.query(downBody())).rejects.toMatchObject({
             code: "55000",
             message: "wp8b_contract_down_refused",
           });
@@ -1287,25 +1395,25 @@ describe.skipIf(!ADMIN_URL)(
         }).supabase.filter((version) => version <= CONTRACT_VERSION);
 
         expect(sourceAtCutoff.at(-1)).toBe(CONTRACT_VERSION);
-        await db.query(
+        await connection.query(
           "INSERT INTO supabase_migrations.schema_migrations (version) SELECT unnest($1::text[]) ON CONFLICT (version) DO NOTHING",
           [sourceAtCutoff],
         );
-        await db.query(downBody());
+        await connection.query(downBody());
 
         for (const row of [...of("function"), ...of("replaced")]) {
           const now = await fnState(row.name);
           expect(now, row.name).not.toBeNull();
-          expect(now!.definition, row.name).toBe(row.definition);
-          expect(now!.owner, row.name).toBe(row.owner);
-          expect(now!.acl, row.name).toEqual(
-            await savedAcl(row.acl, row.owner!, "f"),
+          expect(readRow(now).definition, row.name).toBe(row.definition);
+          expect(readRow(now).owner, row.name).toBe(row.owner);
+          expect(readRow(now).acl, row.name).toEqual(
+            await savedAcl(row.acl, row.owner, "f"),
           );
         }
 
         for (const row of of("table_acl")) {
           const actualTableAcl = await tableAcl(row.name);
-          const expectedTableAcl = await savedAcl(row.acl, row.owner!, "r");
+          const expectedTableAcl = await savedAcl(row.acl, row.owner, "r");
           expect(actualTableAcl).toEqual(expectedTableAcl);
         }
 
@@ -1322,7 +1430,7 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const row of of("constraint")) {
           const [table, name] = row.name.split(" ");
-          await expect(keyDef(table!, name!)).resolves.toBe(row.definition);
+          await expect(keyDef(table, name)).resolves.toBe(row.definition);
         }
 
         await expect(added()).resolves.toEqual({
@@ -1336,10 +1444,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const applied = (
-          await db.query(
+          await connection.query(
             "SELECT version FROM supabase_migrations.schema_migrations",
           )
-        ).rows.map((r) => r.version as string);
+        ).rows.map((r) => readText(readRow(r).version));
 
         expect(applied).not.toContain(CONTRACT_VERSION);
 
@@ -1352,14 +1460,18 @@ describe.skipIf(!ADMIN_URL)(
         expect(order.ok, order.reason).toBe(true);
         expect(order.pending).toEqual([CONTRACT_VERSION]);
 
-        await db.query(body());
+        await connection.query(body());
         await expect(postState()).resolves.toEqual(before);
       });
 
-    it("refuses the Down on the live schema when a later migration is recorded", () =>
-      checkContractRollback(db, "live"));
+    it("refuses the Down on the live schema when a later migration is recorded", () => {
+      expect.hasAssertions();
+
+      return checkContractRollback(db, "live");
+    });
 
     it("fix round R4: the Down, run as written, restores every dropped and replaced function with the body, owner and privileges recorded before the Up (each access list compared as a set of grantee, privilege, grant option and grantor, addendum C7), the two donor keys and the grants on donations and on the raw events, and removes what the Up added; the Up then applies again and leaves what it left", async () => {
+      expect.hasAssertions();
       const replay = new Replay(ADMIN_URL, false);
 
       try {

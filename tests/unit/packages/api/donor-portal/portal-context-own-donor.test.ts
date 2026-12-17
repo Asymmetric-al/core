@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import { resolveDonorPortalContext } from "../../../../../packages/api/src/donor-portal/service";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-
-type Row = Record<string, unknown>;
 
 const profile = (id: string, user_id: string) => ({ id, user_id });
 
@@ -17,7 +20,7 @@ const donor = (
   id: string,
   tenant_id: string,
   party_id: string,
-  extra: Row = {},
+  extra: { profile_id?: string; missionary_id?: string } = {},
 ) => ({
   id,
   tenant_id,
@@ -25,14 +28,46 @@ const donor = (
   ...extra,
 });
 
-function serviceKeyClient(links: Row[], donors: Row[]) {
-  return strictTableClient({
+function serviceKeyClient(
+  links: ReturnType<typeof link>[],
+  donors: ReturnType<typeof donor>[],
+) {
+  const tables = strictTableClient<Record<string, string>>({
     profiles: [profile("profile-1", "user-1"), profile("profile-2", "user-2")],
     account_links: [link("tenant-2", "user-1", "party-elsewhere"), ...links],
     donors: [
       donor("donor-elsewhere", "tenant-2", "party-elsewhere"),
       ...donors,
     ],
+  });
+
+  return createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+    const table = defined(url.pathname.split("/").at(-1));
+    const query = tables.from(table);
+
+    for (const [column, value] of url.searchParams) {
+      if (column === "select") {
+        query.select(value);
+      } else if (column === "limit") {
+        query.limit(Number(value));
+      } else if (value.startsWith("eq.")) {
+        query.eq(column, value.slice(3));
+      } else {
+        throw new Error(`Unexpected filter ${column}=${value}`);
+      }
+    }
+
+    if (
+      new Headers(init?.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      query.single();
+    }
+
+    const { data, error } = await query;
+
+    return error ? Response.json(error, { status: 406 }) : Response.json(data);
   });
 }
 
@@ -44,7 +79,7 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
     );
 
     await expect(
-      resolveDonorPortalContext(client as never, "profile-1", "tenant-1"),
+      resolveDonorPortalContext(client, "profile-1", "tenant-1"),
     ).rejects.toMatchObject({ status: 404 });
   });
 
@@ -67,11 +102,11 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
       );
 
       await expect(
-        resolveDonorPortalContext(client as never, "profile-1", "tenant-1"),
+        resolveDonorPortalContext(client, "profile-1", "tenant-1"),
       ).rejects.toMatchObject({ status: 404 });
 
       const owner = await resolveDonorPortalContext(
-        client as never,
+        client,
         "profile-2",
         "tenant-1",
       );
@@ -95,7 +130,7 @@ describe("resolveDonorPortalContext on the service key reads only the caller's o
     );
 
     const context = await resolveDonorPortalContext(
-      client as never,
+      client,
       "profile-1",
       "tenant-1",
     );

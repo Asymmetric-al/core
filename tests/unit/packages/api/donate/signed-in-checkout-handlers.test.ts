@@ -1,9 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { isText } from "../../../../../packages/auth/guards";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type { GuestIntakeDeps } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type {
+  GuestIntakeDeps,
+  GuestIntakeRpc,
+} from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type { Json } from "@asym/database/types";
+import { z } from "zod";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const WORKER = "22222222-2222-4222-8222-222222222222";
@@ -24,14 +30,18 @@ type Answer = {
   error: { code?: string; message: string; details?: string } | null;
 };
 
-type Call = { fn: string; step?: string; args: Record<string, unknown> };
+type RpcArgs = Parameters<GuestIntakeRpc>[1];
+
+type Call = { fn: string; step?: string; args: RpcArgs };
 
 const ok = (data: unknown): Answer => ({ data, error: null });
 
-const refused = (code: string, message: string): Answer => ({
+const refused = (code: string, message: string) => ({
   data: null,
   error: { code, message },
 });
+
+const configRequest = z.object({ p_request: z.looseObject({}) });
 
 const CREATED = {
   outcome: "created",
@@ -46,8 +56,8 @@ const CREATED = {
 function rpcFor(answers: Record<string, Answer | undefined>) {
   const calls: Call[] = [];
 
-  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
-    const step = typeof args.p_step === "string" ? args.p_step : undefined;
+  const rpc = vi.fn(async (fn: string, args: RpcArgs) => {
+    const step = isText(args.p_step) ? args.p_step : undefined;
     calls.push({ fn, step, args });
 
     return (
@@ -60,7 +70,7 @@ function rpcFor(answers: Record<string, Answer | undefined>) {
   return { rpc, calls };
 }
 
-const SIGNED_IN_FLOW: Record<string, Answer> = {
+const SIGNED_IN_FLOW = {
   limit: ok({ admitted: true, retry_after_seconds: null }),
   check: ok({ state: "clear" }),
   checked_begin: ok(CREATED),
@@ -68,7 +78,7 @@ const SIGNED_IN_FLOW: Record<string, Answer> = {
   guest_way: ok({ way_back_host: ORGANIZATION }),
 };
 
-function intakeBody(overrides: Record<string, unknown> = {}) {
+function intakeBody(overrides: Record<string, Json | undefined> = {}) {
   return {
     key: "browser-key-0001",
     mode: "signed_in",
@@ -110,7 +120,7 @@ function intake(
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge: vi.fn(async () => ({ ok: true as const })),
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     resolveActor,
     sendFirst,
     clientSecret,
@@ -136,7 +146,7 @@ function config(
   const deps = {
     enabled: () => true,
     publishableKey: () => "pk_test_abc123",
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     resolveActor,
   } as GivingConfigDeps;
 
@@ -213,11 +223,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           ok: false as const,
           reason: "invalid" as const,
         })),
-        rpc: () => t.rpc as never,
+        rpc: () => t.rpc,
         resolveActor: t.resolveActor,
         sendFirst: t.sendFirst,
         clientSecret: t.clientSecret,
-      } as GuestIntakeDeps);
+      });
 
       const response = await failing(post(CORE, "/api/donate", intakeBody()));
       expect(response.status).toBe(400);
@@ -256,7 +266,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         });
       }
 
-      expect(t.calls[2]!.args.p_request).toMatchObject({
+      const call = t.calls[2];
+      assert.isDefined(call);
+      expect(call.args.p_request).toMatchObject({
         repeat_check: "clear",
       });
       expect(t.sendFirst).toHaveBeenCalledWith(OPERATION);
@@ -277,7 +289,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       expect(new Set(t.calls.map((c) => c.fn))).toEqual(
         new Set(["signed_in_gift_for_worker"]),
       );
-      expect(t.calls[0]!.args.p_missionary_id).toBe(WORKER);
+      const call1 = t.calls[0];
+      assert.isDefined(call1);
+      expect(call1.args.p_missionary_id).toBe(WORKER);
     });
 
     it("AL-2681: signed-in intake passes trimmed legal first and last name to the designation wrapper, maps blank names to null, and refuses control characters with 400", async () => {
@@ -327,7 +341,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       );
 
       expect(blankRes.status).toBe(200);
-      expect(blank.calls[2]!.args.p_request).toMatchObject({
+      const call2 = blank.calls[2];
+      assert.isDefined(call2);
+      expect(call2.args.p_request).toMatchObject({
         contact: {
           email: "dana@example.test",
           first_name: null,
@@ -400,7 +416,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           post(CORE, "/api/donate", intakeBody()),
         );
 
-        expect(response.status, error.error!.message).toBe(503);
+        expect(response.status, error.error.message).toBe(503);
         expect(t.sendFirst).not.toHaveBeenCalled();
       }
     });
@@ -459,12 +475,16 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         "take_intake_attempt",
         "begin_line_gift",
       ]);
-      expect(t.calls[0]!.args).toMatchObject({
+      const call3 = t.calls[0];
+      assert.isDefined(call3);
+      expect(call3.args).toMatchObject({
         p_host: ORGANIZATION,
         p_surface: "website",
         p_user_id: null,
       });
-      expect(t.calls[1]!.args).toMatchObject({
+      const call4 = t.calls[1];
+      assert.isDefined(call4);
+      expect(call4.args).toMatchObject({
         p_host: ORGANIZATION,
         p_entry_surface: "website",
         p_actor: null,
@@ -585,13 +605,14 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, String(key)).toBe(200);
-        const request = (t.calls[0]!.args as { p_request: object }).p_request;
+        const call5 = t.calls[0];
+        assert.isDefined(call5);
+        const { p_request: request } = configRequest.parse(call5.args);
 
-        if (sent === undefined) {
-          expect(request, String(key)).not.toHaveProperty("key");
-        } else {
-          expect(request).toMatchObject({ key: sent });
-        }
+        expect(
+          Object.entries(request).filter(([name]) => name === "key"),
+          String(key),
+        ).toEqual(sent === undefined ? [] : [["key", sent]]);
       }
 
       const guest = config(
@@ -647,13 +668,14 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         );
 
         expect(response.status, String(returnHost)).toBe(200);
-        const request = (t.calls[0]!.args as { p_request: object }).p_request;
+        const call6 = t.calls[0];
+        assert.isDefined(call6);
+        const { p_request: request } = configRequest.parse(call6.args);
 
-        if (sent === undefined) {
-          expect(request, String(returnHost)).not.toHaveProperty("return_host");
-        } else {
-          expect(request).toMatchObject({ return_host: sent });
-        }
+        expect(
+          Object.entries(request).filter(([name]) => name === "return_host"),
+          String(returnHost),
+        ).toEqual(sent === undefined ? [] : [["return_host", sent]]);
       }
 
       const guest = config(
@@ -733,14 +755,17 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
       expect(asGuest.status).toBe(200);
       expect(guest.resolveActor).not.toHaveBeenCalled();
+
+      const expectedArgs: unknown = expect.objectContaining({
+        p_host: ORGANIZATION,
+        p_surface: "website",
+      });
+
       expect(guest.calls).toEqual([
         {
           fn: "checkout_giving_config",
           step: undefined,
-          args: expect.objectContaining({
-            p_host: ORGANIZATION,
-            p_surface: "website",
-          }),
+          args: expectedArgs,
         },
       ]);
     });

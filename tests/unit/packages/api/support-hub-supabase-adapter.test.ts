@@ -1,12 +1,17 @@
-/**
- * Query-shape tests for the Supabase Support Hub adapter.
- *
- * We mock `@asym/database/supabase/admin` at the module boundary so that
- * `client()` inside supabase.ts returns a chainable query builder mock, and
- * we use `runWithSupportHubTenant` to establish the tenant context that
- * `tenantId()` reads from AsyncLocalStorage.
- */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { runWithSupportHubRequestContext } from "../../../../packages/api/src/admin/support-hub/request-context";
 import { supabaseSupportHubAdapter } from "../../../../packages/api/src/admin/support-hub/adapter/supabase";
@@ -14,99 +19,116 @@ import { supportConversationsAnswer } from "../../../../packages/api/src/admin/s
 import { fetchSupportConversations } from "../../../../packages/database/collections/support-hub";
 import { supportApiGet } from "../../../../apps/admin/features/support-hub/lib/api-client";
 
-function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
-  const queryBuilder: Record<string, unknown> = {};
-
-  const methods = [
-    "select",
-    "eq",
-    "is",
-    "in",
-    "order",
-    "limit",
-    "range",
-    "maybeSingle",
-    "single",
-    "insert",
-    "update",
-    "upsert",
-    "delete",
-    "filter",
-  ];
-
-  Object.assign(
-    queryBuilder,
-    Object.fromEntries(
-      methods.map((name) => [name, vi.fn().mockReturnValue(queryBuilder)]),
-    ),
-  );
-
-  (queryBuilder as Record<string, unknown>).then = (
-    resolve: (v: unknown) => void,
-  ) => {
-    resolve(resolveWith);
-
-    return Promise.resolve(resolveWith);
-  };
-
-  return queryBuilder as typeof queryBuilder & {
-    [K in (typeof methods)[number]]: ReturnType<typeof vi.fn>;
-  } & { then: (resolve: (v: unknown) => void) => Promise<unknown> };
-}
-
-function buildFromSpy(qb: ReturnType<typeof createQueryMock>) {
-  return vi.fn().mockReturnValue(qb);
-}
-
-let activeSessionClient: { from: ReturnType<typeof vi.fn> } | null = null;
-
-function setClient(fromSpy: ReturnType<typeof vi.fn>) {
-  activeSessionClient = { from: fromSpy };
-}
+const failures: unknown[] = [];
+const requests: URL[] = [];
 
 function runWithSupportHubTenant<T>(
   tenantId: string,
   fn: () => Promise<T>,
+  rows: {
+    messages?: object[][];
+    conversations?: object[];
+    agents?: object[];
+  } = {},
 ): Promise<T> {
-  return runWithSupportHubRequestContext(
-    { tenantId, sessionClient: activeSessionClient as never },
-    fn,
+  const pages = [...(rows.messages ?? [[]])];
+
+  const sessionClient = createFakeSupabaseClient(async (input, init) => {
+    try {
+      const url = postgrestRequestUrl(input);
+      requests.push(url);
+
+      if (
+        url.origin !== FAKE_SUPABASE_URL ||
+        init?.method !== "GET" ||
+        url.searchParams.get("tenant_id") !== `eq.${tenantId}`
+      ) {
+        throw new Error("Unexpected Support Hub read or tenant");
+      }
+
+      switch (url.pathname) {
+        case "/rest/v1/support_messages": {
+          const page = pages.shift();
+
+          if (!page) {
+            throw new Error("Unexpected message page");
+          }
+
+          return Response.json(page);
+        }
+
+        case "/rest/v1/support_message_attachments":
+        case "/rest/v1/support_labels":
+        case "/rest/v1/support_conversation_labels":
+        case "/rest/v1/support_teams": {
+          return Response.json([]);
+        }
+
+        case "/rest/v1/support_agents": {
+          return Response.json(rows.agents ?? []);
+        }
+
+        case "/rest/v1/support_conversations": {
+          return Response.json(rows.conversations ?? []);
+        }
+
+        default: {
+          throw new Error(`Unexpected Support Hub table: ${url.pathname}`);
+        }
+      }
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  });
+
+  return runWithSupportHubRequestContext({ tenantId, sessionClient }, fn);
+}
+
+function queries(table: string) {
+  return requests.flatMap((url) =>
+    url.pathname === `/rest/v1/${table}` ? [url.searchParams] : [],
   );
 }
 
 const TENANT = "tenant-test-001";
 
 describe("supabaseSupportHubAdapter — SQL filters", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
   beforeEach(() => {
     vi.clearAllMocks();
+    requests.length = 0;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+
+    if (failures.length > 0) {
+      throw new AggregateError(
+        failures.splice(0),
+        "Unexpected Support Hub transport",
+      );
+    }
   });
 
   describe("listMessages", () => {
     it("queries support_messages with conversation_id eq filter", async () => {
-      // Empty messages result — we only care that the right query was built.
-      const qb = createQueryMock({ data: [], error: null });
-      setClient(buildFromSpy(qb));
-
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.listMessages("conv-1"),
       );
 
-      expect(qb.eq).toHaveBeenCalledWith("conversation_id", "conv-1");
+      expect(queries("support_messages")[0]?.getAll("conversation_id")).toEqual(
+        ["eq.conv-1"],
+      );
     });
 
     it("does NOT fetch support_message_attachments when there are zero messages", async () => {
-      const qb = createQueryMock({ data: [], error: null });
-      const fromSpy = buildFromSpy(qb);
-      setClient(fromSpy);
-
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.listMessages("conv-empty"),
       );
 
-      const tablesCalled = fromSpy.mock.calls.map((c) => c[0]);
+      const tablesCalled = requests.map((url) =>
+        url.pathname.slice("/rest/v1/".length),
+      );
+
       expect(tablesCalled).not.toContain("support_message_attachments");
     });
 
@@ -142,46 +164,23 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         },
       ];
 
-      let page = 0;
-      const qbMessages = createQueryMock({ data: [], error: null });
-      qbMessages.range.mockImplementation(() => {
-        page += 1;
-        const data = page === 1 ? firstPage : secondPage;
-
-        return Object.assign(qbMessages, {
-          then: (resolve: (v: unknown) => void) => {
-            resolve({ data, error: null });
-
-            return Promise.resolve({ data, error: null });
-          },
-        });
-      });
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_messages") {
-          return qbMessages;
-        }
-
-        if (table === "support_message_attachments") {
-          return createQueryMock({ data: [], error: null });
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
-      const messages = await runWithSupportHubTenant(TENANT, () =>
-        supabaseSupportHubAdapter.conversations.listMessages("conv-big"),
+      const messages = await runWithSupportHubTenant(
+        TENANT,
+        () => supabaseSupportHubAdapter.conversations.listMessages("conv-big"),
+        { messages: [firstPage, secondPage] },
       );
 
-      expect(qbMessages.range).toHaveBeenCalledWith(0, 999);
-      expect(qbMessages.range).toHaveBeenCalledWith(1000, 1999);
+      const ranges = queries("support_messages").map((query) => [
+        query.get("offset"),
+        query.get("limit"),
+      ]);
+
+      expect(ranges).toContainEqual(["0", "1000"]);
+      expect(ranges).toContainEqual(["1000", "1000"]);
       expect(messages).toHaveLength(1001);
     });
 
     it("fetches attachments via .in('message_id', [...]) with only returned message ids", async () => {
-      // Two independent query builders: one for messages, one for attachments.
       const messageRow = {
         id: "msg-1",
         tenant_id: TENANT,
@@ -206,101 +205,51 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         updated_at: "2026-01-01T00:00:00.000Z",
       };
 
-      const qbMessages = createQueryMock({ data: [messageRow], error: null });
-      const qbAttachments = createQueryMock({ data: [], error: null });
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_messages") {
-          return qbMessages;
-        }
-
-        if (table === "support_message_attachments") {
-          return qbAttachments;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
-      await runWithSupportHubTenant(TENANT, () =>
-        supabaseSupportHubAdapter.conversations.listMessages("conv-1"),
+      await runWithSupportHubTenant(
+        TENANT,
+        () => supabaseSupportHubAdapter.conversations.listMessages("conv-1"),
+        { messages: [[messageRow]] },
       );
 
-      expect(qbAttachments.in).toHaveBeenCalledWith("message_id", ["msg-1"]);
-      // Attachments query must also scope to tenant.
-      expect(qbAttachments.eq).toHaveBeenCalledWith("tenant_id", TENANT);
+      const attachments = queries("support_message_attachments");
+      expect(attachments[0]?.getAll("message_id")).toEqual(["in.(msg-1)"]);
+      expect(attachments[0]?.getAll("tenant_id")).toEqual([`eq.${TENANT}`]);
     });
   });
 
   describe("conversations.list", () => {
+    function getConversationQuery() {
+      return queries("support_conversations").at(-1) ?? null;
+    }
+
     it("applies eq('status', ...) when status is not 'all'", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({ status: "open" }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
-      expect(convQb!.eq).toHaveBeenCalledWith("status", "open");
+      assert.isNotNull(convQb);
+      expect(convQb.getAll("status")).toEqual(["eq.open"]);
     });
 
     it("does NOT add a status eq filter when status is 'all'", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({ status: "all" }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
+      assert.isNotNull(convQb);
 
-      // eq should have been called for tenant_id but NOT for status.
-      const eqStatusCalls = convQb!.eq.mock.calls.filter(
-        (c: unknown[]) => c[0] === "status",
-      );
+      const eqStatusCalls = convQb
+        .getAll("status")
+        .filter((value) => value.startsWith("eq."));
 
       expect(eqStatusCalls).toHaveLength(0);
     });
 
     it("applies eq('inbox_id', ...) when inboxId is provided", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({
           status: "all",
@@ -308,25 +257,13 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
-      expect(convQb!.eq).toHaveBeenCalledWith("inbox_id", "inbox-1");
+      assert.isNotNull(convQb);
+      expect(convQb.getAll("inbox_id")).toEqual(["eq.inbox-1"]);
     });
 
     it("applies is('assignee_agent_id', null) when assigneeAgentId is null", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({
           status: "all",
@@ -334,25 +271,13 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
-      expect(convQb!.is).toHaveBeenCalledWith("assignee_agent_id", null);
+      assert.isNotNull(convQb);
+      expect(convQb.getAll("assignee_agent_id")).toEqual(["is.null"]);
     });
 
     it("applies eq('assignee_agent_id', id) when assigneeAgentId is a string", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({
           status: "all",
@@ -360,37 +285,29 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
-      expect(convQb!.eq).toHaveBeenCalledWith("assignee_agent_id", "agent-42");
+      assert.isNotNull(convQb);
+      expect(convQb.getAll("assignee_agent_id")).toEqual(["eq.agent-42"]);
     });
 
     it("does NOT add assignee filter when assigneeAgentId is undefined", async () => {
-      let convQb: ReturnType<typeof createQueryMock> | null = null;
-
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          convQb = createQueryMock({ data: [], error: null });
-
-          return convQb;
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({ status: "all" }),
       );
 
+      const convQb = getConversationQuery();
       expect(convQb).not.toBeNull();
+      assert.isNotNull(convQb);
 
-      const isAssigneeCalls = convQb!.is.mock.calls.filter(
-        (c: unknown[]) => c[0] === "assignee_agent_id",
+      const filters = convQb.getAll("assignee_agent_id");
+
+      const isAssigneeCalls = filters.filter((value) =>
+        value.startsWith("is."),
       );
 
-      const eqAssigneeCalls = convQb!.eq.mock.calls.filter(
-        (c: unknown[]) => c[0] === "assignee_agent_id",
+      const eqAssigneeCalls = filters.filter((value) =>
+        value.startsWith("eq."),
       );
 
       expect(isAssigneeCalls).toHaveLength(0);
@@ -429,56 +346,65 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         updated_at: "2026-01-01T00:00:00.000Z",
       };
 
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          return createQueryMock({ data: [conversationRow], error: null });
-        }
-
-        if (table === "support_agents") {
-          return createQueryMock({
-            data: [
-              {
-                id: "agent-internal",
-                name: "Staff",
-                email: "a@b",
-                avatar_url: null,
-                title: null,
-              },
-            ],
-            error: null,
-          });
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
-      const conversations = await runWithSupportHubTenant(TENANT, () =>
-        supabaseSupportHubAdapter.conversations.list({ status: "all" }),
+      const conversations = await runWithSupportHubTenant(
+        TENANT,
+        () => supabaseSupportHubAdapter.conversations.list({ status: "all" }),
+        {
+          conversations: [conversationRow],
+          agents: [
+            {
+              id: "agent-internal",
+              name: "Staff",
+              email: "a@b",
+              avatar_url: null,
+              title: null,
+            },
+          ],
+        },
       );
 
       expect(conversations).toHaveLength(1);
+
+      const expectedContact: unknown = expect.objectContaining({
+        donorId: "donor-1",
+        contactId: null,
+        giftId: null,
+      });
+
       expect(conversations[0]).toEqual(
         expect.objectContaining({
           id: "conv-adapter-1",
           subject: "(no subject)",
           externalContactEmail: "a@b",
-          contact: expect.objectContaining({
-            donorId: "donor-1",
-            contactId: null,
-            giftId: null,
-          }),
+          contact: expectedContact,
         }),
       );
       vi.stubGlobal(
         "fetch",
-        vi.fn().mockImplementation(
-          async () =>
-            new Response(JSON.stringify({ conversations }), {
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = new URL(
+            input instanceof Request ? input.url : input,
+            "http://localhost",
+          );
+
+          if (
+            url.origin !== "http://localhost" ||
+            url.pathname !== "/api/admin/support/conversations" ||
+            (init?.method ??
+              (input instanceof Request ? input.method : "GET")) !== "GET"
+          ) {
+            const error = new Error("Unexpected conversations request");
+            failures.push(error);
+            throw error;
+          }
+
+          return Response.json(
+            { conversations },
+            {
               headers: { "Content-Type": "application/json" },
-            }),
-        ),
+            },
+          );
+        },
       );
 
       const livePayload = await supportApiGet(
@@ -524,18 +450,10 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         updated_at: "2026-01-01T00:00:00.000Z",
       };
 
-      const fromSpy = vi.fn().mockImplementation((table: string) => {
-        if (table === "support_conversations") {
-          return createQueryMock({ data: [conversationRow], error: null });
-        }
-
-        return createQueryMock({ data: [], error: null });
-      });
-
-      setClient(fromSpy);
-
-      const conversations = await runWithSupportHubTenant(TENANT, () =>
-        supabaseSupportHubAdapter.conversations.list({ status: "all" }),
+      const conversations = await runWithSupportHubTenant(
+        TENANT,
+        () => supabaseSupportHubAdapter.conversations.list({ status: "all" }),
+        { conversations: [conversationRow] },
       );
 
       expect(conversations[0]?.contact).toBeNull();
