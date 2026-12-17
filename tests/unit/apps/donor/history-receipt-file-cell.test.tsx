@@ -4,7 +4,10 @@ import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { toDonorHistoryTransaction } from "../../../../packages/database/collections/donor-history";
-import { ReceiptLink } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
+import {
+  columns,
+  ReceiptLink,
+} from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/columns";
 import type { Transaction } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/types";
 
 const { ownApiDownloadMock } = vi.hoisted(() => ({
@@ -69,33 +72,33 @@ describe("AL-2681 P4b the giving history's receipt cell", () => {
     expect(ownApiDownloadMock).toHaveBeenCalledWith(FILE_URL, {});
   });
 
-  it("(rule 2) says 'Receipt not ready yet' for a file being made, with no button", () => {
+  it("(rule 2, D-18 AL-2681: donor history copy updated to Preparing receipt) says 'Preparing receipt' for a file being made, with no button", () => {
     render(<ReceiptLink tx={gift({ receiptFile: { state: "pending" } })} />);
-    expect(screen.getByText("Receipt not ready yet")).toBeTruthy();
+    expect(screen.getByText("Preparing receipt")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("(rule 3) a gift with no stored file shows No receipt with no legacy fallback button", () => {
+  it("(rule 3, D-18 AL-2681: donor history copy updated to No receipt due) a gift with no stored file shows No receipt due with no legacy fallback button", () => {
     render(<ReceiptLink tx={gift({})} />);
-    expect(screen.getByText("No receipt")).toBeTruthy();
+    expect(screen.getByText("No receipt due")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("only a paid gift shows a stored file or its waiting line", () => {
+  it("only a paid gift shows a stored file or its waiting line (D-18 AL-2681: updated donor history copy)", () => {
     for (const receiptFile of [
       { state: "ready", url: FILE_URL } as const,
       { state: "pending" } as const,
     ]) {
       render(<ReceiptLink tx={gift({ status: "Refunded", receiptFile })} />);
-      expect(screen.getByText("No receipt")).toBeTruthy();
+      expect(screen.getByText("No receipt due")).toBeTruthy();
       expect(screen.queryByRole("button")).toBeNull();
-      expect(screen.queryByText("Receipt not ready yet")).toBeNull();
+      expect(screen.queryByText("Preparing receipt")).toBeNull();
       cleanup();
     }
   });
 });
 
-it("announces Being reissued and suppresses the legacy download", () => {
+it("announces Receipt being updated and suppresses the legacy download (D-18 AL-2681: donor history copy updated)", () => {
   const original = gift({ receiptFile: { state: "reissuing" } });
 
   const tx = toDonorHistoryTransaction({
@@ -108,7 +111,134 @@ it("announces Being reissued and suppresses the legacy download", () => {
   expect(tx.receiptFile).toEqual({ state: "reissuing" });
   expect("receiptUrl" in tx).toBe(false);
   render(<ReceiptLink tx={tx} />);
-  expect(screen.getByText("Being reissued")).toBeTruthy();
+  expect(screen.getByText("Receipt being updated")).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
   expect(ownApiDownloadMock).not.toHaveBeenCalled();
+});
+
+describe("AL-2681 RC1-7 donor history net receipt label, separated amounts, and receipt states", () => {
+  function renderAmountCell(tx: Transaction) {
+    const column = columns.find(
+      (candidate) =>
+        "accessorKey" in candidate && candidate.accessorKey === "amount",
+    )!;
+
+    const cell = column.cell as (context: {
+      row: { original: Transaction };
+    }) => React.ReactNode;
+
+    return render(<>{cell({ row: { original: tx } })}</>);
+  }
+
+  it("names the net document in both action text and accessible label for a partially refunded or reversed gift", () => {
+    render(
+      <ReceiptLink
+        tx={gift({
+          amount: 100,
+          amountCents: 10_000,
+          refundedAmount: 30,
+          refundedAmountCents: 3000,
+          receiptFile: { state: "ready", url: FILE_URL },
+        })}
+      />,
+    );
+
+    const refundedBtn = screen.getByRole("button", {
+      name: /^Download net receipt for Nairobi Water Wells, May 1, 2026, \$70\.00$/,
+    });
+
+    expect(refundedBtn.textContent).toBe("Net receipt");
+    cleanup();
+
+    render(
+      <ReceiptLink
+        tx={gift({
+          amount: 100,
+          amountCents: 10_000,
+          reversedAmountCents: 2500,
+          receiptFile: { state: "ready", url: FILE_URL },
+        })}
+      />,
+    );
+
+    const reversedBtn = screen.getByRole("button", {
+      name: /^Download net receipt for Nairobi Water Wells, May 1, 2026, \$75\.00$/,
+    });
+
+    expect(reversedBtn.textContent).toBe("Net receipt");
+  });
+
+  it("keeps original, returned, and net amounts separate in the amount cell", () => {
+    renderAmountCell(
+      gift({
+        amount: 100,
+        amountCents: 10_000,
+        refundedAmount: 30,
+        refundedAmountCents: 3000,
+        reversedAmountCents: 2000,
+      }),
+    );
+
+    expect(screen.getByText("$100.00")).toBeTruthy();
+    expect(screen.getByText("$20.00 reversed")).toBeTruthy();
+    expect(screen.getByText("$30.00 refunded")).toBeTruthy();
+    expect(screen.getByText("$50.00 net")).toBeTruthy();
+  });
+
+  it("shows Received · awaiting review, Preparing receipt, Receipt being updated, and No receipt due", () => {
+    render(<ReceiptLink tx={gift({ status: "Received" })} />);
+    expect(screen.getByText("Received · awaiting review")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+
+    render(<ReceiptLink tx={gift({ receiptFile: { state: "pending" } })} />);
+    expect(screen.getByText("Preparing receipt")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+
+    render(<ReceiptLink tx={gift({ receiptFile: { state: "reissuing" } })} />);
+    expect(screen.getByText("Receipt being updated")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+
+    render(<ReceiptLink tx={gift({ status: "Refunded" })} />);
+    expect(screen.getByText("No receipt due")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+
+    const unavailableTx = toDonorHistoryTransaction({
+      ...gift({ receiptFile: { state: "unavailable" } }),
+      designation: {
+        name: "Nairobi Water Wells",
+        type: "fund",
+        avatarUrl: null,
+      },
+      missionary: null,
+      fund: null,
+    });
+
+    expect(unavailableTx.receiptFile).toEqual({ state: "unavailable" });
+    render(<ReceiptLink tx={unavailableTx} />);
+    expect(
+      screen.getByText("Receipt unavailable · contact the organization"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+
+    const notDueTx = toDonorHistoryTransaction({
+      ...gift({ receiptFile: { state: "not_due" } }),
+      designation: {
+        name: "Nairobi Water Wells",
+        type: "fund",
+        avatarUrl: null,
+      },
+      missionary: null,
+      fund: null,
+    });
+
+    expect(notDueTx.receiptFile).toEqual({ state: "not_due" });
+    render(<ReceiptLink tx={notDueTx} />);
+    expect(screen.getByText("No receipt due")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
 });

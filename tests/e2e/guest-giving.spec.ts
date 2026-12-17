@@ -19,6 +19,7 @@ import {
   givingReadback,
   joinAsDonor,
   JOURNEY_INTERNAL_FUND_NOTE,
+  JOURNEY_PUBLISHABLE_KEY,
   JOURNEY_WORKER_ALIAS,
   journeyAccounts,
   linkNamedDonor,
@@ -348,9 +349,11 @@ function configReads(page: Page) {
 function donatePosts(page: Page) {
   const posts: DonatePost[] = [];
   page.on("request", (request: Request) => {
+    const { pathname } = new URL(request.url());
+
     if (
       request.method() === "POST" &&
-      new URL(request.url()).pathname === "/api/donate"
+      (pathname === "/api/donate" || pathname === "/api/donate/recurring")
     ) {
       posts.push(
         donatePostSchema.parse(JSON.parse(request.postData() ?? "{}")),
@@ -868,9 +871,19 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await second.close();
   });
 
-  test("a monthly link says monthly is unavailable and shows a payment only after Give once instead", async ({
+  test("a checkout response without monthly support requires an explicit switch to giving once", async ({
     page,
   }) => {
+    await page.route("**/api/checkout/config", (route) =>
+      route.fulfill({
+        json: {
+          publishableKey: JOURNEY_PUBLISHABLE_KEY,
+          connectedAccountId: world.accounts.A1,
+          wayBackHost: null,
+        },
+      }),
+    );
+    const posts = donatePosts(page);
     await page.goto(
       checkoutUrl(
         world.hosts.siteA,
@@ -882,7 +895,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /^Give \$/ })).toHaveCount(0);
     await page.getByRole("button", { name: "Give once instead" }).click();
-    await expect(page.getByRole("button", { name: /^Give \$/ })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Give $20.00", exact: true }),
+    ).toBeVisible();
+    expect(posts).toHaveLength(0);
   });
 
   test("a designation of another organization gets no account and no payment", async ({
@@ -1291,13 +1307,31 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(
           carried,
         );
+        const monthly = page.getByRole("checkbox", { name: "Give monthly" });
+
+        const anonymous = page.getByRole("checkbox", {
+          name: "Give anonymously to the missionary and the public",
+        });
+
+        await expect(monthly).toBeChecked();
+        await anonymous.check();
         await expect(
-          page.getByText(WORDS.monthly).filter({ visible: true }),
+          page.getByText(/^By giving monthly, you authorize/),
         ).toBeVisible();
         await expect(
-          page.getByRole("button", { name: /^Give \$/ }),
+          page.getByRole("button", { name: /^Give \$[\d.]+ monthly$/ }),
+        ).toBeVisible();
+        expect(posts).toHaveLength(0);
+        await monthly.click();
+        await expect(monthly).not.toBeChecked();
+        await expect(anonymous).toBeChecked();
+        await expect(
+          page.getByText(/^By giving monthly, you authorize/),
         ).toHaveCount(0);
-        await page.getByRole("button", { name: "Give once instead" }).click();
+        await expect(
+          page.getByRole("button", { name: /^Give \$[\d.]+$/ }),
+        ).toBeVisible();
+        expect(posts).toHaveLength(0);
         await expect(page.getByText(`Giving as ${email}`)).toBeVisible();
         await expect(
           page.getByText(`Your gift goes to ${JOURNEY_WORKER_ALIAS}.`),
@@ -1310,11 +1344,13 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         await page.getByRole("button", { name: /^Give \$/ }).click();
         await expect(page.getByText(WORDS.received)).toBeVisible();
         expect(posts).toHaveLength(1);
+        expect(posts[0]).not.toHaveProperty("cadence");
         expect(posts[0]).toMatchObject({
           mode: "signed_in",
           surface: "donor_account",
           lines: [{ missionaryId: world.workers.named, amountCents: 2950 }],
           coverFees: true,
+          isAnonymous: true,
           contact: { email },
           sourceSiteId: world.sites.siteA,
         });
@@ -1519,6 +1555,55 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           log.confirms[0]?.confirmParams?.payment_method_data?.billing_details
             ?.email,
         ).toBe(shownLogin);
+      },
+    );
+  });
+
+  test("a signed-in donor can give once after monthly checkout needs an account link", async ({
+    page,
+  }) => {
+    await withDonorLogin(
+      "monthly-link",
+      null,
+      async (email, password, loginId) => {
+        await joinAsDonor(db, loginId, world.tenants.A);
+        await answerIntake(page, world.accounts.A1);
+        const posts = donatePosts(page);
+        await signInOnCore(
+          page,
+          email,
+          password,
+          `/checkout?fund_id=${world.funds.A1}&amount=31&frequency=monthly`,
+        );
+
+        const monthly = page.getByRole("checkbox", { name: "Give monthly" });
+        await expect(monthly).toBeChecked();
+        await page.getByLabel("First name").fill("Morgan");
+        await page.getByLabel("Last name").fill("Donor");
+        await waitForChallenge(page);
+        const reply = page.waitForResponse("**/api/donate/recurring");
+        await page.getByRole("button", { name: "Give $31.00 monthly" }).click();
+        expect((await reply).status()).toBe(403);
+        await expect(page.locator("form").getByRole("alert")).toContainText(
+          "linked donor account",
+        );
+        expect((await stubLog(page)).confirms).toHaveLength(0);
+
+        await monthly.click();
+        await expect(monthly).not.toBeChecked();
+        await waitForChallenge(page);
+        await page
+          .getByRole("button", { name: "Give $31.00", exact: true })
+          .click();
+        await expect(page.getByText(WORDS.received)).toBeVisible();
+        expect(posts).toHaveLength(2);
+        expect(posts[0]).toMatchObject({
+          cadence: "monthly",
+          mode: "signed_in",
+        });
+        expect(posts[1]).not.toHaveProperty("cadence");
+        expect(posts[1]!.key).not.toBe(posts[0]!.key);
+        expect((await stubLog(page)).confirms).toHaveLength(1);
       },
     );
   });

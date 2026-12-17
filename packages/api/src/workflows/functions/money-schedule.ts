@@ -5,11 +5,15 @@ import { z } from "zod";
 
 import {
   ACCOUNT_READ_DEADLINE_MS,
+  DATABASE_CALL_DEADLINE_MS,
+  INLINE_SEND_BUDGET_MS,
+  boundedScheduleRpc,
   runMoneySchedule,
   sendOneOperation,
 } from "../../donate/money-schedule";
 import type {
   AccountReader,
+  MoneyScheduleDeps,
   MoneyScheduleRpc,
   PaymentReader,
   ProviderDispute,
@@ -17,6 +21,9 @@ import type {
   ProviderRefund,
 } from "../../donate/money-schedule";
 import { createStripePaymentAdapter } from "../../donate/provider-operations/stripe-adapter";
+import type { RecurringDispatchPort } from "../../donate/recurring-contract";
+import { runRecurringOperation } from "../../donate/recurring-operations/run";
+import { createStripeRecurringAdapter } from "../../donate/recurring-operations/stripe-adapter";
 import { isObjectValue, isText } from "../../shared/json-coerce";
 import { createStripeClient } from "../../stripe/client";
 import { fetchConnectedAccountSnapshot } from "../../stripe/connect";
@@ -259,13 +266,41 @@ export function scheduleRpc(): MoneyScheduleRpc {
 const createSchedulePaymentAdapter = () =>
   createStripePaymentAdapter({ secretKey: testKey() });
 
+export const recurringAdapter = () =>
+  createStripeRecurringAdapter({ secretKey: testKey() });
+
+export const recurringDispatch: RecurringDispatchPort = {
+  sendOperation(opId) {
+    const deadline = performance.now() + INLINE_SEND_BUDGET_MS;
+
+    const rpc = boundedScheduleRpc(scheduleRpc(), () =>
+      Math.min(DATABASE_CALL_DEADLINE_MS, deadline - performance.now()),
+    );
+
+    const adapter = recurringAdapter();
+
+    return runRecurringOperation({
+      rpc,
+      adapter,
+      opId,
+      budgetMs: deadline - performance.now(),
+    });
+  },
+};
+
 async function runWithAdminClient() {
-  return await runMoneySchedule({
+  const deps: MoneyScheduleDeps = {
     rpc: scheduleRpc(),
     paymentAdapter: createSchedulePaymentAdapter,
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
-  });
+  };
+
+  if (serverEnv.STRIPE_SECRET_KEY) {
+    deps.recurringAdapter = recurringAdapter;
+  }
+
+  return await runMoneySchedule(deps);
 }
 
 export async function sendFirstPayment(operationId: string) {

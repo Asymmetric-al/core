@@ -99,6 +99,16 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       await expect(
         rpc("select public.auto_post_staged_gift($1) r", [gift.id]),
       ).resolves.toMatchObject({ outcome: "posted" });
+
+      const held = await db.query(
+        "update private.receipt_reissues set mail_disposition='held' where tenant_id=$1 and previous_facts_id is null and mail_disposition is null",
+        [A.tenant],
+      );
+
+      expect(
+        held.rowCount,
+        "D-18, AL-2681 RC1-9: the posted gift's first target is held as one posted before the hold lifted, so a staff send still owns it",
+      ).toBe(1);
     }
 
     return {
@@ -362,7 +372,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   }
 
   it.each(["sent", "accepted after refund", "lost response"])(
-    "links one correction when a receipt has a %s outcome",
+    "links one correction when a receipt has a %s outcome (D-18, AL-2681 RC1-9: a later money target is released, and a fresh send of a head whose file is not ready waits)",
     async (variant) => {
       const f = await commit(() => fixture([10_000], true));
       await files.readyFile(f.A.tenant, String(f.stage));
@@ -431,7 +441,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
               facts_version: 2,
               cents: 6000,
               mail_reason: "money",
-              mail_disposition: "held",
+              mail_disposition: null,
             },
           ],
         };
@@ -605,7 +615,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
   );
 
   it.each(["pending", "fresh partial", "fresh void"])(
-    "withholds an initial receipt (%s) without submitting it",
+    "withholds an initial receipt (%s) without submitting it (D-18, AL-2681 RC1-9: a later money target is released, and a fresh send of a head whose file is not ready waits)",
     async (variant) => {
       const f = await commit(() => fixture([10_000], true));
 
@@ -681,8 +691,16 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         gate.resolve();
       }
 
-      expect.soft(await sending).toMatch(/corrected receipt/i);
       expect.soft(fake.calls).toHaveLength(0);
+
+      if (variant === "fresh partial") {
+        expect.soft(await sending).toMatch(/receipt PDF is not ready/i);
+        expect(await recordsOf(db, f.A.tenant)).toEqual([]);
+
+        return;
+      }
+
+      expect.soft(await sending).toMatch(/corrected receipt/i);
       expect((await recordsOf(db, f.A.tenant))[0]).toMatchObject({
         status: "not_sent",
         error_code: "receipt_superseded",

@@ -1,38 +1,65 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   currency: "USD" as string | null,
   amount: 70_667,
+  onlyMonthly: false,
+  failedRead: false,
   expected: 141_334,
+}));
+
+vi.mock("@asym/database/own-api", () => ({
+  ownApiFetch: async () =>
+    fixture.failedRead
+      ? Response.json({}, { status: 503 })
+      : Response.json({
+          support: [
+            {
+              donor_id: null,
+              amount_cents: 5000,
+              currency: "usd",
+              status: "stop_pending",
+              next_date: null,
+              invoice_status: "paid",
+            },
+          ],
+        }),
 }));
 
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
     donors: {
       selected: {
-        recurring_donations: [
-          {
-            id: "commitment",
-            amount: fixture.amount,
-            currency: fixture.currency,
-            frequency: "Monthly",
-            status: "active",
-            start_date: "2026-01-01",
-            total_paid: fixture.amount,
-            total_expected: fixture.expected,
-            payments_completed: 1,
-            payments_remaining: 1,
-          },
-        ],
+        id: "monthly-partner",
+        recurring_donations: fixture.onlyMonthly
+          ? []
+          : [
+              {
+                id: "commitment",
+                amount: fixture.amount,
+                currency: fixture.currency,
+                frequency: "Monthly",
+                status: "active",
+                start_date: "2026-01-01",
+                total_paid: fixture.amount,
+                total_expected: fixture.expected,
+                payments_completed: 1,
+                payments_remaining: 1,
+              },
+            ],
       },
     },
   }),
 }));
 
 import { DonorsPageDetailRecurring } from "../../../../apps/missionary/app/donors/donors-page-detail-recurring";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", {
@@ -50,11 +77,48 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   fixture.currency = "USD";
+  fixture.onlyMonthly = false;
+  fixture.failedRead = false;
   fixture.amount = 70_667;
   fixture.expected = 141_334;
 });
 
 describe("recurring gift currency", () => {
+  it("can retry a failed monthly read without contradicting support from a monthly gift", async () => {
+    fixture.onlyMonthly = true;
+    fixture.failedRead = true;
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <DonorsPageDetailRecurring />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    expect(
+      await screen.findByText("Could not load monthly gifts."),
+    ).toBeTruthy();
+    fixture.failedRead = false;
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+    expect(await screen.findByText(/last confirmed.*[$]50[.]00/i)).toBeTruthy();
+    expect(screen.queryByText(/No recurring donations/i)).toBeNull();
+  });
+
+  it("shows last confirmed support without promising payments have stopped", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DonorsPageDetailRecurring />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    expect(await screen.findByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+    expect(screen.getByText(/payments may continue/i)).toBeTruthy();
+    expect(screen.queryByText("No upcoming gift")).toBeNull();
+  });
+
   it.each([
     ["USD", 70_667, "$706.67"],
     ["JPY", 1000, "¥1,000"],

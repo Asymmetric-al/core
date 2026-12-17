@@ -358,7 +358,7 @@ export async function staff(
   kind: "finance" | "development" | "admin",
 ) {
   await role(db, null);
-  const user = randomUUID();
+  const user: string = randomUUID();
   await db.query(
     "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
     [user, uniqueEmail("staff")],

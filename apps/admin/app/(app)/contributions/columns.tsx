@@ -1,6 +1,9 @@
 "use client";
 
-import { formatSharedContributionAmount } from "@asym/api/admin/contribution-shared";
+import {
+  formatSharedContributionAmount,
+  receiptDeliveryLabel,
+} from "@asym/api/admin/contribution-shared";
 import { useCopiedLinkHref } from "@asym/auth/tenant-navigation";
 import { withAppBasePath } from "@asym/database/document-reload";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
@@ -587,7 +590,14 @@ export function getContributionColumns({
         <DataGridColumnHeader column={column} title="Receipt" />
       ),
       cell: ({ row }) => (
-        <ContributionReceiptStatus status={row.original.shared.receiptStatus} />
+        <ContributionReceiptStatus
+          status={row.original.shared.receiptStatus}
+          label={
+            row.original.receiptState
+              ? receiptDeliveryLabel(row.original.receiptState)
+              : undefined
+          }
+        />
       ),
       enableSorting: false,
       size: CONTRIBUTION_COLUMN_SIZES.receiptStatus,

@@ -4,6 +4,7 @@ import {
   quoteGiftProcessingFee,
   USD_GIFT_BOUNDS_CENTS,
 } from "@asym/api/donate/fee-policy";
+import { previewMonthlySchedule } from "@asym/api/donate/recurring-schedule";
 import { TenantLink } from "@asym/auth/tenant-navigation";
 import {
   isDocumentSessionAuthorityWithheld,
@@ -40,6 +41,7 @@ import {
 import {
   forgetGiftKey,
   forgetPayment,
+  isMonthlyDate,
   pageGifts,
   rememberedPayment,
   canRestoreHeldPayment,
@@ -68,6 +70,7 @@ import {
   isCheckoutRecordValue,
   isCheckoutString,
   claimWords,
+  monthlyTerms,
   notStoredWords,
   paymentStateNotice,
   readRefusal,
@@ -103,6 +106,7 @@ type Config =
   | { state: "no_account"; guestHost: string | null }
   | {
       state: "ready";
+      monthlyStart: string | null;
       verifiedHeldKey: string | null;
       actorUserId: string | null;
       publishableKey: string;
@@ -443,6 +447,8 @@ type CheckoutConfigRequestPayload = {
 };
 
 type DonateRequestPayload = {
+  cadence?: "monthly";
+  anchorDate?: string;
   key: string;
   mode: "guest" | "signed_in";
   surface: CheckoutSurface;
@@ -499,6 +505,7 @@ function readyConfigOf(
   body: CheckoutJsonRecord,
   requestedKey: string | null,
   surface: CheckoutSurface,
+  monthlyStart: string | null,
 ): ReadyConfig | null {
   const { publishableKey, connectedAccountId: account } = body;
 
@@ -512,6 +519,7 @@ function readyConfigOf(
 
   return {
     state: "ready",
+    monthlyStart: isMonthlyDate(monthlyStart) ? monthlyStart : null,
     verifiedHeldKey:
       requestedKey && body.verifiedHeldKey === requestedKey
         ? requestedKey
@@ -537,7 +545,14 @@ async function readConfigAnswer(
   const body = isCheckoutJsonRecord(raw) ? raw : null;
 
   const ready =
-    response.ok && body ? readyConfigOf(body, requestedKey, surface) : null;
+    response.ok && body
+      ? readyConfigOf(
+          body,
+          requestedKey,
+          surface,
+          response.headers?.get("X-Asym-Monthly-Start") ?? null,
+        )
+      : null;
 
   if (ready) {
     return { kind: "ready", config: ready };
@@ -752,7 +767,29 @@ function FinalView(props: {
 
 type ClaimedKeyHolder = { key: string | null };
 
+function useDonorDetails() {
+  const [email, setEmail] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [anonymous, setAnonymous] = useState(false);
+
+  return {
+    email,
+    setEmail,
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
+    anonymous,
+    setAnonymous,
+  };
+}
+
 function GiveForm(props: {
+  monthly: boolean;
+  donorDetails: ReturnType<typeof useDonorDetails>;
+  monthlyStart: string | null;
+  onScheduleChanged: (date: string) => void;
   client: CheckoutPageClientProps;
   config: Extract<Config, { state: "ready" }>;
   amountCents: number;
@@ -782,11 +819,24 @@ function GiveForm(props: {
   );
 
   const cardReady = cardState === "ready";
-  const [email, setEmail] = useState("");
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
+
+  const {
+    email,
+    setEmail,
+    firstName,
+    setFirstName,
+    lastName,
+    setLastName,
+    anonymous,
+    setAnonymous,
+  } = props.donorDetails;
+
+  const [earlierSchedule, setEarlierSchedule] = useState<{
+    terms: string;
+    date: string;
+  } | null>(null);
+
   const [nameChecked, setNameChecked] = useState(false);
-  const [anonymous, setAnonymous] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -844,6 +894,7 @@ function GiveForm(props: {
     : "";
 
   const giftInputs = (): GiftKeyInputs => ({
+    monthly: props.monthly,
     lines: [targetLine(props.client.link.target, props.amountCents)],
     coverFees: props.coverFees,
     isAnonymous: anonymous,
@@ -892,6 +943,7 @@ function GiveForm(props: {
     }
 
     if (payment.status === "canceled") {
+      setEarlierSchedule(null);
       Promise.resolve(forgetGiftKey(safeStorage("local"), key)).catch(
         () => undefined,
       );
@@ -1054,10 +1106,24 @@ function GiveForm(props: {
     giftInputs(),
   ]);
 
+  const earlierDate =
+    earlierSchedule?.terms === termsKey ? earlierSchedule.date : null;
+
+  const previewTime = earlierDate ?? props.monthlyStart;
+
+  const schedule =
+    props.monthly && props.amountInBounds && previewTime
+      ? previewMonthlySchedule(
+          "UTC",
+          new Date(`${previewTime}T00:00:00Z`),
+          total,
+        )
+      : null;
+
   const termsNow = useRef(termsKey);
   useEffect(() => {
     termsNow.current = termsKey;
-  }, [termsKey]);
+  }, [termsKey, termsNow]);
 
   useEffect(() => {
     const key = openRepeatKey.current;
@@ -1112,6 +1178,10 @@ function GiveForm(props: {
     if (!props.amountInBounds) {
       props.onAmountRefused();
 
+      return;
+    }
+
+    if (props.monthly && !schedule) {
       return;
     }
 
@@ -1209,6 +1279,7 @@ function GiveForm(props: {
 
       const claimed = await pageGifts
         .claim(giftInputs(), shared, {
+          anchorDate: schedule?.todayDate,
           tab,
           target: props.scope,
           owner: sessionOwner,
@@ -1234,6 +1305,18 @@ function GiveForm(props: {
 
       const { key, reused, digest } = claimed;
       const held = rememberedPayment(tab);
+
+      if (
+        schedule &&
+        claimed.anchorDate &&
+        claimed.anchorDate !== schedule.todayDate
+      ) {
+        pageGifts.release(key);
+        setEarlierSchedule({ terms: termsKey, date: claimed.anchorDate });
+        setOutcome(say(CHECKOUT_WORDS.earlierSchedule));
+
+        return;
+      }
 
       if (held?.key === key) {
         if (!ownsPayment(held, props.mode, owner)) {
@@ -1427,10 +1510,24 @@ function GiveForm(props: {
         donatePayload.repeatDecision = decision;
       }
 
-      const response = await ownApiFetch("/api/donate", {
+      let endpoint = "/api/donate";
+
+      if (schedule) {
+        donatePayload.cadence = "monthly";
+        donatePayload.anchorDate = schedule.todayDate;
+        endpoint = signedIn
+          ? "/api/donate/recurring"
+          : "/api/donate?cadence=monthly";
+      }
+
+      const response = await ownApiFetch(endpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(donatePayload),
+        body: JSON.stringify(
+          props.monthly && !signedIn
+            ? { monthlyGift: donatePayload }
+            : donatePayload,
+        ),
       }).finally(freshChallenge);
 
       if (gone()) {
@@ -1453,7 +1550,27 @@ function GiveForm(props: {
 
       if (!response.ok) {
         if (
+          schedule &&
+          response.status === 409 &&
+          answer.error === "schedule_changed" &&
+          isMonthlyDate(answer.anchorDate)
+        ) {
+          await forgetGiftKey(shared, key, tab);
+
+          if (gone()) {
+            return;
+          }
+
+          setEarlierSchedule(null);
+          props.onScheduleChanged(answer.anchorDate);
+          setOutcome(say(CHECKOUT_WORDS.scheduleChanged));
+
+          return;
+        }
+
+        if (
           !previouslyUnresolved &&
+          !(schedule && answer.error === "payment_unconfirmed") &&
           response.status < 500 &&
           isCheckoutString(answer.error)
         ) {
@@ -1467,6 +1584,13 @@ function GiveForm(props: {
         const refusal = readRefusal(response.status, answer);
 
         if (refusal.error === "idempotency_key_reused") {
+          if (schedule && previouslyUnresolved) {
+            pageGifts.release(key);
+            setOutcome(say(CHECKOUT_WORDS.earlierUnconfirmed));
+
+            return;
+          }
+
           Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
             () => undefined,
           );
@@ -1490,6 +1614,7 @@ function GiveForm(props: {
             () => undefined,
           );
         } else if (refusal.error === "gift_closed") {
+          setEarlierSchedule(null);
           Promise.resolve(forgetGiftKey(shared, key, tab)).catch(
             () => undefined,
           );
@@ -1542,6 +1667,17 @@ function GiveForm(props: {
         return;
       }
 
+      if (
+        props.monthly &&
+        (answer.anchorDate !== schedule?.todayDate ||
+          answer.amountCents !== total)
+      ) {
+        pageGifts.release(key);
+        setOutcome(say(CHECKOUT_WORDS.earlierUnconfirmed));
+
+        return;
+      }
+
       const clientSecret = answer.clientSecret;
 
       if (!isCheckoutString(clientSecret) || clientSecret === "") {
@@ -1576,6 +1712,7 @@ function GiveForm(props: {
 
       const paymentToRemember: StoredPayment = {
         key,
+        anchorDate: schedule?.todayDate,
         digest,
         clientSecret,
         account,
@@ -1645,6 +1782,7 @@ function GiveForm(props: {
         anotherPayment={props.paymentUnknown}
         wayBack={props.wayBack}
         onAgain={() => {
+          setEarlierSchedule(null);
           forgetPayment(safeStorage("session"));
 
           if (shown.key) {
@@ -1860,6 +1998,15 @@ function GiveForm(props: {
         onToken={setToken}
         resetSignal={resetSignal}
       />
+      {schedule ? (
+        <p aria-live="polite" className="text-sm">
+          {monthlyTerms(
+            formatCurrency(total / 100),
+            schedule,
+            earlierDate !== null,
+          )}
+        </p>
+      ) : null}
       <Button
         ref={giveRef}
         type="submit"
@@ -1874,7 +2021,7 @@ function GiveForm(props: {
         aria-busy={busy}
       >
         {props.amountValid && props.amountInBounds
-          ? `Give ${formatCurrency(total / 100)}`
+          ? `Give ${formatCurrency(total / 100)}${props.monthly ? " monthly" : ""}`
           : "Give"}
       </Button>
       <div role="alert" aria-atomic="true" className="min-h-24">
@@ -1945,7 +2092,9 @@ function CheckoutGift(props: CheckoutPageClientProps) {
   const { link } = props;
   const accountSurface = props.surface === "donor_account";
   const sourceSiteId = accountSurface ? link.sourceSiteId : null;
-  const [onceChosen, setOnceChosen] = useState(!link.monthly);
+  const [monthly, setMonthly] = useState(link.monthly);
+  const donorDetails = useDonorDetails();
+  const [updatedStart, setUpdatedStart] = useState<string | null>(null);
 
   const [amountText, setAmountText] = useState(
     amountTextOf(link.amountCents ?? DEFAULT_CENTS),
@@ -2331,8 +2480,6 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     coverFees,
   };
 
-  const monthly = !onceChosen;
-
   const signInHref = `/login?next=${encodeURIComponent(
     checkoutPath({
       ...details,
@@ -2563,6 +2710,24 @@ function CheckoutGift(props: CheckoutPageClientProps) {
             {COVER_FEE_LABEL}
           </label>
         </div>
+        {config.state === "ready" && config.monthlyStart ? (
+          <div className="flex items-center gap-3">
+            <Checkbox
+              id="checkout-monthly"
+              aria-labelledby="checkout-monthly-label"
+              disabled={giving || paymentUnknown}
+              checked={monthly}
+              onCheckedChange={setMonthly}
+            />
+            <label
+              htmlFor="checkout-monthly"
+              id="checkout-monthly-label"
+              className="text-sm"
+            >
+              {CHECKOUT_WORDS.monthly}
+            </label>
+          </div>
+        ) : null}
         {giveSignedInLink}
       </>
     );
@@ -2576,20 +2741,18 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         <AlertDescription>{CHECKOUT_WORDS.chooseDesignation}</AlertDescription>
       </Alert>
     );
-  } else if (!onceChosen) {
-    checkoutBody = noAccountNotice ? (
-      <div role="alert" aria-atomic="true">
-        {noAccountNotice}
-      </div>
-    ) : (
+  } else if (monthly && config.state === "ready" && !config.monthlyStart) {
+    checkoutBody = (
       <div className="flex flex-col gap-3">
         <Alert role="status">
-          <AlertDescription>{CHECKOUT_WORDS.monthly}</AlertDescription>
+          <AlertDescription>
+            {CHECKOUT_WORDS.monthlyUnavailable}
+          </AlertDescription>
         </Alert>
         <Button
           type="button"
           className="self-start"
-          onClick={() => setOnceChosen(true)}
+          onClick={() => setMonthly(false)}
         >
           Give once instead
         </Button>
@@ -2632,15 +2795,21 @@ function CheckoutGift(props: CheckoutPageClientProps) {
         {heldReading ? null : signInLink}
         {readyConfig ? (
           <Elements
+            key={monthly ? "monthly" : "once"}
             stripe={stripePromise}
             options={{
               mode: "payment",
+              setupFutureUsage: monthly ? "off_session" : null,
               amount: boundedTotal(total),
               currency: "usd",
               allowedPaymentMethodTypes: ["card"],
             }}
           >
             <GiveForm
+              monthly={monthly}
+              donorDetails={donorDetails}
+              monthlyStart={updatedStart ?? readyConfig.monthlyStart}
+              onScheduleChanged={setUpdatedStart}
               client={{ ...props, signedInEmail: email }}
               config={readyConfig}
               amountCents={cents}

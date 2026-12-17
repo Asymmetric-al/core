@@ -2,7 +2,6 @@ import { getAdminClient } from "@asym/database/supabase/admin";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import { createClient } from "@asym/database/supabase/server";
 import { rpcArgs } from "@asym/database/types";
-import type { JsonObject } from "@asym/database/types";
 import { serverEnv } from "@asym/env";
 import { isProtectedDeployment } from "@asym/env/target-env";
 import { z } from "zod";
@@ -16,11 +15,17 @@ import {
 
 import { isGuestGivingOpen } from "./giving-open";
 import { createGuestIntakeHandler } from "./intake-handler";
+import type { GuestActor } from "./intake-handler";
+import { createRecurringIntakeHandler } from "./recurring-intake-handler";
 import type {
-  GuestActor,
-  GuestIntakeCommand,
-  GuestIntakeRpc,
-} from "./intake-handler";
+  RecurringCommand,
+  RecurringRpc,
+  RecurringRpcArgs,
+} from "./recurring-intake-handler";
+import type {
+  RecurringDispatchPort,
+  RecurringInvoiceReader,
+} from "../recurring-contract";
 
 const takeIntakeAttemptArgsSchema = z.object({
   p_address: z.string(),
@@ -56,10 +61,35 @@ const signedInGiftForWorkerArgsSchema = z.object({
   p_step: z.string(),
 });
 
+const beginRecurringGiftArgsSchema = z.object({
+  p_actor: z.json(),
+  p_anon: z.boolean(),
+  p_cadence: z.string(),
+  p_contact: z.json(),
+  p_fee: z.number(),
+  p_host: z.string(),
+  p_key: z.string(),
+  p_lines: z.json(),
+  p_pm: z.string(),
+  p_site_id: z.string().nullable(),
+  p_source: z.string().nullable(),
+  p_surface: z.string(),
+});
+
+const signedInRecurringGiftForFundArgsSchema = z.object({
+  p_fund_id: z.string(),
+  p_req: z.json(),
+});
+
+const signedInRecurringGiftForWorkerArgsSchema = z.object({
+  p_missionary_id: z.string(),
+  p_req: z.json(),
+});
+
 async function runGuestIntakeRpc(
   client: AdminSupabaseClient,
-  fn: GuestIntakeCommand,
-  args: JsonObject,
+  fn: RecurringCommand,
+  args: RecurringRpcArgs,
 ) {
   switch (fn) {
     case "take_intake_attempt": {
@@ -90,6 +120,30 @@ async function runGuestIntakeRpc(
       );
     }
 
+    case "begin_recurring_gift": {
+      return await client.rpc(
+        "begin_recurring_gift",
+        rpcArgs(
+          "begin_recurring_gift",
+          beginRecurringGiftArgsSchema.parse(args),
+        ),
+      );
+    }
+
+    case "signed_in_recurring_gift_for_fund": {
+      return await client.rpc(
+        "signed_in_recurring_gift_for_fund",
+        signedInRecurringGiftForFundArgsSchema.parse(args),
+      );
+    }
+
+    case "signed_in_recurring_gift_for_worker": {
+      return await client.rpc(
+        "signed_in_recurring_gift_for_worker",
+        signedInRecurringGiftForWorkerArgsSchema.parse(args),
+      );
+    }
+
     default: {
       const exhaustive: never = fn;
       throw new Error(`unknown_guest_intake_rpc: ${String(exhaustive)}`);
@@ -97,7 +151,7 @@ async function runGuestIntakeRpc(
   }
 }
 
-export function serviceGivingRpc(): GuestIntakeRpc | null {
+export function serviceGivingRpc(): RecurringRpc | null {
   const { client, error } = getAdminClient();
 
   if (error || !client) {
@@ -138,7 +192,7 @@ export async function sessionGiver(): Promise<GuestActor | null> {
   };
 }
 
-export const POST = createGuestIntakeHandler({
+const admission = {
   enabled: () => isGuestGivingOpen(),
   challengeSecret: () => serverEnv.TURNSTILE_SECRET_KEY,
   testingChallengeAllowed: () =>
@@ -148,7 +202,42 @@ export const POST = createGuestIntakeHandler({
     }),
   rpc: serviceGivingRpc,
   resolveActor: sessionGiver,
+};
+
+const once = createGuestIntakeHandler({
+  ...admission,
   sendFirst: sendFirstPayment,
   clientSecret: paymentClientSecret,
   readPayment: (input) => paymentStateFor(input),
 });
+
+type MonthlyOperations = {
+  recurringDispatch?: RecurringDispatchPort;
+  recurringAdapter?: () => RecurringInvoiceReader;
+};
+
+export async function recurringPOST(request: Request) {
+  const operations: MonthlyOperations =
+    await import("../../workflows/functions/money-schedule");
+
+  if (!operations.recurringDispatch || !operations.recurringAdapter) {
+    return Response.json({ error: "giving_unavailable" }, { status: 503 });
+  }
+
+  const adapter = operations.recurringAdapter;
+
+  return await createRecurringIntakeHandler({
+    ...admission,
+    dispatch: operations.recurringDispatch,
+    invoices: {
+      retrieveInvoiceClientSecret: (input) =>
+        adapter().retrieveInvoiceClientSecret(input),
+    },
+  })(request);
+}
+
+export async function POST(request: Request) {
+  return new URL(request.url).searchParams.get("cadence") === "monthly"
+    ? await recurringPOST(request)
+    : await once(request);
+}

@@ -27,10 +27,6 @@ const SORT_COLUMN_BY_FIELD = {
   lastGiftAt: "last_gift_date",
 } satisfies Record<CrmSortField, DonorColumn>;
 
-function escapeSearchValue(value: string) {
-  return value.replaceAll(/[%(),]/g, " ").replaceAll("*", "%");
-}
-
 function normalizeIds(ids: Iterable<string>) {
   return [...new Set(ids)].filter(Boolean);
 }
@@ -300,7 +296,7 @@ async function fetchFilteredDonorRows(
   if (params.search) {
     donors = sessionClient.rpc("search_crm_donors", {
       p_tenant_id: tenantId,
-      p_term: escapeSearchValue(params.search),
+      p_term: params.search,
     });
   } else if (firstUnfilteredTextPage) {
     donorsFromTable = true;

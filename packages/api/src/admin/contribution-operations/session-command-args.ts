@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { rpcArgs } from "@asym/database/types";
+import type { JsonObject } from "@asym/database/types";
 
 export const LIVE_SOURCE_SURFACES = [
   "contribution_hub",
@@ -6,6 +8,46 @@ export const LIVE_SOURCE_SURFACES = [
 ] as const;
 
 export type LiveSourceSurface = (typeof LIVE_SOURCE_SURFACES)[number];
+
+export function requestReceiptResendArgs(input: {
+  tenantId: string;
+  donationId: string;
+  stagedGiftId: string;
+  resendOf: string | null;
+  requestKey: string;
+  surface: LiveSourceSurface;
+  expectedFactsVersion?: number;
+  copy?: boolean;
+  evidence?: Record<string, string> | null;
+  replayOnly?: boolean;
+}) {
+  let evidence: JsonObject | null = input.evidence ?? null;
+
+  if (input.expectedFactsVersion !== undefined) {
+    evidence = {
+      ...evidence,
+      expectedFactsVersion: input.expectedFactsVersion,
+    };
+
+    if (input.copy !== undefined) {
+      evidence.copy = input.copy;
+    }
+
+    if (input.replayOnly) {
+      evidence.replayOnly = true;
+    }
+  }
+
+  return rpcArgs("request_receipt_resend", {
+    p_tenant_id: input.tenantId,
+    p_donation_id: input.donationId,
+    p_staged_gift_id: input.stagedGiftId,
+    p_resend_of: input.resendOf,
+    p_request_key: input.requestKey,
+    p_source_surface: input.surface,
+    p_evidence: evidence,
+  });
+}
 
 export const DEFAULT_APPROVAL_REASON =
   "Approved and posted from Mission Control";

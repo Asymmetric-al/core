@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-2681 bulk resend copy: the bulk receipt resend command reads the newest receipt delivery of one gift in one organization, so a copy of a receipt that was already sent is queued with its parent. The helper is an invoker function, reads only that organization's receipt mail log, and its only caller is the bulk receipt command."
+  ],
+  "entries": ["private.receipt_copy_parent(uuid,uuid) EXECUTE"]
+}

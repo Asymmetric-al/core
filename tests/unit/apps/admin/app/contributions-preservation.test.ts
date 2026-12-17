@@ -36,10 +36,7 @@ describe("contributions lint repair preservation", () => {
             followUpTasksCreated: 0,
           },
         },
-        nextAction: {
-          method: "POST",
-          href: "/api/admin/contribution-batches/batch-1/process",
-        },
+        requestId: "request-1",
       }),
     };
 
@@ -50,9 +47,8 @@ describe("contributions lint repair preservation", () => {
 
     expect(parsed.batch.id).toBe("batch-1");
     expect(parsed.batch.status).toBe("running");
-    expect(parsed.nextAction?.href).toBe(
-      "/api/admin/contribution-batches/batch-1/process",
-    );
+    expect(parsed).toMatchObject({ requestId: "request-1" });
+    expect(parsed).not.toHaveProperty("nextAction");
 
     const invalidResponse = {
       ok: true,

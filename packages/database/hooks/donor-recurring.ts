@@ -1,0 +1,157 @@
+"use client";
+
+import { ownApiFetch } from "@asym/database/own-api";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { z } from "zod";
+
+import { parseJsonResponse } from "../http/parse-json-response";
+
+const root = "/api/donor/recurring";
+const key = (donorId: string) => ["donor", "recurring", donorId] as const;
+
+const pageSchema = z.object({
+  commitments: z.array(z.unknown()),
+  nextCursor: z
+    .union([
+      z.uuid(),
+      z.templateLiteral([z.enum(["current", "history"]), ":", z.uuid()]),
+    ])
+    .nullable(),
+});
+
+type MonthlyPage = z.infer<typeof pageSchema>;
+
+type MonthlyGift = {
+  group_id: string;
+  status: string;
+  stop_failed?: boolean;
+  amount_change?: string | null;
+  card_change?: string | null;
+};
+
+function currentGifts<T extends MonthlyGift>(pages: { gifts: T[] }[]) {
+  const gifts = new Map<string, T>();
+
+  for (const page of pages) {
+    for (const gift of page.gifts) {
+      gifts.set(gift.group_id, gift);
+    }
+  }
+
+  return [...gifts.values()];
+}
+
+function awaitingProvider(gift: MonthlyGift) {
+  if (gift.status === "stop_pending") {
+    return !gift.stop_failed;
+  }
+
+  return (
+    (gift.status === "active" || gift.status === "past_due") &&
+    (gift.amount_change === "pending" || gift.card_change === "pending")
+  );
+}
+
+export function useDonorRecurring<T extends MonthlyGift>(
+  donorId: string,
+  parse: (rows: MonthlyPage["commitments"]) => T[],
+) {
+  return useInfiniteQuery({
+    queryKey: key(donorId),
+    initialPageParam: null as string | null,
+    queryFn: async ({ signal, pageParam }) => {
+      const path = pageParam
+        ? `${root}?after=${encodeURIComponent(pageParam)}`
+        : root;
+
+      const response = await ownApiFetch(path, { signal, cache: "no-store" });
+
+      const { commitments, nextCursor } = await parseJsonResponse(
+        response,
+        pageSchema,
+      );
+
+      return { gifts: parse(commitments), nextCursor };
+    },
+    getNextPageParam: (page) => page.nextCursor,
+    select: (data) => currentGifts(data.pages),
+    refetchInterval: ({ state }) => {
+      if (state.status !== "success" || !state.data) {
+        return false;
+      }
+
+      if (!currentGifts(state.data.pages).some(awaitingProvider)) {
+        return false;
+      }
+
+      return state.dataUpdateCount > 12 ? 30_000 : 5000;
+    },
+    retry: false,
+  });
+}
+
+const setupSchema = z.object({
+  setupId: z.uuid(),
+  setupIntentId: z.string(),
+  account: z.string(),
+  clientSecret: z.string(),
+  publishableKey: z.string(),
+});
+
+export type MonthlyCardSetup = z.infer<typeof setupSchema>;
+
+const changeAnswer = z.object({
+  revision: z.int().nonnegative(),
+  status: z.string().optional(),
+  effectiveDate: z.iso.date().optional(),
+});
+
+interface ChangeIdentity {
+  revision: number;
+  key: string;
+}
+
+type MonthlyChange =
+  | { action: "cancel"; body: ChangeIdentity }
+  | {
+      action: "amount";
+      body: ChangeIdentity & { lineId: string; cents: number; fee: number };
+    }
+  | { action: "payment-method/setup"; body: { revision: number } }
+  | {
+      action: "payment-method/confirm";
+      body: ChangeIdentity & { setupId: string; setupIntentId: string };
+    };
+
+export function useMonthlyChange(donorId: string, groupId: string) {
+  const client = useQueryClient();
+
+  return useMutation({
+    mutationFn: async ({ action, body }: MonthlyChange) => {
+      const response = await ownApiFetch(
+        `${root}/${encodeURIComponent(groupId)}/${action}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+
+      if (action === "payment-method/setup") {
+        return await parseJsonResponse(response, setupSchema);
+      }
+
+      return await parseJsonResponse(response, changeAnswer);
+    },
+    onSuccess: async (_, input) => {
+      if (input.action !== "payment-method/setup") {
+        await client.invalidateQueries({ queryKey: key(donorId) });
+      }
+    },
+    retry: false,
+  });
+}

@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "AL-2685 WP12: the invoice and subscription reducers and staff adoption run as tenant_guard through six postgres-owned invoker helpers that open and close a provider event, find a subscription's execution leg, resolve the giver, write one monthly gift and open a reconciliation case."
+  ],
+  "entries": [
+    "private.recurring_case(uuid,uuid,uuid,text,bigint,bigint,text) EXECUTE",
+    "private.recurring_event_close(uuid,uuid,integer,jsonb) EXECUTE",
+    "private.recurring_event_open(uuid,uuid,integer) EXECUTE",
+    "private.recurring_gift(uuid,uuid,jsonb,bigint,text,text,uuid,text,jsonb) EXECUTE",
+    "private.recurring_giver(uuid,uuid,text) EXECUTE",
+    "private.recurring_leg(uuid,text,boolean,text) EXECUTE"
+  ]
+}

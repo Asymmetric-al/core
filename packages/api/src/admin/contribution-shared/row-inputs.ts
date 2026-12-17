@@ -248,6 +248,10 @@ export function buildSharedContributionDesignationSets(input: {
     const stagedGiftId = stagedGiftIdByDonationId.get(donation.id);
     const postedRow = input.postedRowsByDonationId?.get(donation.id);
 
+    const stagedAllocations = stagedGiftId
+      ? (input.allocationsByStagedGiftId.get(stagedGiftId) ?? [])
+      : [];
+
     let allocations: DesignationAllocationInput[];
 
     if (effectiveResult?.effectiveDesignationLines) {
@@ -255,10 +259,22 @@ export function buildSharedContributionDesignationSets(input: {
         effectiveResult.effectiveDesignationLines,
         postedRow?.lines,
       );
-    } else if (stagedGiftId) {
-      allocations = input.allocationsByStagedGiftId.get(stagedGiftId) ?? [];
+    } else if (
+      donation.intake_format !== "line_based" &&
+      stagedAllocations.length === 1 &&
+      effectiveResult
+    ) {
+      allocations = stagedAllocations.map((allocation) => ({
+        ...allocation,
+        fund_id: effectiveResult.changedFields.includes("fundId")
+          ? effective.fundId
+          : allocation.fund_id,
+        missionary_id: effectiveResult.changedFields.includes("missionaryId")
+          ? effective.missionaryId
+          : allocation.missionary_id,
+      }));
     } else {
-      allocations = [];
+      allocations = stagedAllocations;
     }
 
     const designationSet = buildContributionDesignationSet({

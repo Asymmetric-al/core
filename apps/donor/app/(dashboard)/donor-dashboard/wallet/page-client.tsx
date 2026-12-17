@@ -36,6 +36,8 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { MonthlyGifts } from "../pledges/recurring-controls";
+
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
 
@@ -372,6 +374,39 @@ export default function WalletPage() {
     );
   }
 
+  const previous = (
+    <>
+      <p
+        role="status"
+        aria-atomic="true"
+        className={
+          showUnavailable ? "text-sm text-muted-foreground" : "sr-only"
+        }
+      >
+        {showUnavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
+      </p>
+
+      {portalError ? (
+        <p role="alert" className="text-sm text-destructive">
+          We couldn’t open Stripe just now. Try again.
+        </p>
+      ) : null}
+
+      {/* With nothing cached, a retry loads afresh; the error view stays so
+          Try again keeps focus. */}
+      {walletBody}
+
+      {showLinked && data !== undefined && data.methods.length > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Gift links reflect our records. Confirm or change which method will be
+          charged with Manage payment methods.
+        </p>
+      ) : null}
+    </>
+  );
+
+  const donorId = snapshot.data?.donor?.id;
+
   return (
     <div
       ref={pageRef}
@@ -410,32 +445,17 @@ export default function WalletPage() {
         ) : null}
       </PageHeader>
 
-      <p
-        role="status"
-        aria-atomic="true"
-        className={
-          showUnavailable ? "text-sm text-muted-foreground" : "sr-only"
-        }
-      >
-        {showUnavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
-      </p>
-
-      {portalError ? (
-        <p role="alert" className="text-sm text-destructive">
-          We couldn’t open Stripe just now. Try again.
-        </p>
-      ) : null}
-
-      {/* With nothing cached, a retry loads afresh; the error view stays so
-          Try again keeps focus. */}
-      {walletBody}
-
-      {showLinked && data !== undefined && data.methods.length > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Gift links reflect our records. Confirm or change which method will be
-          charged with Manage payment methods.
-        </p>
-      ) : null}
+      {donorId ? (
+        <MonthlyGifts
+          donorId={donorId}
+          wallet
+          hasLegacy={Boolean(data?.methods.length)}
+        >
+          {previous}
+        </MonthlyGifts>
+      ) : (
+        previous
+      )}
     </div>
   );
 }

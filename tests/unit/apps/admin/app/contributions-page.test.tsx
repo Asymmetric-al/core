@@ -627,6 +627,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     // Unfiltered and empty: nothing has arrived yet (filtered results that
     // match nothing still say "No contributions found").
     expect(view.getByText("No contributions yet")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
   });
 
   it("omits offline gift entry and the inactive Export action (AL-2681)", async () => {
@@ -698,6 +699,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       view.getByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeTruthy();
     expect(view.getByText("Upstream unavailable")).toBeTruthy();
+    expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
     expect(view.getByRole("button", { name: /retry/i })).toBeTruthy();
     expect(view.queryByText("Sarah Mitchell")).toBeNull();
   });
@@ -1659,7 +1661,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(body.actionType).toBe("resend_receipt");
   });
 
-  it("keeps the detail sheet open after a receipt send succeeds", async () => {
+  it("keeps the detail sheet open after a receipt send succeeds (D-18, AL-2681: the success now says the receipt is queued)", async () => {
     const donationId = "00000000-0000-4000-8000-00000000012e";
     mockSearch = `gift=${donationId}`;
 
@@ -1687,7 +1689,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
     const { toast } = await import("sonner");
     await waitFor(() => {
-      expect(toast.success).toHaveBeenCalledWith("Receipt send recorded.");
+      expect(toast.success).toHaveBeenCalledWith(
+        expect.stringMatching(/^Receipt queued\./),
+      );
     });
     // The refreshed gift stays beside the success message instead of the
     // sheet closing on the staffer.
@@ -2183,6 +2187,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       const view = renderContributionsPage();
       const filter = await view.findByRole("region", { name: "Fund filter" });
       expect(filter.textContent).toMatch(/Couldn.t load this fund.s gifts/);
+      expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
       expect(view.queryByText("Gina General")).toBeNull();
       expect(view.queryByText("Mina Missionary")).toBeNull();
     });

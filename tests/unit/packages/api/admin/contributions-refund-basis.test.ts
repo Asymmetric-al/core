@@ -56,6 +56,10 @@ function makeDatabase(amount: number, refunded: number) {
   };
 
   const database = {
+    rpc: async (fn: string) =>
+      fn === "staff_receipt_delivery_states"
+        ? { data: [], error: null }
+        : { data: null, error: { message: `unexpected rpc ${fn}` } },
     from(table: string) {
       if (!(table in tables)) {
         throw new Error(`Unexpected table ${table}`);

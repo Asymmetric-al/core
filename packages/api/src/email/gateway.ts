@@ -7,6 +7,7 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export {
   abandonMail,
+  deferMailTarget,
   deliverMail,
   MAIL_RECORD_MARK,
   mailClient,
@@ -35,6 +36,7 @@ export type {
   MailSourceKind,
   MailSubmission,
   PostedReceiptFacts,
+  ReceiptTargetFailure,
   SuppressionAuditEntry,
 } from "./gateway-core";
 

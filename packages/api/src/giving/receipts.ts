@@ -14,6 +14,7 @@ import {
   mapContributionAdjustmentRow,
 } from "../admin/contribution-shared/effective-values";
 import type { ContributionAdjustmentRecord } from "../admin/contribution-shared/effective-values";
+import { isBareMailbox } from "../email/address";
 import {
   defaultMailDependencies,
   deliverMail,
@@ -29,8 +30,10 @@ import { formatMoney } from "../money";
 import {
   correctedReceiptFileUnavailable,
   needsCorrectedReceiptFile,
+  pinnedReceiptPayload,
   receiptMailPayload,
 } from "../receipt-files/mail-attachment";
+import type { ReceiptTargetPins } from "../receipt-files/mail-attachment";
 import { ApiHttpError } from "../shared/http-errors";
 import { asString, isRecord } from "../shared/json-coerce";
 import { linkedLoginsByParty } from "../shared/queries";
@@ -91,7 +94,8 @@ async function loadDonorReceiptIdentity(input: {
   }
 
   const donor = donorResult.data;
-  let email = asString(donor.email);
+  const donorEmail = asString(donor.email);
+  let email = donorEmail && isBareMailbox(donorEmail) ? donorEmail : null;
   let name = asString(donor.name);
 
   const partyId = asString(donor.party_id);
@@ -409,6 +413,9 @@ function formatPostedGiftDate(value: string) {
   });
 }
 
+const RECEIPT_REPLACES_PRIOR =
+  "This receipt replaces any earlier receipt for this gift.";
+
 function buildPostedReceiptEmail(input: {
   tenantId: string;
   donationId: string;
@@ -428,12 +435,14 @@ function buildPostedReceiptEmail(input: {
     input.facts.factsVersion > 1 ? ` (v${input.facts.factsVersion})` : "";
 
   const receiptRef = `Receipt #${input.facts.receiptNumber}${versionSuffix}`;
+  const replaces = input.facts.replacesPrior ? [RECEIPT_REPLACES_PRIOR] : [];
 
   return {
     html: [
       `<p>Hello ${safeName},</p>`,
       `<p>Thank you for your gift of <strong>${formattedAmount}</strong> on ${giftDate}.</p>`,
       `<p>${escapeHtml(receiptRef)} · Donation ID: <code>${escapeHtml(input.donationId)}</code></p>`,
+      ...replaces.map((line) => `<p>${line}</p>`),
     ].join("\n"),
     idempotencyKey: ordinaryReceiptKey(
       input.tenantId,
@@ -445,6 +454,7 @@ function buildPostedReceiptEmail(input: {
       `Hello ${input.facts.donorName},`,
       `Thank you for your gift of ${formattedAmount} on ${giftDate}.`,
       `${receiptRef} · Donation ID: ${input.donationId}`,
+      ...replaces,
     ].join("\n\n"),
   };
 }
@@ -574,6 +584,32 @@ export async function prepareStagedGiftReceipt(input: {
   reviewedUnknown?: boolean;
 }): Promise<MailSubmission> {
   return (await prepareReceipt(input)).submission;
+}
+
+export async function prepareReceiptTarget(input: {
+  supabaseAdmin: SupabaseAdminClient;
+  tenantId: string;
+  stagedGiftId: string;
+  pins: ReceiptTargetPins;
+}): Promise<MailSubmission> {
+  const { gift, submission } = await prepareReceipt(input);
+
+  return {
+    ...submission,
+    submissionKey: `receipt-reissue/${input.pins.factsId}`,
+    followUp: false,
+    metadata: {
+      ...submission.metadata,
+      receipt_target: input.pins.factsId,
+      receipt_facts_id: input.pins.factsId,
+      receipt_facts_version: String(input.pins.factsVersion),
+      receipt_file_id: input.pins.fileId,
+      receipt_template_version: String(input.pins.templateVersion),
+      receipt_sha256: input.pins.sha256,
+    },
+    receiptPayload: () =>
+      pinnedReceiptPayload(input.supabaseAdmin, gift, input.pins),
+  };
 }
 
 export interface LinkedReceiptAuthorization {
@@ -738,6 +774,7 @@ export async function sendStagedGiftReceipt(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
   stagedGiftId: string;
+  dispatchDonationId?: string;
   resendOf?: string;
   authorization?: LinkedReceiptAuthorization;
   mail?: MailDependencies;
@@ -748,6 +785,53 @@ export async function sendStagedGiftReceipt(input: {
     ...input,
     reviewedUnknown: !!input.authorization,
   });
+
+  if (input.dispatchDonationId) {
+    if (input.dispatchDonationId !== gift.donationId) {
+      throw new ApiHttpError(
+        409,
+        "The receipt request does not match this gift.",
+      );
+    }
+
+    if (gift.intakeFormat === "line_based") {
+      const posted = await input.supabaseAdmin
+        .from("posted_gifts")
+        .select("id")
+        .eq("tenant_id", input.tenantId)
+        .eq("donation_id", input.dispatchDonationId)
+        .eq("staged_gift_id", input.stagedGiftId)
+        .maybeSingle();
+
+      if (posted.error) {
+        throw new Error("Could not check the receipt request's gift.");
+      }
+
+      if (!posted.data) {
+        throw new ApiHttpError(409, "The posted receipt is unavailable.");
+      }
+
+      const head = await input.supabaseAdmin
+        .from("gift_receipt_facts")
+        .select("facts_version,fact_reason")
+        .eq("tenant_id", input.tenantId)
+        .eq("posted_gift_id", posted.data.id)
+        .order("facts_version", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (head.error) {
+        throw new Error("Could not check the receipt request's version.");
+      }
+
+      if (head.data?.facts_version !== 1 || head.data.fact_reason === "void") {
+        throw new ApiHttpError(
+          409,
+          "The receipt has changed since the request.",
+        );
+      }
+    }
+  }
 
   if (input.resendOf) {
     const { parent, latest, reconciled, inProgress, replay } =

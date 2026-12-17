@@ -140,7 +140,10 @@ function fakeAdmin() {
         return Promise.resolve({ data: [], error: null });
       }
 
-      if (name === "donor_own_receipt_file_states") {
+      if (
+        name === "donor_own_receipt_file_states" ||
+        name === "donor_own_receipt_file_projections"
+      ) {
         return Promise.resolve({ data: [], error: null });
       }
 

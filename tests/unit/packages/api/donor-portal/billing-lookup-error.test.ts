@@ -38,6 +38,8 @@ import {
   POST as billingPortalPOST,
 } from "../../../../../packages/api/src/donor-portal/billing";
 
+import { getDonorRecurring } from "../../../../../packages/api/src/donor-portal/recurring-routes";
+
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "00000000-0000-4000-8000-0000000000aa";
@@ -79,6 +81,26 @@ beforeEach(() => {
     client: null,
     error: "Unexpected privileged read",
   });
+});
+
+it("returns the donor's monthly commitments only on their session and forbids storage of the response", async () => {
+  const rpc = vi.fn(async () => ({ data: [], error: null }));
+  state.session.mockResolvedValue({ rpc });
+
+  const response = await getDonorRecurring(
+    new NextRequest("https://donor.example.test/api/donor/recurring", {
+      headers: { authorization: "Bearer caller-token" },
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ commitments: [], nextCursor: null });
+  expect(rpc).toHaveBeenCalledWith(
+    "donor_recurring_commitments",
+    expect.objectContaining({ p_tenant: TENANT }),
+  );
+  expect(state.getAdminClient).not.toHaveBeenCalled();
+  expect(response.headers.get("cache-control")).toContain("no-store");
 });
 
 describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error regardless of ownership lookup error text", () => {
