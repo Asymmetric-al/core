@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import ts from "typescript";
+import { z } from "zod";
 
 import { formatSource } from "../lib/format-source.mts";
 
@@ -56,20 +57,85 @@ function workspaceOf(file: string) {
   return parts[0] ?? "root";
 }
 
-export function classifySpecifier(specifier: string | null): MockCategory {
+const rootManifestSchema = z.object({ workspaces: z.array(z.string()) });
+
+const workspaceManifestSchema = z.object({ name: z.string().optional() });
+
+export function workspacePackageNames(root: string): string[] {
+  const manifest = rootManifestSchema.safeParse(
+    JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")),
+  );
+
+  if (!manifest.success) {
+    throw new Error(
+      "Expected the root package.json workspaces to be a list of paths",
+    );
+  }
+
+  const directories = manifest.data.workspaces.flatMap((pattern) => {
+    const parent = pattern.endsWith("/*") ? pattern.slice(0, -2) : null;
+
+    if (/[*?[\]{}!]/.test(parent ?? pattern)) {
+      throw new Error(`Unsupported workspace pattern ${pattern}`);
+    }
+
+    if (parent === null) {
+      return [pattern];
+    }
+
+    return readdirSync(path.join(root, parent), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${parent}/${entry.name}`);
+  });
+
+  const names = directories
+    .map((directory) => path.join(root, directory, "package.json"))
+    .filter((file) => existsSync(file))
+    .flatMap((file) => {
+      const { name } = workspaceManifestSchema.parse(
+        JSON.parse(readFileSync(file, "utf-8")),
+      );
+
+      return name === undefined ? [] : [name];
+    });
+
+  return [...new Set(names)].sort();
+}
+
+const corePackages = workspacePackageNames(repo);
+
+function isCorePackage(target: string, packages: readonly string[]) {
+  return (
+    target.startsWith("@asym/") ||
+    packages.some((name) => target === name || target.startsWith(`${name}/`))
+  );
+}
+
+export function classifySpecifier(
+  specifier: string | null,
+  packages: readonly string[] = corePackages,
+): MockCategory {
   if (specifier === null) {
     return "dynamic";
   }
 
-  if (/(?:^|\/)node_modules\//.test(specifier)) {
-    return "external-boundary";
+  const segments = specifier.split("/");
+  const lastNodeModules = segments.lastIndexOf("node_modules");
+
+  if (lastNodeModules !== -1) {
+    return isCorePackage(
+      segments.slice(lastNodeModules + 1).join("/"),
+      packages,
+    )
+      ? "core-internal"
+      : "external-boundary";
   }
 
   if (
     specifier.startsWith(".") ||
     specifier.startsWith("@/") ||
-    specifier.startsWith("@asym/") ||
-    specifier === "@payload-config"
+    specifier === "@payload-config" ||
+    isCorePackage(specifier, packages)
   ) {
     return "core-internal";
   }
