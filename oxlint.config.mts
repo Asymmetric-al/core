@@ -1,6 +1,6 @@
 import playwright from "eslint-plugin-playwright";
 import { defineConfig } from "oxlint";
-import type { DummyRuleMap, OxlintOverride } from "oxlint";
+import type { DummyRuleMap, OxlintOverride, RuleCategories } from "oxlint";
 import antiSlop from "ultracite/oxlint/anti-slop";
 import core from "ultracite/oxlint/core";
 import next from "ultracite/oxlint/next";
@@ -1022,6 +1022,12 @@ const scoped: Reasoned[] = [
   },
 ];
 
+const category = {
+  reason:
+    "Design L2: the policy is the explicit rule lists of the presets and of Core's blocks, each in its own scope, and without this setting Oxlint's default correctness category would also run the React, Next and Vitest plugin rules as warnings in files outside those scopes.",
+  categories: { correctness: "off" },
+} satisfies { reason: string; categories: RuleCategories };
+
 export const reasons = {
   landmines: {
     "landmines-structure/colocated-tests":
@@ -1046,13 +1052,14 @@ export const reasons = {
       "Decision 6.13: declared return types protect public API and monetary contracts from accidental widening.",
   },
   ignores,
+  category,
   adaptations: adaptationGroups,
   overrides: scoped,
 };
 
 export default defineConfig({
   extends: [corePolicy, antiSlop],
-  categories: { correctness: "off" },
+  categories: category.categories,
   plugins: [...core.plugins, ...react.plugins, ...next.plugins, "vitest"],
   jsPlugins: [
     ...antiSlop.jsPlugins,

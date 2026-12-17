@@ -109,6 +109,12 @@ describe("root lint policy reasons", () => {
     ).toEqual([]);
   });
 
+  it("states the reason for the category setting the config applies", () => {
+    expect(reasons.category).toMatchObject({ categories: config.categories });
+    expect(config.categories).toEqual({ correctness: "off" });
+    expect(unclear([reasons.category])).toEqual([]);
+  });
+
   it("grounds every adaptation in design 4.2 or a recorded decision, once", () => {
     const names = reasons.adaptations.flatMap((group) =>
       Object.keys(group.rules),
