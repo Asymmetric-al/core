@@ -1,69 +1,121 @@
+import { createAuthRequests } from "../../auth/next-auth-request";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const shared = vi.hoisted(() => ({
-  requests: [] as Request[],
-}));
+vi.hoisted(() => {
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+  vi.stubEnv("E2E_AUTH_BYPASS", "false");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "fixture-anon");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-limits");
+  vi.stubEnv("DEMO_ADMIN_EMAIL", "admin@example.test");
+  vi.stubEnv("DEMO_PASSWORD", "fixture");
+});
 
-async function sharedAnswer(request: Request, location: string) {
-  const { NextResponse } = await import("next/server");
-  shared.requests.push(request);
+const requests = createAuthRequests();
+const unexpected: string[] = [];
+const tenant = "00000000-0000-0000-0000-000000000001";
 
-  return new NextResponse(null, {
-    status: 307,
-    headers: { Location: location },
+const session = {
+  access_token: "fixture-access",
+  refresh_token: "fixture-refresh",
+  expires_in: 3600,
+  token_type: "bearer",
+  user: { id: "fixture-user" },
+};
+
+async function provider(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const key = request.headers.get("apikey");
+  const endpoint = `${request.method} ${url.pathname}${url.search}`;
+
+  if (url.origin === "https://example.supabase.co") {
+    if (key === "fixture-limits") {
+      if (endpoint === "POST /rest/v1/rpc/reserve_sign_in_attempt") {
+        return Response.json("fixture-window");
+      }
+
+      if (endpoint === "POST /rest/v1/rpc/settle_sign_in_attempt") {
+        return Response.json(null);
+      }
+    }
+
+    if (key === "fixture-anon") {
+      if (
+        endpoint === "POST /auth/v1/token?grant_type=pkce" ||
+        endpoint === "POST /auth/v1/token?grant_type=password"
+      ) {
+        return Response.json(session);
+      }
+
+      if (request.headers.get("authorization") === "Bearer fixture-access") {
+        if (endpoint === "GET /auth/v1/user") {
+          return Response.json(session.user);
+        }
+
+        if (endpoint === "POST /rest/v1/rpc/current_user_assignments") {
+          return Response.json([]);
+        }
+
+        if (endpoint === "POST /rest/v1/rpc/accept_membership_invitation") {
+          return Response.json({
+            invitation_id: "invitation",
+            tenant_id: tenant,
+            membership_id: "assignment",
+            user_id: session.user.id,
+            role: "staff",
+            staff_role: "development",
+            is_tenant_admin: false,
+            revived: false,
+            accepted_at: "2026-12-01T00:00:00Z",
+          });
+        }
+      }
+    }
+  }
+
+  unexpected.push(endpoint);
+  throw new Error("Unexpected clipboard provider request");
+}
+
+function callbackRequest(url: string) {
+  return new NextRequest(url, {
+    headers: {
+      host: "app.asymmetric.al",
+      cookie: `__Host-sb-example-auth-token-code-verifier=base64-${Buffer.from(JSON.stringify("fixture-verifier")).toString("base64url")}`,
+    },
   });
 }
 
-vi.mock("@asym/api/auth/callback", () => ({
-  GET: (request: Request) =>
-    sharedAnswer(request, "/00000000-0000-0000-0000-000000000001"),
-}));
+function submit(url: string, body?: Record<string, string>) {
+  const headers = new Headers({
+    host: "app.asymmetric.al",
+    origin: "https://app.asymmetric.al",
+    "x-forwarded-for": "198.51.100.7",
+    "content-type": "application/json",
+  });
 
-vi.mock("@asym/api/auth/password-recovery", () => ({
-  GET: (request: Request) => sharedAnswer(request, "/forgot-password/reset"),
-}));
+  if (url.endsWith("/accept")) {
+    headers.set("authorization", "Bearer fixture-access");
+  }
 
-vi.mock("@asym/api/auth/demo-account", () => ({
-  GET: async () => Response.json({ available: true }),
-  POST: async (request: Request) => {
-    const { NextResponse } = await import("next/server");
-    shared.requests.push(request);
-
-    return NextResponse.json({ ok: true, role: "admin" });
-  },
-}));
-
-vi.mock("@asym/api/auth/sign-in", () => ({
-  POST: async (request: Request) => {
-    const { NextResponse } = await import("next/server");
-
-    return request.headers.get("x-test-outcome") === "refused"
-      ? NextResponse.json(
-          { ok: false, code: "SIGN_IN_REFUSED" },
-          { status: 401 },
-        )
-      : NextResponse.json({ ok: true });
-  },
-}));
-
-vi.mock("@asym/api/auth/signout", () => ({
-  POST: async (request: Request) => {
-    const { NextResponse } = await import("next/server");
-    shared.requests.push(request);
-
-    return NextResponse.json({ ok: true });
-  },
-}));
-
-vi.mock("@asym/api/invitations/accept", () => ({
-  POST: async (request: Request) => {
-    const { NextResponse } = await import("next/server");
-    shared.requests.push(request);
-
-    return NextResponse.json({ destination: "/web-studio" });
-  },
-}));
+  return new NextRequest(url, {
+    method: "POST",
+    headers,
+    body: body && JSON.stringify(body),
+  });
+}
 
 const MARK = "asym_clipboard_reset";
 
@@ -73,8 +125,22 @@ function markOf(response: Response) {
     .filter((cookie) => cookie.startsWith(`${MARK}=`));
 }
 
-afterEach(() => {
-  shared.requests = [];
+beforeEach(() => {
+  vi.stubGlobal("fetch", provider);
+});
+
+afterEach(async () => {
+  try {
+    await requests.settle();
+    assert.deepEqual(unexpected.splice(0), []);
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
 });
 
 describe("each way into or out of a session marks the browser, with no identifier, so the next page empties Payload's copy-and-paste store (WP6 rest, pull request 2, fix round F1)", () => {
@@ -83,8 +149,11 @@ describe("each way into or out of a session marks the browser, with no identifie
       "the sign-in callback",
       async () =>
         (await import("../../../../apps/admin/app/auth/callback/route")).GET,
-      "GET",
-      "https://admin.test/auth/callback?code=c",
+      () =>
+        callbackRequest(
+          "https://app.asymmetric.al/auth/callback?code=c&next=/00000000-0000-0000-0000-000000000001",
+        ),
+      `/${tenant}`,
     ],
     [
       "the password-reset callback",
@@ -92,24 +161,30 @@ describe("each way into or out of a session marks the browser, with no identifie
         (
           await import("../../../../apps/admin/app/(auth)/forgot-password/callback/route")
         ).GET,
-      "GET",
-      "https://admin.test/forgot-password/callback?code=c",
+      () =>
+        callbackRequest(
+          "https://app.asymmetric.al/forgot-password/callback?code=c",
+        ),
+      "/forgot-password/reset",
     ],
     [
       "the demo account's sign-in",
       async () =>
         (await import("../../../../apps/admin/app/api/auth/demo-account/route"))
           .POST,
-      "POST",
-      "https://admin.test/api/auth/demo-account",
+      () =>
+        submit("https://app.asymmetric.al/api/auth/demo-account", {
+          role: "admin",
+        }),
+      null,
     ],
     [
       "the sign-out, from whichever screen it is made",
       async () =>
         (await import("../../../../apps/admin/app/api/auth/signout/route"))
           .POST,
-      "POST",
-      "https://admin.test/api/auth/signout",
+      () => submit("https://app.asymmetric.al/api/auth/signout"),
+      null,
     ],
     [
       "an invitation's acceptance, which can bring a person into another organization (round 2, G3)",
@@ -117,16 +192,42 @@ describe("each way into or out of a session marks the browser, with no identifie
         (
           await import("../../../../apps/admin/app/api/invitations/accept/route")
         ).POST,
-      "POST",
-      "https://admin.test/api/invitations/accept",
+      () =>
+        submit("https://app.asymmetric.al/api/invitations/accept", {
+          selector: "invite",
+          verifier: "proof",
+        }),
+      null,
     ],
   ])(
     "%s answers as the shared handler does and sets the mark",
-    async (_label, load, method, url) => {
+    async (_label, load, makeRequest, location) => {
       const handle = await load();
-      const request = new NextRequest(url, { method });
-      const shareable = await handle(request);
-      expect(shared.requests).toEqual([request]);
+      const request = makeRequest();
+      const signOut = request.nextUrl.pathname === "/api/auth/signout";
+
+      const shareable = await requests.inRequest(request, async () => {
+        const headers = vi.spyOn(request.headers, "get");
+
+        const read =
+          request.method === "GET" || signOut
+            ? vi.spyOn(request, "url", "get")
+            : vi.spyOn(request, "text");
+
+        const response = await handle(request);
+        expect(read.mock.contexts).toEqual(
+          signOut ? [request, request] : [request],
+        );
+        expect(read.mock.contexts[0]).toBe(request);
+        expect(headers).toHaveBeenCalledWith(
+          request.method === "GET" || signOut ? "host" : "content-type",
+        );
+
+        return response;
+      });
+
+      expect(shareable.status).toBe(location ? 307 : 200);
+      expect(shareable.headers.get("location")).toBe(location);
       const marks = markOf(shareable);
       expect(marks).toHaveLength(1);
       expect(marks[0]).toMatch(
@@ -140,20 +241,29 @@ describe("each way into or out of a session marks the browser, with no identifie
     const { POST } =
       await import("../../../../apps/admin/app/api/auth/sign-in/route");
 
-    const signedIn = await POST(
-      new Request("https://admin.test/api/auth/sign-in", { method: "POST" }),
+    const url = "https://app.asymmetric.al/api/auth/sign-in";
+
+    const signedIn = await requests.inRequest(
+      submit(url, { email: "admin@example.test", password: "fixture" }),
+      POST,
     );
 
+    expect(signedIn.status).toBe(200);
     expect(markOf(signedIn)).toHaveLength(1);
 
-    const refused = await POST(
-      new Request("https://admin.test/api/auth/sign-in", {
-        method: "POST",
-        headers: { "x-test-outcome": "refused" },
-      }),
+    const refused = await requests.inRequest(
+      submit(url, { email: "invalid", password: "fixture" }),
+      POST,
     );
 
     expect(refused.status).toBe(401);
+    expect(refused.headers.get("cache-control")).toBe(
+      "private, no-cache, no-store, must-revalidate, max-age=0",
+    );
+    await expect(refused.json()).resolves.toMatchObject({
+      ok: false,
+      code: "SIGN_IN_REFUSED",
+    });
     expect(markOf(refused)).toEqual([]);
   });
 
@@ -161,8 +271,11 @@ describe("each way into or out of a session marks the browser, with no identifie
     const callback =
       await import("../../../../apps/admin/app/auth/callback/route");
 
-    const answer = await callback.GET(
-      new Request("https://admin.test/auth/callback?code=c"),
+    const answer = await requests.inRequest(
+      callbackRequest(
+        "https://app.asymmetric.al/auth/callback?code=c&next=/00000000-0000-0000-0000-000000000001",
+      ),
+      callback.GET,
     );
 
     expect(answer.status).toBe(307);
@@ -175,12 +288,14 @@ describe("each way into or out of a session marks the browser, with no identifie
     const demo =
       await import("../../../../apps/admin/app/api/auth/demo-account/route");
 
-    expect(
-      markOf(
-        await demo.GET(
-          new NextRequest("https://admin.test/api/auth/demo-account"),
-        ),
-      ),
-    ).toEqual([]);
+    const { GET } = await import("@asym/api/auth/demo-account");
+    expect(demo.GET).toBe(GET);
+
+    const availability = await demo.GET(
+      new NextRequest("https://app.asymmetric.al/api/auth/demo-account"),
+    );
+
+    expect(availability.status).toBe(200);
+    expect(markOf(availability)).toEqual([]);
   });
 });

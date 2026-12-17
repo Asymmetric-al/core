@@ -80,6 +80,16 @@ function isAuthoritativeAccessError(error: {
   return /\bpermission denied\b/i.test(error.message ?? "");
 }
 
+const adminAccessDefaults = {
+  getAuthContext,
+  hasAnyContextRole,
+  redirectInTenant,
+  readDocumentScope,
+  createClient,
+};
+
+type AdminAccessDependencies = typeof adminAccessDefaults;
+
 /**
  * The admin layouts' role gate: a signed-in user whose one live staff
  * membership resolves passes; anyone else goes to /login or /no-access.
@@ -93,8 +103,13 @@ function isAuthoritativeAccessError(error: {
  * API routes and narrower areas (for example the admin-only Eve workspace)
  * check access themselves.
  */
-export async function requireAdminAccess(pathname: string) {
-  const auth = await getAuthContext(undefined, { roleClass: "staff" });
+async function checkAccess(
+  pathname: string,
+  dependencies: AdminAccessDependencies,
+) {
+  const auth = await dependencies.getAuthContext(undefined, {
+    roleClass: "staff",
+  });
 
   // No user: sign-in. A signed-in person the resolver refused: /no-access,
   // never /login, which the proxy answers for a signed-in person by sending
@@ -106,17 +121,21 @@ export async function requireAdminAccess(pathname: string) {
   );
 
   if (refused || !auth.userId) {
-    return await redirectInTenant(refused ?? "/no-access");
+    return await dependencies.redirectInTenant(refused ?? "/no-access");
   }
 
-  if (!auth.tenantId || !hasAnyContextRole(auth, [...ADMIN_ALLOWED_ROLES])) {
-    return await redirectInTenant("/no-access");
+  if (
+    !auth.tenantId ||
+    !dependencies.hasAnyContextRole(auth, [...ADMIN_ALLOWED_ROLES])
+  ) {
+    return await dependencies.redirectInTenant("/no-access");
   }
 
   return { auth, tenantId: auth.tenantId, userId: auth.userId };
 }
 
 async function loadShellState(
+  dependencies: AdminAccessDependencies,
   auth: AuthContext,
   tenantId: string,
   userId: string,
@@ -160,7 +179,7 @@ async function loadShellState(
   } | null = null;
 
   try {
-    const serverClient = await createClient(requestScopeOf(auth));
+    const serverClient = await dependencies.createClient(requestScopeOf(auth));
 
     const [profileResult, tenantResult] = await Promise.all([
       serverClient
@@ -184,7 +203,7 @@ async function loadShellState(
       (tenantError && isAuthoritativeAccessError(tenantError)) ||
       (profileError && isAuthoritativeAccessError(profileError))
     ) {
-      return await redirectInTenant("/no-access");
+      return await dependencies.redirectInTenant("/no-access");
     }
 
     throw new AdminShellUnavailableError();
@@ -198,7 +217,7 @@ async function loadShellState(
       : null;
 
   if (!tenant || tenant.id !== tenantId) {
-    return await redirectInTenant("/no-access");
+    return await dependencies.redirectInTenant("/no-access");
   }
 
   return createMCBootstrapState({
@@ -226,18 +245,39 @@ async function loadShellState(
  * organization or the chooser, so a page that still arrives without a scope
  * goes to the chooser.
  */
-export async function getTenantShell(pathname: string): Promise<{
+async function readTenantShell(
+  pathname: string,
+  dependencies: AdminAccessDependencies,
+): Promise<{
   scope: DocumentScope;
   shellState: MCBootstrapState;
 }> {
-  const { auth, tenantId, userId } = await requireAdminAccess(pathname);
-  const scope = await readDocumentScope(auth);
+  const { auth, tenantId, userId } = await checkAccess(pathname, dependencies);
+  const scope = await dependencies.readDocumentScope(auth);
 
   if (!scope) {
-    return await redirectInTenant(
+    return await dependencies.redirectInTenant(
       `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
     );
   }
 
-  return { scope, shellState: await loadShellState(auth, tenantId, userId) };
+  return {
+    scope,
+    shellState: await loadShellState(dependencies, auth, tenantId, userId),
+  };
 }
+
+export function createAdminAccess(
+  overrides: Partial<AdminAccessDependencies> = {},
+) {
+  const dependencies = { ...adminAccessDefaults, ...overrides };
+
+  return {
+    requireAdminAccess: (pathname: string) =>
+      checkAccess(pathname, dependencies),
+    getTenantShell: (pathname: string) =>
+      readTenantShell(pathname, dependencies),
+  };
+}
+
+export const { requireAdminAccess, getTenantShell } = createAdminAccess();
