@@ -218,7 +218,8 @@ describe("Archon trusted eligibility", () => {
       }
 
       if (scenario === "malformed") {
-        other.dependencies = [{ kind: "unknown" } as never];
+        // @ts-expect-error -- AL-2728: An unknown transitive dependency kind must block the dependent issue.
+        other.dependencies = [{ kind: "unknown" }];
       }
 
       const result = evaluateEligibility(input([first, other, item("core#2")]));
@@ -341,7 +342,8 @@ describe("Archon trusted eligibility", () => {
     { kind: "release", targetId: "core#9", requires: "released" },
   ])("blocks malformed hard edges without throwing", (edge) => {
     const work = item("core#1");
-    work.dependencies = [edge as never];
+    // @ts-expect-error -- AL-2728: These malformed hard edges must be refused without throwing.
+    work.dependencies = [edge];
     expect(
       evaluateEligibility(input([work])).blocked[0]?.reasons[0]?.code,
     ).toBe("malformed-dependency");
@@ -351,7 +353,8 @@ describe("Archon trusted eligibility", () => {
     const snapshot = input([item("core#1"), item("core#2")]);
     snapshot.items["core#1"] = {
       status: "found",
-      value: { ...item("wrong-id"), dependencies: null } as never,
+      // @ts-expect-error -- AL-2728: A null dependency list must isolate this malformed issue without mutating its snapshot.
+      value: { ...item("wrong-id"), dependencies: null },
     };
     const before = structuredClone(snapshot);
     expect(
@@ -369,7 +372,8 @@ describe("Archon trusted eligibility", () => {
     expect(evaluateEligibility(snapshot).eligible).toEqual([]);
     snapshot.scope.approvedIssueIds = ["core#1", "core#1"];
     expect(() => evaluateEligibility(snapshot)).toThrow(TypeError);
-    expect(() => evaluateEligibility({} as never)).toThrow(TypeError);
+    // @ts-expect-error -- AL-2728: A missing scope and observation map must raise TypeError.
+    expect(() => evaluateEligibility({})).toThrow(TypeError);
   });
 });
 

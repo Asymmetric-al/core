@@ -1,3 +1,5 @@
+import { ChildProcess } from "node:child_process";
+import { PassThrough } from "node:stream";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -6,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  statSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -33,26 +36,7 @@ import {
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 import { settleRound } from "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs";
 
-const recordBoundary = vi.hoisted(() => ({
-  openRound: vi.fn(),
-  emit: vi.fn(),
-  createReconciler: vi.fn(),
-  fire: vi.fn(),
-}));
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  openRound: recordBoundary.openRound,
-  emit: recordBoundary.emit,
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs",
-  () => ({ createCleanupReconciler: recordBoundary.createReconciler }),
-);
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/webhook.mjs", () => ({
-  fireRound: recordBoundary.fire,
-}));
+import { recordFixture } from "./archon-record-fixture";
 
 const RUN_ID = "run-mcp-budget-12345678";
 const ASSIGNMENT = "assignment-mcp-budget";
@@ -167,10 +151,6 @@ function cleanupIdentity(
 
 beforeEach(() => {
   vi.resetModules();
-  recordBoundary.openRound.mockReset();
-  recordBoundary.emit.mockReset();
-  recordBoundary.createReconciler.mockReset();
-  recordBoundary.fire.mockReset().mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
@@ -344,12 +324,12 @@ async function runAttempts(
   return { ledger: readLedger(current.roundDir), receipts, originals };
 }
 
-function stateStore() {
+function stateStore(profileDigest: string) {
   const assignment = createAssignment({
     issue: 12,
     assignmentId: ASSIGNMENT,
     owner: "test-owner",
-    profileDigest: "a".repeat(64),
+    profileDigest,
     scopeRevision: "b".repeat(64),
     policyRevision: "c".repeat(64),
     endState: "MERGED",
@@ -446,8 +426,11 @@ function stateStore() {
   return { archon, documents, writtenBytes };
 }
 
-function settlement(current: ReturnType<typeof fixture>) {
-  const state = stateStore();
+function settlement(
+  current: ReturnType<typeof fixture>,
+  profileDigest = "a".repeat(64),
+) {
+  const state = stateStore(profileDigest);
 
   const reservations = structuredClone(
     state.documents.get("core/reservations"),
@@ -753,42 +736,69 @@ describe("MCP cleanup receipt and state byte budgets", () => {
 
 async function record(
   current: ReturnType<typeof fixture>,
-  state: ReturnType<typeof settlement>,
+  archiveFails = false,
 ) {
+  const recordBoundary = recordFixture({
+    root: current.root,
+    artifacts: current.artifactsDir,
+    runId: RUN_ID,
+    owner: "test-owner",
+    assignment: ASSIGNMENT,
+    now: NOW,
+  });
+
+  const state = settlement(current, recordBoundary.profileDigest);
   const outcomes = path.join(current.root, "outcomes.json");
   writeFileSync(
     outcomes,
     JSON.stringify({ run_id: RUN_ID, first_failed_node: null, nodes: [] }),
   );
   vi.stubEnv("NODE_OUTCOMES_FILE", outcomes);
-  recordBoundary.createReconciler.mockReturnValue(state.reconcileCleanup);
-  recordBoundary.openRound.mockReturnValue({
-    runId: RUN_ID,
-    assignment: ASSIGNMENT,
-    issue: 12,
-    artifacts: current.artifactsDir,
-    runDir: current.runDir,
-    paths: { views: current.views.replaceAll("\\", "/") },
-    config: current.config,
-    limits: { maxRounds: 8, maxFeedbackRounds: 12, noProgressRepeats: 2 },
-    archon: {
-      ...state.archon,
-      raw: async () => ({
-        code: 0,
-        json: { id: RUN_ID, status: "completed", metadata: {}, events: [] },
-      }),
+
+  const docker = vi.fn((_file: string, _args: string[]) => {
+    const child = Object.assign(new ChildProcess(), {
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+    });
+
+    queueMicrotask(() => {
+      child.stdout.end();
+      child.stderr.end();
+      child.emit("close", 0, null);
+    });
+
+    return child;
+  });
+
+  recordBoundary.connect({
+    ...state.archon,
+    get: async (name) => {
+      if (archiveFails && state.archon.get.mock.calls.length === 0) {
+        mkdirSync(path.join(current.roundDir, "cleanup-item-state.json"));
+      }
+
+      return await state.archon.get(name);
     },
-    now: () => NOW,
-    ledger: {
-      all: () => readLedger(current.roundDir),
-      write: (name: string, value: unknown) =>
-        writeFileSync(
-          path.join(current.roundDir, `${name}.json`),
-          JSON.stringify(value),
-        ),
-    },
+    docker,
+    raw: async () => ({
+      code: 0,
+      json: { id: RUN_ID, status: "completed", metadata: {}, events: [] },
+    }),
   });
   await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+
+  recordBoundary.checkSuccessor();
+
+  const attempts = docker.mock.calls.map(([, args]) => {
+    expect(args.slice(4, 8)).toEqual(["ps", "--all", "--quiet", "--no-trunc"]);
+
+    return z
+      .string()
+      .parse(args.find((arg) => arg.startsWith("label=core.archon.attempt=")))
+      .slice("label=core.archon.attempt=".length);
+  });
+
+  return { state, recordBoundary, reconciled: attempts };
 }
 
 describe("record view cleanup with real settlement", () => {
@@ -798,12 +808,17 @@ describe("record view cleanup with real settlement", () => {
       const current = fixture();
       const attempts = await runAttempts(current);
 
-      if (archiveFails) {
-        mkdirSync(path.join(current.roundDir, "cleanup-item-state.json"));
-      }
+      const { state, recordBoundary, reconciled } = await record(
+        current,
+        archiveFails,
+      );
 
-      const state = settlement(current);
-      await record(current, state);
+      expect(
+        statSync(
+          path.join(current.roundDir, "cleanup-item-state.json"),
+        ).isDirectory(),
+      ).toBe(archiveFails);
+      expect(reconciled).toEqual([]);
       expectOwnershipHeld(current, state, attempts.originals);
       expect(recordBoundary.fire).not.toHaveBeenCalled();
       expect(recordBoundary.emit).toHaveBeenCalledExactlyOnceWith(
@@ -827,9 +842,8 @@ describe("record view cleanup with real settlement", () => {
     });
 
     expect(jsonBytes(attempts.ledger)).toBeLessThan(STATE_LIMIT);
-    const state = settlement(current);
-    await record(current, state);
-    expect(state.reconcileCleanup).toHaveBeenCalledTimes(2);
+    const { state, recordBoundary, reconciled } = await record(current);
+    expect(reconciled).toHaveLength(2);
 
     const attemptOf = ({ labels }: { labels: Record<string, string> }) =>
       z.string().parse(labels["core.archon.attempt"]);
@@ -846,11 +860,7 @@ describe("record view cleanup with real settlement", () => {
       .map(attemptOf)
       .sort(byAttempt);
 
-    expect(
-      state.reconcileCleanup.mock.calls
-        .map(([input]) => attemptOf(input))
-        .sort(byAttempt),
-    ).toEqual(expectedAttempts);
+    expect(reconciled.sort(byAttempt)).toEqual(expectedAttempts);
     expect(state.documents.get(ISSUE)).toMatchObject({
       value: { status: "waiting", cleanupReconciliation: { confirmed: true } },
       lease: { runId: RUN_ID, live: false },
