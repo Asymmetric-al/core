@@ -1,0 +1,373 @@
+import { describe, expect, it, vi } from "vitest";
+
+import type {
+  Claim,
+  Database,
+  FileRow,
+  ImportApi,
+  ImportPostRequest,
+  Parsed,
+  SignedUpload,
+  Status,
+  Summary,
+  Tick,
+  Upload,
+} from "@asym/database/types";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type {
+  HumanImports,
+  ImportStore,
+  WorkerImports,
+} from "../../../../../packages/api/src/admin/crm/imports/contract";
+import {
+  ImportRpcError,
+  humanImports,
+  importArgs,
+  workerImports,
+} from "../../../../../packages/api/src/admin/crm/imports/rpc";
+import type { RequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+
+const BATCH_ID = "11111111-1111-4111-8111-111111111111";
+const REQUEST_ID = "22222222-2222-4222-8222-222222222222";
+const ENTITY_ID = "33333333-3333-4333-8333-333333333333";
+const DIGEST = "a".repeat(64);
+const RAW_HASH = "b".repeat(64);
+
+const SAMPLE_SUMMARY: Summary = {
+  counts: { worker: 1, fund: 1, donor: 1, gift: 1 },
+  totals: { [`${ENTITY_ID}/usd`]: "5000" },
+  created: 4,
+  unchanged: 0,
+};
+
+const SAMPLE_STATUS: Status = {
+  batch_id: BATCH_ID,
+  state: "ready",
+  phase: null,
+  cursor: 4,
+  digest: DIGEST,
+  expected: SAMPLE_SUMMARY,
+  actual: null,
+  rejected: 0,
+  errors: [],
+  problem: null,
+  reverse_until: null,
+};
+
+const SAMPLE_UPLOAD: Upload = {
+  batch_id: BATCH_ID,
+  object_key: `00000000-0000-4000-8000-000000000000/${BATCH_ID}/input.ndjson`,
+};
+
+const SAMPLE_CLAIM: Claim = {
+  batch_id: BATCH_ID,
+  phase: "validate",
+  attempt: 1,
+  byte_offset: 0,
+  object_key: SAMPLE_UPLOAD.object_key,
+  cursor: 0,
+};
+
+const SAMPLE_TICK: Tick = {
+  state: "validating",
+  cursor: 1,
+  problem: null,
+};
+
+const SAMPLE_ROW: FileRow = {
+  kind: "gift",
+  source: "legacy-1",
+  external_id: "gift-1",
+  donor_ref: "ext:donor-1",
+  gift_date: "2026-01-15",
+  currency: "usd",
+  amount: "5000",
+  is_anonymous: false,
+  lines: [{ kind: "fund", target_ref: "ext:fund-1", amount: "5000" }],
+};
+
+const SAMPLE_PARSED: Parsed = {
+  row_no: 1,
+  raw_hash: RAW_HASH,
+  row: SAMPLE_ROW,
+  code: null,
+};
+
+function fakeRpcClient(
+  handler: (fn: string, args: Record<string, unknown>) => Promise<unknown>,
+) {
+  const rpc = vi.fn(
+    async (fn: string, args: Record<string, unknown>) =>
+      await handler(fn, args),
+  );
+
+  return {
+    rpc,
+    asSession: () => ({ rpc }) as unknown as RequestSessionClient,
+    asWorker: () => ({ rpc }) as unknown as SupabaseClient<Database>,
+  };
+}
+
+describe("WP13 lane 0 import RPC ports and argument builders", () => {
+  it("builds exact SQL argument payloads for every human and worker RPC", () => {
+    expect(
+      importArgs.issue_import_upload({
+        p_source: "legacy-1",
+        p_request_id: REQUEST_ID,
+      }),
+    ).toEqual({
+      p_source: "legacy-1",
+      p_request_id: REQUEST_ID,
+    });
+
+    expect(importArgs.start_import_dry_run({ p_batch_id: BATCH_ID })).toEqual({
+      p_batch_id: BATCH_ID,
+    });
+
+    expect(
+      importArgs.read_import_batch({ p_batch_id: BATCH_ID, p_after: 50 }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_after: 50,
+    });
+
+    expect(
+      importArgs.commit_import({
+        p_batch_id: BATCH_ID,
+        p_digest: DIGEST,
+        p_expected: SAMPLE_SUMMARY,
+        p_reason: "Confirm sealed import",
+      }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_digest: DIGEST,
+      p_expected: SAMPLE_SUMMARY,
+      p_reason: "Confirm sealed import",
+    });
+
+    expect(
+      importArgs.reverse_import({
+        p_batch_id: BATCH_ID,
+        p_action: "reverse",
+        p_reason: "Undo import",
+      }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_action: "reverse",
+      p_reason: "Undo import",
+    });
+
+    expect(
+      importArgs.resume_import({
+        p_batch_id: BATCH_ID,
+        p_phase: "apply",
+        p_reason: "Second admin resumes",
+      }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_phase: "apply",
+      p_reason: "Second admin resumes",
+    });
+
+    expect(importArgs.claim_import_chunk({ p_phase: "validate" })).toEqual({
+      p_phase: "validate",
+    });
+
+    expect(
+      importArgs.stage_import_chunk({
+        p_batch_id: BATCH_ID,
+        p_attempt: 1,
+        p_offset: 0,
+        p_next: 128,
+        p_rows: [SAMPLE_PARSED],
+        p_eof: true,
+      }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_attempt: 1,
+      p_offset: 0,
+      p_next: 128,
+      p_rows: [SAMPLE_PARSED],
+      p_eof: true,
+    });
+
+    expect(
+      importArgs.apply_import_chunk({ p_batch_id: BATCH_ID, p_attempt: 2 }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_attempt: 2,
+    });
+
+    expect(
+      importArgs.reverse_import_chunk({ p_batch_id: BATCH_ID, p_attempt: 3 }),
+    ).toEqual({
+      p_batch_id: BATCH_ID,
+      p_attempt: 3,
+    });
+  });
+
+  it("forwards all six HumanImports methods and parses returned wire payloads", async () => {
+    const fake = fakeRpcClient(async (fn) => {
+      if (fn === "issue_import_upload") {
+        return { data: SAMPLE_UPLOAD, error: null };
+      }
+
+      return { data: SAMPLE_STATUS, error: null };
+    });
+
+    const api: HumanImports = humanImports(fake.asSession());
+
+    await expect(
+      api.issue_import_upload({
+        p_source: "legacy-1",
+        p_request_id: REQUEST_ID,
+      }),
+    ).resolves.toEqual(SAMPLE_UPLOAD);
+
+    await expect(
+      api.start_import_dry_run({ p_batch_id: BATCH_ID }),
+    ).resolves.toEqual(SAMPLE_STATUS);
+
+    await expect(
+      api.read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 }),
+    ).resolves.toEqual(SAMPLE_STATUS);
+
+    await expect(
+      api.commit_import({
+        p_batch_id: BATCH_ID,
+        p_digest: DIGEST,
+        p_expected: SAMPLE_SUMMARY,
+        p_reason: "Approved",
+      }),
+    ).resolves.toEqual(SAMPLE_STATUS);
+
+    await expect(
+      api.reverse_import({
+        p_batch_id: BATCH_ID,
+        p_action: "reverse",
+        p_reason: "Mistake",
+      }),
+    ).resolves.toEqual(SAMPLE_STATUS);
+
+    await expect(
+      api.resume_import({
+        p_batch_id: BATCH_ID,
+        p_phase: "validate",
+        p_reason: "Resuming",
+      }),
+    ).resolves.toEqual(SAMPLE_STATUS);
+
+    expect(fake.rpc).toHaveBeenCalledTimes(6);
+  });
+
+  it("forwards all four WorkerImports methods, handles null claims, and wraps RPC errors", async () => {
+    let claimCount = 0;
+
+    const fake = fakeRpcClient(async (fn) => {
+      if (fn === "claim_import_chunk") {
+        claimCount += 1;
+
+        return { data: claimCount === 1 ? SAMPLE_CLAIM : null, error: null };
+      }
+
+      if (fn === "reverse_import_chunk") {
+        return {
+          data: null,
+          error: {
+            message: "Import chunk lease is stale or expired",
+            code: "40001",
+            details: null,
+            hint: "retry",
+          },
+        };
+      }
+
+      return { data: SAMPLE_TICK, error: null };
+    });
+
+    const worker: WorkerImports = workerImports(fake.asWorker());
+
+    await expect(
+      worker.claim_import_chunk({ p_phase: "validate" }),
+    ).resolves.toEqual(SAMPLE_CLAIM);
+    await expect(
+      worker.claim_import_chunk({ p_phase: "purge" }),
+    ).resolves.toBeNull();
+
+    await expect(
+      worker.stage_import_chunk({
+        p_batch_id: BATCH_ID,
+        p_attempt: 1,
+        p_offset: 0,
+        p_next: 128,
+        p_rows: [SAMPLE_PARSED],
+        p_eof: false,
+      }),
+    ).resolves.toEqual(SAMPLE_TICK);
+
+    await expect(
+      worker.apply_import_chunk({ p_batch_id: BATCH_ID, p_attempt: 1 }),
+    ).resolves.toEqual(SAMPLE_TICK);
+
+    await expect(
+      worker.reverse_import_chunk({ p_batch_id: BATCH_ID, p_attempt: 1 }),
+    ).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof ImportRpcError &&
+        error.code === "40001" &&
+        error.hint === "retry" &&
+        error.message === "Import chunk lease is stale or expired",
+    );
+  });
+
+  it("exposes compatible ImportApi, ImportStore, and ImportPostRequest contracts", async () => {
+    const signed: SignedUpload = {
+      batch_id: BATCH_ID,
+      signedUrl: "https://storage.example.test/signed",
+    };
+
+    const store: ImportStore = {
+      async sign() {
+        return { signedUrl: signed.signedUrl };
+      },
+      async read() {
+        return { bytes: new Uint8Array(), eof: true };
+      },
+      async remove() {},
+    };
+
+    const browserApi: ImportApi = {
+      async issue_import_upload() {
+        return signed;
+      },
+      async start_import_dry_run() {
+        return SAMPLE_STATUS;
+      },
+      async read_import_batch() {
+        return SAMPLE_STATUS;
+      },
+      async commit_import() {
+        return SAMPLE_STATUS;
+      },
+      async reverse_import() {
+        return SAMPLE_STATUS;
+      },
+      async resume_import() {
+        return SAMPLE_STATUS;
+      },
+    };
+
+    const request: ImportPostRequest = {
+      method: "issue_import_upload",
+      args: { p_source: "legacy-1", p_request_id: REQUEST_ID },
+    };
+
+    await expect(store.sign(SAMPLE_UPLOAD)).resolves.toEqual({
+      signedUrl: signed.signedUrl,
+    });
+    await expect(browserApi.issue_import_upload(request.args)).resolves.toEqual(
+      signed,
+    );
+  });
+});

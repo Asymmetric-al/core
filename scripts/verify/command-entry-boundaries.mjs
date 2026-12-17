@@ -385,6 +385,26 @@ export function preMembershipExceptions(
   return { allowed, failures };
 }
 
+const disabledRecurringDonorStub = `BEGIN
+  PERFORM tenant_guard.begin_human_command(p_tenant, 'contributions.view_detail');
+  RAISE EXCEPTION 'not built yet' USING ERRCODE = '0A000';
+END;`;
+
+const reviewedRecurringDonorDigests = Object.freeze({
+  "tenant_guard.attach_recurring_setup(p_tenant uuid, p_setup uuid, p_setup_intent_id text)":
+    "a5f9b177d934ea53cb194e04700811ef5382fc93181b30d1dccab2d811dbae14",
+  "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)":
+    "8192034b6dfaecd1ad2d5c8c73372e64a66a0c0d68bb095b3611aacf3cea454f",
+  "tenant_guard.change_recurring_amount(p_tenant uuid, p_group uuid, p_line uuid, p_cents bigint, p_fee bigint, p_rev integer, p_key text)":
+    "289dd17d597a1defbfc6a262e0b429ade898dbe945c22d819370918eec2a99b9",
+  "tenant_guard.donor_recurring_commitments(p_tenant uuid, p_limit integer)":
+    "d62f0ea040cc14788fe6a0e00b3660240fae901b669449ee2f5c42430281fbcb",
+  "tenant_guard.prepare_recurring_pm_setup(p_tenant uuid, p_group uuid, p_rev integer)":
+    "3b1e2b3ed9b2e19336203f85079b2757423913135d127c70153561b70dd08631",
+  "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)":
+    "2532ef3c333d13655a4b20981c4fb1063665fc1a138d336b3fb0164f2ce544c2",
+});
+
 export function protectedEntry(command, frame, outerBlockHasHandler) {
   if (
     command.language !== "plpgsql" ||
@@ -392,6 +412,18 @@ export function protectedEntry(command, frame, outerBlockHasHandler) {
     /:=|=|\bDEFAULT\b/i.test(frame.declarations)
   ) {
     return false;
+  }
+
+  if (
+    Object.hasOwn(reviewedRecurringDonorDigests, command.function) &&
+    command.body.trim() !== disabledRecurringDonorStub
+  ) {
+    return (
+      command.authenticated &&
+      !command.service_role &&
+      !outerBlockHasHandler(frame.main) &&
+      digest(command.body) === reviewedRecurringDonorDigests[command.function]
+    );
   }
 
   if (command.service_role) {

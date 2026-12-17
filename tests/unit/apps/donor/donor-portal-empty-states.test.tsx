@@ -7,7 +7,15 @@ import {
 import type { DonorPortalSnapshot } from "@asym/database/hooks";
 import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, render, screen } from "@testing-library/react";
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  beforeEach,
+  afterEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import RecurringGiftsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/page-client";
 import WalletPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/wallet/page-client";
 import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
@@ -44,7 +52,12 @@ function RouteLayer({ children }: { children: React.ReactNode }) {
     organizationWebsiteHost: state.organizationWebsiteHost,
   };
 
+  assert.exists(portal.donor);
   client.setQueryData(["donor", "portal"], portal);
+  client.setQueryData(["donor", "recurring", portal.donor.id], {
+    pages: [{ gifts: [], nextCursor: null }],
+    pageParams: [null],
+  });
   client.setQueryData(["donor", "wallet"], {
     status: state.walletStatus,
     methods: [],
@@ -74,16 +87,19 @@ describe("donor portal empty states use the live organization website host", () 
   it("pledges empty state links to the live organization giving anchor when admitted and omits the link when absent", () => {
     state.organizationWebsiteHost = LIVE_HOST;
     render(<RecurringGiftsPage />, { wrapper: RouteLayer });
+    expect(screen.getByText("No recurring gifts yet")).toBeTruthy();
     const link = screen.getByRole("link", { name: "Support our ministry" });
     expect(link.getAttribute("href")).toBe(LIVE_GIVING_URL);
 
     cleanup();
     state.organizationWebsiteHost = null;
     render(<RecurringGiftsPage />, { wrapper: RouteLayer });
+    expect(screen.getByText("No recurring gifts yet")).toBeTruthy();
     expect(
       screen.queryByRole("link", { name: "Support our ministry" }),
     ).toBeNull();
     expect(screen.queryAllByRole("link")).toHaveLength(0);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("unlinked wallet empty state links to the live organization giving anchor when admitted and omits the link when absent", () => {

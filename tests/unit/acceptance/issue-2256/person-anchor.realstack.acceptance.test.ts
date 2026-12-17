@@ -600,7 +600,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       expect(profilesTenantIdReads(String(updateOwnProfileSrc))).toEqual([]);
     }));
 
-  it("8: donor_merge_candidates: same-tenant pair is 'open'; cross-tenant pairs 23503 on the composite FKs; no trigger", () =>
+  it("8: donor_merge_candidates: same-tenant pair is 'open'; cross-tenant pairs 23503 on the composite FKs; no matching trigger (D-18, AL-2686: only the two AFTER row triggers that preserve references during import reversal)", () =>
     tx(async () => {
       const pair = (t: string, e: string, i: string | null) =>
         run(
@@ -619,11 +619,34 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       });
       await expect(
         one(
-          `SELECT (SELECT count(*) FROM pg_trigger WHERE tgrelid = d.adrelid AND NOT tgisinternal) || ' ' || pg_get_expr(d.adbin, d.adrelid)
+          `SELECT pg_get_expr(d.adbin, d.adrelid)
            FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
            WHERE d.adrelid = 'public.donor_merge_candidates'::regclass AND a.attname = 'status'`,
         ),
-      ).resolves.toBe("0 'open'::text");
+      ).resolves.toBe("'open'::text");
+
+      await expect(
+        rows(
+          `SELECT t.tgname, t.tgfoid = 'private.import_person_touch()'::regprocedure AS touch,
+                  t.tgenabled, t.tgtype, a.attname,
+                  t.tgargs = convert_to('donor','UTF8') || decode('00','hex')
+                    || convert_to(a.attname::text,'UTF8') || decode('00','hex')
+                    || convert_to('latch','UTF8') || decode('00','hex') AS donor_latch
+           FROM pg_trigger t
+           LEFT JOIN pg_attribute a ON a.attrelid = t.tgrelid AND a.attnum::text = t.tgattr::text
+           WHERE t.tgrelid = 'public.donor_merge_candidates'::regclass AND NOT t.tgisinternal
+           ORDER BY t.tgname`,
+        ),
+      ).resolves.toEqual(
+        ["existing_donor_id", "incoming_donor_id"].map((column) => ({
+          tgname: `import_person_touch_${column}`,
+          touch: true,
+          tgenabled: "O",
+          tgtype: 29,
+          attname: column,
+          donor_latch: true,
+        })),
+      );
     }));
 
   it("9: field_policies holds no person_id row, and five rows for every column of parties", async () => {

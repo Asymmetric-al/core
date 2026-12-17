@@ -329,3 +329,11 @@ export const PATCH = withOperation(
   },
   { roleClasses: ["donor"] },
 );
+
+export {
+  getDonorRecurring,
+  changeRecurringAmount,
+  cancelRecurring,
+  setupRecurringCard,
+  confirmRecurringCard,
+} from "./recurring-routes";

@@ -1,0 +1,834 @@
+import { randomUUID } from "node:crypto";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
+
+import {
+  adoptInvoiceCase,
+  cancelCommitmentAsStaff,
+  listStaffCommitments,
+} from "../../../../packages/api/src/admin/recurring/service";
+import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
+import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
+import {
+  claimArgs,
+  reportArgs,
+} from "../../../../packages/api/src/donate/recurring-operations/run";
+import { donorRecurring } from "../../../../packages/api/src/donor-portal/recurring";
+import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
+import {
+  invoiceApplyArgs,
+  subscriptionApplyArgs,
+} from "../../../../packages/api/src/stripe/payment-event-types";
+import {
+  CORE_DONOR_NAME,
+  donorAssignment,
+  world,
+} from "../issue-2671/n5-2-signed-in-checkout-harness";
+import { migrationBody } from "../issue-2674/harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  attempt,
+  claimEvent,
+  inTx,
+  person,
+  role,
+  staff,
+  storeEvent,
+} from "../issue-2681/wp8a-rest1-harness";
+import { deferredFixtures } from "../issue-2681/wp8c2-deferred-harness";
+
+import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
+import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+const T0 = 1_800_000_000;
+const MONTH = 30 * 86_400;
+
+const sid = (prefix: string) =>
+  `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
+
+type Gift = {
+  group: string;
+  sub: string;
+  customer: string;
+  item: string;
+  firstInvoice: string;
+  firstIntent: string;
+};
+
+describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  afterAll(async () => {
+    await db.end();
+  });
+
+  const session = (who: Staff) => ({
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      const named = Object.keys(args).map((arg, i) => `${arg} => $${i + 1}`);
+
+      const r = await asCaller(
+        db,
+        who,
+        `SELECT public.${name}(${named.join(", ")}) AS r`,
+        Object.values(args).map((v) =>
+          typeof v === "object" && v !== null ? JSON.stringify(v) : v,
+        ),
+      );
+
+      return {
+        data: r.rows[0]?.r,
+        error: r.ok ? null : { code: r.code, message: r.message ?? "" },
+      };
+    },
+  });
+
+  async function tryService(sql: string, params: unknown[]) {
+    await role(db, null);
+    await db.query("SELECT set_config('app.current_tenant_id','',true)");
+    await role(db, "service_role");
+    const r = await attempt(db, sql, params);
+    await role(db, null);
+
+    return r;
+  }
+
+  function serviceValue(r: Awaited<ReturnType<typeof tryService>>) {
+    expect(r, `${r.code} ${r.message}`).toMatchObject({ ok: true });
+
+    return r.rows[0]!.r as Record<string, unknown>;
+  }
+
+  async function asService(sql: string, params: unknown[]) {
+    return serviceValue(await tryService(sql, params));
+  }
+
+  async function opOf(group: string, kind: string) {
+    await role(db, null);
+
+    return (
+      await db.query(
+        "SELECT id FROM public.recurring_provider_ops WHERE group_id=$1 AND request_kind=$2 ORDER BY cohort_seq DESC LIMIT 1",
+        [group, kind],
+      )
+    ).rows[0].id as string;
+  }
+
+  async function send(
+    op: string,
+    answer: (claimed: Record<string, unknown>) => RecurringProviderAnswer,
+  ) {
+    const c = claimArgs(op);
+
+    const claimed = await asService(
+      "SELECT public.claim_recurring_op($1,$2) AS r",
+      [c.p_op, c.p_lease],
+    );
+
+    expect(claimed.outcome).toBe("claimed");
+    const r = reportArgs(op, claimed.attempt as number, answer(claimed));
+
+    return {
+      claimed,
+      recorded: await asService(
+        "SELECT public.record_recurring_op_result($1,$2,$3) AS r",
+        [r.p_op, r.p_attempt, JSON.stringify(r.p_res)],
+      ),
+    };
+  }
+
+  async function checkout(
+    side: Side,
+    donor: { user: string; email: string },
+    worker: string,
+    provider: { customer: string; product: string },
+  ) {
+    const key = randomUUID();
+
+    const create = (anchorDate: string) => {
+      const command = recurringCommand(
+        CORE_DONOR_NAME,
+        {
+          key,
+          surface: "donor_account",
+          mode: "signed_in",
+          cadence: "monthly",
+          anchorDate,
+          paymentMethod: "card",
+          isAnonymous: false,
+          coverFees: false,
+          lines: [{ missionaryId: worker, amountCents: 2500 }],
+          contact: { email: donor.email, firstName: "Walk", lastName: "Donor" },
+          challengeToken: "test",
+        },
+        { user_id: donor.user, email: donor.email, email_confirmed: true },
+      );
+
+      const values = Object.entries(command.args);
+
+      return tryService(
+        `SELECT public.${command.fn}(${values.map(([n], i) => `${n} => $${i + 1}`).join(",")}) AS r`,
+        values.map(([, v]) =>
+          v !== null && typeof v === "object" ? JSON.stringify(v) : v,
+        ),
+      );
+    };
+
+    const { result, anchor } = await firstMonthlyCheckout(db, create);
+    const started = serviceValue(result);
+    const replay = async () => serviceValue(await create(anchor));
+    const group = started.group_id as string;
+    const sub = sid("sub");
+    const { customer, product } = provider;
+    const item = sid("si");
+    const firstInvoice = sid("in");
+    const firstIntent = sid("pi");
+
+    const line = (
+      await db.query(
+        "SELECT id FROM public.recurring_lines WHERE tenant_id=$1 AND group_id=$2",
+        [side.tenant, group],
+      )
+    ).rows[0].id as string;
+
+    const created = await send(
+      await opOf(group, "create_subscription"),
+      () => ({
+        result: "succeeded",
+        providerObjectId: sub,
+        subscriptionId: sub,
+        customerId: customer,
+        productId: product,
+        latestInvoiceId: firstInvoice,
+        paymentIntentId: firstIntent,
+        status: "incomplete",
+        items: [{ lineId: line, itemId: item, priceId: sid("price") }],
+      }),
+    );
+
+    return {
+      started,
+      created,
+      replay,
+      gift: { group, sub, customer, item, firstInvoice, firstIntent },
+    };
+  }
+
+  async function invoicePaid(
+    side: Side,
+    gift: Gift,
+    cycle: number,
+    amount: number,
+    due = amount,
+  ) {
+    const id = cycle === 0 ? gift.firstInvoice : sid("in");
+    const start = T0 + cycle * MONTH;
+    const pi = cycle === 0 ? gift.firstIntent : sid("pi");
+
+    const object = {
+      id,
+      object: "invoice",
+      amount_due: due,
+      amount_paid: amount,
+      currency: "usd",
+      livemode: false,
+      customer: gift.customer,
+      created: start,
+      billing_reason:
+        cycle === 0 ? "subscription_create" : "subscription_cycle",
+      parent: {
+        type: "subscription_details",
+        subscription_details: { subscription: gift.sub },
+      },
+      lines: {
+        object: "list",
+        has_more: false,
+        data: [
+          {
+            id: sid("il"),
+            object: "line_item",
+            amount,
+            currency: "usd",
+            period: { start, end: start + MONTH },
+            parent: {
+              type: "subscription_item_details",
+              subscription_item_details: { subscription_item: gift.item },
+            },
+          },
+        ],
+      },
+    };
+
+    const stored = await storeEvent(db, side, {
+      type: "invoice.paid",
+      payload: (e: Record<string, unknown>) => ({ ...e, data: { object } }),
+    });
+
+    const claimed = await claimEvent(db, stored.id);
+
+    const args = invoiceApplyArgs(stored.id, claimed.attempt as number, {
+      id,
+      object: "invoice",
+      payments: {
+        object: "list",
+        data: [
+          {
+            id: sid("inpay"),
+            object: "invoice_payment",
+            status: "paid",
+            payment: { type: "payment_intent", payment_intent: pi },
+          },
+        ],
+      },
+    });
+
+    return await asService(
+      "SELECT public.apply_invoice(p_event => $1::uuid, p_attempt => $2::integer, p_payments => $3::jsonb) AS r",
+      [args.p_event, args.p_attempt, JSON.stringify(args.p_payments)],
+    );
+  }
+
+  async function firstCheckout() {
+    const { A, workerA } = await world(db);
+    const owner = await person(db, A, { link: true });
+    await donorAssignment(db, A.tenant, owner.user);
+
+    const start = await checkout(A, owner, workerA, {
+      customer: sid("cus"),
+      product: sid("prod"),
+    });
+
+    return { A, ...start };
+  }
+
+  it("retries confirm the collected first invoice while its allocation stays in review without a gift", () =>
+    inTx(db, async () => {
+      const { A, gift, replay } = await firstCheckout();
+      const held = await invoicePaid(A, gift, 0, 2700);
+      expect(held).toMatchObject({
+        outcome: "reconciliation",
+        case_id: expect.any(String),
+      });
+      await expect(invoicePaid(A, gift, 0, 2700)).resolves.toMatchObject({
+        outcome: "already_recorded",
+      });
+
+      for (const retry of [await replay(), await replay()]) {
+        expect(retry).toMatchObject({
+          outcome: "replayed",
+          group_id: gift.group,
+          latest_invoice_id: gift.firstInvoice,
+          first_invoice_paid: true,
+        });
+      }
+
+      const review = await db.query(
+        `SELECT c.id, c.resolved_at, i.invoice_status, i.donation_id,
+                (SELECT count(*)::int FROM public.donations WHERE tenant_id=$1) AS gifts
+           FROM public.recurring_invoices i
+           JOIN public.recurring_invoice_cases c ON c.tenant_id=i.tenant_id AND c.inv_row_id=i.id
+          WHERE i.tenant_id=$1 AND i.group_id=$2`,
+        [A.tenant, gift.group],
+      );
+
+      expect(review.rows).toEqual([
+        {
+          id: held.case_id,
+          resolved_at: null,
+          invoice_status: "reconciliation_needed",
+          donation_id: null,
+          gifts: 0,
+        },
+      ]);
+    }));
+
+  it("a payment report for zero cents in review does not confirm an unpaid checkout", () =>
+    inTx(db, async () => {
+      const { A, gift, replay } = await firstCheckout();
+      await expect(invoicePaid(A, gift, 0, 0, 2500)).resolves.toMatchObject({
+        outcome: "reconciliation",
+      });
+      await expect(replay()).resolves.toMatchObject({
+        first_invoice_paid: false,
+      });
+    }));
+
+  it("neither a zero-due first invoice nor a collected renewal confirms the first checkout", () =>
+    inTx(db, async () => {
+      const { A, gift, replay } = await firstCheckout();
+      await expect(invoicePaid(A, gift, 0, 0)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+      await expect(replay()).resolves.toMatchObject({
+        first_invoice_paid: false,
+      });
+      await expect(invoicePaid(A, gift, 1, 2700)).resolves.toMatchObject({
+        outcome: "reconciliation",
+      });
+      await expect(replay()).resolves.toMatchObject({
+        first_invoice_paid: false,
+      });
+    }));
+
+  it("a different paid invoice using the first occurrence cannot confirm the unpaid checkout invoice", () =>
+    inTx(db, async () => {
+      const { A, gift, replay } = await firstCheckout();
+
+      const other = {
+        ...gift,
+        firstInvoice: sid("in"),
+        firstIntent: sid("pi"),
+      };
+
+      await expect(invoicePaid(A, other, 0, 2500)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+      await expect(replay()).resolves.toMatchObject({
+        latest_invoice_id: gift.firstInvoice,
+        first_invoice_paid: false,
+      });
+    }));
+
+  it.each(["succeeded", "refund", "dispute"] as const)(
+    "keeps invoice handling for a %s event on the checkout payment before the invoice arrives",
+    (kind) =>
+      inTx(db, async () => {
+        const { A, gift, replay } = await firstCheckout();
+
+        await (kind === "succeeded"
+          ? storeEvent(db, A, {
+              type: "payment_intent.succeeded",
+              pi: gift.firstIntent,
+              amount: 2500,
+            })
+          : deferredFixtures(db).defer(A, gift.firstIntent, kind, {
+              amount: 2500,
+            }));
+
+        await expect(replay()).resolves.toMatchObject({
+          first_invoice_paid: false,
+        });
+
+        const down = migrationBody(
+          "supabase/migrations/rollback_20270232010000_wp12_reducers.sql",
+        );
+
+        await expect(db.query(down)).rejects.toMatchObject({
+          code: "55000",
+          message: expect.stringMatching(/repair forward/i),
+        });
+      }),
+  );
+
+  it("a linked person with no previous donor record can see and stop their first paid monthly gift", () =>
+    inTx(db, async () => {
+      const { A, workerA } = await world(db);
+      const owner = await person(db, A, { link: true });
+
+      const caller = session({
+        user: owner.user,
+        tenant: A.tenant,
+        assignment: await donorAssignment(db, A.tenant, owner.user),
+      });
+
+      const { gift } = await checkout(A, owner, workerA, {
+        customer: sid("cus"),
+        product: sid("prod"),
+      });
+
+      await expect(invoicePaid(A, gift, 0, 2500)).resolves.toMatchObject({
+        outcome: "applied",
+      });
+
+      const list = await caller.rpc("donor_recurring_commitments", {
+        p_tenant: A.tenant,
+        p_limit: 50,
+      });
+
+      expect(list).toMatchObject({
+        error: null,
+        data: [{ group_id: gift.group, status: "active", amount_cents: 2500 }],
+      });
+
+      const [{ revision }] = z
+        .tuple([z.object({ revision: z.int().nonnegative() })])
+        .parse(list.data);
+
+      await expect(
+        caller.rpc("cancel_recurring", {
+          p_tenant: A.tenant,
+          p_group: gift.group,
+          p_rev: revision,
+          p_key: randomUUID(),
+        }),
+      ).resolves.toMatchObject({
+        error: null,
+        data: { group_id: gift.group, status: "stop_pending" },
+      });
+    }));
+
+  it("a donor starts, pays, changes and stops a monthly gift; staff see, stop and adopt; the missionary sees the support", () =>
+    inTx(db, async () => {
+      const walk: [string, string, string][] = [];
+      const { A, workerA } = await world(db);
+      const donor = await person(db, A, { link: true, donor: true });
+
+      const login = (
+        await db.query(
+          "INSERT INTO authz.memberships(tenant_id,user_id,role,is_active) VALUES ($1,$2,'donor',true) RETURNING id",
+          [A.tenant, donor.user],
+        )
+      ).rows[0].id as string;
+
+      const donorCaller = {
+        user: donor.user,
+        tenant: A.tenant,
+        assignment: login,
+      };
+
+      const msnPerson = await person(db, A, { link: true, worker: true });
+
+      const msn = {
+        user: msnPerson.user,
+        tenant: A.tenant,
+        assignment: (
+          await db.query(
+            "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1,$2,'missionary',true) RETURNING id",
+            [msnPerson.user, A.tenant],
+          )
+        ).rows[0].id as string,
+      };
+
+      expect(workerA).toBeTruthy();
+
+      const provider = { customer: sid("cus"), product: sid("prod") };
+      const first = await checkout(A, donor, msnPerson.worker!, provider);
+      expect(first.started).toMatchObject({
+        outcome: "created",
+        status: "pending",
+      });
+      expect(first.created.recorded).toMatchObject({ status: "linked" });
+      walk.push([
+        "1 checkout",
+        "begin_recurring_gift, then the create_subscription send",
+        `${String(first.started.outcome)} ${String(first.started.status)}, op ${String(first.created.recorded.status)}`,
+      ]);
+
+      await expect(first.replay()).resolves.toMatchObject({
+        outcome: "replayed",
+        first_invoice_paid: false,
+      });
+      const paid = await invoicePaid(A, first.gift, 0, 2500);
+      expect(paid).toMatchObject({ outcome: "applied" });
+      await expect(first.replay()).resolves.toMatchObject({
+        outcome: "replayed",
+        first_invoice_paid: true,
+      });
+      await role(db, null);
+
+      const posted = (
+        await db.query(
+          "SELECT d.amount, d.is_recurring, d.donor_id, s.donor_match_status FROM public.donations d JOIN public.staged_gifts s ON s.donation_id=d.id WHERE d.tenant_id=$1",
+          [A.tenant],
+        )
+      ).rows;
+
+      expect(posted).toEqual([
+        {
+          amount: "2500",
+          is_recurring: true,
+          donor_id: donor.donor,
+          donor_match_status: "matched",
+        },
+      ]);
+      walk.push([
+        "2 first invoice",
+        "apply_invoice (invoice.paid)",
+        `${String(paid.outcome)}; ${posted.length} gift, ${posted[0]!.amount} cents, ${posted[0]!.donor_match_status}`,
+      ]);
+
+      const portal = donorRecurring({
+        rpc: session(donorCaller).rpc,
+        tenantId: A.tenant,
+        adapter: {
+          createSetupIntent: async () => ({
+            setupIntentId: "seti_Walk",
+            clientSecret: "fixture",
+          }),
+          retrieveSetupIntent: async () => ({
+            id: "seti_Walk",
+            status: "succeeded",
+            customer: first.gift.customer,
+            usage: "off_session",
+            livemode: false,
+            payment_method: {
+              id: "pm_Walk",
+              customer: first.gift.customer,
+              type: "card",
+              card: {
+                brand: "visa",
+                last4: "4242",
+                exp_month: 5,
+                exp_year: 2031,
+              },
+            },
+          }),
+        },
+      });
+
+      const [mine] = await portal.list();
+      expect(mine).toMatchObject({
+        group_id: first.gift.group,
+        status: "active",
+        amount_cents: 2500,
+      });
+
+      const raised = await portal.amount(first.gift.group, {
+        revision: mine!.revision,
+        key: randomUUID(),
+        lineId: mine!.lines[0]!.line_id,
+        cents: 3000,
+        fee: 0,
+      });
+
+      const amountSent = await send(raised.op_id, () => ({
+        result: "succeeded",
+        providerObjectId: first.gift.sub,
+        items: [
+          {
+            lineId: mine!.lines[0]!.line_id,
+            itemId: first.gift.item,
+            priceId: sid("price"),
+          },
+        ],
+      }));
+
+      expect(amountSent.recorded).toMatchObject({ status: "linked" });
+      walk.push([
+        "3a donor amount",
+        "change_recurring_amount, then its send",
+        `${raised.outcome} to ${raised.new_total_cents} cents, op ${String(amountSent.recorded.status)}`,
+      ]);
+
+      const setup = await portal.setup(first.gift.group, {
+        revision: raised.revision,
+      });
+
+      const card = await portal.confirm(first.gift.group, {
+        revision: raised.revision,
+        key: randomUUID(),
+        setupId: setup.setupId,
+        setupIntentId: setup.setupIntentId,
+      });
+
+      const cardSent = await send(card.op_id, (c) => {
+        expect(c.request).toMatchObject({
+          customer_id: first.gift.customer,
+          setup_intent_id: "seti_Walk",
+          pm_id: "pm_Walk",
+        });
+
+        return { result: "succeeded", providerObjectId: first.gift.sub };
+      });
+
+      expect(cardSent.recorded).toMatchObject({ status: "linked" });
+      walk.push([
+        "3b donor card",
+        "prepare/attach setup, set_recurring_pm, then its send",
+        `${card.outcome}, sent with the gift's customer, op ${String(cardSent.recorded.status)}`,
+      ]);
+
+      const stop = await portal.cancel(first.gift.group, {
+        revision: card.revision,
+        key: randomUUID(),
+      });
+
+      expect(stop).toMatchObject({ outcome: "queued", status: "stop_pending" });
+
+      const stopSent = await send(stop.op_id, () => ({
+        result: "succeeded",
+        providerObjectId: first.gift.sub,
+        status: "canceled",
+      }));
+
+      expect(stopSent.recorded).toMatchObject({ status: "linked" });
+
+      const ended = await storeEvent(db, A, {
+        type: "customer.subscription.deleted",
+        payload: (event) => ({
+          ...event,
+          data: {
+            object: {
+              id: first.gift.sub,
+              object: "subscription",
+              status: "canceled",
+              customer: first.gift.customer,
+              livemode: false,
+              cancellation_details: { reason: "cancellation_requested" },
+            },
+          },
+        }),
+      });
+
+      const claimed = await claimEvent(db, ended.id);
+      const claimAttempt = z.number().parse(claimed.attempt);
+      const cancelArgs = subscriptionApplyArgs(ended.id, claimAttempt);
+
+      const confirmed = await asService(
+        "SELECT public.apply_subscription_state(p_event => $1::uuid, p_attempt => $2::integer) AS r",
+        [cancelArgs.p_event, cancelArgs.p_attempt],
+      );
+
+      expect(confirmed).toMatchObject({
+        group_id: first.gift.group,
+        status: "cancelled",
+      });
+      await expect(portal.list()).resolves.toMatchObject([
+        { group_id: first.gift.group, status: "cancelled", next_date: null },
+      ]);
+
+      walk.push([
+        "3c donor cancel",
+        "cancel_recurring, its send and the subscription cancellation",
+        `${stop.outcome} ${stop.status}, op ${String(stopSent.recorded.status)}, gift ${String(confirmed.status)}`,
+      ]);
+
+      const finance = await staff(db, A, "finance");
+      const admin = await staff(db, A, "admin");
+      const second = await checkout(A, donor, msnPerson.worker!, provider);
+      await invoicePaid(A, second.gift, 0, 2500);
+
+      const seen = await listStaffCommitments(session(finance), A.tenant, {});
+      expect(seen.map((r) => r.group_id).sort()).toEqual(
+        [first.gift.group, second.gift.group].sort(),
+      );
+      walk.push([
+        "4a staff list",
+        "staff_recurring_commitments",
+        `${seen.length} gifts: ${seen
+          .map((r) => r.status)
+          .sort()
+          .join(", ")}`,
+      ]);
+
+      const target = seen.find((r) => r.group_id === second.gift.group)!;
+
+      const stopped = await cancelCommitmentAsStaff(
+        session(finance),
+        A.tenant,
+        second.gift.group,
+        {
+          reason: "Donor phoned the office",
+          revision: target.revision,
+          key: randomUUID(),
+        },
+      );
+
+      expect(stopped).toMatchObject({
+        outcome: "stop_requested",
+        status: "stop_pending",
+      });
+      walk.push([
+        "4b staff cancel",
+        "cancel_recurring_staff",
+        `${stopped.outcome} ${stopped.status}`,
+      ]);
+
+      const wrong = await invoicePaid(A, second.gift, 1, 2700);
+      expect(wrong).toMatchObject({ outcome: "reconciliation" });
+
+      const [line] = (
+        await db.query(
+          "SELECT id FROM public.recurring_lines WHERE group_id=$1",
+          [second.gift.group],
+        )
+      ).rows;
+
+      const adopted = await adoptInvoiceCase(
+        session(admin),
+        A.tenant,
+        wrong.case_id as string,
+        {
+          lines: [{ line_id: line.id, amount_cents: 2700 }],
+          reason: "Donor raised the gift by phone",
+        },
+      );
+
+      expect(adopted).toMatchObject({ outcome: "adopted" });
+      walk.push([
+        "4c staff adopt",
+        "apply_invoice (mismatch), then adopt_recurring_invoice_case",
+        `case ${String(wrong.outcome)}, then ${adopted.outcome} as one gift`,
+      ]);
+
+      const support = await session(msn).rpc(
+        "missionary_recurring_support",
+        supportArgs(A.tenant, null),
+      );
+
+      expect(support.error).toBeNull();
+
+      const rows = support.data as {
+        amount_cents: number;
+        status: string;
+        next_date: string | null;
+      }[];
+
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            amount_cents: 3000,
+            status: "cancelled",
+            next_date: null,
+          }),
+          expect.objectContaining({
+            amount_cents: 2500,
+            status: "stop_pending",
+            next_date: null,
+          }),
+        ]),
+      );
+      walk.push([
+        "5 missionary",
+        "missionary_recurring_support",
+        `${rows.length} lines: ${rows.map((r) => `${r.amount_cents} ${r.status}`).join("; ")}`,
+      ]);
+
+      const unpaid = await checkout(A, donor, msnPerson.worker!, provider);
+
+      const pending = (
+        await listStaffCommitments(session(finance), A.tenant, {})
+      ).find((row) => row.group_id === unpaid.gift.group);
+
+      expect(pending).toBeDefined();
+      await cancelCommitmentAsStaff(
+        session(finance),
+        A.tenant,
+        unpaid.gift.group,
+        {
+          reason: "Stopped before the first payment",
+          revision: pending!.revision,
+          key: randomUUID(),
+        },
+      );
+      await expect(unpaid.replay()).resolves.toMatchObject({
+        outcome: "replayed",
+        status: "stop_pending",
+        first_invoice_paid: false,
+      });
+
+      console.log(`WALK\n${walk.map((w) => w.join(" | ")).join("\n")}`);
+    }));
+});

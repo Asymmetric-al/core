@@ -222,6 +222,17 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         ? parsed.data.sourceSiteId
         : null;
 
+    const configured = (value: GivingConfig) => {
+      const response = Response.json(value);
+
+      response.headers.set(
+        "X-Asym-Monthly-Start",
+        new Date().toISOString().slice(0, 10),
+      );
+
+      return response;
+    };
+
     if (isOrganizationNameRequest(request)) {
       if (parsed.data.surface === "donor_account") {
         return unavailable();
@@ -234,7 +245,7 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         sourceSiteId: sourceSite,
       });
 
-      return config ? Response.json(config) : unavailable();
+      return config ? configured(config) : unavailable();
     }
 
     if (parsed.data.surface !== "donor_account") {
@@ -330,6 +341,6 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
       responseBody.needsLegalName = row.data.needs_legal_name;
     }
 
-    return Response.json(responseBody);
+    return configured(responseBody);
   };
 }

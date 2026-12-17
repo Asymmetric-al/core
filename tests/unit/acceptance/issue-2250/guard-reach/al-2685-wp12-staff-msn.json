@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "AL-2685 WP12 staff and missionary reads run as tenant_guard and calculate the next gift date from the commitment's time zone, anchor day and final date.",
+    "AL-2685 WP12 staff cancellation runs as tenant_guard and requeues the existing provider operation after a failed stop."
+  ],
+  "entries": [
+    "private.recurring_next_date(text,integer,date) EXECUTE",
+    "private.recurring_resend_cancel(uuid,uuid) EXECUTE"
+  ]
+}

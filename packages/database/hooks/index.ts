@@ -1,8 +1,24 @@
 "use client";
 
+export {
+  useDonorRecurring,
+  useMonthlyChange,
+  type MonthlyCardSetup,
+} from "./donor-recurring";
+
 export { useAdminContributionsInfiniteGrid } from "./admin-contributions-infinite";
 
 export { useAdminCrmRecordsInfiniteGrid } from "./admin-crm-infinite";
+
+export {
+  IMPORT_BATCH_QUERY_KEY,
+  ImportRequestError,
+  importApi,
+  importBatchIsActive,
+  importBatchQueryKey,
+  putImportFile,
+  useImportBatch,
+} from "./use-import-batch";
 
 export {
   ADMIN_CRM_TAG_OPTIONS_QUERY_KEY,

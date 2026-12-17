@@ -2,12 +2,22 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   GET as paymentMethodsGET,
   POST as billingPortalPOST,
 } from "../../../../../packages/api/src/donor-portal/billing";
+import { getDonorRecurring } from "../../../../../packages/api/src/donor-portal/recurring-routes";
 
 const state = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
@@ -68,6 +78,42 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+test("returns the donor's monthly commitments only on their session and forbids storage of the response", async () => {
+  const rpc = vi.fn<typeof fetch>(async () => Response.json([]));
+  vi.stubGlobal("fetch", rpc);
+
+  const response = await getDonorRecurring(
+    new NextRequest("https://donor.example.test/api/donor/recurring", {
+      headers: { authorization: "Bearer caller-token" },
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({
+    commitments: [],
+    nextCursor: null,
+  });
+  expect(rpc).toHaveBeenCalledOnce();
+  const call = rpc.mock.calls[0];
+  assert.isDefined(call);
+  const request = new Request(...call);
+  const url = new URL(request.url);
+  expect(request.method).toBe("POST");
+  expect(url.origin).toBe(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  expect(url.pathname).toBe("/rest/v1/rpc/donor_recurring_commitments");
+  expect(request.headers.get("authorization")).toBe("Bearer caller-token");
+  expect(request.headers.get("x-asym-tenant")).toBe(TENANT);
+  expect(request.headers.get("x-asym-assignment")).toBe(
+    donorAuthContext().assignment.assignmentId,
+  );
+  await expect(request.json()).resolves.toEqual({
+    p_tenant: TENANT,
+    p_limit: 51,
+  });
+  expect(state.getAdminClient).not.toHaveBeenCalled();
+  expect(response.headers.get("cache-control")).toContain("no-store");
 });
 
 describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error regardless of ownership lookup error text", () => {

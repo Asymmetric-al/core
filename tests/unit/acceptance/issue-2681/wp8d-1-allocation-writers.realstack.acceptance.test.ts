@@ -116,39 +116,73 @@ const TABLE_FILES: readonly {
 
 const SQL_WRITERS: readonly {
   fn: string;
-  rpc: string;
-  callers: string[];
-  reason: string;
+  paths: { rpc: string; callers: string[]; reason: string }[];
 }[] = [
   {
     fn: "private.parked_held_collection",
-    rpc: "resolve_parked_provider_work",
-    callers: ["packages/api/src/admin/contribution-operations/parked.ts"],
-    reason:
-      "the selected staff command locks each destination and refuses a closed or hidden fund before recording held staff lines",
+    paths: [
+      {
+        rpc: "resolve_parked_provider_work",
+        callers: ["packages/api/src/admin/contribution-operations/parked.ts"],
+        reason:
+          "the selected staff command locks each destination and refuses a closed or hidden fund before recording held staff lines",
+      },
+    ],
+  },
+  {
+    fn: "private.recurring_gift",
+    paths: [
+      {
+        rpc: "apply_invoice",
+        callers: [
+          "packages/api/src/donate/money-schedule.ts",
+          "packages/api/src/stripe/payment-events-webhook.ts",
+        ],
+        reason:
+          "applies a paid invoice to the commitment's stored line targets",
+      },
+      {
+        rpc: "adopt_recurring_invoice_case",
+        callers: ["packages/api/src/admin/recurring/service.ts"],
+        reason:
+          "adopts a held payment against the commitment's lines, checking the sum, currency and destination before posting",
+      },
+    ],
   },
   {
     fn: "public.replace_staged_gift_allocations",
-    rpc: "replace_staged_gift_allocations",
-    callers: [],
-    reason: "no file under apps/ or packages/ calls it",
+    paths: [
+      {
+        rpc: "replace_staged_gift_allocations",
+        callers: [],
+        reason: "no file under apps/ or packages/ calls it",
+      },
+    ],
   },
   {
     fn: "tenant_guard.money_apply_payment_event",
-    rpc: "apply_payment_outcome",
-    callers: [
-      "packages/api/src/donate/money-schedule.ts",
-      "packages/api/src/stripe/payment-events-webhook.ts",
+    paths: [
+      {
+        rpc: "apply_payment_outcome",
+        callers: [
+          "packages/api/src/donate/money-schedule.ts",
+          "packages/api/src/stripe/payment-events-webhook.ts",
+        ],
+        reason:
+          "copies sealed checkout lines after fund eligibility checks; a gift begun before its fund closed still posts to it (add-organization-level-funds, Closed Fund Rule)",
+      },
     ],
-    reason:
-      "copies sealed checkout lines after fund eligibility checks; a gift begun before its fund closed still posts to it (add-organization-level-funds, Closed Fund Rule)",
   },
   {
     fn: "tenant_guard.review_staged_gift_allocations",
-    rpc: "review_staged_gift_allocations",
-    callers: ["packages/api/src/admin/contributions/posting-commands.ts"],
-    reason:
-      "refuses staged_gift_allocation_fund_unavailable for a new line in a closed or hidden fund, and for more than the donor gave a closed or hidden fund",
+    paths: [
+      {
+        rpc: "review_staged_gift_allocations",
+        callers: ["packages/api/src/admin/contributions/posting-commands.ts"],
+        reason:
+          "refuses staged_gift_allocation_fund_unavailable for a new line in a closed or hidden fund, and for more than the donor gave a closed or hidden fund",
+      },
+    ],
   },
 ];
 
@@ -218,7 +252,11 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
     expect(text.match(/\bstageGiftFromStripeDonation\b/g)).toHaveLength(1);
   });
 
-  it.each(SQL_WRITERS)(
+  it.each(
+    SQL_WRITERS.flatMap(({ fn, paths }) =>
+      paths.map((path) => ({ fn, ...path })),
+    ),
+  )(
     "every product caller of a SQL writer of the table is listed: $fn through $rpc ($reason)",
     ({ rpc, callers }) => {
       expect(productFiles("-F", `"${rpc}"`)).toEqual(callers);
@@ -280,6 +318,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).resolves.toEqual([
         "private.parked_held_collection",
+        "private.recurring_gift",
         "tenant_guard.begin_line_gift",
       ]);
       await expect(

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,21 +76,41 @@ function run(
     writeFileSync(cli, "");
   }
 
-  const spawn = vi.fn((_command: string, args: string[]) => {
-    const flag = "--outputFile.json=";
-    const output = args.find((arg) => arg.startsWith(flag));
-    const text = body(root);
+  const launcher = { spawnSync };
 
-    if (output && text !== undefined) {
-      writeFileSync(output.slice(flag.length), text);
-    }
+  const spawn = vi
+    .spyOn(launcher, "spawnSync")
+    .mockImplementation((_command, args) => {
+      assert.isDefined(args);
+      const flag = "--outputFile.json=";
+      const output = args.find((arg) => arg.startsWith(flag));
+      const text = body(root);
 
-    return { signal: null, ...result };
-  });
+      if (output && text !== undefined) {
+        writeFileSync(output.slice(flag.length), text);
+      }
+
+      return {
+        pid: 0,
+        output: [null, null, null],
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        signal: null,
+        ...result,
+      };
+    });
 
   const log = vi.fn<(line: string) => void>();
   const logError = vi.fn<(line: string) => void>();
-  const status = runAcceptanceTests({ spawn, cli, root, log, logError });
+
+  const status = runAcceptanceTests({
+    spawn: launcher.spawnSync,
+    cli,
+    root,
+    log,
+    logError,
+  });
+
   const out = [...log.mock.calls, ...logError.mock.calls].flat().join("\n");
 
   return { status, out, spawn, cli, root };
@@ -98,7 +119,10 @@ function run(
 describe("acceptance-tests runner invocation", () => {
   it("runs the Vitest CLI with the JSON reporter over the acceptance suite", () => {
     vi.stubEnv("GITHUB_ACTIONS", undefined);
-    onTestFinished(() => vi.unstubAllEnvs());
+    vi.stubEnv("TENANT_GUARD_IT_ADMIN_DATABASE_URL", undefined);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const invocation = buildVitestInvocation("/r/report.json", "/x/vitest.mjs");
     expect(invocation).toEqual({
       command: process.execPath,
@@ -114,6 +138,16 @@ describe("acceptance-tests runner invocation", () => {
     });
   });
 
+  it("serializes suites when sharing the import queue on a real database", () => {
+    vi.stubEnv("TENANT_GUARD_IT_ADMIN_DATABASE_URL", "disposable");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    expect(buildVitestInvocation("/r/report.json").args).toContain(
+      "--no-file-parallelism",
+    );
+  });
+
   it("spawns the CLI from the repository root without a shell", () => {
     const { spawn, cli, root } = run(
       { status: 0 },
@@ -125,8 +159,13 @@ describe("acceptance-tests runner invocation", () => {
     assert.isDefined(firstCall);
     const [command, args, options] = firstCall;
     expect(command).toBe(process.execPath);
+    assert.isDefined(args);
     expect(args[0]).toBe(cli);
-    expect(options).toMatchObject({ cwd: root, shell: false });
+    expect(options).toMatchObject({
+      cwd: root,
+      shell: false,
+      stdio: "inherit",
+    });
   });
 });
 

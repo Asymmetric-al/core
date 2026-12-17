@@ -40,6 +40,7 @@ import {
 } from "./fund-filter";
 import { ContributionsMainBody } from "./main-body";
 import { ParkedProviderWorkPanel } from "./needs-attention-panel";
+import { RecurringCommitmentsPanel } from "./recurring-commitments-panel";
 import { useAdminContributions } from "./use-admin-contributions";
 import { CONTRIBUTIONS_PAGE_META } from "../../../components/table-page-meta";
 import { runDetached } from "../_lib/route-guards";
@@ -294,6 +295,7 @@ export default function ContributionsPage({
     >
       <div data-testid="mc-contributions-live" className="flex flex-col gap-6">
         {canUseProviderActions && <ParkedProviderWorkPanel />}
+        {USE_MOCK_CONTRIBUTIONS_UI ? null : <RecurringCommitmentsPanel />}
         {isError ? (
           <ContributionsLoadError
             message={errorMessage}
