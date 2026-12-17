@@ -16383,12 +16383,15 @@ export type Database = {
     };
     Functions: {
       abandon_eve_replay_artifact: {
-        Args: { p_artifact_id: string };
+        Args: { p_artifact_id: string | null };
         Returns: Json;
       };
-      abandon_unpaid_intake: { Args: { p_donation_id: string }; Returns: Json };
+      abandon_unpaid_intake: {
+        Args: { p_donation_id: string | null };
+        Returns: Json;
+      };
       accept_membership_invitation: {
-        Args: { p_selector: string; p_verifier: string };
+        Args: { p_selector: string | null; p_verifier: string | null };
         Returns: Json;
       };
       account_claim_status: {
@@ -16402,70 +16405,70 @@ export type Database = {
       };
       acquire_workflow_work_claim: {
         Args: {
-          p_claimed_by: string;
-          p_subject_id: string;
-          p_subject_type: string;
+          p_claimed_by: string | null;
+          p_subject_id: string | null;
+          p_subject_type: string | null;
           p_tenant_id: string;
-          p_ttl_seconds?: number;
+          p_ttl_seconds?: number | null;
         };
         Returns: Json;
       };
       activate_domain: {
-        Args: { p_host: string; p_tenant_id: string };
+        Args: { p_host: string | null; p_tenant_id: string };
         Returns: Json;
       };
       activate_eve_launch_manifest: {
         Args: {
-          p_attestation_id: string;
-          p_content_hash: string;
-          p_expected_state_version: number;
-          p_justification: string;
-          p_manifest_id: string;
+          p_attestation_id: string | null;
+          p_content_hash: string | null;
+          p_expected_state_version: number | null;
+          p_justification: string | null;
+          p_manifest_id: string | null;
         };
         Returns: Json;
       };
       activate_eve_model_policy: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_expected_active_policy_id: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_policy_id: string;
-          p_tenant_id: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_expected_active_policy_id: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_policy_id: string | null;
+          p_tenant_id: string | null;
         };
         Returns: boolean;
       };
       activate_eve_model_policy_for_session: {
         Args: {
-          p_audit_id: string;
-          p_expected_active_policy_id: string;
-          p_policy_id: string;
+          p_audit_id: string | null;
+          p_expected_active_policy_id: string | null;
+          p_policy_id: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       actor_gifts_without_donor: {
-        Args: { p_tenant_id: string; p_user_id: string };
+        Args: { p_tenant_id: string; p_user_id: string | null };
         Returns: string[];
       };
       add_partner: {
         Args: {
-          p_frequency: string;
-          p_idempotency_key: string;
-          p_location: string;
-          p_name: string;
-          p_phone: string;
-          p_request_id: string;
+          p_frequency: string | null;
+          p_idempotency_key: string | null;
+          p_location: string | null;
+          p_name: string | null;
+          p_phone: string | null;
+          p_request_id: string | null;
           p_tenant_id: string;
-          p_type: string;
+          p_type: string | null;
         };
         Returns: Json;
       };
       admin_comment_authors: {
-        Args: { p_user_ids: string[] };
+        Args: { p_user_ids: string[] | null };
         Returns: {
           avatar_url: string;
           first_name: string;
@@ -16487,7 +16490,7 @@ export type Database = {
         }[];
       };
       admin_missionary_directory_rows: {
-        Args: { p_limit?: number; p_offset?: number };
+        Args: { p_limit?: number | null; p_offset?: number | null };
         Returns: {
           display_name: string;
           full_name: string;
@@ -16514,42 +16517,42 @@ export type Database = {
         }[];
       };
       admit_care_media_finalize: {
-        Args: { p_asset_id: string };
+        Args: { p_asset_id: string | null };
         Returns: boolean;
       };
       admit_donor_avatar_finalize: {
-        Args: { p_asset_id: string; p_tenant_id: string };
+        Args: { p_asset_id: string | null; p_tenant_id: string };
         Returns: undefined;
       };
       admit_invitation_link_recipient: {
         Args: {
-          p_email: string;
-          p_invitation_selector: string;
-          p_surface: string;
+          p_email: string | null;
+          p_invitation_selector: string | null;
+          p_surface: string | null;
         };
         Returns: boolean;
       };
       admit_membership_link_recipient: {
         Args: {
-          p_email: string;
-          p_kind: string;
-          p_membership_id: string;
-          p_surface: string;
+          p_email: string | null;
+          p_kind: string | null;
+          p_membership_id: string | null;
+          p_surface: string | null;
         };
         Returns: boolean;
       };
       admit_own_media_finalize: {
-        Args: { p_asset_id: string; p_tenant_id: string };
+        Args: { p_asset_id: string | null; p_tenant_id: string };
         Returns: undefined;
       };
       admit_public_media: {
-        Args: { p_asset_id: string; p_host: string };
+        Args: { p_asset_id: string | null; p_host: string | null };
         Returns: {
           tenant_id: string;
         }[];
       };
       admit_public_request: {
-        Args: { p_host: string; p_path: string };
+        Args: { p_host: string | null; p_path: string | null };
         Returns: {
           generation: number;
           listed: boolean;
@@ -16559,7 +16562,7 @@ export type Database = {
         }[];
       };
       admit_public_request_v2: {
-        Args: { p_host: string; p_path: string };
+        Args: { p_host: string | null; p_path: string | null };
         Returns: {
           generation: number;
           listed: boolean;
@@ -16570,28 +16573,28 @@ export type Database = {
       };
       admit_site_link_recipient: {
         Args: {
-          p_email: string;
-          p_kind: string;
-          p_site_id: string;
-          p_surface: string;
+          p_email: string | null;
+          p_kind: string | null;
+          p_site_id: string | null;
+          p_surface: string | null;
         };
         Returns: boolean;
       };
       adopt_recurring_invoice_case: {
         Args: {
-          p_case: string;
-          p_lines: Json;
-          p_reason: string;
+          p_case: string | null;
+          p_lines: Json | null;
+          p_reason: string | null;
           p_tenant: string;
         };
         Returns: Json;
       };
       advance_contribution_refund_attempt: {
         Args: {
-          p_attempt_id: string;
-          p_charge_snapshot?: Json;
-          p_expected_updated_at: string;
-          p_parameters?: Json;
+          p_attempt_id: string | null;
+          p_charge_snapshot?: Json | null;
+          p_expected_updated_at: string | null;
+          p_parameters?: Json | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -16618,97 +16621,105 @@ export type Database = {
         };
       };
       advance_login_link_epoch: {
-        Args: { p_user_id: string };
+        Args: { p_user_id: string | null };
         Returns: number;
       };
       append_eve_admin_memory_audit: {
         Args: {
-          p_action: string;
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_change: Json;
-          p_evidence: Json;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_rationale: string;
-          p_result: string;
-          p_target: string;
+          p_action: string | null;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_change: Json | null;
+          p_evidence: Json | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_rationale: string | null;
+          p_result: string | null;
+          p_target: string | null;
           p_tenant_id: string;
         };
         Returns: undefined;
       };
       append_eve_approval_budget_audit: {
         Args: {
-          p_action: string;
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_decision: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_reason: string;
-          p_result: string;
-          p_target: string;
+          p_action: string | null;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_decision: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_reason: string | null;
+          p_result: string | null;
+          p_target: string | null;
           p_tenant_id: string;
-          p_trust_zone: string;
-          p_write_class: string;
+          p_trust_zone: string | null;
+          p_write_class: string | null;
         };
         Returns: undefined;
       };
       append_eve_audit_event_for_session: {
-        Args: { p_event: Json; p_tenant_id: string };
+        Args: { p_event: Json | null; p_tenant_id: string };
         Returns: Json;
       };
       append_eve_model_policy_audit: {
         Args: {
-          p_action: string;
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_change: Json;
-          p_evidence: Json;
-          p_governance_state_version: number;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_policy_status: string;
-          p_rationale: string;
-          p_result: string;
-          p_target: string;
+          p_action: string | null;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_change: Json | null;
+          p_evidence: Json | null;
+          p_governance_state_version: number | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_policy_status: string | null;
+          p_rationale: string | null;
+          p_result: string | null;
+          p_target: string | null;
           p_tenant_id: string;
         };
         Returns: undefined;
       };
       append_eve_shared_context_claim: {
-        Args: { p_claim: Json; p_conflict?: Json };
+        Args: { p_claim: Json | null; p_conflict?: Json | null };
         Returns: undefined;
       };
       append_eve_shared_context_claim_for_session: {
-        Args: { p_claim: Json; p_conflict: Json; p_tenant_id: string };
+        Args: {
+          p_claim: Json | null;
+          p_conflict: Json | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       apply_account_event: {
-        Args: { p_attempt: number; p_event_id: string; p_snapshot: Json };
+        Args: {
+          p_attempt: number | null;
+          p_event_id: string | null;
+          p_snapshot: Json | null;
+        };
         Returns: Json;
       };
       apply_contribution_adjustment_locked:
         | {
             Args: {
-              p_actor_profile_id: string;
-              p_adjustment_type: string;
-              p_base_revision: string;
-              p_confirmed_receipt_delivery?: Json;
-              p_correction_request_id?: string;
-              p_decider_profile_id?: string;
-              p_decision_reason?: string;
-              p_donation_id: string;
-              p_effective_values: Json;
-              p_idempotency_key?: string;
-              p_reason: string;
-              p_source_surface: string;
+              p_actor_profile_id: string | null;
+              p_adjustment_type: string | null;
+              p_base_revision: string | null;
+              p_confirmed_receipt_delivery?: Json | null;
+              p_correction_request_id?: string | null;
+              p_decider_profile_id?: string | null;
+              p_decision_reason?: string | null;
+              p_donation_id: string | null;
+              p_effective_values: Json | null;
+              p_idempotency_key?: string | null;
+              p_reason: string | null;
+              p_source_surface: string | null;
               p_tenant_id: string;
             };
             Returns: {
@@ -16722,19 +16733,19 @@ export type Database = {
           }
         | {
             Args: {
-              p_actor_profile_id: string;
-              p_adjustment_type: string;
-              p_base_revision: string;
-              p_confirmed_receipt_delivery: Json;
-              p_correction_request_id: string;
-              p_decider_profile_id: string;
-              p_decision_reason: string;
-              p_donation_id: string;
-              p_effective_values: Json;
-              p_expected_receipt_decision: string;
-              p_idempotency_key: string;
-              p_reason: string;
-              p_source_surface: string;
+              p_actor_profile_id: string | null;
+              p_adjustment_type: string | null;
+              p_base_revision: string | null;
+              p_confirmed_receipt_delivery: Json | null;
+              p_correction_request_id: string | null;
+              p_decider_profile_id: string | null;
+              p_decision_reason: string | null;
+              p_donation_id: string | null;
+              p_effective_values: Json | null;
+              p_expected_receipt_decision: string | null;
+              p_idempotency_key: string | null;
+              p_reason: string | null;
+              p_source_surface: string | null;
               p_tenant_id: string;
             };
             Returns: {
@@ -16748,106 +16759,114 @@ export type Database = {
             }[];
           };
       apply_crm_view_settings_patch: {
-        Args: { p_existing: Json; p_patch: Json };
+        Args: { p_existing: Json | null; p_patch: Json | null };
         Returns: Json;
       };
       apply_eve_budget_emergency_override: {
         Args: {
-          p_additional_input_tokens: number;
-          p_additional_output_tokens: number;
-          p_additional_requests: number;
-          p_additional_usd_micros: number;
-          p_expires_at: string;
-          p_override_id: string;
-          p_reason: string;
-          p_scope_id: string;
-          p_scope_type: string;
+          p_additional_input_tokens: number | null;
+          p_additional_output_tokens: number | null;
+          p_additional_requests: number | null;
+          p_additional_usd_micros: number | null;
+          p_expires_at: string | null;
+          p_override_id: string | null;
+          p_reason: string | null;
+          p_scope_id: string | null;
+          p_scope_type: string | null;
         };
         Returns: Json;
       };
       apply_eve_model_budget_override: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_additional_input_tokens: number;
-          p_additional_output_tokens: number;
-          p_additional_requests: number;
-          p_additional_usd_micros: number;
-          p_audit_id: string;
-          p_expires_at: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_override_id: string;
-          p_policy_id: string;
-          p_reason: string;
-          p_scope_id: string;
-          p_scope_type: string;
-          p_tenant_id: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_additional_input_tokens: number | null;
+          p_additional_output_tokens: number | null;
+          p_additional_requests: number | null;
+          p_additional_usd_micros: number | null;
+          p_audit_id: string | null;
+          p_expires_at: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_override_id: string | null;
+          p_policy_id: string | null;
+          p_reason: string | null;
+          p_scope_id: string | null;
+          p_scope_type: string | null;
+          p_tenant_id: string | null;
         };
         Returns: string;
       };
       apply_eve_model_budget_override_for_session: {
         Args: {
-          p_additional_input_tokens: number;
-          p_additional_output_tokens: number;
-          p_additional_requests: number;
-          p_additional_usd_micros: number;
-          p_audit_id: string;
-          p_expires_at: string;
-          p_override_id: string;
-          p_policy_id: string;
-          p_reason: string;
-          p_scope_id: string;
-          p_scope_type: string;
+          p_additional_input_tokens: number | null;
+          p_additional_output_tokens: number | null;
+          p_additional_requests: number | null;
+          p_additional_usd_micros: number | null;
+          p_audit_id: string | null;
+          p_expires_at: string | null;
+          p_override_id: string | null;
+          p_policy_id: string | null;
+          p_reason: string | null;
+          p_scope_id: string | null;
+          p_scope_type: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       apply_import_chunk: {
-        Args: { p_attempt: number; p_batch_id: string };
+        Args: { p_attempt: number | null; p_batch_id: string | null };
         Returns: Json;
       };
       apply_invoice: {
-        Args: { p_attempt: number; p_event: string; p_payments: Json };
+        Args: {
+          p_attempt: number | null;
+          p_event: string | null;
+          p_payments: Json | null;
+        };
         Returns: Json;
       };
       apply_payment_outcome: {
-        Args: { p_attempt: number; p_event_id: string };
+        Args: { p_attempt: number | null; p_event_id: string | null };
         Returns: Json;
       };
       apply_posted_gift_item: {
         Args: {
-          p_action: string;
-          p_command: string;
-          p_confirmed: boolean;
-          p_gift_id: string;
-          p_proposal: Json;
-          p_reason: string;
-          p_revision: number;
+          p_action: string | null;
+          p_command: string | null;
+          p_confirmed: boolean | null;
+          p_gift_id: string | null;
+          p_proposal: Json | null;
+          p_reason: string | null;
+          p_revision: number | null;
         };
         Returns: Json;
       };
       apply_subscription_state: {
-        Args: { p_attempt: number; p_event: string };
+        Args: { p_attempt: number | null; p_event: string | null };
         Returns: Json;
       };
       approve_and_post_staged_gift: {
         Args: {
-          p_expected_updated_at: string;
-          p_idempotency_key: string;
-          p_reason: string;
-          p_staged_gift_id: string;
+          p_expected_updated_at: string | null;
+          p_idempotency_key: string | null;
+          p_reason: string | null;
+          p_staged_gift_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       approve_ministry_update: {
-        Args: { p_post_id: string; p_tenant_id: string; p_version: number };
+        Args: {
+          p_post_id: string | null;
+          p_tenant_id: string;
+          p_version: number | null;
+        };
         Returns: undefined;
       };
       archive_pdf_template: {
-        Args: { p_template_id: string; p_tenant_id: string };
+        Args: { p_template_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       assert_amount_columns_multiple_of_100: {
@@ -16855,13 +16874,13 @@ export type Database = {
         Returns: undefined;
       };
       assert_eve_admin_memory_owner: {
-        Args: { p_owner_profile_id: string; p_tenant_id: string };
+        Args: { p_owner_profile_id: string | null; p_tenant_id: string };
         Returns: undefined;
       };
       assert_eve_launch_profile: {
         Args: {
-          p_profile_id: string;
-          p_required_role?: string;
+          p_profile_id: string | null;
+          p_required_role?: string | null;
           p_tenant_id: string;
         };
         Returns: undefined;
@@ -16888,197 +16907,228 @@ export type Database = {
         };
       };
       assert_eve_policy_actor_tenant: {
-        Args: { p_actor_profile_id: string; p_tenant_id: string };
+        Args: { p_actor_profile_id: string | null; p_tenant_id: string };
         Returns: undefined;
       };
       assert_eve_session_ownership_for_session: {
-        Args: { p_session_id: string; p_tenant_id: string };
+        Args: { p_session_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       atomic_add_post_comment: {
         Args: {
-          p_content: string;
-          p_parent_id?: string;
-          p_post_id: string;
+          p_content: string | null;
+          p_parent_id?: string | null;
+          p_post_id: string | null;
           p_tenant_id: string;
-          p_user_id: string;
+          p_user_id: string | null;
         };
         Returns: Json;
       };
       atomic_create_post_with_audit: {
         Args: {
-          p_actor_user_id?: string;
-          p_content: string;
-          p_ip_address?: string;
-          p_media?: Json;
-          p_missionary_id: string;
-          p_post_type?: string;
-          p_status?: string;
+          p_actor_user_id?: string | null;
+          p_content: string | null;
+          p_ip_address?: string | null;
+          p_media?: Json | null;
+          p_missionary_id: string | null;
+          p_post_type?: string | null;
+          p_status?: string | null;
           p_tenant_id: string;
-          p_title?: string;
-          p_user_agent?: string;
-          p_visibility?: string;
+          p_title?: string | null;
+          p_user_agent?: string | null;
+          p_visibility?: string | null;
         };
         Returns: Json;
       };
       atomic_delete_comment_thread:
-        | { Args: { p_comment_id: string; p_tenant_id: string }; Returns: Json }
+        | {
+            Args: { p_comment_id: string | null; p_tenant_id: string };
+            Returns: Json;
+          }
         | {
             Args: {
-              p_actor_user_id?: string;
-              p_comment_id: string;
-              p_ip_address?: string;
+              p_actor_user_id?: string | null;
+              p_comment_id: string | null;
+              p_ip_address?: string | null;
               p_tenant_id: string;
-              p_user_agent?: string;
+              p_user_agent?: string | null;
             };
             Returns: Json;
           };
       atomic_delete_post_with_audit: {
         Args: {
-          p_actor_user_id: string;
-          p_audit_action?: string;
-          p_details?: Json;
-          p_ip_address?: string;
-          p_post_id: string;
+          p_actor_user_id: string | null;
+          p_audit_action?: string | null;
+          p_details?: Json | null;
+          p_ip_address?: string | null;
+          p_post_id: string | null;
           p_tenant_id: string;
-          p_user_agent?: string;
+          p_user_agent?: string | null;
         };
         Returns: Json;
       };
       atomic_fire_post: {
-        Args: { p_post_id: string; p_tenant_id: string; p_user_id: string };
+        Args: {
+          p_post_id: string | null;
+          p_tenant_id: string;
+          p_user_id: string | null;
+        };
         Returns: Json;
       };
       atomic_like_post: {
-        Args: { p_post_id: string; p_tenant_id: string; p_user_id: string };
+        Args: {
+          p_post_id: string | null;
+          p_tenant_id: string;
+          p_user_id: string | null;
+        };
         Returns: Json;
       };
       atomic_pray_for_post: {
-        Args: { p_post_id: string; p_tenant_id: string; p_user_id: string };
+        Args: {
+          p_post_id: string | null;
+          p_tenant_id: string;
+          p_user_id: string | null;
+        };
         Returns: Json;
       };
       atomic_unfire_post: {
-        Args: { p_post_id: string; p_tenant_id: string; p_user_id: string };
+        Args: {
+          p_post_id: string | null;
+          p_tenant_id: string;
+          p_user_id: string | null;
+        };
         Returns: Json;
       };
       atomic_unlike_post: {
-        Args: { p_post_id: string; p_tenant_id: string; p_user_id: string };
+        Args: {
+          p_post_id: string | null;
+          p_tenant_id: string;
+          p_user_id: string | null;
+        };
         Returns: Json;
       };
       atomic_unpray_for_post: {
-        Args: { p_post_id: string; p_tenant_id: string; p_user_id: string };
+        Args: {
+          p_post_id: string | null;
+          p_tenant_id: string;
+          p_user_id: string | null;
+        };
         Returns: Json;
       };
       atomic_update_missionary_with_audit: {
         Args: {
-          p_actor_user_id: string;
-          p_ip_address?: string;
-          p_profile_id: string;
+          p_actor_user_id: string | null;
+          p_ip_address?: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
-          p_updates: Json;
-          p_user_agent?: string;
+          p_updates: Json | null;
+          p_user_agent?: string | null;
         };
         Returns: Json;
       };
       atomic_update_post_with_audit: {
         Args: {
-          p_actor_user_id: string;
-          p_audit_action?: string;
-          p_ip_address?: string;
-          p_post_id: string;
+          p_actor_user_id: string | null;
+          p_audit_action?: string | null;
+          p_ip_address?: string | null;
+          p_post_id: string | null;
           p_tenant_id: string;
-          p_updates: Json;
-          p_user_agent?: string;
+          p_updates: Json | null;
+          p_user_agent?: string | null;
         };
         Returns: Json;
       };
       atomic_update_profile_with_audit: {
         Args: {
-          p_actor_user_id: string;
-          p_ip_address?: string;
-          p_profile_id: string;
+          p_actor_user_id: string | null;
+          p_ip_address?: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
-          p_updates: Json;
-          p_user_agent?: string;
+          p_updates: Json | null;
+          p_user_agent?: string | null;
         };
         Returns: Json;
       };
       attach_backfilled_donor_avatar: {
         Args: {
-          p_asset_id: string;
-          p_donor_id: string;
-          p_expected_legacy_url: string;
+          p_asset_id: string | null;
+          p_donor_id: string | null;
+          p_expected_legacy_url: string | null;
           p_tenant_id: string;
-          p_user_id: string;
+          p_user_id: string | null;
         };
         Returns: Json;
       };
       attach_recurring_setup: {
-        Args: { p_setup: string; p_setup_intent_id: string; p_tenant: string };
+        Args: {
+          p_setup: string | null;
+          p_setup_intent_id: string | null;
+          p_tenant: string;
+        };
         Returns: Json;
       };
       attest_eve_launch_runtime: {
         Args: {
-          p_manifest_id: string;
-          p_operator_id: string;
-          p_target: Json;
+          p_manifest_id: string | null;
+          p_operator_id: string | null;
+          p_target: Json | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       authorize_receipt_resend: {
         Args: {
-          p_delivery_id: string;
-          p_identifier: string;
-          p_kind: string;
-          p_reference: string;
+          p_delivery_id: string | null;
+          p_identifier: string | null;
+          p_kind: string | null;
+          p_reference: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       auto_post_staged_gift: {
-        Args: { p_staged_gift_id: string };
+        Args: { p_staged_gift_id: string | null };
         Returns: Json;
       };
       begin_line_gift: {
         Args: {
-          p_actor: Json;
-          p_client_key: string;
-          p_contact: Json;
-          p_entry_surface: string;
-          p_fee_cover: number;
-          p_host: string;
-          p_is_anonymous: boolean;
-          p_lines: Json;
-          p_payment_method: string;
-          p_site_id: string;
-          p_source_code: string;
+          p_actor: Json | null;
+          p_client_key: string | null;
+          p_contact: Json | null;
+          p_entry_surface: string | null;
+          p_fee_cover: number | null;
+          p_host: string | null;
+          p_is_anonymous: boolean | null;
+          p_lines: Json | null;
+          p_payment_method: string | null;
+          p_site_id: string | null;
+          p_source_code: string | null;
         };
         Returns: Json;
       };
       begin_payment_account_onboarding: {
         Args: {
-          p_legal_entity_id: string;
-          p_livemode: boolean;
-          p_reason: string;
+          p_legal_entity_id: string | null;
+          p_livemode: boolean | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       begin_recurring_gift: {
         Args: {
-          p_actor: Json;
-          p_anon: boolean;
-          p_cadence: string;
-          p_contact: Json;
-          p_fee: number;
-          p_host: string;
-          p_key: string;
-          p_lines: Json;
-          p_pm: string;
-          p_site_id: string;
-          p_source: string;
-          p_surface: string;
+          p_actor: Json | null;
+          p_anon: boolean | null;
+          p_cadence: string | null;
+          p_contact: Json | null;
+          p_fee: number | null;
+          p_host: string | null;
+          p_key: string | null;
+          p_lines: Json | null;
+          p_pm: string | null;
+          p_site_id: string | null;
+          p_source: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
@@ -17091,67 +17141,67 @@ export type Database = {
         Returns: boolean;
       };
       cancel_domain_verification: {
-        Args: { p_attempt_id: string; p_tenant_id: string };
+        Args: { p_attempt_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       cancel_recurring: {
         Args: {
-          p_group: string;
-          p_key: string;
-          p_rev: number;
+          p_group: string | null;
+          p_key: string | null;
+          p_rev: number | null;
           p_tenant: string;
         };
         Returns: Json;
       };
       cancel_recurring_staff: {
         Args: {
-          p_group: string;
-          p_key: string;
-          p_reason: string;
-          p_rev: number;
+          p_group: string | null;
+          p_key: string | null;
+          p_reason: string | null;
+          p_rev: number | null;
           p_tenant: string;
         };
         Returns: Json;
       };
       change_membership_role: {
         Args: {
-          p_expected_updated_at?: string;
-          p_is_tenant_admin: boolean;
-          p_membership_id: string;
-          p_reason: string;
-          p_role: string;
-          p_staff_role: string;
+          p_expected_updated_at?: string | null;
+          p_is_tenant_admin: boolean | null;
+          p_membership_id: string | null;
+          p_reason: string | null;
+          p_role: string | null;
+          p_staff_role: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       change_recurring_amount: {
         Args: {
-          p_cents: number;
-          p_fee: number;
-          p_group: string;
-          p_key: string;
-          p_line: string;
-          p_rev: number;
+          p_cents: number | null;
+          p_fee: number | null;
+          p_group: string | null;
+          p_key: string | null;
+          p_line: string | null;
+          p_rev: number | null;
           p_tenant: string;
         };
         Returns: Json;
       };
       check_correction_receipt_claim_current: {
         Args: {
-          p_adjustment_id: string;
-          p_donation_id: string;
-          p_snapshot_id: string;
+          p_adjustment_id: string | null;
+          p_donation_id: string | null;
+          p_snapshot_id: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       check_staff_session: {
-        Args: { p_tenant_id: string; p_touch?: boolean };
+        Args: { p_tenant_id: string | null; p_touch?: boolean | null };
         Returns: Json;
       };
       check_website_hand_off: {
-        Args: { p_host: string; p_site_id: string };
+        Args: { p_host: string | null; p_site_id: string | null };
         Returns: {
           host_admitted: boolean;
           tenant_id: string;
@@ -17159,10 +17209,10 @@ export type Database = {
       };
       checkout_giving_config: {
         Args: {
-          p_host: string;
-          p_source_site: string;
-          p_surface: string;
-          p_targets: Json;
+          p_host: string | null;
+          p_source_site: string | null;
+          p_surface: string | null;
+          p_targets: Json | null;
         };
         Returns: {
           connected_account_id: string;
@@ -17172,12 +17222,12 @@ export type Database = {
       };
       claim_contribution_refund_attempt_locked: {
         Args: {
-          p_correction_request_id?: string;
-          p_decider_profile_id?: string;
-          p_decision_reason?: string;
-          p_donation_id: string;
-          p_idempotency_key: string;
-          p_requested_amount: number;
+          p_correction_request_id?: string | null;
+          p_decider_profile_id?: string | null;
+          p_decision_reason?: string | null;
+          p_donation_id: string | null;
+          p_idempotency_key: string | null;
+          p_requested_amount: number | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -17201,12 +17251,12 @@ export type Database = {
       };
       claim_correction_receipt_snapshot: {
         Args: {
-          p_adjustment_id: string;
-          p_allow_resend?: boolean;
-          p_content: Json;
-          p_donation_id: string;
-          p_in_flight_ms?: number;
-          p_kind: string;
+          p_adjustment_id: string | null;
+          p_allow_resend?: boolean | null;
+          p_content: Json | null;
+          p_donation_id: string | null;
+          p_in_flight_ms?: number | null;
+          p_kind: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -17218,13 +17268,19 @@ export type Database = {
           snapshot_id: string;
         }[];
       };
-      claim_deferred_dispute: { Args: { p_event_id: string }; Returns: Json };
-      claim_deferred_refund: { Args: { p_event_id: string }; Returns: Json };
+      claim_deferred_dispute: {
+        Args: { p_event_id: string | null };
+        Returns: Json;
+      };
+      claim_deferred_refund: {
+        Args: { p_event_id: string | null };
+        Returns: Json;
+      };
       claim_due_eve_engineering_monitors: {
         Args: {
-          p_lease_seconds: number;
-          p_limit: number;
-          p_now: string;
+          p_lease_seconds: number | null;
+          p_limit: number | null;
+          p_now: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -17263,329 +17319,344 @@ export type Database = {
       claim_eve_engineering_monitor_for_worker: {
         Args: {
           p_expected_tenant_id: string;
-          p_lease_seconds: number;
-          p_monitor_id: string;
-          p_now: string;
+          p_lease_seconds: number | null;
+          p_monitor_id: string | null;
+          p_now: string | null;
         };
         Returns: Json;
       };
       claim_eve_notification_record: {
-        Args: { p_lease_seconds: number; p_notification_id: string };
+        Args: {
+          p_lease_seconds: number | null;
+          p_notification_id: string | null;
+        };
         Returns: Json;
       };
       claim_eve_replay_artifact_expiry: {
-        Args: { p_artifact_id: string };
+        Args: { p_artifact_id: string | null };
         Returns: Json;
       };
       claim_eve_session_ownership_for_session: {
         Args: {
-          p_initiator_type: string;
-          p_session_id: string;
+          p_initiator_type: string | null;
+          p_session_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
-      claim_import_chunk: { Args: { p_phase: string }; Returns: Json };
+      claim_import_chunk: { Args: { p_phase: string | null }; Returns: Json };
       claim_media_generation_purges: {
         Args: {
-          p_disposable_tenant_id?: string;
-          p_fencing_token: string;
-          p_limit?: number;
+          p_disposable_tenant_id?: string | null;
+          p_fencing_token: string | null;
+          p_limit?: number | null;
         };
         Returns: Json;
       };
       claim_media_staging_sweeps: {
         Args: {
-          p_disposable_tenant_id?: string;
-          p_fencing_token: string;
-          p_limit?: number;
+          p_disposable_tenant_id?: string | null;
+          p_fencing_token: string | null;
+          p_limit?: number | null;
         };
         Returns: Json;
       };
       claim_provider_event: {
-        Args: { p_event_id: string; p_lease_seconds?: number };
+        Args: { p_event_id: string | null; p_lease_seconds?: number | null };
         Returns: Json;
       };
       claim_provider_operation: {
-        Args: { p_lease_seconds: number; p_operation_id: string };
+        Args: { p_lease_seconds: number | null; p_operation_id: string | null };
         Returns: Json;
       };
       claim_recurring_op: {
-        Args: { p_lease: number; p_op: string };
+        Args: { p_lease: number | null; p_op: string | null };
         Returns: Json;
       };
       claim_verified_domain: {
-        Args: { p_attempt_id: string; p_evidence: Json; p_observed_at: string };
+        Args: {
+          p_attempt_id: string | null;
+          p_evidence: Json | null;
+          p_observed_at: string | null;
+        };
         Returns: Json;
       };
       claim_workflow_dispatch_request: {
-        Args: { p_lease_seconds?: number; p_request_id: string };
+        Args: { p_lease_seconds?: number | null; p_request_id: string | null };
         Returns: Json;
       };
       clear_eve_retention_hold: {
-        Args: { p_hold_id: string; p_reason: string };
+        Args: { p_hold_id: string | null; p_reason: string | null };
         Returns: Json;
       };
       clear_sign_in_account: {
-        Args: { p_account: string };
+        Args: { p_account: string | null };
         Returns: undefined;
       };
       close_eve_launch_canary: {
         Args: {
-          p_launch_id: string;
-          p_reason: string;
-          p_results: Json;
-          p_status: string;
+          p_launch_id: string | null;
+          p_reason: string | null;
+          p_results: Json | null;
+          p_status: string | null;
         };
         Returns: Json;
       };
       close_organization_fund: {
-        Args: { p_fund_id: string; p_reason: string; p_tenant_id: string };
+        Args: {
+          p_fund_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       close_returned_staged_gift: {
-        Args: { p_staged_gift_id: string; p_tenant_id: string };
+        Args: { p_staged_gift_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       commit_import: {
         Args: {
-          p_batch_id: string;
-          p_digest: string;
-          p_expected: Json;
-          p_reason: string;
+          p_batch_id: string | null;
+          p_digest: string | null;
+          p_expected: Json | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
       compare_provider_payments: {
-        Args: { p_account_id: string; p_page: Json };
+        Args: { p_account_id: string | null; p_page: Json | null };
         Returns: Json;
       };
       compare_provider_reversals: {
-        Args: { p_account_id: string; p_page: Json };
+        Args: { p_account_id: string | null; p_page: Json | null };
         Returns: Json;
       };
       complete_eve_notification_attempt: {
         Args: {
-          p_error_code: string;
-          p_lease_token: string;
-          p_notification_id: string;
-          p_provider_message_id: string;
-          p_provider_response_class: string;
-          p_retry_delay_seconds: number;
-          p_status: string;
+          p_error_code: string | null;
+          p_lease_token: string | null;
+          p_notification_id: string | null;
+          p_provider_message_id: string | null;
+          p_provider_response_class: string | null;
+          p_retry_delay_seconds: number | null;
+          p_status: string | null;
         };
         Returns: Json;
       };
       complete_eve_replay_artifact: {
         Args: {
-          p_artifact_id: string;
-          p_byte_size: number;
-          p_content_type: string;
-          p_sha256: string;
+          p_artifact_id: string | null;
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_sha256: string | null;
         };
         Returns: Json;
       };
       complete_media_purge_claim: {
         Args: {
-          p_claim_id: string;
-          p_failure_code?: string;
-          p_fencing_token: string;
-          p_outcome: string;
+          p_claim_id: string | null;
+          p_failure_code?: string | null;
+          p_fencing_token: string | null;
+          p_outcome: string | null;
         };
         Returns: Json;
       };
       complete_workflow_dispatch_request: {
         Args: {
-          p_attempt: number;
-          p_event_ids?: string[];
-          p_request_id: string;
+          p_attempt: number | null;
+          p_event_ids?: string[] | null;
+          p_request_id: string | null;
         };
         Returns: Json;
       };
       confirm_payment_account_onboarding: {
         Args: {
-          p_livemode: boolean;
-          p_snapshot: Json;
-          p_stripe_event_id: string;
+          p_livemode: boolean | null;
+          p_snapshot: Json | null;
+          p_stripe_event_id: string | null;
         };
         Returns: Json;
       };
       confirm_protected_landing: {
         Args: {
-          p_kind: string;
-          p_landing_digest: string;
-          p_name_generation: number;
-          p_recipient_user_id: string;
-          p_selector: string;
-          p_surface: string;
+          p_kind: string | null;
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
       confirm_worker_security_level: {
         Args: {
-          p_expected_level: string;
-          p_expected_source: string;
-          p_party_id: string;
-          p_reason: string;
+          p_expected_level: string | null;
+          p_expected_source: string | null;
+          p_party_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       consult_eve_approval_budget_policy: {
         Args: {
-          p_action_id: string;
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_approval_id: string;
-          p_audit_id: string;
-          p_decision_id: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_target_key: string;
+          p_action_id: string | null;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_approval_id: string | null;
+          p_audit_id: string | null;
+          p_decision_id: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_target_key: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       consult_eve_approval_budget_policy_legacy: {
         Args: {
-          p_action_id: string;
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_approval_id: string;
-          p_audit_id: string;
-          p_decision_id: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_target_key: string;
+          p_action_id: string | null;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_approval_id: string | null;
+          p_audit_id: string | null;
+          p_decision_id: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_target_key: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       consult_eve_policy_for_session: {
         Args: {
-          p_action_id: string;
-          p_approval_id: string;
-          p_audit_id: string;
-          p_decision_id: string;
-          p_target_key: string;
+          p_action_id: string | null;
+          p_approval_id: string | null;
+          p_audit_id: string | null;
+          p_decision_id: string | null;
+          p_target_key: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       consult_eve_runtime_budget_for_session: {
         Args: {
-          p_action_id: string;
-          p_audit_id: string;
-          p_decision_id: string;
-          p_session_id: string;
-          p_target_key: string;
+          p_action_id: string | null;
+          p_audit_id: string | null;
+          p_decision_id: string | null;
+          p_session_id: string | null;
+          p_target_key: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       consult_eve_runtime_budget_policy: {
         Args: {
-          p_action_id: string;
-          p_actor_id: string;
-          p_audit_id: string;
-          p_decision_id: string;
-          p_session_id: string;
-          p_target_key: string;
+          p_action_id: string | null;
+          p_actor_id: string | null;
+          p_audit_id: string | null;
+          p_decision_id: string | null;
+          p_session_id: string | null;
+          p_target_key: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       consume_protected_landing: {
         Args: {
-          p_kind: string;
-          p_landing_digest: string;
-          p_name_generation: number;
-          p_recipient_user_id: string;
-          p_selector: string;
-          p_surface: string;
+          p_kind: string | null;
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
       contain_media_asset: {
-        Args: { p_asset_id: string; p_reason: string; p_tenant_id: string };
+        Args: {
+          p_asset_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       contains_eve_admin_memory_exclusion: {
-        Args: { p_value: string };
+        Args: { p_value: string | null };
         Returns: boolean;
       };
       contribution_refund_replay_current: {
         Args: {
-          p_attempt_id: string;
-          p_expected_updated_at: string;
+          p_attempt_id: string | null;
+          p_expected_updated_at: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       converge_contribution_refund_attempt_locked: {
         Args: {
-          p_attempt_id: string;
-          p_correction_id?: string;
-          p_provider_outcome: Json;
+          p_attempt_id: string | null;
+          p_correction_id?: string | null;
+          p_provider_outcome: Json | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       correct_posted_gift: {
         Args: {
-          p_action: string;
-          p_command: string;
-          p_confirmed: boolean;
-          p_gift_id: string;
-          p_proposal: Json;
-          p_reason: string;
-          p_revision: number;
+          p_action: string | null;
+          p_command: string | null;
+          p_confirmed: boolean | null;
+          p_gift_id: string | null;
+          p_proposal: Json | null;
+          p_reason: string | null;
+          p_revision: number | null;
         };
         Returns: Json;
       };
       correction_receipt_latest_attempt: {
-        Args: { p_snapshot_id: string; p_tenant_id: string };
+        Args: { p_snapshot_id: string | null; p_tenant_id: string };
         Returns: {
           requested_at: string;
           status: string;
         }[];
       };
       create_care_private_note: {
-        Args: { p_content: string; p_personnel_id: string };
+        Args: { p_content: string | null; p_personnel_id: string | null };
         Returns: {
           id: string;
         }[];
       };
       create_care_thread_post: {
-        Args: { p_content: string; p_personnel_id: string };
+        Args: { p_content: string | null; p_personnel_id: string | null };
         Returns: {
           id: string;
         }[];
       };
       create_crm_note: {
         Args: {
-          p_body: string;
-          p_idempotency_key: string;
-          p_linked_record_id: string;
-          p_linked_record_label: string;
-          p_linked_record_type: string;
-          p_request_id: string;
+          p_body: string | null;
+          p_idempotency_key: string | null;
+          p_linked_record_id: string | null;
+          p_linked_record_label: string | null;
+          p_linked_record_type: string | null;
+          p_request_id: string | null;
           p_tenant_id: string;
-          p_title: string;
-          p_visibility: string;
+          p_title: string | null;
+          p_visibility: string | null;
         };
         Returns: Json;
       };
       create_crm_table_named_view: {
         Args: {
-          p_is_default: boolean;
-          p_name: string;
-          p_pinned_action_id: string;
-          p_schema_version: number;
-          p_settings: Json;
-          p_table_id: string;
+          p_is_default: boolean | null;
+          p_name: string | null;
+          p_pinned_action_id: string | null;
+          p_schema_version: number | null;
+          p_settings: Json | null;
+          p_table_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -17609,146 +17680,150 @@ export type Database = {
         };
       };
       create_email_template: {
-        Args: { p_binding: Json; p_payload: Json; p_tenant_id: string };
+        Args: {
+          p_binding: Json | null;
+          p_payload: Json | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       create_eve_admin_memory: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_category: string;
-          p_content: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_scope_type: string;
-          p_source: string;
-          p_tenant_id: string;
-          p_title: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_category: string | null;
+          p_content: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_scope_type: string | null;
+          p_source: string | null;
+          p_tenant_id: string | null;
+          p_title: string | null;
         };
         Returns: string;
       };
       create_eve_admin_memory_entry: {
         Args: {
-          p_audit_id: string;
-          p_category: string;
-          p_content: string;
-          p_scope_type: string;
-          p_source: string;
+          p_audit_id: string | null;
+          p_category: string | null;
+          p_content: string | null;
+          p_scope_type: string | null;
+          p_source: string | null;
           p_tenant_id: string;
-          p_title: string;
+          p_title: string | null;
         };
         Returns: string;
       };
       create_eve_launch_manifest: {
         Args: {
-          p_content_hash: string;
-          p_document: Json;
-          p_manifest_id: string;
+          p_content_hash: string | null;
+          p_document: Json | null;
+          p_manifest_id: string | null;
         };
         Returns: Json;
       };
       create_eve_model_budget_override: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_additional_input_tokens: number;
-          p_additional_output_tokens: number;
-          p_additional_requests: number;
-          p_additional_usd_micros: number;
-          p_audit_id: string;
-          p_expires_at: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_policy_id: string;
-          p_reason: string;
-          p_scope_id: string;
-          p_scope_type: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_additional_input_tokens: number | null;
+          p_additional_output_tokens: number | null;
+          p_additional_requests: number | null;
+          p_additional_usd_micros: number | null;
+          p_audit_id: string | null;
+          p_expires_at: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_policy_id: string | null;
+          p_reason: string | null;
+          p_scope_id: string | null;
+          p_scope_type: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       create_eve_model_policy_draft: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_policy: Json;
-          p_policy_hash: string;
-          p_tenant_id: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_policy: Json | null;
+          p_policy_hash: string | null;
+          p_tenant_id: string | null;
         };
         Returns: string;
       };
       create_eve_model_policy_draft_for_session: {
         Args: {
-          p_audit_id: string;
-          p_policy: Json;
-          p_policy_hash: string;
+          p_audit_id: string | null;
+          p_policy: Json | null;
+          p_policy_hash: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       create_giving_source_code: {
         Args: {
-          p_code: string;
-          p_label: string;
-          p_reason: string;
+          p_code: string | null;
+          p_label: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       create_member_invitation: {
         Args: {
-          p_email: string;
-          p_is_tenant_admin: boolean;
-          p_issuance_key: string;
-          p_reason: string;
-          p_role: string;
-          p_staff_role: string;
+          p_email: string | null;
+          p_is_tenant_admin: boolean | null;
+          p_issuance_key: string | null;
+          p_reason: string | null;
+          p_role: string | null;
+          p_staff_role: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       create_organization_fund: {
         Args: {
-          p_legal_entity_id?: string;
-          p_name?: string;
-          p_public_note?: string;
-          p_public_visibility?: string;
-          p_restriction_class?: string;
+          p_legal_entity_id?: string | null;
+          p_name?: string | null;
+          p_public_note?: string | null;
+          p_public_visibility?: string | null;
+          p_restriction_class?: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       create_pdf_template: {
-        Args: { p_payload: Json; p_tenant_id: string };
+        Args: { p_payload: Json | null; p_tenant_id: string };
         Returns: Json;
       };
       create_site: {
-        Args: { p_name: string; p_tenant_id: string };
+        Args: { p_name: string | null; p_tenant_id: string };
         Returns: Json;
       };
       create_worker: {
         Args: {
-          p_display_name: string;
-          p_legal_entity_id: string;
-          p_legal_name: string;
-          p_precise_location: string;
-          p_public_alias: string;
-          p_real_country: string;
-          p_reason: string;
-          p_security_level: string;
+          p_display_name: string | null;
+          p_legal_entity_id: string | null;
+          p_legal_name: string | null;
+          p_precise_location: string | null;
+          p_public_alias: string | null;
+          p_real_country: string | null;
+          p_reason: string | null;
+          p_security_level: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       crm_donor_posted_summaries: {
-        Args: { p_donor_ids: string[]; p_tenant_id: string };
+        Args: { p_donor_ids: string[] | null; p_tenant_id: string };
         Returns: {
           donor_id: string;
           last_posted_at: string;
@@ -17757,9 +17832,9 @@ export type Database = {
       };
       crm_donor_text_page: {
         Args: {
-          p_column: string;
-          p_descending: boolean;
-          p_limit: number;
+          p_column: string | null;
+          p_descending: boolean | null;
+          p_limit: number | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -17844,7 +17919,7 @@ export type Database = {
         }[];
       };
       crm_missionary_labels: {
-        Args: { p_ids: string[]; p_tenant_id: string };
+        Args: { p_ids: string[] | null; p_tenant_id: string };
         Returns: {
           display_name: string;
           email: string;
@@ -17855,24 +17930,24 @@ export type Database = {
       };
       crm_notes_page: {
         Args: {
-          p_descending: boolean;
-          p_limit: number;
-          p_offset: number;
-          p_search: string;
-          p_sort: string;
+          p_descending: boolean | null;
+          p_limit: number | null;
+          p_offset: number | null;
+          p_search: string | null;
+          p_sort: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       crm_relationships_page: {
         Args: {
-          p_descending: boolean;
-          p_domains: string[];
-          p_limit: number;
-          p_now: string;
-          p_offset: number;
-          p_search: string;
-          p_sort: string;
+          p_descending: boolean | null;
+          p_domains: string[] | null;
+          p_limit: number | null;
+          p_now: string | null;
+          p_offset: number | null;
+          p_search: string | null;
+          p_sort: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -17916,44 +17991,44 @@ export type Database = {
       };
       decide_contribution_change_request: {
         Args: {
-          p_confirmed: boolean;
-          p_decision: string;
-          p_reason: string;
-          p_request_id: string;
+          p_confirmed: boolean | null;
+          p_decision: string | null;
+          p_reason: string | null;
+          p_request_id: string | null;
         };
         Returns: Json;
       };
       decide_eve_policy_approval: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_approval_id: string;
-          p_approved: boolean;
-          p_audit_id: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_reason: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_approval_id: string | null;
+          p_approved: boolean | null;
+          p_audit_id: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: undefined;
       };
       decide_eve_policy_approval_for_session: {
         Args: {
-          p_approval_id: string;
-          p_approved: boolean;
-          p_audit_id: string;
-          p_reason: string;
+          p_approval_id: string | null;
+          p_approved: boolean | null;
+          p_audit_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       decide_follower_request: {
         Args: {
-          p_access_level?: string;
-          p_operation: string;
-          p_request_id: string;
-          p_status?: string;
+          p_access_level?: string | null;
+          p_operation: string | null;
+          p_request_id: string | null;
+          p_status?: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -17972,124 +18047,128 @@ export type Database = {
       };
       declare_media_finalize: {
         Args: {
-          p_asset_id: string;
-          p_byte_size: number;
-          p_content_hash: string;
-          p_height: number;
-          p_master_key: string;
-          p_mime_type: string;
-          p_now?: string;
+          p_asset_id: string | null;
+          p_byte_size: number | null;
+          p_content_hash: string | null;
+          p_height: number | null;
+          p_master_key: string | null;
+          p_mime_type: string | null;
+          p_now?: string | null;
           p_tenant_id: string;
-          p_variants: Json;
-          p_width: number;
+          p_variants: Json | null;
+          p_width: number | null;
         };
         Returns: Json;
       };
       decrement_post_comment_count: {
-        Args: { post_id: string };
+        Args: { post_id: string | null };
         Returns: undefined;
       };
       decrement_post_fire_count: {
-        Args: { post_id: string };
+        Args: { post_id: string | null };
         Returns: undefined;
       };
       decrement_post_like_count: {
-        Args: { post_id: string };
+        Args: { post_id: string | null };
         Returns: undefined;
       };
       decrement_post_prayer_count: {
-        Args: { post_id: string };
+        Args: { post_id: string | null };
         Returns: undefined;
       };
       defer_eve_notification_attempt: {
         Args: {
-          p_delay_seconds: number;
-          p_lease_token: string;
-          p_notification_id: string;
-          p_provider_response_class: string;
+          p_delay_seconds: number | null;
+          p_lease_token: string | null;
+          p_notification_id: string | null;
+          p_provider_response_class: string | null;
         };
         Returns: Json;
       };
       defer_payment_event: {
-        Args: { p_attempt: number; p_event_id: string };
+        Args: { p_attempt: number | null; p_event_id: string | null };
         Returns: Json;
       };
       delete_admin_location: {
-        Args: { p_location_id: string; p_tenant_id: string };
+        Args: { p_location_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       delete_admin_post_comment_thread: {
         Args: {
-          p_comment_id: string;
-          p_ip_address: string;
+          p_comment_id: string | null;
+          p_ip_address: string | null;
           p_tenant_id: string;
-          p_user_agent: string;
+          p_user_agent: string | null;
         };
         Returns: Json;
       };
       delete_crm_table_named_view: {
         Args: {
-          p_next_default_view_id: string;
-          p_table_id: string;
+          p_next_default_view_id: string | null;
+          p_table_id: string | null;
           p_tenant_id: string;
-          p_view_id: string;
+          p_view_id: string | null;
         };
         Returns: Json;
       };
       delete_email_template: {
-        Args: { p_template_id: string; p_tenant_id: string };
+        Args: { p_template_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       delete_eve_admin_memory: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_entry_id: string;
-          p_expected_version: number;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_tenant_id: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_entry_id: string | null;
+          p_expected_version: number | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_tenant_id: string | null;
         };
         Returns: number;
       };
       delete_eve_admin_memory_entry: {
         Args: {
-          p_audit_id: string;
-          p_entry_id: string;
-          p_expected_version: number;
+          p_audit_id: string | null;
+          p_entry_id: string | null;
+          p_expected_version: number | null;
           p_tenant_id: string;
         };
         Returns: number;
       };
       delete_media_asset: {
-        Args: { p_asset_id: string; p_tenant_id: string };
+        Args: { p_asset_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       delete_own_ministry_update: {
         Args: {
-          p_ip_address?: string;
-          p_post_id: string;
+          p_ip_address?: string | null;
+          p_post_id: string | null;
           p_tenant_id: string;
-          p_user_agent?: string;
+          p_user_agent?: string | null;
         };
         Returns: string;
       };
       designate_first_home: {
-        Args: { p_host: string; p_reason: string; p_tenant_id: string };
+        Args: {
+          p_host: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       designate_home: {
-        Args: { p_host: string; p_tenant_id: string };
+        Args: { p_host: string | null; p_tenant_id: string };
         Returns: Json;
       };
       discard_backfilled_donor_avatar: {
         Args: {
-          p_asset_id: string;
-          p_donor_id: string;
+          p_asset_id: string | null;
+          p_donor_id: string | null;
           p_tenant_id: string;
-          p_user_id: string;
+          p_user_id: string | null;
         };
         Returns: Json;
       };
@@ -18098,7 +18177,7 @@ export type Database = {
         Returns: Json;
       };
       donor_annual_activity: {
-        Args: { p_year: number };
+        Args: { p_year: number | null };
         Returns: {
           donor_email: string;
           donor_name: string;
@@ -18112,7 +18191,7 @@ export type Database = {
           f: Omit<
             Database["public"]["Tables"]["funds"]["Row"],
             Database["public"]["Tables"]["funds"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: string;
       };
@@ -18121,7 +18200,7 @@ export type Database = {
           p_donor: Omit<
             Database["public"]["Tables"]["donors"]["Row"],
             Database["public"]["Tables"]["donors"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: boolean;
       };
@@ -18133,7 +18212,7 @@ export type Database = {
         }[];
       };
       donor_own_donations: {
-        Args: { p_limit?: number; p_offset?: number };
+        Args: { p_limit?: number | null; p_offset?: number | null };
         Returns: Json;
       };
       donor_own_feed_context: {
@@ -18143,7 +18222,7 @@ export type Database = {
         }[];
       };
       donor_own_gift_page: {
-        Args: { p_after?: string; p_limit?: number };
+        Args: { p_after?: string | null; p_limit?: number | null };
         Returns: {
           donation: Json;
           gift_key: string;
@@ -18164,9 +18243,9 @@ export type Database = {
           given_cents: number;
         }[];
       };
-      donor_own_pledges: { Args: { p_limit?: number }; Returns: Json };
+      donor_own_pledges: { Args: { p_limit?: number | null }; Returns: Json };
       donor_own_receipt_file_download: {
-        Args: { p_posted_gift_id: string };
+        Args: { p_posted_gift_id: string | null };
         Returns: {
           byte_size: number;
           expected_projection_digests: string[];
@@ -18181,7 +18260,7 @@ export type Database = {
         }[];
       };
       donor_own_receipt_file_projections: {
-        Args: { p_posted_gift_ids: string[] };
+        Args: { p_posted_gift_ids: string[] | null };
         Returns: {
           claimed_at: string;
           facts_id: string;
@@ -18195,7 +18274,7 @@ export type Database = {
         }[];
       };
       donor_own_receipt_file_states: {
-        Args: { p_posted_gift_ids: string[] };
+        Args: { p_posted_gift_ids: string[] | null };
         Returns: {
           claimed_at: string;
           facts_id: string;
@@ -18207,24 +18286,24 @@ export type Database = {
         }[];
       };
       donor_own_refund_entry_count: {
-        Args: { p_posted_gift_ids: string[] };
+        Args: { p_posted_gift_ids: string[] | null };
         Returns: number;
       };
       donor_party_for_insert: {
         Args: {
-          p_email: string;
-          p_name: string;
-          p_profile_id: string;
+          p_email: string | null;
+          p_name: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       donor_portal_gift_page: {
         Args: {
-          p_after: string;
-          p_donor_id: string;
-          p_limit: number;
-          p_login_id: string;
+          p_after: string | null;
+          p_donor_id: string | null;
+          p_limit: number | null;
+          p_login_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -18235,14 +18314,18 @@ export type Database = {
         }[];
       };
       donor_portal_login_lifetime: {
-        Args: { p_donor_id: string; p_login_id: string; p_tenant_id: string };
+        Args: {
+          p_donor_id: string | null;
+          p_login_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: {
           gift_count: number;
           given_cents: number;
         }[];
       };
       donor_recurring_commitments: {
-        Args: { p_limit?: number; p_tenant: string };
+        Args: { p_limit?: number | null; p_tenant: string };
         Returns: Json;
       };
       donor_worker_label: {
@@ -18250,62 +18333,65 @@ export type Database = {
           m: Omit<
             Database["public"]["Tables"]["missionaries"]["Row"],
             Database["public"]["Tables"]["missionaries"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: string;
       };
       due_eve_launch_canaries: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: {
           id: string;
           tenant_id: string;
         }[];
       };
       due_eve_notification_records: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       duplicate_email_template: {
         Args: {
-          p_binding: Json;
-          p_expected_version: number;
-          p_template_id: string;
+          p_binding: Json | null;
+          p_expected_version: number | null;
+          p_template_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       end_unsent_protected_link: {
-        Args: { p_selector: string; p_verifier_digest: string };
+        Args: { p_selector: string | null; p_verifier_digest: string | null };
         Returns: Json;
       };
       ended_payment_comparison: {
-        Args: { p_binding_id: string; p_reply?: Json };
+        Args: { p_binding_id: string | null; p_reply?: Json | null };
         Returns: Json;
       };
       engage_eve_emergency_off: {
-        Args: { p_expected_state_version: number; p_reason: string };
+        Args: {
+          p_expected_state_version: number | null;
+          p_reason: string | null;
+        };
         Returns: Json;
       };
       enqueue_eve_notification_record: {
         Args: {
-          p_channel: string;
-          p_dedupe_key: string;
-          p_delivery_seconds: number;
-          p_destination_class: string;
-          p_envelope: Json;
-          p_finding_id: string;
-          p_idempotency_key: string;
-          p_recipient_profile_id: string;
+          p_channel: string | null;
+          p_dedupe_key: string | null;
+          p_delivery_seconds: number | null;
+          p_destination_class: string | null;
+          p_envelope: Json | null;
+          p_finding_id: string | null;
+          p_idempotency_key: string | null;
+          p_recipient_profile_id: string | null;
         };
         Returns: Json;
       };
       ensure_contribution_approval_sla_notifications: {
         Args: {
-          p_correction_request_id: string;
-          p_notifications: Json;
-          p_payload?: Json;
-          p_sla_field: string;
-          p_sla_timestamp: string;
+          p_correction_request_id: string | null;
+          p_notifications: Json | null;
+          p_payload?: Json | null;
+          p_sla_field: string | null;
+          p_sla_timestamp: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -18314,38 +18400,38 @@ export type Database = {
         }[];
       };
       ensure_eve_notification_channels: {
-        Args: { p_finding_id: string };
+        Args: { p_finding_id: string | null };
         Returns: Json;
       };
       evaluate_eve_model_policy_draft: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_eval_status: string;
-          p_eval_summary: Json;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_policy_hash: string;
-          p_policy_id: string;
-          p_tenant_id: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_eval_status: string | null;
+          p_eval_summary: Json | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_policy_hash: string | null;
+          p_policy_id: string | null;
+          p_tenant_id: string | null;
         };
         Returns: boolean;
       };
       evaluate_eve_model_policy_draft_for_session: {
         Args: {
-          p_audit_id: string;
-          p_eval_status: string;
-          p_eval_summary: Json;
-          p_policy_hash: string;
-          p_policy_id: string;
+          p_audit_id: string | null;
+          p_eval_status: string | null;
+          p_eval_summary: Json | null;
+          p_policy_hash: string | null;
+          p_policy_id: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       expire_eve_audit_event: {
-        Args: { p_audit_event_id: string };
+        Args: { p_audit_event_id: string | null };
         Returns: Json;
       };
       expire_eve_launch_canaries: {
@@ -18353,58 +18439,62 @@ export type Database = {
         Returns: number;
       };
       expire_eve_launch_canary: {
-        Args: { p_launch_id: string };
+        Args: { p_launch_id: string | null };
         Returns: Json;
       };
       expire_eve_launch_manifest: {
-        Args: { p_manifest_id: string };
+        Args: { p_manifest_id: string | null };
         Returns: Json;
       };
       expire_eve_notification_record: {
-        Args: { p_notification_id: string };
+        Args: { p_notification_id: string | null };
         Returns: Json;
       };
       expire_eve_run_summary: {
-        Args: { p_run_summary_id: string };
+        Args: { p_run_summary_id: string | null };
         Returns: Json;
       };
       expire_eve_unowned_retention_records: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       expired_eve_launch_manifests: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: {
           id: string;
           tenant_id: string;
         }[];
       };
       expired_eve_notification_records: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       expired_eve_replay_artifacts: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       expired_eve_retention_records: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       extend_link_issuance_lease: {
-        Args: { p_account: string; p_seconds: number; p_token: string };
+        Args: {
+          p_account: string | null;
+          p_seconds: number | null;
+          p_token: string | null;
+        };
         Returns: boolean;
       };
       fail_abandoned_media_uploads: {
         Args: {
           p_disposable_tenant_id?: string;
-          p_fencing_token: string;
-          p_limit?: number;
+          p_fencing_token: string | null;
+          p_limit?: number | null;
         };
         Returns: Json;
       };
       feed_post_authors: {
-        Args: { p_post_ids: string[] };
+        Args: { p_post_ids: string[] | null };
         Returns: {
           author_id: string;
           post_author_photo: string;
@@ -18414,12 +18504,12 @@ export type Database = {
       };
       finalize_contribution_refund_attempt_locked: {
         Args: {
-          p_expected_updated_at: string;
-          p_holder_context?: Json;
-          p_idempotency_key: string;
-          p_provider_outcome: Json;
-          p_provider_reference_id?: string;
-          p_recovered?: boolean;
+          p_expected_updated_at: string | null;
+          p_holder_context?: Json | null;
+          p_idempotency_key: string | null;
+          p_provider_outcome: Json | null;
+          p_provider_reference_id?: string | null;
+          p_recovered?: boolean | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -18442,64 +18532,64 @@ export type Database = {
         }[];
       };
       finalize_eve_replay_artifact_expiry: {
-        Args: { p_artifact_id: string };
+        Args: { p_artifact_id: string | null };
         Returns: Json;
       };
       finish_address_change: {
         Args: {
-          p_applied: boolean;
-          p_kind: string;
-          p_landing_digest: string;
-          p_name_generation: number;
-          p_recipient_user_id: string;
-          p_request_id: string;
-          p_selector: string;
-          p_surface: string;
+          p_applied: boolean | null;
+          p_kind: string | null;
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_request_id: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
       finish_eve_engineering_monitor_run_for_worker: {
         Args: {
-          p_completed_at: string;
-          p_finding_count: number;
-          p_reason: string;
-          p_run_id: string;
-          p_status: string;
+          p_completed_at: string | null;
+          p_finding_count: number | null;
+          p_reason: string | null;
+          p_run_id: string | null;
+          p_status: string | null;
         };
         Returns: boolean;
       };
       finish_media_purge_run: {
         Args: {
-          p_counts?: Json;
-          p_failure_code?: string;
-          p_fencing_token: string;
-          p_status: string;
+          p_counts?: Json | null;
+          p_failure_code?: string | null;
+          p_fencing_token: string | null;
+          p_status: string | null;
         };
         Returns: Json;
       };
       fulfil_site_publish: {
         Args: {
-          p_content_digest: string;
-          p_intent_id: string;
-          p_navigation_body: Json;
-          p_navigation_doc_id: string;
-          p_navigation_referenced_fund_ids?: string[];
-          p_navigation_referenced_page_paths?: string[];
-          p_navigation_referenced_worker_ids?: string[];
-          p_navigation_updated_at: string;
-          p_page_body: Json;
-          p_page_doc_id: string;
-          p_page_media_asset_ids: string[];
-          p_page_referenced_fund_ids: string[];
-          p_page_referenced_page_paths?: string[];
-          p_page_referenced_worker_ids: string[];
-          p_page_slug: string;
-          p_page_version_id: string;
+          p_content_digest: string | null;
+          p_intent_id: string | null;
+          p_navigation_body: Json | null;
+          p_navigation_doc_id: string | null;
+          p_navigation_referenced_fund_ids?: string[] | null;
+          p_navigation_referenced_page_paths?: string[] | null;
+          p_navigation_referenced_worker_ids?: string[] | null;
+          p_navigation_updated_at: string | null;
+          p_page_body: Json | null;
+          p_page_doc_id: string | null;
+          p_page_media_asset_ids: string[] | null;
+          p_page_referenced_fund_ids: string[] | null;
+          p_page_referenced_page_paths?: string[] | null;
+          p_page_referenced_worker_ids: string[] | null;
+          p_page_slug: string | null;
+          p_page_version_id: string | null;
         };
         Returns: Json;
       };
       get_user_post_interactions: {
-        Args: { p_post_ids: string[]; p_user_id: string };
+        Args: { p_post_ids: string[] | null; p_user_id: string | null };
         Returns: {
           post_id: string;
           user_fired: boolean;
@@ -18508,18 +18598,25 @@ export type Database = {
         }[];
       };
       gift_receipt_file_claim:
-        | { Args: { p_limit: number }; Returns: Json }
-        | { Args: { p_limit: number; p_max_template: number }; Returns: Json };
+        | { Args: { p_limit: number | null }; Returns: Json }
+        | {
+            Args: { p_limit: number | null; p_max_template: number | null };
+            Returns: Json;
+          };
       gift_receipt_file_fail: {
-        Args: { p_claim_token: string; p_file_id: string; p_reason: string };
+        Args: {
+          p_claim_token: string | null;
+          p_file_id: string | null;
+          p_reason: string | null;
+        };
         Returns: Json;
       };
       gift_receipt_file_finish: {
         Args: {
-          p_byte_size: number;
-          p_claim_token: string;
-          p_file_id: string;
-          p_sha256: string;
+          p_byte_size: number | null;
+          p_claim_token: string | null;
+          p_file_id: string | null;
+          p_sha256: string | null;
         };
         Returns: Json;
       };
@@ -18529,175 +18626,178 @@ export type Database = {
       };
       grant_eve_launch_permission: {
         Args: {
-          p_enabled: boolean;
-          p_permission: string;
-          p_profile_id: string;
-          p_reason: string;
+          p_enabled: boolean | null;
+          p_permission: string | null;
+          p_profile_id: string | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
       has_eve_policy_permission: {
         Args: {
-          p_actor_role: string;
-          p_permission: string;
-          p_profile_id: string;
+          p_actor_role: string | null;
+          p_permission: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       inbound_email_ensure_routing_review: {
         Args: {
-          p_candidate_inbox_ids: string[];
+          p_candidate_inbox_ids: string[] | null;
           p_expected_tenant_id: string;
-          p_inbound_email_id: string;
-          p_reason: string;
+          p_inbound_email_id: string | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
       inbound_email_link_support_message: {
         Args: {
-          p_conversation_id: string;
+          p_conversation_id: string | null;
           p_expected_tenant_id: string;
-          p_inbound_email_id: string;
-          p_support_message_id: string;
+          p_inbound_email_id: string | null;
+          p_support_message_id: string | null;
         };
         Returns: Json;
       };
       inbound_email_record_attachments: {
         Args: {
-          p_attempts: number;
-          p_count: number;
-          p_error: string;
+          p_attempts: number | null;
+          p_count: number | null;
+          p_error: string | null;
           p_expected_tenant_id: string;
-          p_inbound_email_id: string;
-          p_status: string;
+          p_inbound_email_id: string | null;
+          p_status: string | null;
         };
         Returns: Json;
       };
       inbound_email_record_body: {
         Args: {
-          p_attempts: number;
-          p_error: string;
+          p_attempts: number | null;
+          p_error: string | null;
           p_expected_tenant_id: string;
-          p_in_reply_to_header: string;
-          p_inbound_email_id: string;
-          p_message_id_header: string;
-          p_parsed_html: string;
-          p_parsed_text: string;
-          p_references_headers: string[];
-          p_status: string;
+          p_in_reply_to_header: string | null;
+          p_inbound_email_id: string | null;
+          p_message_id_header: string | null;
+          p_parsed_html: string | null;
+          p_parsed_text: string | null;
+          p_references_headers: string[] | null;
+          p_status: string | null;
         };
         Returns: Json;
       };
       inbound_email_release_dispatch: {
         Args: {
-          p_dispatch_request_id: string;
+          p_dispatch_request_id: string | null;
           p_expected_tenant_id: string;
-          p_inbound_email_id: string;
+          p_inbound_email_id: string | null;
         };
         Returns: Json;
       };
       inbound_email_route_to_support_hub: {
         Args: {
-          p_bcc_addresses: string[];
-          p_body_html: string;
-          p_body_text: string;
-          p_cc_addresses: string[];
+          p_bcc_addresses: string[] | null;
+          p_body_html: string | null;
+          p_body_text: string | null;
+          p_cc_addresses: string[] | null;
           p_expected_tenant_id: string;
-          p_from_address: string;
-          p_from_name: string;
-          p_in_reply_to_header: string;
-          p_inbound_email_id: string;
-          p_inbox_id: string;
-          p_message_id_header: string;
-          p_received_at: string;
-          p_references_headers: string[];
-          p_subject: string;
-          p_to_addresses: string[];
+          p_from_address: string | null;
+          p_from_name: string | null;
+          p_in_reply_to_header: string | null;
+          p_inbound_email_id: string | null;
+          p_inbox_id: string | null;
+          p_message_id_header: string | null;
+          p_received_at: string | null;
+          p_references_headers: string[] | null;
+          p_subject: string | null;
+          p_to_addresses: string[] | null;
         };
         Returns: Json;
       };
       increment_post_comment_count: {
-        Args: { post_id: string };
+        Args: { post_id: string | null };
         Returns: undefined;
       };
       increment_post_fire_count: {
-        Args: { post_id: string };
+        Args: { post_id: string | null };
         Returns: undefined;
       };
       increment_post_like_count: {
-        Args: { post_id: string };
+        Args: { post_id: string | null };
         Returns: undefined;
       };
       increment_post_prayer_count: {
-        Args: { post_id: string };
+        Args: { post_id: string | null };
         Returns: undefined;
       };
       invite_member: {
         Args: {
-          p_email: string;
-          p_is_tenant_admin: boolean;
-          p_reason: string;
-          p_role: string;
-          p_staff_role: string;
+          p_email: string | null;
+          p_is_tenant_admin: boolean | null;
+          p_reason: string | null;
+          p_role: string | null;
+          p_staff_role: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       invite_worker: {
         Args: {
-          p_display_name: string;
-          p_email: string;
-          p_legal_entity_id: string;
-          p_legal_name: string;
-          p_party_id: string;
-          p_precise_location: string;
-          p_real_country: string;
-          p_reason: string;
+          p_display_name: string | null;
+          p_email: string | null;
+          p_legal_entity_id: string | null;
+          p_legal_name: string | null;
+          p_party_id: string | null;
+          p_precise_location: string | null;
+          p_real_country: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
-      is_eve_launch_safe_text: { Args: { p_value: string }; Returns: boolean };
+      is_eve_launch_safe_text: {
+        Args: { p_value: string | null };
+        Returns: boolean;
+      };
       issue_account_claim_link: {
         Args: {
-          p_sealed_credential: string;
-          p_selector: string;
-          p_site_id: string;
-          p_token_sha256: string;
-          p_user_id: string;
-          p_verifier_digest: string;
+          p_sealed_credential: string | null;
+          p_selector: string | null;
+          p_site_id: string | null;
+          p_token_sha256: string | null;
+          p_user_id: string | null;
+          p_verifier_digest: string | null;
         };
         Returns: Json;
       };
       issue_account_claim_token: {
-        Args: { p_claim_id: string; p_token_sha256: string };
+        Args: { p_claim_id: string | null; p_token_sha256: string | null };
         Returns: Json;
       };
       issue_address_change: {
         Args: {
-          p_current_email: string;
-          p_current_sealed: string;
-          p_current_selector: string;
-          p_current_verifier_digest: string;
-          p_deliver_new: boolean;
-          p_expected_epoch: number;
-          p_lifetime_seconds: number;
-          p_membership_id: string;
-          p_new_email: string;
-          p_new_sealed: string;
-          p_new_selector: string;
-          p_new_verifier_digest: string;
-          p_surface: string;
-          p_user_id: string;
+          p_current_email: string | null;
+          p_current_sealed: string | null;
+          p_current_selector: string | null;
+          p_current_verifier_digest: string | null;
+          p_deliver_new: boolean | null;
+          p_expected_epoch: number | null;
+          p_lifetime_seconds: number | null;
+          p_membership_id: string | null;
+          p_new_email: string | null;
+          p_new_sealed: string | null;
+          p_new_selector: string | null;
+          p_new_verifier_digest: string | null;
+          p_surface: string | null;
+          p_user_id: string | null;
         };
         Returns: Json;
       };
       issue_admin_invitation: {
         Args: {
-          p_email: string;
-          p_reason: string;
-          p_staff_role: string;
+          p_email: string | null;
+          p_reason: string | null;
+          p_staff_role: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -18707,76 +18807,76 @@ export type Database = {
         Returns: string;
       };
       issue_import_upload: {
-        Args: { p_request_id: string; p_source: string };
+        Args: { p_request_id: string | null; p_source: string | null };
         Returns: Json;
       };
       issue_invitation_link: {
         Args: {
-          p_invitation_selector: string;
-          p_lifetime_seconds: number;
-          p_recipient_email: string;
-          p_recipient_user_id: string;
-          p_sealed_credential: string;
-          p_selector: string;
-          p_surface: string;
-          p_verifier_digest: string;
+          p_invitation_selector: string | null;
+          p_lifetime_seconds: number | null;
+          p_recipient_email: string | null;
+          p_recipient_user_id: string | null;
+          p_sealed_credential: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
+          p_verifier_digest: string | null;
         };
         Returns: Json;
       };
       issue_membership_protected_link: {
         Args: {
-          p_kind: string;
-          p_lifetime_seconds: number;
-          p_membership_id: string;
-          p_recipient_email: string;
-          p_recipient_user_id: string;
-          p_sealed_credential: string;
-          p_selector: string;
-          p_surface: string;
-          p_verifier_digest: string;
+          p_kind: string | null;
+          p_lifetime_seconds: number | null;
+          p_membership_id: string | null;
+          p_recipient_email: string | null;
+          p_recipient_user_id: string | null;
+          p_sealed_credential: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
+          p_verifier_digest: string | null;
         };
         Returns: Json;
       };
       issue_operator_handoff: {
         Args: {
-          p_digest: string;
-          p_email: string;
-          p_invite_digest: string;
-          p_kind: string;
-          p_sealed: string;
-          p_selector: string;
-          p_target_id: string;
+          p_digest: string | null;
+          p_email: string | null;
+          p_invite_digest: string | null;
+          p_kind: string | null;
+          p_sealed: string | null;
+          p_selector: string | null;
+          p_target_id: string | null;
           p_tenant_id: string;
-          p_user_id: string;
+          p_user_id: string | null;
         };
         Returns: Json;
       };
       issue_site_protected_link: {
         Args: {
-          p_kind: string;
-          p_lifetime_seconds: number;
-          p_recipient_email: string;
-          p_recipient_user_id: string;
-          p_sealed_credential: string;
-          p_selector: string;
-          p_site_id: string;
-          p_surface: string;
-          p_verifier_digest: string;
+          p_kind: string | null;
+          p_lifetime_seconds: number | null;
+          p_recipient_email: string | null;
+          p_recipient_user_id: string | null;
+          p_sealed_credential: string | null;
+          p_selector: string | null;
+          p_site_id: string | null;
+          p_surface: string | null;
+          p_verifier_digest: string | null;
         };
         Returns: Json;
       };
       lift_worker_restriction: {
         Args: {
-          p_clear_do_not_publish: boolean;
-          p_party_id: string;
-          p_reason: string;
-          p_security_level: string;
+          p_clear_do_not_publish: boolean | null;
+          p_party_id: string | null;
+          p_reason: string | null;
+          p_security_level: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       line_based_gift_lines: {
-        Args: { p_donation_ids: string[]; p_tenant_id: string };
+        Args: { p_donation_ids: string[] | null; p_tenant_id: string };
         Returns: {
           amount: number;
           donation_id: string;
@@ -18789,7 +18889,7 @@ export type Database = {
         }[];
       };
       list_due_eve_engineering_monitors: {
-        Args: { p_limit: number; p_now: string };
+        Args: { p_limit: number | null; p_now: string | null };
         Returns: Json;
       };
       list_payment_legal_entities: {
@@ -18797,7 +18897,7 @@ export type Database = {
         Returns: Json;
       };
       list_public_organization_funds: {
-        Args: { p_host: string };
+        Args: { p_host: string | null };
         Returns: {
           id: string;
           name: string;
@@ -18805,78 +18905,88 @@ export type Database = {
         }[];
       };
       log_care_activity: {
-        Args: { p_content: string; p_personnel_id: string; p_type: string };
+        Args: {
+          p_content: string | null;
+          p_personnel_id: string | null;
+          p_type: string | null;
+        };
         Returns: {
           id: string;
         }[];
       };
-      login_ids_at_address: { Args: { p_email: string }; Returns: string[] };
-      login_link_epoch: { Args: { p_user_id: string }; Returns: number };
+      login_ids_at_address: {
+        Args: { p_email: string | null };
+        Returns: string[];
+      };
+      login_link_epoch: { Args: { p_user_id: string | null }; Returns: number };
       login_recovery_unused: {
-        Args: { p_started_at: string; p_user_id: string };
+        Args: { p_started_at: string | null; p_user_id: string | null };
         Returns: boolean;
       };
-      mail_delivery_apply_event: { Args: { p_event: Json }; Returns: Json };
+      mail_delivery_apply_event: {
+        Args: { p_event: Json | null };
+        Returns: Json;
+      };
       mail_delivery_claim: {
         Args: {
-          p_consent?: Json;
-          p_id: string;
-          p_refusal_message?: string;
-          p_request_digest: string;
-          p_take_up?: boolean;
+          p_consent?: Json | null;
+          p_id: string | null;
+          p_refusal_message?: string | null;
+          p_request_digest: string | null;
+          p_take_up?: boolean | null;
           p_tenant_id: string;
-          p_withhold?: string;
+          p_withhold?: string | null;
         };
         Returns: Json;
       };
       mail_delivery_claim_anchored: {
         Args: {
-          p_consent: Json;
+          p_consent: Json | null;
           p_expected_tenant_id: string;
-          p_id: string;
-          p_refusal_message: string;
-          p_request_digest: string;
-          p_source_id: string;
-          p_take_up: boolean;
-          p_withhold: string;
+          p_id: string | null;
+          p_refusal_message: string | null;
+          p_request_digest: string | null;
+          p_source_id: string | null;
+          p_take_up: boolean | null;
+          p_withhold: string | null;
         };
         Returns: Json;
       };
       mail_delivery_defer_target_anchored: {
         Args: {
           p_expected_tenant_id: string;
-          p_facts_id: string;
-          p_reason: string;
-          p_source_id: string;
+          p_facts_id: string | null;
+          p_reason: string | null;
+          p_source_id: string | null;
         };
         Returns: Json;
       };
       mail_delivery_open: {
-        Args: { p_request: Json; p_tenant_id: string };
+        Args: { p_request: Json | null; p_tenant_id: string };
         Returns: Json;
       };
       mail_delivery_open_anchored: {
         Args: {
           p_expected_tenant_id: string;
-          p_request: Json;
-          p_source_id: string;
+          p_request: Json | null;
+          p_source_id: string | null;
         };
         Returns: Json;
       };
       mail_delivery_receipt_request_anchored: {
         Args: {
-          p_dispatch_id: string;
+          p_dispatch_id: string | null;
           p_expected_tenant_id: string;
-          p_failure_code: string;
-          p_source_id: string;
+          p_failure_code: string | null;
+          p_source_id: string | null;
         };
         Returns: Json;
       };
       mail_delivery_repair: {
         Args: {
-          p_purpose: string;
-          p_source_id: string;
-          p_source_kind: string;
+          p_purpose: string | null;
+          p_source_id: string | null;
+          p_source_kind: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -18884,78 +18994,85 @@ export type Database = {
       mail_delivery_repair_anchored: {
         Args: {
           p_expected_tenant_id: string;
-          p_gift_id: string;
-          p_purpose: string;
-          p_source_id: string;
+          p_gift_id: string | null;
+          p_purpose: string | null;
+          p_source_id: string | null;
         };
         Returns: Json;
       };
       mail_delivery_settle: {
         Args: {
-          p_claimed_at?: string;
-          p_error_code: string;
-          p_error_message: string;
-          p_id: string;
-          p_message_id: string;
-          p_outcome: string;
+          p_claimed_at?: string | null;
+          p_error_code: string | null;
+          p_error_message: string | null;
+          p_id: string | null;
+          p_message_id: string | null;
+          p_outcome: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       mail_delivery_settle_anchored: {
         Args: {
-          p_claimed_at: string;
-          p_error_code: string;
-          p_error_message: string;
+          p_claimed_at: string | null;
+          p_error_code: string | null;
+          p_error_message: string | null;
           p_expected_tenant_id: string;
-          p_id: string;
-          p_message_id: string;
-          p_outcome: string;
-          p_source_id: string;
+          p_id: string | null;
+          p_message_id: string | null;
+          p_outcome: string | null;
+          p_source_id: string | null;
         };
         Returns: Json;
       };
       mail_delivery_sweep: {
-        Args: { p_limit: number; p_purpose: string; p_source_kind: string };
+        Args: {
+          p_limit: number | null;
+          p_purpose: string | null;
+          p_source_kind: string | null;
+        };
         Returns: Json;
       };
-      mail_inbound_store: { Args: { p_message: Json }; Returns: Json };
+      mail_inbound_store: { Args: { p_message: Json | null }; Returns: Json };
       mail_link_source_id: {
-        Args: { p_kind: string; p_selector: string };
+        Args: { p_kind: string | null; p_selector: string | null };
         Returns: string;
       };
       mail_prepare_test_request: {
         Args: {
           p_expected_tenant_id: string;
-          p_membership_id: string;
-          p_request_id: string;
-          p_settings_id: string;
+          p_membership_id: string | null;
+          p_request_id: string | null;
+          p_settings_id: string | null;
         };
         Returns: Json;
       };
       mail_read_tenant_sender: { Args: { p_tenant_id: string }; Returns: Json };
       mail_read_test_sender: {
-        Args: { p_actor_user_id: string; p_membership_id: string };
+        Args: {
+          p_actor_user_id: string | null;
+          p_membership_id: string | null;
+        };
         Returns: Json;
       };
       mail_receipt_clock: { Args: Record<PropertyKey, never>; Returns: string };
       mail_receipt_donation_refunded: {
-        Args: { p_record_id: string };
+        Args: { p_record_id: string | null };
         Returns: boolean;
       };
-      mail_suppression_key: { Args: { raw: string }; Returns: string };
+      mail_suppression_key: { Args: { raw: string | null }; Returns: string };
       mark_tenant_email_settings_inbound_proven: {
         Args: {
-          p_connection_verified_at: string;
-          p_outcome: string;
-          p_settings_id: string;
+          p_connection_verified_at: string | null;
+          p_outcome: string | null;
+          p_settings_id: string | null;
         };
         Returns: boolean;
       };
       member_care_directory_rows: {
         Args: {
-          p_limit?: number;
-          p_personnel_id?: string;
+          p_limit?: number | null;
+          p_personnel_id?: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -18978,14 +19095,14 @@ export type Database = {
         }[];
       };
       mint_member_invitation: {
-        Args: { p_attempt: number; p_dispatch_id: string };
+        Args: { p_attempt: number | null; p_dispatch_id: string | null };
         Returns: Json;
       };
       missionary_activities: {
         Args: {
-          p_assignment_id: string;
-          p_donor_ids: string[];
-          p_profile_id: string;
+          p_assignment_id: string | null;
+          p_donor_ids: string[] | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19012,14 +19129,14 @@ export type Database = {
       };
       missionary_activity_create: {
         Args: {
-          p_assignment_id: string;
-          p_date: string;
-          p_donor_id: string;
-          p_note: string;
-          p_profile_id: string;
+          p_assignment_id: string | null;
+          p_date: string | null;
+          p_donor_id: string | null;
+          p_note: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
-          p_title: string;
-          p_type: string;
+          p_title: string | null;
+          p_type: string | null;
         };
         Returns: {
           amount: number | null;
@@ -19045,8 +19162,8 @@ export type Database = {
       };
       missionary_directory: {
         Args: {
-          p_assignment_id: string;
-          p_profile_id: string;
+          p_assignment_id: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19084,12 +19201,12 @@ export type Database = {
       };
       missionary_follower_request_write: {
         Args: {
-          p_access_level: string;
-          p_assignment_id: string;
-          p_id: string;
-          p_operation: string;
-          p_profile_id: string;
-          p_status: string;
+          p_access_level: string | null;
+          p_assignment_id: string | null;
+          p_id: string | null;
+          p_operation: string | null;
+          p_profile_id: string | null;
+          p_status: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19113,8 +19230,8 @@ export type Database = {
       };
       missionary_follower_requests: {
         Args: {
-          p_assignment_id: string;
-          p_profile_id: string;
+          p_assignment_id: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19137,7 +19254,7 @@ export type Database = {
         };
       };
       missionary_own_donor_activities: {
-        Args: { p_donor_ids: string[] };
+        Args: { p_donor_ids: string[] | null };
         Returns: {
           amount: number | null;
           created_at: string | null;
@@ -19178,7 +19295,7 @@ export type Database = {
         }[];
       };
       missionary_own_legacy_adjustments: {
-        Args: { p_donation_ids: string[] };
+        Args: { p_donation_ids: string[] | null };
         Returns: {
           created_at: string;
           donation_id: string;
@@ -19206,7 +19323,11 @@ export type Database = {
         }[];
       };
       missionary_own_partners: {
-        Args: { p_donor_ids?: string[]; p_limit?: number; p_offset?: number };
+        Args: {
+          p_donor_ids?: string[] | null;
+          p_limit?: number | null;
+          p_offset?: number | null;
+        };
         Returns: {
           address: Json;
           anniversary: string;
@@ -19247,8 +19368,8 @@ export type Database = {
       };
       missionary_own_record: {
         Args: {
-          p_assignment_id: string;
-          p_profile_id: string;
+          p_assignment_id: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19286,9 +19407,9 @@ export type Database = {
       };
       missionary_own_record_write: {
         Args: {
-          p_assignment_id: string;
-          p_patch: Json;
-          p_profile_id: string;
+          p_assignment_id: string | null;
+          p_patch: Json | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19372,8 +19493,8 @@ export type Database = {
       };
       missionary_owned_tasks: {
         Args: {
-          p_assignment_id: string;
-          p_profile_id: string;
+          p_assignment_id: string | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19401,7 +19522,7 @@ export type Database = {
         };
       };
       missionary_posted_effective_lines: {
-        Args: { p_date_from?: string };
+        Args: { p_date_from?: string | null };
         Returns: {
           currency: string;
           donation_id: string;
@@ -19421,11 +19542,11 @@ export type Database = {
       };
       missionary_posted_lines_page: {
         Args: {
-          p_after_date?: string;
-          p_after_gift_id?: string;
-          p_after_line?: number;
-          p_from?: string;
-          p_take?: number;
+          p_after_date?: string | null;
+          p_after_gift_id?: string | null;
+          p_after_line?: number | null;
+          p_from?: string | null;
+          p_take?: number | null;
         };
         Returns: {
           currency: string;
@@ -19446,16 +19567,20 @@ export type Database = {
         }[];
       };
       missionary_recurring_support: {
-        Args: { p_donor_ids?: string[]; p_limit?: number; p_tenant: string };
+        Args: {
+          p_donor_ids?: string[] | null;
+          p_limit?: number | null;
+          p_tenant: string;
+        };
         Returns: Json;
       };
       missionary_task_write: {
         Args: {
-          p_assignment_id: string;
-          p_id: string;
-          p_operation: string;
-          p_patch: Json;
-          p_profile_id: string;
+          p_assignment_id: string | null;
+          p_id: string | null;
+          p_operation: string | null;
+          p_patch: Json | null;
+          p_profile_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19483,7 +19608,7 @@ export type Database = {
         };
       };
       missionary_tenant_directory: {
-        Args: { p_limit?: number; p_offset?: number };
+        Args: { p_limit?: number | null; p_offset?: number | null };
         Returns: {
           display_name: string;
           id: string;
@@ -19492,8 +19617,8 @@ export type Database = {
       };
       missionary_workspace_activities: {
         Args: {
-          p_assignment_id: string;
-          p_donor_ids: string[];
+          p_assignment_id: string | null;
+          p_donor_ids: string[] | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19520,13 +19645,13 @@ export type Database = {
       };
       missionary_workspace_activity_create: {
         Args: {
-          p_assignment_id: string;
-          p_date: string;
-          p_donor_id: string;
-          p_note: string;
+          p_assignment_id: string | null;
+          p_date: string | null;
+          p_donor_id: string | null;
+          p_note: string | null;
           p_tenant_id: string;
-          p_title: string;
-          p_type: string;
+          p_title: string | null;
+          p_type: string | null;
         };
         Returns: {
           amount: number | null;
@@ -19552,20 +19677,20 @@ export type Database = {
       };
       missionary_workspace_donor_write: {
         Args: {
-          p_assignment_id: string;
-          p_donor_id: string;
-          p_patch: Json;
+          p_assignment_id: string | null;
+          p_donor_id: string | null;
+          p_patch: Json | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       missionary_workspace_follower_request_write: {
         Args: {
-          p_access_level: string;
-          p_assignment_id: string;
-          p_id: string;
-          p_operation: string;
-          p_status: string;
+          p_access_level: string | null;
+          p_assignment_id: string | null;
+          p_id: string | null;
+          p_operation: string | null;
+          p_status: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19583,7 +19708,7 @@ export type Database = {
         }[];
       };
       missionary_workspace_follower_requests: {
-        Args: { p_assignment_id: string; p_tenant_id: string };
+        Args: { p_assignment_id: string | null; p_tenant_id: string };
         Returns: {
           access_level: string;
           created_at: string;
@@ -19600,16 +19725,16 @@ export type Database = {
       };
       missionary_workspace_post_delete: {
         Args: {
-          p_assignment_id: string;
-          p_ip_address: string;
-          p_post_id: string;
+          p_assignment_id: string | null;
+          p_ip_address: string | null;
+          p_post_id: string | null;
           p_tenant_id: string;
-          p_user_agent: string;
+          p_user_agent: string | null;
         };
         Returns: string;
       };
       missionary_workspace_record: {
-        Args: { p_assignment_id: string; p_tenant_id: string };
+        Args: { p_assignment_id: string | null; p_tenant_id: string };
         Returns: {
           bio: string | null;
           birth_date: string | null;
@@ -19644,7 +19769,11 @@ export type Database = {
         };
       };
       missionary_workspace_record_write: {
-        Args: { p_assignment_id: string; p_patch: Json; p_tenant_id: string };
+        Args: {
+          p_assignment_id: string | null;
+          p_patch: Json | null;
+          p_tenant_id: string;
+        };
         Returns: {
           bio: string | null;
           birth_date: string | null;
@@ -19680,10 +19809,10 @@ export type Database = {
       };
       missionary_workspace_task_write: {
         Args: {
-          p_assignment_id: string;
-          p_id: string;
-          p_operation: string;
-          p_patch: Json;
+          p_assignment_id: string | null;
+          p_id: string | null;
+          p_operation: string | null;
+          p_patch: Json | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -19711,7 +19840,7 @@ export type Database = {
         };
       };
       missionary_workspace_tasks: {
-        Args: { p_assignment_id: string; p_tenant_id: string };
+        Args: { p_assignment_id: string | null; p_tenant_id: string };
         Returns: {
           completed_at: string | null;
           created_at: string | null;
@@ -19737,7 +19866,7 @@ export type Database = {
         };
       };
       money_due_work: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: {
           detail: string;
           id: string;
@@ -19745,34 +19874,40 @@ export type Database = {
           tenant_id: string;
         }[];
       };
-      normalize_currency_code: { Args: { value: string }; Returns: string };
-      normalize_email: { Args: { raw: string }; Returns: string };
+      normalize_currency_code: {
+        Args: { value: string | null };
+        Returns: string;
+      };
+      normalize_email: { Args: { raw: string | null }; Returns: string };
       note_contribution_refund_recovery: {
         Args: {
-          p_attempt_id: string;
-          p_expected_updated_at: string;
-          p_needs_person: boolean;
-          p_reason: string;
+          p_attempt_id: string | null;
+          p_expected_updated_at: string | null;
+          p_needs_person: boolean | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
-      open_media_purge_run: { Args: { p_ttl_seconds?: number }; Returns: Json };
+      open_media_purge_run: {
+        Args: { p_ttl_seconds?: number | null };
+        Returns: Json;
+      };
       open_protected_landing: {
         Args: {
-          p_kind: string;
-          p_landing_digest: string;
-          p_name_generation: number;
-          p_selector: string;
-          p_surface: string;
+          p_kind: string | null;
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
       operator_handoff_target: {
         Args: {
-          p_email: string;
-          p_kind: string;
-          p_target_id: string;
+          p_email: string | null;
+          p_kind: string | null;
+          p_target_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -19785,116 +19920,123 @@ export type Database = {
       };
       parked_allocation_destinations: {
         Args: {
-          p_candidates: string[];
-          p_event: string;
-          p_generation: number;
-          p_id: string;
-          p_kind: string;
-          p_target: string;
+          p_candidates: string[] | null;
+          p_event: string | null;
+          p_generation: number | null;
+          p_id: string | null;
+          p_kind: string | null;
+          p_target: string | null;
         };
         Returns: string[];
       };
       parked_provider_work: {
-        Args: { p_before?: string; p_id?: string; p_limit?: number };
+        Args: {
+          p_before?: string | null;
+          p_id?: string | null;
+          p_limit?: number | null;
+        };
         Returns: Json;
       };
       pin_organization_fund: {
-        Args: { p_fund_id: string; p_tenant_id: string };
+        Args: { p_fund_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       platform_activate_eve_model_policy: {
         Args: {
-          p_audit_id: string;
-          p_expected_active_policy_id: string;
-          p_policy_id: string;
+          p_audit_id: string | null;
+          p_expected_active_policy_id: string | null;
+          p_policy_id: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       platform_apply_eve_model_budget_override: {
         Args: {
-          p_additional_input_tokens: number;
-          p_additional_output_tokens: number;
-          p_additional_requests: number;
-          p_additional_usd_micros: number;
-          p_audit_id: string;
-          p_expires_at: string;
-          p_override_id: string;
-          p_policy_id: string;
-          p_reason: string;
-          p_scope_id: string;
-          p_scope_type: string;
+          p_additional_input_tokens: number | null;
+          p_additional_output_tokens: number | null;
+          p_additional_requests: number | null;
+          p_additional_usd_micros: number | null;
+          p_audit_id: string | null;
+          p_expires_at: string | null;
+          p_override_id: string | null;
+          p_policy_id: string | null;
+          p_reason: string | null;
+          p_scope_id: string | null;
+          p_scope_type: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       platform_create_eve_model_policy_draft: {
         Args: {
-          p_audit_id: string;
-          p_policy: Json;
-          p_policy_hash: string;
+          p_audit_id: string | null;
+          p_policy: Json | null;
+          p_policy_hash: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       platform_evaluate_eve_model_policy_draft: {
         Args: {
-          p_audit_id: string;
-          p_eval_status: string;
-          p_eval_summary: Json;
-          p_policy_hash: string;
-          p_policy_id: string;
+          p_audit_id: string | null;
+          p_eval_status: string | null;
+          p_eval_summary: Json | null;
+          p_policy_hash: string | null;
+          p_policy_id: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
-      platform_eve_history: { Args: { p_limit: number }; Returns: Json };
+      platform_eve_history: { Args: { p_limit: number | null }; Returns: Json };
       platform_eve_retention_claim_artifact: {
-        Args: { p_artifact_id: string };
+        Args: { p_artifact_id: string | null };
         Returns: Json;
       };
       platform_eve_retention_expire_audit_event: {
-        Args: { p_audit_event_id: string };
+        Args: { p_audit_event_id: string | null };
         Returns: Json;
       };
       platform_eve_retention_expire_manifest: {
-        Args: { p_manifest_id: string };
+        Args: { p_manifest_id: string | null };
         Returns: Json;
       };
       platform_eve_retention_expire_notification: {
-        Args: { p_notification_id: string };
+        Args: { p_notification_id: string | null };
         Returns: Json;
       };
       platform_eve_retention_expire_run_summary: {
-        Args: { p_run_summary_id: string };
+        Args: { p_run_summary_id: string | null };
         Returns: Json;
       };
       platform_eve_retention_expire_unowned: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       platform_eve_retention_finalize_artifact: {
-        Args: { p_artifact_id: string };
+        Args: { p_artifact_id: string | null };
         Returns: Json;
       };
       platform_eve_retention_list_expired_artifacts: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       platform_eve_retention_list_expired_manifests: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       platform_eve_retention_list_expired_notifications: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       platform_eve_retention_list_expired_records: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: Json;
       };
       platform_eve_retention_release_artifact: {
-        Args: { p_artifact_id: string; p_deletion_started_at: string };
+        Args: {
+          p_artifact_id: string | null;
+          p_deletion_started_at: string | null;
+        };
         Returns: Json;
       };
       platform_health: { Args: Record<PropertyKey, never>; Returns: Json };
@@ -19904,8 +20046,8 @@ export type Database = {
       };
       platform_rollback_eve_model_policy: {
         Args: {
-          p_audit_id: string;
-          p_expected_active_policy_id: string;
+          p_audit_id: string | null;
+          p_expected_active_policy_id: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
@@ -19915,7 +20057,7 @@ export type Database = {
           p_post: Omit<
             Database["public"]["Tables"]["posts"]["Row"],
             Database["public"]["Tables"]["posts"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: string;
       };
@@ -19924,12 +20066,12 @@ export type Database = {
           p_post: Omit<
             Database["public"]["Tables"]["posts"]["Row"],
             Database["public"]["Tables"]["posts"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: string;
       };
       post_comment_authors: {
-        Args: { p_post_id: string };
+        Args: { p_post_id: string | null };
         Returns: {
           avatar_url: string;
           display_name: string;
@@ -19937,7 +20079,7 @@ export type Database = {
         }[];
       };
       post_comments_for_reader: {
-        Args: { p_post_id: string };
+        Args: { p_post_id: string | null };
         Returns: {
           author_avatar_url: string;
           author_name: string;
@@ -19950,7 +20092,7 @@ export type Database = {
         }[];
       };
       posted_gift_anonymity_for_staff: {
-        Args: { p_posted_gift_ids: string[] };
+        Args: { p_posted_gift_ids: string[] | null };
         Returns: {
           is_anonymous: boolean;
           posted_gift_id: string;
@@ -19958,11 +20100,11 @@ export type Database = {
       };
       posted_gift_effective_lines_for_staff: {
         Args: {
-          p_date_from?: string;
-          p_date_to?: string;
-          p_donor_id?: string;
-          p_fund_id?: string;
-          p_missionary_id?: string;
+          p_date_from?: string | null;
+          p_date_to?: string | null;
+          p_donor_id?: string | null;
+          p_fund_id?: string | null;
+          p_missionary_id?: string | null;
         };
         Returns: {
           currency: string;
@@ -19980,11 +20122,11 @@ export type Database = {
       posted_gift_effective_lines_for_tenant:
         | {
             Args: {
-              p_date_from?: string;
-              p_date_to?: string;
-              p_donor_id?: string;
-              p_fund_id?: string;
-              p_missionary_id?: string;
+              p_date_from?: string | null;
+              p_date_to?: string | null;
+              p_donor_id?: string | null;
+              p_fund_id?: string | null;
+              p_missionary_id?: string | null;
               p_tenant_id: string;
             };
             Returns: {
@@ -20006,8 +20148,8 @@ export type Database = {
           }
         | {
             Args: {
-              p_donor_id: string;
-              p_donor_reversals: boolean;
+              p_donor_id: string | null;
+              p_donor_reversals: boolean | null;
               p_tenant_id: string;
             };
             Returns: {
@@ -20030,34 +20172,38 @@ export type Database = {
           };
       prepare_eve_replay_artifact: {
         Args: {
-          p_artifact_kind: string;
-          p_redacted_summary: string;
-          p_run_id: string;
+          p_artifact_kind: string | null;
+          p_redacted_summary: string | null;
+          p_run_id: string | null;
         };
         Returns: Json;
       };
       prepare_media_upload_token: {
-        Args: { p_asset_id: string; p_tenant_id: string };
+        Args: { p_asset_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       prepare_recurring_pm_setup: {
-        Args: { p_group: string; p_rev: number; p_tenant: string };
+        Args: {
+          p_group: string | null;
+          p_rev: number | null;
+          p_tenant: string;
+        };
         Returns: Json;
       };
       press_protected_link: {
         Args: {
-          p_existing_landing_digest: string;
-          p_landing_sealed: string;
-          p_name_generation: number;
-          p_new_landing_digest: string;
-          p_selector: string;
-          p_surface: string;
-          p_verifier_digest: string;
+          p_existing_landing_digest: string | null;
+          p_landing_sealed: string | null;
+          p_name_generation: number | null;
+          p_new_landing_digest: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
+          p_verifier_digest: string | null;
         };
         Returns: Json;
       };
       protected_link_origin: {
-        Args: { p_selector: string };
+        Args: { p_selector: string | null };
         Returns: {
           host: string;
           surface: string;
@@ -20066,21 +20212,21 @@ export type Database = {
       };
       provision_tenant: {
         Args: {
-          p_admin_email: string;
-          p_name: string;
-          p_provisioning_key: string;
-          p_reason: string;
-          p_slug: string;
-          p_staff_role: string;
+          p_admin_email: string | null;
+          p_name: string | null;
+          p_provisioning_key: string | null;
+          p_reason: string | null;
+          p_slug: string | null;
+          p_staff_role: string | null;
         };
         Returns: Json;
       };
       publish_media_finalize: {
         Args: {
-          p_asset_id: string;
-          p_content_hash: string;
-          p_expected_master_key?: string;
-          p_now?: string;
+          p_asset_id: string | null;
+          p_content_hash: string | null;
+          p_expected_master_key?: string | null;
+          p_now?: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -20090,11 +20236,15 @@ export type Database = {
         Returns: number;
       };
       react_to_ministry_update: {
-        Args: { p_kind: string; p_post_id: string; p_tenant_id: string };
+        Args: {
+          p_kind: string | null;
+          p_post_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_contribution_change_approvals: {
-        Args: { p_by_donation: boolean; p_gift_id: string };
+        Args: { p_by_donation: boolean | null; p_gift_id: string | null };
         Returns: Json;
       };
       read_eve_approval_policy_catalog_for_session: {
@@ -20114,15 +20264,15 @@ export type Database = {
         Returns: Json;
       };
       read_eve_model_policy_by_id: {
-        Args: { p_policy_id: string; p_tenant_id: string };
+        Args: { p_policy_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       read_eve_model_policy_catalog: {
-        Args: { p_limit: number; p_tenant_id: string };
+        Args: { p_limit: number | null; p_tenant_id: string };
         Returns: Json;
       };
       read_eve_notification_worker_context: {
-        Args: { p_notification_id: string };
+        Args: { p_notification_id: string | null };
         Returns: Json;
       };
       read_eve_retention_categories_for_session: {
@@ -20130,14 +20280,14 @@ export type Database = {
         Returns: Json;
       };
       read_import_batch: {
-        Args: { p_after: number; p_batch_id: string };
+        Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
       };
       read_member_invitation_dispatch: {
         Args: {
-          p_dispatch_id: string;
+          p_dispatch_id: string | null;
           p_expected_tenant_id: string;
-          p_invitation_id: string;
+          p_invitation_id: string | null;
         };
         Returns: Json;
       };
@@ -20146,7 +20296,7 @@ export type Database = {
         Returns: Json;
       };
       read_party_restricted: {
-        Args: { p_party_id: string };
+        Args: { p_party_id: string | null };
         Returns: {
           legal_name: string;
           party_id: string;
@@ -20158,15 +20308,19 @@ export type Database = {
       };
       read_protected_landing: {
         Args: {
-          p_landing_digest: string;
-          p_name_generation: number;
-          p_selector: string;
-          p_surface: string;
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
       read_public_project_frame: {
-        Args: { p_host: string; p_path: string; p_release_id: string };
+        Args: {
+          p_host: string | null;
+          p_path: string | null;
+          p_release_id: string | null;
+        };
         Returns: {
           fund_id: string;
           name: string;
@@ -20174,13 +20328,17 @@ export type Database = {
         }[];
       };
       read_public_release: {
-        Args: { p_host: string; p_path: string; p_release_id: string };
+        Args: {
+          p_host: string | null;
+          p_path: string | null;
+          p_release_id: string | null;
+        };
         Returns: {
           body: Json;
         }[];
       };
       read_public_site: {
-        Args: { p_host: string };
+        Args: { p_host: string | null };
         Returns: {
           footer_credit: boolean;
           generation: number;
@@ -20190,7 +20348,11 @@ export type Database = {
         }[];
       };
       read_public_worker_frame: {
-        Args: { p_host: string; p_path: string; p_release_id: string };
+        Args: {
+          p_host: string | null;
+          p_path: string | null;
+          p_release_id: string | null;
+        };
         Returns: {
           name: string;
           photo_asset_id: string;
@@ -20205,11 +20367,15 @@ export type Database = {
         Returns: Json;
       };
       receipt_attempt_can_project: {
-        Args: { p_candidate: string; p_current: string };
+        Args: { p_candidate: string | null; p_current: string | null };
         Returns: boolean;
       };
       receipt_donor_has_accepted: {
-        Args: { p_donor_id: string; p_gift_id: string; p_tenant_id: string };
+        Args: {
+          p_donor_id: string | null;
+          p_gift_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: boolean;
       };
       receipt_file_frozen_projection: {
@@ -20217,7 +20383,7 @@ export type Database = {
           file: Omit<
             Database["public"]["Tables"]["gift_receipt_files"]["Row"],
             Database["public"]["Tables"]["gift_receipt_files"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: string;
       };
@@ -20226,102 +20392,110 @@ export type Database = {
           file: Omit<
             Database["public"]["Tables"]["gift_receipt_files"]["Row"],
             Database["public"]["Tables"]["gift_receipt_files"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: boolean;
       };
       receipt_resend_authorized: {
-        Args: { p_delivery_id: string; p_gift_id: string; p_tenant_id: string };
+        Args: {
+          p_delivery_id: string | null;
+          p_gift_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: boolean;
       };
       reconcile_payment_account: {
-        Args: { p_account_id: string; p_snapshot: Json };
+        Args: { p_account_id: string | null; p_snapshot: Json | null };
         Returns: Json;
       };
       record_address_change: {
         Args: {
-          p_kind: string;
-          p_landing_digest: string;
-          p_name_generation: number;
-          p_recipient_user_id: string;
-          p_selector: string;
-          p_surface: string;
+          p_kind: string | null;
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
       record_domain_attachment: {
-        Args: { p_host: string; p_reason: string; p_tenant_id: string };
+        Args: {
+          p_host: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       record_domain_check: {
         Args: {
-          p_generation: number;
-          p_observations: Json;
-          p_observed_assignment_id: string;
-          p_observed_at: string;
-          p_observed_by: string;
-          p_observed_by_kind: string;
+          p_generation: number | null;
+          p_observations: Json | null;
+          p_observed_assignment_id: string | null;
+          p_observed_at: string | null;
+          p_observed_by: string | null;
+          p_observed_by_kind: string | null;
         };
         Returns: Json;
       };
       record_eve_engineering_finding_outcome_for_worker: {
-        Args: { p_finding_id: string; p_outcome: Json };
+        Args: { p_finding_id: string | null; p_outcome: Json | null };
         Returns: boolean;
       };
       record_eve_governance_decision_for_session: {
-        Args: { p_record: Json; p_tenant_id: string };
+        Args: { p_record: Json | null; p_tenant_id: string };
         Returns: boolean;
       };
       record_eve_governance_decision_for_worker: {
-        Args: { p_record: Json };
+        Args: { p_record: Json | null };
         Returns: boolean;
       };
       record_eve_policy_decision: {
         Args: {
-          p_action_id: string;
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_approval_id: string;
-          p_audit_id: string;
-          p_budget_id: string;
-          p_decision: string;
-          p_decision_id: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_reason: string;
-          p_target_key: string;
+          p_action_id: string | null;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_approval_id: string | null;
+          p_audit_id: string | null;
+          p_budget_id: string | null;
+          p_decision: string | null;
+          p_decision_id: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_reason: string | null;
+          p_target_key: string | null;
           p_tenant_id: string;
-          p_trust_zone: string;
-          p_write_class: string;
+          p_trust_zone: string | null;
+          p_write_class: string | null;
         };
         Returns: undefined;
       };
       record_export_audit: {
         Args: {
-          p_action: string;
-          p_actor_user_id: string;
-          p_details: Json;
-          p_ip_address: string;
-          p_membership_id: string;
-          p_resource_id: string;
-          p_resource_type: string;
-          p_user_agent: string;
+          p_action: string | null;
+          p_actor_user_id: string | null;
+          p_details: Json | null;
+          p_ip_address: string | null;
+          p_membership_id: string | null;
+          p_resource_id: string | null;
+          p_resource_type: string | null;
+          p_user_agent: string | null;
         };
         Returns: string;
       };
       record_mail_suppression_audit: {
-        Args: { p_details: Json; p_email_send_log_id: string };
+        Args: { p_details: Json | null; p_email_send_log_id: string | null };
         Returns: string;
       };
       record_missionary_partner_activity: {
         Args: {
-          p_date: string;
-          p_donor_id: string;
-          p_note: string;
+          p_date: string | null;
+          p_donor_id: string | null;
+          p_note: string | null;
           p_tenant_id: string;
-          p_title: string;
-          p_type: string;
+          p_title: string | null;
+          p_type: string | null;
         };
         Returns: {
           amount: number | null;
@@ -20347,78 +20521,86 @@ export type Database = {
       };
       record_provider_event_failure: {
         Args: {
-          p_attempt: number;
-          p_error_code: string;
-          p_error_message: string;
-          p_event_id: string;
-          p_retry_delay_seconds?: number;
-          p_retryable?: boolean;
+          p_attempt: number | null;
+          p_error_code: string | null;
+          p_error_message: string | null;
+          p_event_id: string | null;
+          p_retry_delay_seconds?: number | null;
+          p_retryable?: boolean | null;
         };
         Returns: Json;
       };
       record_provider_operation_result: {
-        Args: { p_attempt: number; p_operation_id: string; p_result: Json };
+        Args: {
+          p_attempt: number | null;
+          p_operation_id: string | null;
+          p_result: Json | null;
+        };
         Returns: Json;
       };
       record_recurring_op_result: {
-        Args: { p_attempt: number; p_op: string; p_res: Json };
+        Args: {
+          p_attempt: number | null;
+          p_op: string | null;
+          p_res: Json | null;
+        };
         Returns: Json;
       };
       record_staff_proof: {
         Args: {
-          p_method: string;
-          p_session_id: string;
+          p_method: string | null;
+          p_session_id: string | null;
           p_tenant_id: string;
-          p_user_id: string;
+          p_user_id: string | null;
         };
         Returns: boolean;
       };
       record_tenant_email_provider_facts: {
         Args: {
-          p_actor_user_id: string;
-          p_connection_verified_at: string;
-          p_facts: Json;
-          p_membership_id: string;
+          p_actor_user_id: string | null;
+          p_connection_verified_at: string | null;
+          p_facts: Json | null;
+          p_membership_id: string | null;
         };
         Returns: Json;
       };
       record_website_recheck: {
         Args: {
-          p_control: boolean;
-          p_expires_at: string;
-          p_generation: number;
-          p_https: boolean;
-          p_observed_at: string;
-          p_refusals: boolean;
-          p_registration: string;
+          p_control: boolean | null;
+          p_expires_at: string | null;
+          p_generation: number | string | null;
+          p_https: boolean | null;
+          p_observed_at: string | null;
+          p_refusals: boolean | null;
+          p_registration: string | null;
         };
         Returns: boolean;
       };
       record_workflow_dispatch_failure: {
         Args: {
-          p_attempt: number;
-          p_error_code: string;
-          p_error_message: string;
-          p_request_id: string;
-          p_retry_delay_seconds?: number;
-          p_retryable?: boolean;
+          p_attempt: number | null;
+          p_error_code: string | null;
+          p_error_message: string | null;
+          p_request_id: string | null;
+          p_retry_delay_seconds?: number | null;
+          p_retryable?: boolean | null;
         };
         Returns: Json;
       };
       record_workflow_dispatch_outcome: {
         Args: {
-          p_attempt_already_counted?: boolean;
-          p_dispatched: boolean;
-          p_error_code: string;
-          p_error_message: string;
-          p_event_ids: string[];
-          p_request_id: string;
-          p_retry_backoff_seconds: number;
+          p_attempt_already_counted?: boolean | null;
+          p_dispatched: boolean | null;
+          p_error_code: string | null;
+          p_error_message: string | null;
+          p_event_ids: string[] | null;
+          p_request_id: string | null;
+          p_retry_backoff_seconds: number | null;
         };
         Returns: Json;
       };
       recurring_due_work: {
-        Args: { p_limit: number };
+        Args: { p_limit: number | null };
         Returns: {
           detail: Json;
           id: string;
@@ -20431,218 +20613,225 @@ export type Database = {
         Returns: string[];
       };
       redeem_account_claim: {
-        Args: { p_tenant_id: string; p_token: string };
+        Args: { p_tenant_id: string; p_token: string | null };
         Returns: Json;
       };
       redeem_protected_link: {
         Args: {
-          p_existing_landing_digest: string;
-          p_name_generation: number;
-          p_new_landing_digest: string;
-          p_selector: string;
-          p_surface: string;
-          p_verifier_digest: string;
+          p_existing_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_new_landing_digest: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
+          p_verifier_digest: string | null;
         };
         Returns: Json;
       };
       reduce_deferred_dispute: {
-        Args: { p_attempt: number; p_event_id: string };
+        Args: { p_attempt: number | null; p_event_id: string | null };
         Returns: Json;
       };
       reduce_deferred_refund: {
-        Args: { p_attempt: number; p_event_id: string };
+        Args: { p_attempt: number | null; p_event_id: string | null };
         Returns: Json;
       };
       reject_ministry_update: {
         Args: {
-          p_post_id: string;
-          p_reason: string;
+          p_post_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
-          p_version: number;
+          p_version: number | null;
         };
         Returns: undefined;
       };
       release_contribution_refund_claim_locked: {
         Args: {
-          p_correction_request_id?: string;
-          p_expected_updated_at: string;
-          p_idempotency_key: string;
+          p_correction_request_id?: string | null;
+          p_expected_updated_at: string | null;
+          p_idempotency_key: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       release_eve_engineering_monitor_lease: {
         Args: {
-          p_checkpoint: string;
-          p_error_summary: string;
-          p_lease_token: string;
-          p_monitor_id: string;
-          p_next_run_at: string;
+          p_checkpoint: string | null;
+          p_error_summary: string | null;
+          p_lease_token: string | null;
+          p_monitor_id: string | null;
+          p_next_run_at: string | null;
           p_tenant_id: string;
         };
         Returns: undefined;
       };
       release_eve_engineering_monitor_lease_for_worker: {
         Args: {
-          p_checkpoint: string;
-          p_error_summary: string;
+          p_checkpoint: string | null;
+          p_error_summary: string | null;
           p_expected_tenant_id: string;
-          p_lease_token: string;
-          p_monitor_id: string;
-          p_next_run_at: string;
+          p_lease_token: string | null;
+          p_monitor_id: string | null;
+          p_next_run_at: string | null;
         };
         Returns: boolean;
       };
       release_eve_replay_artifact_deletion: {
-        Args: { p_artifact_id: string; p_deletion_started_at?: string };
+        Args: {
+          p_artifact_id: string | null;
+          p_deletion_started_at?: string | null;
+        };
         Returns: Json;
       };
       release_link_issuance_lease: {
-        Args: { p_account: string; p_token: string };
+        Args: { p_account: string | null; p_token: string | null };
         Returns: undefined;
       };
       release_sign_in_attempt: {
         Args: {
-          p_account: string;
-          p_address: string;
-          p_cleared: boolean;
-          p_window: string;
+          p_account: string | null;
+          p_address: string | null;
+          p_cleared: boolean | null;
+          p_window: string | null;
         };
         Returns: undefined;
       };
       release_workflow_work_claim: {
-        Args: { p_claim_id: string; p_status?: string; p_tenant_id: string };
+        Args: {
+          p_claim_id: string | null;
+          p_status?: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       relink_staged_gift_donor:
         | {
             Args: {
-              p_donor_id: string;
-              p_expected_updated_at: string;
-              p_reason: string;
-              p_staged_gift_id: string;
+              p_donor_id: string | null;
+              p_expected_updated_at: string | null;
+              p_reason: string | null;
+              p_staged_gift_id: string | null;
               p_tenant_id: string;
             };
             Returns: Json;
           }
         | {
             Args: {
-              p_donor_id: string;
-              p_expected_updated_at: string;
-              p_reason: string;
-              p_source_surface: string;
-              p_staged_gift_id: string;
+              p_donor_id: string | null;
+              p_expected_updated_at: string | null;
+              p_reason: string | null;
+              p_source_surface: string | null;
+              p_staged_gift_id: string | null;
               p_tenant_id: string;
             };
             Returns: Json;
           };
       replace_staged_gift_allocations: {
         Args: {
-          p_allocations: Json;
-          p_expected_status: string;
-          p_staged_gift_id: string;
+          p_allocations: Json | null;
+          p_expected_status: string | null;
+          p_staged_gift_id: string | null;
           p_tenant_id: string;
         };
         Returns: undefined;
       };
       request_contribution_change: {
         Args: {
-          p_action: string;
-          p_confirmed: boolean;
-          p_direct: boolean;
-          p_gift_id: string;
-          p_key: string;
-          p_proposal: Json;
-          p_reason: string;
+          p_action: string | null;
+          p_confirmed: boolean | null;
+          p_direct: boolean | null;
+          p_gift_id: string | null;
+          p_key: string | null;
+          p_proposal: Json | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
       request_eve_policy_approval: {
         Args: {
-          p_action_id: string;
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_target_key: string;
+          p_action_id: string | null;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_target_key: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       request_eve_policy_approval_for_session: {
         Args: {
-          p_action_id: string;
-          p_audit_id: string;
-          p_target_key: string;
+          p_action_id: string | null;
+          p_audit_id: string | null;
+          p_target_key: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       request_gift_refund: {
         Args: {
-          p_amount: number;
-          p_command: string;
-          p_confirmed: boolean;
-          p_gift_id: string;
-          p_lines: Json;
-          p_reason: string;
+          p_amount: number | null;
+          p_command: string | null;
+          p_confirmed: boolean | null;
+          p_gift_id: string | null;
+          p_lines: Json | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
       request_receipt_resend: {
         Args: {
-          p_donation_id: string;
-          p_evidence?: Json;
-          p_request_key: string;
-          p_resend_of: string;
-          p_source_surface: string;
-          p_staged_gift_id: string;
+          p_donation_id: string | null;
+          p_evidence?: Json | null;
+          p_request_key: string | null;
+          p_resend_of: string | null;
+          p_source_surface: string | null;
+          p_staged_gift_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       request_receipt_resends: {
         Args: {
-          p_batch_key: string;
-          p_confirmation: Json;
-          p_items: Json;
-          p_preview: Json;
-          p_reason: string;
-          p_selection: Json;
-          p_source_surface: string;
+          p_batch_key: string | null;
+          p_confirmation: Json | null;
+          p_items: Json | null;
+          p_preview: Json | null;
+          p_reason: string | null;
+          p_selection: Json | null;
+          p_source_surface: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       request_site_publish: {
         Args: {
-          p_fund_id: string;
-          p_locale: string;
-          p_ministry_assignment_id: string;
-          p_navigation_body?: Json;
-          p_navigation_doc_id: string;
-          p_navigation_referenced_fund_ids?: string[];
-          p_navigation_referenced_page_paths?: string[];
-          p_navigation_referenced_worker_ids?: string[];
-          p_navigation_updated_at: string;
-          p_page_body?: Json;
-          p_page_doc_id: string;
-          p_page_referenced_page_paths?: string[];
-          p_page_slug: string;
-          p_page_version_id: string;
-          p_reach: string;
-          p_referenced_fund_ids: string[];
-          p_referenced_worker_ids: string[];
-          p_site_id: string;
-          p_subject_kind: string;
+          p_fund_id: string | null;
+          p_locale: string | null;
+          p_ministry_assignment_id: string | null;
+          p_navigation_body?: Json | null;
+          p_navigation_doc_id: string | null;
+          p_navigation_referenced_fund_ids?: string[] | null;
+          p_navigation_referenced_page_paths?: string[] | null;
+          p_navigation_referenced_worker_ids?: string[] | null;
+          p_navigation_updated_at: string | null;
+          p_page_body?: Json | null;
+          p_page_doc_id: string | null;
+          p_page_referenced_page_paths?: string[] | null;
+          p_page_slug: string | null;
+          p_page_version_id: string | null;
+          p_reach: string | null;
+          p_referenced_fund_ids: string[] | null;
+          p_referenced_worker_ids: string[] | null;
+          p_site_id: string | null;
+          p_subject_kind: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       reserve_sign_in_attempt: {
-        Args: { p_account: string; p_address: string };
+        Args: { p_account: string | null; p_address: string | null };
         Returns: string;
       };
       resolve_command_assignment: {
@@ -20650,71 +20839,75 @@ export type Database = {
         Returns: Json;
       };
       resolve_eve_shared_context_conflict: {
-        Args: { p_resolution: Json };
+        Args: { p_resolution: Json | null };
         Returns: undefined;
       };
       resolve_eve_shared_context_conflict_for_session: {
-        Args: { p_resolution: Json; p_tenant_id: string };
+        Args: { p_resolution: Json | null; p_tenant_id: string };
         Returns: Json;
       };
       resolve_external_identifier: {
-        Args: { p_external_id: string; p_source: string };
+        Args: { p_external_id: string | null; p_source: string | null };
         Returns: {
           target_id: string;
           target_type: string;
         }[];
       };
       resolve_gift_hold: {
-        Args: { p_hold_id: string; p_reason: string; p_tenant_id: string };
+        Args: {
+          p_hold_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       resolve_home_host: {
-        Args: { p_host: string };
+        Args: { p_host: string | null };
         Returns: {
           primary_domain: string;
         }[];
       };
       resolve_media_finalize_generation: {
         Args: {
-          p_asset_id: string;
-          p_content_hash: string;
+          p_asset_id: string | null;
+          p_content_hash: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       resolve_parked_provider_work: {
         Args: {
-          p_action: string;
-          p_confirmed: boolean;
-          p_event?: string;
-          p_generation: number;
-          p_id: string;
-          p_kind: string;
-          p_lines?: Json;
-          p_reason: string;
+          p_action: string | null;
+          p_confirmed: boolean | null;
+          p_event?: string | null;
+          p_generation: number | null;
+          p_id: string | null;
+          p_kind: string | null;
+          p_lines?: Json | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
       resolve_signed_in_media_access: {
-        Args: { p_asset_id: string };
+        Args: { p_asset_id: string | null };
         Returns: boolean;
       };
       resolve_signed_in_media_tenant: {
-        Args: { p_asset_id: string };
+        Args: { p_asset_id: string | null };
         Returns: {
           reviewer_assignment_id: string;
           tenant_id: string;
         }[];
       };
       resolve_staff_media_access: {
-        Args: { p_asset_id: string };
+        Args: { p_asset_id: string | null };
         Returns: {
           assignment_id: string;
           tenant_id: string;
         }[];
       };
       resolve_verified_host: {
-        Args: { p_host: string };
+        Args: { p_host: string | null };
         Returns: {
           generation: number;
           is_home: boolean;
@@ -20726,122 +20919,138 @@ export type Database = {
       };
       restore_email_template_version: {
         Args: {
-          p_binding: Json;
-          p_expected_version: number;
-          p_sync_bindings: boolean;
-          p_template_id: string;
+          p_binding: Json | null;
+          p_expected_version: number | null;
+          p_sync_bindings: boolean | null;
+          p_template_id: string | null;
           p_tenant_id: string;
-          p_version: number;
+          p_version: number | null;
         };
         Returns: Json;
       };
       restrict_worker_publication: {
         Args: {
-          p_do_not_publish: boolean;
-          p_party_id: string;
-          p_public_alias: string;
-          p_reason: string;
-          p_security_level: string;
+          p_do_not_publish: boolean | null;
+          p_party_id: string | null;
+          p_public_alias: string | null;
+          p_reason: string | null;
+          p_security_level: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       resume_import: {
-        Args: { p_batch_id: string; p_phase: string; p_reason: string };
+        Args: {
+          p_batch_id: string | null;
+          p_phase: string | null;
+          p_reason: string | null;
+        };
         Returns: Json;
       };
       reveal_site_release: {
-        Args: { p_reason: string; p_release_id: string; p_tenant_id: string };
+        Args: {
+          p_reason: string | null;
+          p_release_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       reveal_worker_identity: {
-        Args: { p_party_id: string; p_reason: string; p_tenant_id: string };
+        Args: {
+          p_party_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       reverse_import: {
-        Args: { p_action: string; p_batch_id: string; p_reason: string };
+        Args: {
+          p_action: string | null;
+          p_batch_id: string | null;
+          p_reason: string | null;
+        };
         Returns: Json;
       };
       reverse_import_chunk: {
-        Args: { p_attempt: number; p_batch_id: string };
+        Args: { p_attempt: number | null; p_batch_id: string | null };
         Returns: Json;
       };
       review_eve_launch_manifest: {
         Args: {
-          p_decision: string;
-          p_manifest_id: string;
-          p_reviewer_role: string;
-          p_summary: string;
+          p_decision: string | null;
+          p_manifest_id: string | null;
+          p_reviewer_role: string | null;
+          p_summary: string | null;
         };
         Returns: Json;
       };
       review_profile_revision: {
         Args: {
-          p_decision: string;
-          p_reason: string;
-          p_revision_id: string;
+          p_decision: string | null;
+          p_reason: string | null;
+          p_revision_id: string | null;
           p_tenant_id: string;
         };
         Returns: undefined;
       };
       review_staged_gift_allocations: {
         Args: {
-          p_allocations: Json;
-          p_expected_updated_at: string;
-          p_reason: string;
-          p_staged_gift_id: string;
+          p_allocations: Json | null;
+          p_expected_updated_at: string | null;
+          p_reason: string | null;
+          p_staged_gift_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       revoke_membership: {
         Args: {
-          p_membership_id: string;
-          p_reason: string;
+          p_membership_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       revoke_membership_invitation: {
         Args: {
-          p_invitation_id: string;
-          p_reason: string;
+          p_invitation_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       rollback_eve_model_policy: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_expected_active_policy_id: string;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_tenant_id: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_expected_active_policy_id: string | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_tenant_id: string | null;
         };
         Returns: boolean;
       };
       rollback_eve_model_policy_for_session: {
         Args: {
-          p_audit_id: string;
-          p_expected_active_policy_id: string;
+          p_audit_id: string | null;
+          p_expected_active_policy_id: string | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       run_local_giving_reconciliation: {
-        Args: { p_after?: string };
+        Args: { p_after?: string | null };
         Returns: Json;
       };
       save_crm_tenant_table_default: {
         Args: {
-          p_pinned_action_id: string;
-          p_pinned_action_id_is_set: boolean;
-          p_schema_version: number;
-          p_settings_patch: Json;
-          p_table_id: string;
+          p_pinned_action_id: string | null;
+          p_pinned_action_id_is_set: boolean | null;
+          p_schema_version: number | null;
+          p_settings_patch: Json | null;
+          p_table_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -20864,11 +21073,11 @@ export type Database = {
       };
       save_crm_user_table_preference: {
         Args: {
-          p_pinned_action_id: string;
-          p_pinned_action_id_is_set: boolean;
-          p_schema_version: number;
-          p_settings_patch: Json;
-          p_table_id: string;
+          p_pinned_action_id: string | null;
+          p_pinned_action_id_is_set: boolean | null;
+          p_schema_version: number | null;
+          p_settings_patch: Json | null;
+          p_table_id: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -20891,46 +21100,46 @@ export type Database = {
       };
       save_ministry_update: {
         Args: {
-          p_content: string;
-          p_expected_draft: boolean;
-          p_expected_updated_at: string;
-          p_media: Json;
-          p_post_id: string;
-          p_post_type: string;
-          p_publish: boolean;
+          p_content: string | null;
+          p_expected_draft: boolean | null;
+          p_expected_updated_at: string | null;
+          p_media: Json | null;
+          p_post_id: string | null;
+          p_post_type: string | null;
+          p_publish: boolean | null;
           p_tenant_id: string;
-          p_title: string;
-          p_visibility: string;
+          p_title: string | null;
+          p_visibility: string | null;
         };
         Returns: Json;
       };
       save_mission_control_automation_rule: {
         Args: {
-          p_actions: Json;
-          p_activation_status: string;
-          p_conditions: Json;
-          p_enabled: boolean;
-          p_mode: string;
-          p_name: string;
-          p_rule_id: string;
-          p_run_mode: string;
+          p_actions: Json | null;
+          p_activation_status: string | null;
+          p_conditions: Json | null;
+          p_enabled: boolean | null;
+          p_mode: string | null;
+          p_name: string | null;
+          p_rule_id: string | null;
+          p_run_mode: string | null;
           p_tenant_id: string;
-          p_trigger: Json;
+          p_trigger: Json | null;
         };
         Returns: Json;
       };
       seal_protected_landing: {
         Args: {
-          p_landing_digest: string;
-          p_name_generation: number;
-          p_sealed_credential: string;
-          p_selector: string;
-          p_surface: string;
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_sealed_credential: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
       search_crm_donors: {
-        Args: { p_tenant_id: string; p_term: string };
+        Args: { p_tenant_id: string; p_term: string | null };
         Returns: {
           avatar_url: string;
           created_at: string;
@@ -20955,253 +21164,276 @@ export type Database = {
         }[];
       };
       set_account_brand: {
-        Args: { p_display_name: string; p_tenant_id: string };
+        Args: { p_display_name: string | null; p_tenant_id: string };
         Returns: Json;
       };
       set_auto_posting_enabled: {
-        Args: { p_enabled: boolean; p_reason: string; p_tenant_id: string };
+        Args: {
+          p_enabled: boolean | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       set_contribution_approval_policy: {
         Args: {
-          p_confirmed: boolean;
-          p_mode: string;
-          p_reason: string;
-          p_stronger: string[];
-          p_suppressed: string[];
+          p_confirmed: boolean | null;
+          p_mode: string | null;
+          p_reason: string | null;
+          p_stronger: string[] | null;
+          p_suppressed: string[] | null;
         };
         Returns: Json;
       };
       set_donor_avatar: {
-        Args: { p_asset_id: string; p_tenant_id: string };
+        Args: { p_asset_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       set_eve_admin_memory_auto_save: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_category: string;
-          p_enabled: boolean;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_tenant_id: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_category: string | null;
+          p_enabled: boolean | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_tenant_id: string | null;
         };
         Returns: undefined;
       };
       set_eve_admin_memory_auto_save_setting: {
         Args: {
-          p_audit_id: string;
-          p_category: string;
-          p_enabled: boolean;
+          p_audit_id: string | null;
+          p_category: string | null;
+          p_enabled: boolean | null;
           p_tenant_id: string;
         };
         Returns: boolean;
       };
       set_eve_kill_switch: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_enabled: boolean;
-          p_expected_state_version: number;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_reason: string;
-          p_switch_key: string;
-          p_tenant_id: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_enabled: boolean | null;
+          p_expected_state_version: number | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_reason: string | null;
+          p_switch_key: string | null;
+          p_tenant_id: string | null;
         };
         Returns: Json;
       };
       set_eve_kill_switch_for_operator: {
         Args: {
-          p_audit_id: string;
-          p_enabled: boolean;
-          p_expected_state_version: number;
-          p_reason: string;
-          p_switch_key: string;
-          p_tenant_id: string;
+          p_audit_id: string | null;
+          p_enabled: boolean | null;
+          p_expected_state_version: number | null;
+          p_reason: string | null;
+          p_switch_key: string | null;
+          p_tenant_id: string | null;
         };
         Returns: Json;
       };
       set_eve_notification_channel: {
         Args: {
-          p_channel: string;
-          p_enabled: boolean;
-          p_minimum_severity: string;
-          p_paused: boolean;
-          p_request_id: string;
-          p_rich_detail_enabled: boolean;
+          p_channel: string | null;
+          p_enabled: boolean | null;
+          p_minimum_severity: string | null;
+          p_paused: boolean | null;
+          p_request_id: string | null;
+          p_rich_detail_enabled: boolean | null;
         };
         Returns: Json;
       };
       set_eve_notification_recipient: {
         Args: {
-          p_enabled: boolean;
-          p_opted_out: boolean;
-          p_profile_id: string;
-          p_request_id: string;
+          p_enabled: boolean | null;
+          p_opted_out: boolean | null;
+          p_profile_id: string | null;
+          p_request_id: string | null;
         };
         Returns: Json;
       };
       set_eve_release_control: {
         Args: {
-          p_expected_state_version: number;
-          p_mode: string;
-          p_reason: string;
+          p_expected_state_version: number | null;
+          p_mode: string | null;
+          p_reason: string | null;
         };
         Returns: Json;
       };
       set_eve_release_safety_control: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_expected_state_version: number;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_mode: string;
-          p_reason: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_expected_state_version: number | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_mode: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       set_eve_retention_hold: {
         Args: {
-          p_hold_type: string;
-          p_reason: string;
-          p_scope_type: string;
-          p_target_id: string;
+          p_hold_type: string | null;
+          p_reason: string | null;
+          p_scope_type: string | null;
+          p_target_id: string | null;
         };
         Returns: Json;
       };
       set_large_gift_threshold: {
         Args: {
-          p_reason: string;
+          p_reason: string | null;
           p_tenant_id: string;
-          p_threshold_cents: number;
+          p_threshold_cents: number | null;
         };
         Returns: Json;
       };
       set_legal_entity_tax_id: {
         Args: {
-          p_legal_entity_id: string;
-          p_reason: string;
-          p_tax_id: string;
+          p_legal_entity_id: string | null;
+          p_reason: string | null;
+          p_tax_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       set_manual_attention_flag: {
-        Args: { p_manual_attention: boolean; p_personnel_id: string };
+        Args: {
+          p_manual_attention: boolean | null;
+          p_personnel_id: string | null;
+        };
         Returns: {
           id: string;
         }[];
       };
       set_organization_fund_shortcuts: {
-        Args: { p_fund_ids: string[]; p_tenant_id: string };
+        Args: { p_fund_ids: string[] | null; p_tenant_id: string };
         Returns: Json;
       };
       set_organization_fund_visibility: {
         Args: {
-          p_fund_id: string;
-          p_public_visibility: string;
-          p_reason?: string;
+          p_fund_id: string | null;
+          p_public_visibility: string | null;
+          p_reason?: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       set_publication_policy: {
         Args: {
-          p_ministry_assignment_id: string;
-          p_mode: string;
-          p_path: string;
-          p_reason: string;
+          p_ministry_assignment_id: string | null;
+          p_mode: string | null;
+          p_path: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: undefined;
       };
       set_publication_reach_default: {
         Args: {
-          p_default_reach: string;
-          p_reason: string;
+          p_default_reach: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       set_recurring_pm: {
         Args: {
-          p_card: Json;
-          p_group: string;
-          p_key: string;
-          p_pm_id: string;
-          p_rev: number;
-          p_setup: string;
+          p_card: Json | null;
+          p_group: string | null;
+          p_key: string | null;
+          p_pm_id: string | null;
+          p_rev: number | null;
+          p_setup: string | null;
           p_tenant: string;
         };
         Returns: Json;
       };
       set_site_identity: {
         Args: {
-          p_footer_credit?: boolean;
-          p_name?: string;
-          p_site_id: string;
+          p_footer_credit?: boolean | null;
+          p_name?: string | null;
+          p_site_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       set_site_status: {
-        Args: { p_site_id: string; p_status: string; p_tenant_id: string };
+        Args: {
+          p_site_id: string | null;
+          p_status: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       set_tenant_status: {
-        Args: { p_reason: string; p_status: string; p_tenant_id: string };
+        Args: {
+          p_reason: string | null;
+          p_status: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       set_worker_identity: {
         Args: {
-          p_display_name: string;
-          p_legal_name: string;
-          p_party_id: string;
-          p_precise_location: string;
-          p_public_alias: string;
-          p_real_country: string;
-          p_reason: string;
-          p_security_level: string;
+          p_display_name: string | null;
+          p_legal_name: string | null;
+          p_party_id: string | null;
+          p_precise_location: string | null;
+          p_public_alias: string | null;
+          p_real_country: string | null;
+          p_reason: string | null;
+          p_security_level: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       settle_sign_in_attempt: {
         Args: {
-          p_account: string;
-          p_address: string;
-          p_outcome: string;
-          p_window: string;
+          p_account: string | null;
+          p_address: string | null;
+          p_outcome: string | null;
+          p_window: string | null;
         };
         Returns: undefined;
       };
       signed_in_gift_for_fund: {
-        Args: { p_fund_id: string; p_request: Json; p_step: string };
+        Args: {
+          p_fund_id: string | null;
+          p_request: Json | null;
+          p_step: string | null;
+        };
         Returns: Json;
       };
       signed_in_gift_for_worker: {
-        Args: { p_missionary_id: string; p_request: Json; p_step: string };
+        Args: {
+          p_missionary_id: string | null;
+          p_request: Json | null;
+          p_step: string | null;
+        };
         Returns: Json;
       };
       signed_in_recurring_gift_for_fund: {
-        Args: { p_fund_id: string; p_req: Json };
+        Args: { p_fund_id: string | null; p_req: Json | null };
         Returns: Json;
       };
       signed_in_recurring_gift_for_worker: {
-        Args: { p_missionary_id: string; p_req: Json };
+        Args: { p_missionary_id: string | null; p_req: Json | null };
         Returns: Json;
       };
       sole_recovery_membership: {
-        Args: { p_email: string };
+        Args: { p_email: string | null };
         Returns: {
           membership_id: string;
           tenant_id: string;
@@ -21219,7 +21451,7 @@ export type Database = {
         }[];
       };
       staff_donor_recipient_anonymity: {
-        Args: { p_donor_ids: string[] };
+        Args: { p_donor_ids: string[] | null };
         Returns: {
           id: string;
           is_anonymous_to_recipient: boolean;
@@ -21227,9 +21459,9 @@ export type Database = {
       };
       staff_filtered_contributions: {
         Args: {
-          p_fund_ids?: string[];
-          p_missionary_ids?: string[];
-          p_receipt_statuses?: string[];
+          p_fund_ids?: string[] | null;
+          p_missionary_ids?: string[] | null;
+          p_receipt_statuses?: string[] | null;
         };
         Returns: {
           amount: number;
@@ -21265,26 +21497,26 @@ export type Database = {
       };
       staff_giving_report: {
         Args: {
-          p_after_key?: string;
-          p_filters?: Json;
-          p_from: string;
-          p_slice: string;
-          p_take?: number;
-          p_to_exclusive: string;
+          p_after_key?: string | null;
+          p_filters?: Json | null;
+          p_from: string | null;
+          p_slice: string | null;
+          p_take?: number | null;
+          p_to_exclusive: string | null;
         };
         Returns: Json;
       };
       staff_giving_report_members: {
         Args: {
-          p_after_gift_id?: string;
-          p_after_source?: string;
-          p_currency: string;
-          p_filters?: Json;
-          p_from: string;
-          p_group_id: string;
-          p_slice: string;
-          p_take?: number;
-          p_to_exclusive: string;
+          p_after_gift_id?: string | null;
+          p_after_source?: string | null;
+          p_currency: string | null;
+          p_filters?: Json | null;
+          p_from: string | null;
+          p_group_id: string | null;
+          p_slice: string | null;
+          p_take?: number | null;
+          p_to_exclusive: string | null;
         };
         Returns: {
           amount_cents: number;
@@ -21296,7 +21528,7 @@ export type Database = {
         }[];
       };
       staff_post_authors: {
-        Args: { p_post_ids: string[] };
+        Args: { p_post_ids: string[] | null };
         Returns: {
           author_photo: string;
           author_public_name: string;
@@ -21304,7 +21536,7 @@ export type Database = {
         }[];
       };
       staff_posted_contribution_rows: {
-        Args: { p_donation_ids: string[]; p_tenant_id: string };
+        Args: { p_donation_ids: string[] | null; p_tenant_id: string };
         Returns: {
           correction_state: string;
           donation_id: string;
@@ -21314,15 +21546,15 @@ export type Database = {
       };
       staff_posted_lines_page: {
         Args: {
-          p_after_date?: string;
-          p_after_gift_id?: string;
-          p_after_line?: number;
-          p_donor_id?: string;
-          p_from?: string;
-          p_fund_id?: string;
-          p_take?: number;
-          p_to?: string;
-          p_worker_id?: string;
+          p_after_date?: string | null;
+          p_after_gift_id?: string | null;
+          p_after_line?: number | null;
+          p_donor_id?: string | null;
+          p_from?: string | null;
+          p_fund_id?: string | null;
+          p_take?: number | null;
+          p_to?: string | null;
+          p_worker_id?: string | null;
         };
         Returns: {
           currency: string;
@@ -21344,7 +21576,7 @@ export type Database = {
       };
       staff_receipt_delivery_states:
         | {
-            Args: { p_contribution_ids: string[] };
+            Args: { p_contribution_ids: string[] | null };
             Returns: {
               attempted_at: string;
               contribution_id: string;
@@ -21357,7 +21589,10 @@ export type Database = {
             }[];
           }
         | {
-            Args: { p_contribution_ids: string[]; p_include_attempts: boolean };
+            Args: {
+              p_contribution_ids: string[] | null;
+              p_include_attempts: boolean | null;
+            };
             Returns: {
               attempt_id: string;
               attempted_at: string;
@@ -21372,7 +21607,7 @@ export type Database = {
             }[];
           };
       staff_receipt_file_projection: {
-        Args: { p_contribution_id: string };
+        Args: { p_contribution_id: string | null };
         Returns: {
           byte_size: number;
           expected_projection_digests: string[];
@@ -21389,22 +21624,22 @@ export type Database = {
       };
       staff_recurring_commitments: {
         Args: {
-          p_donor?: string;
-          p_limit?: number;
-          p_status?: string;
+          p_donor?: string | null;
+          p_limit?: number | null;
+          p_status?: string | null;
           p_tenant: string;
         };
         Returns: Json;
       };
       staff_resolve_metrics_worker: {
-        Args: { p_identifier: string };
+        Args: { p_identifier: string | null };
         Returns: {
           id: string;
           tenant_id: string;
         }[];
       };
       staff_staged_gift_holds: {
-        Args: { p_staged_gift_id: string };
+        Args: { p_staged_gift_id: string | null };
         Returns: {
           created_at: string;
           id: string;
@@ -21415,168 +21650,183 @@ export type Database = {
       };
       stage_import_chunk: {
         Args: {
-          p_attempt: number;
-          p_batch_id: string;
-          p_eof: boolean;
-          p_next: number;
-          p_offset: number;
-          p_rows: Json;
+          p_attempt: number | null;
+          p_batch_id: string | null;
+          p_eof: boolean | null;
+          p_next: number | null;
+          p_offset: number | null;
+          p_rows: Json | null;
         };
         Returns: Json;
       };
       start_account_claim: { Args: { p_tenant_id: string }; Returns: Json };
       start_backfill_donor_avatar: {
         Args: {
-          p_byte_size: number;
-          p_donor_id: string;
-          p_mime_type: string;
+          p_byte_size: number | null;
+          p_donor_id: string | null;
+          p_mime_type: string | null;
           p_tenant_id: string;
-          p_user_id: string;
+          p_user_id: string | null;
         };
         Returns: Json;
       };
       start_care_media_upload: {
         Args: {
-          p_byte_size: number;
-          p_mime_type: string;
-          p_purpose: string;
+          p_byte_size: number | null;
+          p_mime_type: string | null;
+          p_purpose: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       start_domain_verification: {
         Args: {
-          p_environment: string;
-          p_host: string;
-          p_site_id: string;
-          p_surfaces: string[];
+          p_environment: string | null;
+          p_host: string | null;
+          p_site_id: string | null;
+          p_surfaces: string[] | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       start_donor_avatar_upload: {
-        Args: { p_byte_size: number; p_mime_type: string; p_tenant_id: string };
+        Args: {
+          p_byte_size: number | null;
+          p_mime_type: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       start_eve_engineering_monitor_run_for_worker: {
         Args: {
           p_expected_tenant_id: string;
-          p_monitor_id: string;
-          p_policy_version: number;
-          p_run_id: string;
-          p_session_id: string;
-          p_started_at: string;
+          p_monitor_id: string | null;
+          p_policy_version: number | null;
+          p_run_id: string | null;
+          p_session_id: string | null;
+          p_started_at: string | null;
         };
         Returns: boolean;
       };
       start_first_domain_verification: {
         Args: {
-          p_environment: string;
-          p_host: string;
-          p_reason: string;
-          p_site_id: string;
-          p_surfaces: string[];
+          p_environment: string | null;
+          p_host: string | null;
+          p_reason: string | null;
+          p_site_id: string | null;
+          p_surfaces: string[] | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
-      start_import_dry_run: { Args: { p_batch_id: string }; Returns: Json };
+      start_import_dry_run: {
+        Args: { p_batch_id: string | null };
+        Returns: Json;
+      };
       start_media_upload: {
-        Args: { p_byte_size: number; p_mime_type: string; p_tenant_id: string };
+        Args: {
+          p_byte_size: number | null;
+          p_mime_type: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       start_own_media_upload: {
-        Args: { p_byte_size: number; p_mime_type: string; p_tenant_id: string };
+        Args: {
+          p_byte_size: number | null;
+          p_mime_type: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       stash_protected_landing_session: {
         Args: {
-          p_kind: string;
-          p_landing_digest: string;
-          p_name_generation: number;
-          p_recipient_user_id: string;
-          p_sealed_session: string;
-          p_selector: string;
-          p_surface: string;
+          p_kind: string | null;
+          p_landing_digest: string | null;
+          p_name_generation: number | null;
+          p_recipient_user_id: string | null;
+          p_sealed_session: string | null;
+          p_selector: string | null;
+          p_surface: string | null;
         };
         Returns: Json;
       };
       submit_ministry_update: {
         Args: {
-          p_content: string;
-          p_expected_draft: boolean;
-          p_expected_updated_at: string;
-          p_media: Json;
-          p_post_id: string;
-          p_post_type: string;
-          p_publish: boolean;
+          p_content: string | null;
+          p_expected_draft: boolean | null;
+          p_expected_updated_at: string | null;
+          p_media: Json | null;
+          p_post_id: string | null;
+          p_post_type: string | null;
+          p_publish: boolean | null;
           p_tenant_id: string;
-          p_title: string;
-          p_visibility: string;
+          p_title: string | null;
+          p_visibility: string | null;
         };
         Returns: string;
       };
       submit_profile_revision: {
         Args: {
-          p_display_name: string;
-          p_photo_asset_id: string;
-          p_story: string;
-          p_tagline: string;
+          p_display_name: string | null;
+          p_photo_asset_id: string | null;
+          p_story: string | null;
+          p_tagline: string | null;
           p_tenant_id: string;
         };
         Returns: string;
       };
       support_add_private_note: {
         Args: {
-          p_body_html?: string;
-          p_body_text: string;
-          p_conversation_id: string;
+          p_body_html?: string | null;
+          p_body_text: string | null;
+          p_conversation_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_bulk_move_conversations: {
         Args: {
-          p_confirm_resolved?: boolean;
-          p_conversation_ids: string[];
-          p_destination_inbox_id: string;
-          p_reason: string;
+          p_confirm_resolved?: boolean | null;
+          p_conversation_ids: string[] | null;
+          p_destination_inbox_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_create_ticket: {
         Args: {
-          p_contact_email: string;
-          p_contact_id: string;
-          p_contact_name: string;
-          p_priority: string;
-          p_public_id: string;
-          p_queue_id: string;
-          p_subject: string;
-          p_summary: string;
+          p_contact_email: string | null;
+          p_contact_id: string | null;
+          p_contact_name: string | null;
+          p_priority: string | null;
+          p_public_id: string | null;
+          p_queue_id: string | null;
+          p_subject: string | null;
+          p_summary: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_delete_inbound_route: {
-        Args: { p_route_id: string; p_tenant_id: string };
+        Args: { p_route_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       support_finish_inbound_dispatch: {
         Args: {
-          p_claim_id: string;
-          p_error_code: string;
-          p_error_message: string;
-          p_inbound_email_id: string;
-          p_kind: string;
-          p_request_id: string;
+          p_claim_id: string | null;
+          p_error_code: string | null;
+          p_error_message: string | null;
+          p_inbound_email_id: string | null;
+          p_kind: string | null;
+          p_request_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_member_names: {
-        Args: { p_profile_ids: string[]; p_tenant_id: string };
+        Args: { p_profile_ids: string[] | null; p_tenant_id: string };
         Returns: {
           first_name: string;
           last_name: string;
@@ -21585,90 +21835,90 @@ export type Database = {
       };
       support_move_conversation: {
         Args: {
-          p_confirm_resolved?: boolean;
-          p_conversation_id: string;
-          p_destination_inbox_id: string;
-          p_reason: string;
+          p_confirm_resolved?: boolean | null;
+          p_conversation_id: string | null;
+          p_destination_inbox_id: string | null;
+          p_reason: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_request_inbound_retry: {
         Args: {
-          p_inbound_email_id: string;
-          p_kind: string;
+          p_inbound_email_id: string | null;
+          p_kind: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_retry_bulk_move: {
         Args: {
-          p_batch_operation_id: string;
-          p_confirm_resolved?: boolean;
+          p_batch_operation_id: string | null;
+          p_confirm_resolved?: boolean | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_run_macro: {
         Args: {
-          p_conversation_id: string;
-          p_macro_id: string;
+          p_conversation_id: string | null;
+          p_macro_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_save_inbound_route_and_resume: {
         Args: {
-          p_domain_default_confirmed?: boolean;
-          p_inbound_email_id: string;
-          p_inbox_id: string;
-          p_match_value: string;
-          p_scope: string;
+          p_domain_default_confirmed?: boolean | null;
+          p_inbound_email_id: string | null;
+          p_inbox_id: string | null;
+          p_match_value: string | null;
+          p_scope: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_send_reply: {
         Args: {
-          p_attachments?: Json;
-          p_body_html: string;
-          p_body_json: Json;
-          p_body_text: string;
-          p_conversation_id: string;
-          p_mode: string;
+          p_attachments?: Json | null;
+          p_body_html: string | null;
+          p_body_json: Json | null;
+          p_body_text: string | null;
+          p_conversation_id: string | null;
+          p_mode: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       support_update_inbound_route: {
         Args: {
-          p_inbox_id?: string;
-          p_is_active?: boolean;
-          p_route_id: string;
+          p_inbox_id?: string | null;
+          p_is_active?: boolean | null;
+          p_route_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       take_intake_attempt: {
         Args: {
-          p_address: string;
-          p_client_key: string;
-          p_host: string;
-          p_surface: string;
-          p_user_id: string;
+          p_address: string | null;
+          p_client_key: string | null;
+          p_host: string | null;
+          p_surface: string | null;
+          p_user_id: string | null;
         };
         Returns: Json;
       };
       take_link_issuance: {
-        Args: { p_account: string; p_address: string };
+        Args: { p_account: string | null; p_address: string | null };
         Returns: boolean;
       };
       take_link_issuance_lease: {
-        Args: { p_account: string };
+        Args: { p_account: string | null };
         Returns: string;
       };
       take_sign_in_attempt: {
-        Args: { p_account: string; p_address: string };
+        Args: { p_account: string | null; p_address: string | null };
         Returns: string;
       };
       tenant_member_directory:
@@ -21687,7 +21937,7 @@ export type Database = {
             }[];
           }
         | {
-            Args: { p_profile_ids: string[]; p_tenant_id: string };
+            Args: { p_profile_ids: string[] | null; p_tenant_id: string };
             Returns: {
               display_name: string;
               email: string;
@@ -21696,14 +21946,14 @@ export type Database = {
           };
       tenant_member_profiles: {
         Args: {
-          p_after_membership_id?: string;
-          p_include_revoked?: boolean;
-          p_limit?: number;
-          p_profile_ids?: string[];
-          p_role?: string;
-          p_tenant_admin?: boolean;
+          p_after_membership_id?: string | null;
+          p_include_revoked?: boolean | null;
+          p_limit?: number | null;
+          p_profile_ids?: string[] | null;
+          p_role?: string | null;
+          p_tenant_admin?: boolean | null;
           p_tenant_id: string;
-          p_user_ids?: string[];
+          p_user_ids?: string[] | null;
         };
         Returns: {
           is_live: boolean;
@@ -21755,11 +22005,11 @@ export type Database = {
       tenant_site_settings: { Args: { p_tenant_id: string }; Returns: Json };
       tenant_site_settings_v2: { Args: { p_tenant_id: string }; Returns: Json };
       touch_domain_verification_check: {
-        Args: { p_attempt_id: string; p_tenant_id: string };
+        Args: { p_attempt_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       touch_operator_domain_verification_check: {
-        Args: { p_attempt_id: string; p_tenant_id: string };
+        Args: { p_attempt_id: string | null; p_tenant_id: string };
         Returns: Json;
       };
       trim_sign_in_windows: {
@@ -21777,23 +22027,27 @@ export type Database = {
         }[];
       };
       update_admin_post_comment: {
-        Args: { p_comment_id: string; p_content: string; p_tenant_id: string };
+        Args: {
+          p_comment_id: string | null;
+          p_content: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       update_crm_table_named_view: {
         Args: {
-          p_is_default: boolean;
-          p_is_default_is_set: boolean;
-          p_name: string;
-          p_name_is_set: boolean;
-          p_pinned_action_id: string;
-          p_pinned_action_id_is_set: boolean;
-          p_schema_version: number;
-          p_settings: Json;
-          p_settings_is_set: boolean;
-          p_table_id: string;
+          p_is_default: boolean | null;
+          p_is_default_is_set: boolean | null;
+          p_name: string | null;
+          p_name_is_set: boolean | null;
+          p_pinned_action_id: string | null;
+          p_pinned_action_id_is_set: boolean | null;
+          p_schema_version: number | null;
+          p_settings: Json | null;
+          p_settings_is_set: boolean | null;
+          p_table_id: string | null;
           p_tenant_id: string;
-          p_view_id: string;
+          p_view_id: string | null;
         };
         Returns: {
           created_at: string;
@@ -21817,110 +22071,118 @@ export type Database = {
       };
       update_donor_portal_profile: {
         Args: {
-          p_donor_patch?: Json;
-          p_profile_patch?: Json;
+          p_donor_patch?: Json | null;
+          p_profile_patch?: Json | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       update_email_template: {
         Args: {
-          p_binding: Json;
-          p_expected_version: number;
-          p_patch: Json;
-          p_sync_bindings: boolean;
-          p_template_id: string;
+          p_binding: Json | null;
+          p_expected_version: number | null;
+          p_patch: Json | null;
+          p_sync_bindings: boolean | null;
+          p_template_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       update_eve_admin_memory: {
         Args: {
-          p_actor_id: string;
-          p_actor_profile_id: string;
-          p_actor_role: string;
-          p_audit_id: string;
-          p_category: string;
-          p_content: string;
-          p_entry_id: string;
-          p_expected_version: number;
-          p_initiator_id: string;
-          p_initiator_type: string;
-          p_tenant_id: string;
-          p_title: string;
+          p_actor_id: string | null;
+          p_actor_profile_id: string | null;
+          p_actor_role: string | null;
+          p_audit_id: string | null;
+          p_category: string | null;
+          p_content: string | null;
+          p_entry_id: string | null;
+          p_expected_version: number | null;
+          p_initiator_id: string | null;
+          p_initiator_type: string | null;
+          p_tenant_id: string | null;
+          p_title: string | null;
         };
         Returns: number;
       };
       update_eve_admin_memory_entry: {
         Args: {
-          p_audit_id: string;
-          p_category: string;
-          p_content: string;
-          p_entry_id: string;
-          p_expected_version: number;
+          p_audit_id: string | null;
+          p_category: string | null;
+          p_content: string | null;
+          p_entry_id: string | null;
+          p_expected_version: number | null;
           p_tenant_id: string;
-          p_title: string;
+          p_title: string | null;
         };
         Returns: number;
       };
       update_giving_source_code: {
         Args: {
-          p_is_active: boolean;
-          p_label: string;
-          p_reason: string;
-          p_source_code_id: string;
+          p_is_active: boolean | null;
+          p_label: string | null;
+          p_reason: string | null;
+          p_source_code_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       update_missionary_partner: {
-        Args: { p_donor_id: string; p_patch: Json; p_tenant_id: string };
+        Args: {
+          p_donor_id: string | null;
+          p_patch: Json | null;
+          p_tenant_id: string;
+        };
         Returns: string;
       };
       update_organization_fund: {
         Args: {
-          p_clear_public_note?: boolean;
-          p_fund_id: string;
-          p_name?: string;
-          p_public_note?: string;
-          p_restriction_class?: string;
+          p_clear_public_note?: boolean | null;
+          p_fund_id: string | null;
+          p_name?: string | null;
+          p_public_note?: string | null;
+          p_restriction_class?: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       update_own_profile: {
         Args: {
-          p_missionary_patch?: Json;
-          p_profile_patch?: Json;
+          p_missionary_patch?: Json | null;
+          p_profile_patch?: Json | null;
           p_tenant_id: string;
         };
         Returns: Json;
       };
       update_pdf_template: {
-        Args: { p_patch: Json; p_template_id: string; p_tenant_id: string };
+        Args: {
+          p_patch: Json | null;
+          p_template_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       upsert_admin_location: {
         Args: {
-          p_lat: number;
-          p_linked_id: string;
-          p_lng: number;
-          p_location_id: string;
-          p_status: string;
-          p_summary: string;
+          p_lat: number | null;
+          p_linked_id: string | null;
+          p_lng: number | null;
+          p_location_id: string | null;
+          p_status: string | null;
+          p_summary: string | null;
           p_tenant_id: string;
-          p_title: string;
-          p_type: string;
+          p_title: string | null;
+          p_type: string | null;
         };
         Returns: Json;
       };
       upsert_care_goal: {
         Args: {
-          p_goal_id?: string;
-          p_personnel_id: string;
-          p_status?: string;
-          p_target_date?: string;
-          p_title: string;
+          p_goal_id?: string | null;
+          p_personnel_id: string | null;
+          p_status?: string | null;
+          p_target_date?: string | null;
+          p_title: string | null;
         };
         Returns: {
           id: string;
@@ -21928,11 +22190,11 @@ export type Database = {
       };
       upsert_care_requirement: {
         Args: {
-          p_activity_type: string;
-          p_interval_days: number;
-          p_notes?: string;
-          p_personnel_id: string;
-          p_requirement_id?: string;
+          p_activity_type: string | null;
+          p_interval_days: number | null;
+          p_notes?: string | null;
+          p_personnel_id: string | null;
+          p_requirement_id?: string | null;
         };
         Returns: {
           id: string;
@@ -21940,19 +22202,19 @@ export type Database = {
       };
       upsert_eve_engineering_finding: {
         Args: {
-          p_decision_summary: string;
-          p_dedupe_key: string;
-          p_id: string;
-          p_monitor_id: string;
-          p_observed_at: string;
-          p_policy_version: number;
-          p_run_id: string;
-          p_safe_evidence: Json;
-          p_severity: string;
-          p_signal_type: string;
-          p_status: string;
-          p_target_id: string;
-          p_target_revision: string;
+          p_decision_summary: string | null;
+          p_dedupe_key: string | null;
+          p_id: string | null;
+          p_monitor_id: string | null;
+          p_observed_at: string | null;
+          p_policy_version: number | null;
+          p_run_id: string | null;
+          p_safe_evidence: Json | null;
+          p_severity: string | null;
+          p_signal_type: string | null;
+          p_status: string | null;
+          p_target_id: string | null;
+          p_target_revision: string | null;
           p_tenant_id: string;
         };
         Returns: {
@@ -21984,19 +22246,19 @@ export type Database = {
         };
       };
       upsert_tenant_email_settings: {
-        Args: { p_settings: Json; p_tenant_id: string };
+        Args: { p_settings: Json | null; p_tenant_id: string };
         Returns: Json;
       };
       upsert_workflow_notification_policy: {
-        Args: { p_overrides: Json; p_tenant_id: string };
+        Args: { p_overrides: Json | null; p_tenant_id: string };
         Returns: Json;
       };
       user_membership_tenants: {
-        Args: { p_user_id: string };
+        Args: { p_user_id: string | null };
         Returns: string[];
       };
       web_studio_fund_subject: {
-        Args: { p_fund_id: string; p_tenant_id: string };
+        Args: { p_fund_id: string | null; p_tenant_id: string };
         Returns: {
           id: string;
           is_active: boolean;
@@ -22008,14 +22270,18 @@ export type Database = {
         }[];
       };
       web_studio_live_site_pages: {
-        Args: { p_locale?: string; p_site_id: string; p_tenant_id: string };
+        Args: {
+          p_locale?: string | null;
+          p_site_id: string | null;
+          p_tenant_id: string;
+        };
         Returns: {
           doc_id: string;
           path: string;
         }[];
       };
       web_studio_missionary_subject: {
-        Args: { p_missionary_id: string; p_tenant_id: string };
+        Args: { p_missionary_id: string | null; p_tenant_id: string };
         Returns: {
           id: string;
           public_name: string;
@@ -22024,7 +22290,11 @@ export type Database = {
         }[];
       };
       web_studio_publish_hold: {
-        Args: { p_doc_id: string; p_doc_kind: string; p_tenant_id: string };
+        Args: {
+          p_doc_id: string | null;
+          p_doc_kind: string | null;
+          p_tenant_id: string;
+        };
         Returns: string;
       };
       web_studio_publish_hosts: {
@@ -22034,13 +22304,13 @@ export type Database = {
         }[];
       };
       web_studio_site_live_host: {
-        Args: { p_site_id: string; p_tenant_id: string };
+        Args: { p_site_id: string | null; p_tenant_id: string };
         Returns: {
           host: string;
         }[];
       };
       website_recheck_page: {
-        Args: { p_after: number };
+        Args: { p_after: number | string | null };
         Returns: {
           digest: string;
           generation: string;
@@ -22050,25 +22320,29 @@ export type Database = {
         }[];
       };
       withdraw_ministry_update: {
-        Args: { p_post_id: string; p_reason: string; p_tenant_id: string };
+        Args: {
+          p_post_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
+        };
         Returns: undefined;
       };
       withdraw_own_ministry_update: {
-        Args: { p_post_id: string; p_tenant_id: string };
+        Args: { p_post_id: string | null; p_tenant_id: string };
         Returns: undefined;
       };
       withdraw_own_profile_revision: {
-        Args: { p_revision_id: string; p_tenant_id: string };
+        Args: { p_revision_id: string | null; p_tenant_id: string };
         Returns: undefined;
       };
       withdraw_site_release: {
         Args: {
-          p_doc_id: string;
-          p_doc_kind: string;
-          p_expected_release_id: string;
-          p_locale: string;
-          p_reason: string;
-          p_site_id: string;
+          p_doc_id: string | null;
+          p_doc_kind: string | null;
+          p_expected_release_id: string | null;
+          p_locale: string | null;
+          p_reason: string | null;
+          p_site_id: string | null;
           p_tenant_id: string;
         };
         Returns: Json;
@@ -22078,15 +22352,15 @@ export type Database = {
           p_worker: Omit<
             Database["public"]["Tables"]["missionaries"]["Row"],
             Database["public"]["Tables"]["missionaries"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: boolean;
       };
       worker_public_display_name: {
         Args: {
-          p_approved_profile_display_name: string;
-          p_party_display_name: string;
-          p_public_alias: string;
+          p_approved_profile_display_name: string | null;
+          p_party_display_name: string | null;
+          p_public_alias: string | null;
         };
         Returns: string;
       };
@@ -22095,7 +22369,7 @@ export type Database = {
           p_worker: Omit<
             Database["public"]["Tables"]["missionaries"]["Row"],
             Database["public"]["Tables"]["missionaries"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: string;
       };
@@ -22104,12 +22378,12 @@ export type Database = {
           p_worker: Omit<
             Database["public"]["Tables"]["missionaries"]["Row"],
             Database["public"]["Tables"]["missionaries"]["ComputedFields"]
-          >;
+          > | null;
         };
         Returns: Json;
       };
       worker_records: {
-        Args: { p_assignment_id?: string };
+        Args: { p_assignment_id?: string | null };
         Returns: {
           assignment_id: string;
           created_at: string;
@@ -22125,9 +22399,9 @@ export type Database = {
       };
       write_missionary_task: {
         Args: {
-          p_operation: string;
-          p_patch?: Json;
-          p_task_id?: string;
+          p_operation: string | null;
+          p_patch?: Json | null;
+          p_task_id?: string | null;
           p_tenant_id: string;
         };
         Returns: {
