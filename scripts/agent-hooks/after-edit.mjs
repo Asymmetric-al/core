@@ -221,32 +221,49 @@ export function classifyEdit(root, file, exists = isFile, real = realPath) {
   return { action: LINTED.test(relative) ? "lint-and-format" : "format" };
 }
 
-export function buildCommands({ root, edits, node, tools, lint = true }) {
-  if (!tools.oxfmt) {
-    return [];
-  }
+function lintedFiles(edits, lint) {
+  return lint
+    ? edits
+        .filter((edit) => edit.action === "lint-and-format")
+        .map((edit) => edit.file)
+    : [];
+}
 
-  const commands = [
-    {
-      tool: "oxfmt",
-      files: edits.map((edit) => edit.file),
-      command: node,
-      args: [
-        path.join(root, "node_modules", "oxfmt", "bin", "oxfmt"),
-        "--no-error-on-unmatched-pattern",
-        "--disable-nested-config",
-        "--write",
-        ...edits.map((edit) => edit.file),
-      ],
-      cwd: root,
-    },
+export function unavailableTools({ edits, tools, lint = true }) {
+  const linted = lintedFiles(edits, lint);
+
+  return [
+    ...(tools.oxfmt
+      ? []
+      : [{ tool: "oxfmt", files: edits.map((edit) => edit.file) }]),
+    ...(tools.oxlint || linted.length === 0
+      ? []
+      : [{ tool: "oxlint", files: linted }]),
   ];
+}
 
-  const linted = edits
-    .filter((edit) => edit.action === "lint-and-format")
-    .map((edit) => edit.file);
+export function buildCommands({ root, edits, node, tools, lint = true }) {
+  const commands = tools.oxfmt
+    ? [
+        {
+          tool: "oxfmt",
+          files: edits.map((edit) => edit.file),
+          command: node,
+          args: [
+            path.join(root, "node_modules", "oxfmt", "bin", "oxfmt"),
+            "--no-error-on-unmatched-pattern",
+            "--disable-nested-config",
+            "--write",
+            ...edits.map((edit) => edit.file),
+          ],
+          cwd: root,
+        },
+      ]
+    : [];
 
-  if (lint && tools.oxlint && linted.length > 0) {
+  const linted = lintedFiles(edits, lint);
+
+  if (tools.oxlint && linted.length > 0) {
     commands.push({
       tool: "oxlint",
       files: linted,
@@ -462,13 +479,15 @@ export function afterEdit({
 
   const lines = [];
   const unreadable = new Set();
+  const available = tools(root);
+  const lint = mode !== "format";
 
   for (const command of buildCommands({
     root,
     edits,
     node: process.execPath,
-    tools: tools(root),
-    lint: mode !== "format",
+    tools: available,
+    lint,
   })) {
     const before =
       command.tool === "oxfmt"
@@ -538,6 +557,16 @@ export function afterEdit({
     } else if (result.status !== 0) {
       lines.push(...formatErrors(result));
     }
+  }
+
+  for (const missing of unavailableTools({ edits, tools: available, lint })) {
+    lines.push(
+      ...notChecked(
+        root,
+        missing,
+        `${missing.tool === "oxlint" ? "Oxlint" : "Oxfmt"} is not installed in this checkout (run bun install)`,
+      ),
+    );
   }
 
   return hookResponse(harness, lines);
