@@ -11,6 +11,7 @@ import {
 } from "../issue-2681/postgres-result";
 import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 
+import type { Database } from "@asym/database/types";
 import { createClient as createSupabase } from "@supabase/supabase-js";
 import {
   assert,
@@ -301,7 +302,7 @@ describe.skipIf(!READY)(
       post(who, link, { step: "password", password });
 
     async function signsIn(email: string, password: string) {
-      const client = createSupabase(API, ANON, {
+      const client = createSupabase<Database>(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -333,7 +334,7 @@ describe.skipIf(!READY)(
       const squatter = phrase();
       const owner = phrase();
 
-      const signUp = await createSupabase(API, ANON, {
+      const signUp = await createSupabase<Database>(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).auth.signUp({ email, password: squatter });
 
@@ -499,7 +500,7 @@ describe.skipIf(!READY)(
     let lastRevoked = "";
 
     async function squatted(email: string, password: string) {
-      const signUp = await createSupabase(API, ANON, {
+      const signUp = await createSupabase<Database>(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       }).auth.signUp({ email, password });
 

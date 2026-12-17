@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
+import type { Database } from "@asym/database/types";
 import { createClient, isAuthSessionMissingError } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -27,7 +28,7 @@ describe.skipIf(!ready && !required)("Supabase Auth password changes", () => {
   it.for(["change", "recovery"])(
     "ends the other session after password %s",
     async (flow, { onTestFinished }) => {
-      const admin = createClient(api, service, options).auth.admin;
+      const admin = createClient<Database>(api, service, options).auth.admin;
       const email = `password-${randomUUID()}@example.test`;
       const password = randomBytes(24).toString("base64url");
 
@@ -47,8 +48,8 @@ describe.skipIf(!ready && !required)("Supabase Auth password changes", () => {
         expect((await admin.deleteUser(id)).error).toBeNull();
       });
 
-      const other = createClient(api, anon, options).auth;
-      const current = createClient(api, anon, options).auth;
+      const other = createClient<Database>(api, anon, options).auth;
+      const current = createClient<Database>(api, anon, options).auth;
       const { data } = await other.signInWithPassword({ email, password });
 
       if (!data.session) {

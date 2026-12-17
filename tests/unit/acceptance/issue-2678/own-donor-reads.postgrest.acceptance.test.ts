@@ -103,7 +103,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const db = new Client({ connectionString: database });
 
     const admin = () =>
-      createClient(fixtureSetting(url), fixtureSetting(service), {
+      createClient<Database>(fixtureSetting(url), fixtureSetting(service), {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 

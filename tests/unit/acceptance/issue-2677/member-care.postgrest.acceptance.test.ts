@@ -16,7 +16,7 @@ import {
   it,
   vi,
 } from "vitest";
-import type { JsonObject } from "@asym/database/types";
+import type { Database, JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -293,7 +293,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     async function signInUser(email: string, password: string) {
       assert.isDefined(url);
 
-      const client = createClient(url, anonKey, {
+      const client = createClient<Database>(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
 
@@ -1309,14 +1309,18 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
       assert.isDefined(url);
 
-      const noScopeClient = createClient(url, anonKey, {
+      const noScopeClient = createClient<Database>(url, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: { headers: { Authorization: `Bearer ${careA.token}` } },
       });
 
       const noScopeRead = await noScopeClient.rpc(
         "member_care_directory_rows",
-        { p_tenant_id: tenantA, p_personnel_id: null, p_limit: 250 },
+        rpcArgs("member_care_directory_rows", {
+          p_tenant_id: tenantA,
+          p_personnel_id: null,
+          p_limit: 250,
+        }),
       );
 
       expect(noScopeRead.error).toBeNull();
