@@ -1,6 +1,18 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
 
+import {
+  CrmRecordsSource,
+  CrmWorkspace,
+} from "../../../../../apps/admin/app/(app)/crm/page-client";
+import type { CrmSelection } from "../../../../../apps/admin/app/(app)/crm/page-client";
+import { RecordDrawer } from "../../../../../apps/admin/app/(app)/crm/detail-drawer";
+import {
+  GiftHistorySource,
+  GiftHistoryView,
+} from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
+import type { GiftHistorySectionProps } from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
+
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   PathnameContext,
@@ -8,7 +20,7 @@ import {
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { toast } from "sonner";
 import type { CrmRecord } from "../../../../../apps/admin/app/(app)/crm/types";
-import { QueryProvider } from "@asym/database/providers";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
   cleanup,
@@ -61,10 +73,23 @@ type DrawerProps = {
  * worked are gone.
  */
 
+type WorkspaceInputs = React.ComponentProps<typeof CrmWorkspace>;
+
+type DrawerInputs = React.ComponentProps<typeof RecordDrawer>;
+
 const hooks = vi.hoisted(() => ({
-  detail: vi.fn(),
-  grid: vi.fn(),
-  createNote: vi.fn(),
+  detail:
+    vi.fn<
+      (id: string | null) => WorkspaceInputs["detail"] & { isLoading: boolean }
+    >(),
+  grid: vi.fn<
+    (
+      options: Parameters<
+        typeof import("@asym/database/hooks").useAdminCrmRecordsInfiniteGrid
+      >[0],
+    ) => WorkspaceInputs["records"]
+  >(),
+  createNote: vi.fn<(id: string) => DrawerInputs["createNoteMutation"]>(),
 }));
 
 class DrawerResizeObserver {
@@ -74,24 +99,59 @@ class DrawerResizeObserver {
 }
 
 function mutation() {
-  return { isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() };
+  return {
+    isPending: false,
+    mutate: vi.fn<() => void>(),
+    mutateAsync: vi.fn(),
+  };
 }
 
-vi.mock("@asym/database/hooks", () => ({
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  useAdminCrmRecordsInfiniteGrid: hooks.grid,
-  useAdminCrmTagOptions: () => ({ data: [] }),
-  useAdminCrmRecordDetail: hooks.detail,
-  useCreateLinkedCrmNote: hooks.createNote,
-  useCrmTablePreferences: () => ({ data: undefined }),
-  useCrmNamedViews: () => ({ data: undefined }),
-  useSaveCrmRowActionPin: mutation,
-  useSaveCrmViewSettings: mutation,
-  useSaveCrmTenantDefault: mutation,
-  useCreateCrmNamedView: mutation,
-  useUpdateCrmNamedView: mutation,
-  useDeleteCrmNamedView: mutation,
-}));
+function Drawer(
+  props: Omit<
+    React.ComponentProps<typeof RecordDrawer>,
+    "detailQuery" | "createNoteMutation"
+  >,
+) {
+  return (
+    <RecordDrawer
+      {...props}
+      detailQuery={hooks.detail(props.contact.id)}
+      createNoteMutation={hooks.createNote(props.contact.id)}
+    />
+  );
+}
+
+function renderRecords(selection: CrmSelection) {
+  return (
+    <CrmWorkspace
+      selection={selection}
+      records={hooks.grid({
+        initialColumnFilters: selection.initialUrlState.columnFilters,
+        initialSorting: selection.initialUrlState.sorting,
+      })}
+      detail={hooks.detail(selection.selectedDonorId)}
+      Drawer={Drawer}
+    />
+  );
+}
+
+function renderHistory(props: GiftHistorySectionProps) {
+  return (
+    <GiftHistoryView
+      {...props}
+      settings={{
+        tablePreferencesQuery: { data: undefined },
+        savePinMutation: mutation(),
+        saveViewSettingsMutation: mutation(),
+        saveTenantDefaultMutation: mutation(),
+        namedViewsQuery: { data: undefined },
+        createViewMutation: mutation(),
+        updateViewMutation: mutation(),
+        deleteViewMutation: mutation(),
+      }}
+    />
+  );
+}
 
 let unexpectedRequest = false;
 
@@ -102,9 +162,11 @@ const fetchMock = vi.fn(async () => {
 
 beforeEach(() => {
   unexpectedRequest = false;
+  getQueryClient().setQueryData(["admin-crm-tag-options"], []);
   vi.stubGlobal("fetch", fetchMock);
   onTestFinished(() => {
     vi.unstubAllGlobals();
+    getQueryClient().clear();
 
     if (unexpectedRequest) {
       throw new Error("Unexpected CRM drawer request");
@@ -128,7 +190,11 @@ function render(ui: React.ReactElement) {
       <AppRouterContext.Provider value={router}>
         <PathnameContext.Provider value="/crm">
           <SearchParamsContext.Provider value={params}>
-            {children}
+            <CrmRecordsSource value={renderRecords}>
+              <GiftHistorySource value={renderHistory}>
+                {children}
+              </GiftHistorySource>
+            </CrmRecordsSource>
           </SearchParamsContext.Provider>
         </PathnameContext.Provider>
       </AppRouterContext.Provider>
@@ -257,6 +323,9 @@ function detailWith(
 function query(data: CrmDonorDetailResponse | undefined) {
   return {
     data,
+    dataUpdatedAt: 0,
+    error: null,
+    isError: false,
     isLoading: false,
     isFetching: false,
     refetch: vi.fn().mockResolvedValue({ data, isError: false }),
@@ -285,8 +354,7 @@ describe("CRM record drawer", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
-    ({ DetailDrawer } =
-      await import("../../../../../apps/admin/app/(app)/crm/detail-drawer"));
+    DetailDrawer = Drawer;
   }, 120_000);
 
   beforeEach(() => {
@@ -1045,8 +1113,7 @@ describe("CRM record owner", () => {
   beforeAll(async () => {
     ({ toCrmRecordFromDetail } =
       await import("../../../../../apps/admin/app/(app)/crm/types"));
-    ({ DetailDrawer } =
-      await import("../../../../../apps/admin/app/(app)/crm/detail-drawer"));
+    DetailDrawer = Drawer;
   }, 120_000);
 
   beforeEach(() => {
@@ -1146,12 +1213,18 @@ describe("CRM record owner", () => {
       await import("../../../../../apps/admin/app/(app)/crm/page-client");
 
     const grid = {
+      hasIncompleteRows: false as const,
+      isError: false,
+      isLoading: false,
+      isFetchingMore: false,
+      hasMore: false,
+      tableError: null,
       columnFilters: [],
       sorting: [],
-      onFiltersChange: vi.fn(),
-      onSortingChange: vi.fn(),
-      onRefresh: vi.fn(),
-      loadMore: vi.fn(),
+      onFiltersChange: vi.fn<() => void>(),
+      onSortingChange: vi.fn<() => void>(),
+      onRefresh: vi.fn<() => Promise<void>>(),
+      loadMore: vi.fn<() => void>(),
     };
 
     hooks.detail.mockReturnValue({

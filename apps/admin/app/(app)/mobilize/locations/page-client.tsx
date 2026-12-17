@@ -111,11 +111,23 @@ function toCoordinates(
   };
 }
 
-export default function LocationsPage() {
-  const { data: locations, isLoading, isError, refetch } = useLocations();
-
-  const { mutateAsync: deleteLocation, isPending: isDeleting } =
-    useDeleteLocation();
+export function LocationsWorkspace({
+  list,
+  removal,
+  Editor,
+}: {
+  list: Pick<
+    ReturnType<typeof useLocations>,
+    "data" | "isLoading" | "isError" | "refetch"
+  >;
+  removal: Pick<
+    ReturnType<typeof useDeleteLocation>,
+    "mutateAsync" | "isPending"
+  >;
+  Editor: typeof LocationEditor;
+}) {
+  const { data: locations, isLoading, isError, refetch } = list;
+  const { mutateAsync: deleteLocation, isPending: isDeleting } = removal;
 
   const [selectedLocation, setSelectedLocation] =
     useState<Partial<Location> | null>(null);
@@ -344,7 +356,7 @@ export default function LocationsPage() {
         </TabsContent>
       </Tabs>
 
-      <LocationEditor
+      <Editor
         key={editorKey}
         location={selectedLocation}
         isOpen={isEditorOpen}
@@ -386,5 +398,14 @@ export default function LocationsPage() {
         </AlertDialogContent>
       </AlertDialog>
     </PageShell>
+  );
+}
+
+export default function LocationsPage() {
+  const list = useLocations();
+  const removal = useDeleteLocation();
+
+  return (
+    <LocationsWorkspace list={list} removal={removal} Editor={LocationEditor} />
   );
 }

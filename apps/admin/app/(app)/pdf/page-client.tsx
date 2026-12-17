@@ -2256,7 +2256,13 @@ export function usePDFStudioController() {
   };
 }
 
-export default function PDFStudio() {
+export function PDFWorkspace({
+  DocumentEditor,
+}: {
+  DocumentEditor: React.ComponentType<
+    React.ComponentProps<typeof LegacyUnlayerDocumentEditor>
+  >;
+}) {
   const {
     editorRef,
     metadata,
@@ -2423,7 +2429,7 @@ export default function PDFStudio() {
                 effectiveEditorReady && "min-w-5xl lg:min-w-0",
               )}
             >
-              <LegacyUnlayerDocumentEditor
+              <DocumentEditor
                 editorId="pdf-studio-editor"
                 onReady={handleEditorReady}
                 onDesignUpdate={handleDesignUpdate}
@@ -2494,4 +2500,8 @@ export default function PDFStudio() {
       <StudioDiscardDialog guard={discardGuard} />
     </div>
   );
+}
+
+export default function PDFStudio() {
+  return <PDFWorkspace DocumentEditor={LegacyUnlayerDocumentEditor} />;
 }

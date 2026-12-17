@@ -38,12 +38,15 @@ import {
   vi,
 } from "vitest";
 
-import EmailStudio from "../../../../../apps/admin/app/(app)/email/page-client";
+import type { EmailStudioEditorProps } from "@asym/ui/components/studio/EmailStudioEditor";
+import type { EmailStudioPreviewDialogProps } from "@asym/ui/components/studio/EmailStudioPreview";
+import type { EmailStudioDesignDocument } from "@asym/email/email-builder-types";
+import { EmailWorkspace } from "../../../../../apps/admin/app/(app)/email/page-client";
 import { READ_FAILED_TOO } from "../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const editorHandle = vi.hoisted(() => {
-  const appliedDesign: EmailJsonObject = {};
+  const appliedDesign: EmailStudioDesignDocument = {};
 
   const handle = {
     appliedDesign,
@@ -60,9 +63,13 @@ const editorHandle = vi.hoisted(() => {
     focus: vi.fn(),
     getBuilderKind: vi.fn(() => "react_email" as const),
     insertMergeTag: vi.fn(),
-    loadDesign: vi.fn((design: EmailJsonObject) => {
+    loadDesign: vi.fn((design: EmailStudioDesignDocument | string) => {
       if (!editorReadyControl.nestedReady) {
         return;
+      }
+
+      if (!isObjectValue(design)) {
+        throw new TypeError("Expected an editor design object");
       }
 
       handle.appliedDesign = design;
@@ -99,106 +106,91 @@ function expectedToast(
   return { type, title, description, id: generatedId, dismissible: true };
 }
 
-vi.mock("@asym/ui/components/studio/EmailStudioPreview", () => ({
-  EmailStudioPreviewDialog: ({
-    html,
-    onOpenChange,
-    open,
-    preheader,
-    subject,
-  }: {
-    html: string;
-    onOpenChange: (open: boolean) => void;
-    open: boolean;
-    preheader?: string;
-    subject?: string;
-  }) =>
-    open ? (
-      <section aria-label="Email preview" role="dialog">
-        <p>
-          {subject} · {preheader}
-        </p>
-        <div>{html}</div>
-        <button type="button" onClick={() => onOpenChange(false)}>
-          Close preview
-        </button>
-      </section>
-    ) : null,
-}));
+function Preview({
+  html,
+  onOpenChange,
+  open,
+  preheader,
+  subject,
+}: EmailStudioPreviewDialogProps) {
+  return open ? (
+    <section aria-label="Email preview" role="dialog">
+      <p>
+        {subject} · {preheader}
+      </p>
+      <div>{html}</div>
+      <button type="button" onClick={() => onOpenChange(false)}>
+        Close preview
+      </button>
+    </section>
+  ) : null;
+}
 
-vi.mock("@asym/ui/components/studio/EmailStudioEditor", async () => {
-  const ReactModule = await import("react");
+function Editor({
+  initialDesign,
+  onReady,
+  onDesignUpdate,
+  templateId,
+  ref,
+}: EmailStudioEditorProps) {
+  const currentDesign = React.useEffectEvent(() => initialDesign);
+  React.useImperativeHandle(ref, () => editorHandle, []);
+  React.useEffect(() => {
+    const mountDesign = currentDesign();
 
-  const EmailStudioEditor = ReactModule.forwardRef(
-    (
-      {
-        initialDesign,
-        onReady,
-        onDesignUpdate,
-        templateId,
-      }: {
-        initialDesign?: EmailJsonObject | string | null;
-        onReady?: () => void;
-        onDesignUpdate?: (design: EmailJsonObject) => void;
-        templateId?: string | null;
-      },
-      ref: React.Ref<typeof editorHandle>,
-    ) => {
-      const applyInitialDesign = () => {
-        if (isObjectValue(initialDesign)) {
-          editorHandle.appliedDesign = initialDesign;
-          editorHandle.loadDesign(initialDesign);
-        }
+    const applyInitialDesign = () => {
+      if (isObjectValue(mountDesign)) {
+        editorHandle.appliedDesign = mountDesign;
+        editorHandle.loadDesign(mountDesign);
+      }
+    };
+
+    editorMount.count += 1;
+
+    const deferred = editorReadyControl.defer;
+
+    if (deferred) {
+      editorReadyControl.nestedReady = false;
+      editorReadyControl.fireReady = () => {
+        editorReadyControl.nestedReady = true;
+        applyInitialDesign();
+        onReady?.();
       };
+    } else {
+      editorReadyControl.nestedReady = true;
+      applyInitialDesign();
+      onReady?.();
+    }
 
-      ReactModule.useImperativeHandle(ref, () => editorHandle, []);
-      ReactModule.useEffect(() => {
-        editorMount.count += 1;
+    return () => {
+      if (deferred) {
+        editorReadyControl.fireReady = null;
+      }
+    };
+  }, [onReady]);
 
-        const deferred = editorReadyControl.defer;
-
-        if (deferred) {
-          editorReadyControl.nestedReady = false;
-          editorReadyControl.fireReady = () => {
-            editorReadyControl.nestedReady = true;
-            applyInitialDesign();
-            onReady?.();
-          };
-        } else {
-          editorReadyControl.nestedReady = true;
-          applyInitialDesign();
-          onReady?.();
-        }
-
-        return () => {
-          if (deferred) {
-            editorReadyControl.fireReady = null;
-          }
-        };
-      }, [onReady]);
-
-      return (
-        <div data-testid="react-email-editor">
-          React Email editor
-          <span data-testid="editor-template-id">{templateId ?? "draft"}</span>
-          <span data-testid="editor-design">
-            {initialDesign === undefined
-              ? "missing"
-              : JSON.stringify(initialDesign)}
-          </span>
-          <button
-            type="button"
-            onClick={() => onDesignUpdate?.({ blocks: [{ id: "hero" }] })}
-          >
-            Simulate design update
-          </button>
-        </div>
-      );
-    },
+  return (
+    <div data-testid="react-email-editor">
+      React Email editor
+      <span data-testid="editor-template-id">{templateId ?? "draft"}</span>
+      <span data-testid="editor-design">
+        {initialDesign === undefined
+          ? "missing"
+          : JSON.stringify(initialDesign)}
+      </span>
+      <button
+        type="button"
+        onClick={() => onDesignUpdate?.({ blocks: [{ id: "hero" }] })}
+      >
+        Simulate design update
+      </button>
+    </div>
   );
+}
 
-  return { EmailStudioEditor };
-});
+function EmailStudio() {
+  return <EmailWorkspace Editor={Editor} Preview={Preview} />;
+}
 
 function templateRow(fields: {
   id?: string;

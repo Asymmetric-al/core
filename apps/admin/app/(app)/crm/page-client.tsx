@@ -342,7 +342,7 @@ function CrmResultsSection({
   );
 }
 
-export default function MissionControlCRM() {
+function useCrmSelection() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
@@ -401,10 +401,66 @@ export default function MissionControlCRM() {
     });
   }, [hasInvalidGiftParam, pathname, router, searchParams]);
 
-  const records = useAdminCrmRecordsInfiniteGrid({
-    initialColumnFilters: initialUrlState.columnFilters,
-    initialSorting: initialUrlState.sorting,
-  });
+  return {
+    queryClient,
+    router,
+    pathname,
+    searchParams,
+    initialUrlState,
+    view,
+    setView,
+    donorParam,
+    giftParam,
+    selectedDonorId,
+    openGiftId,
+    setDonorSelection,
+    setGiftSelection,
+    markFreshness,
+    showFreshness,
+  };
+}
+
+export type CrmSelection = ReturnType<typeof useCrmSelection>;
+
+export function CrmWorkspace({
+  selection,
+  records,
+  detail: routeDonorDetailQuery,
+  Drawer = DetailDrawer,
+  Overlay = ContributionDetailOverlay,
+}: {
+  selection: CrmSelection;
+  records:
+    | Extract<
+        ReturnType<typeof useAdminCrmRecordsInfiniteGrid>,
+        { hasIncompleteRows: true }
+      >
+    | (CrmRecordsGridState & { hasIncompleteRows: false });
+  detail: Pick<
+    ReturnType<typeof useAdminCrmRecordDetail>,
+    "data" | "dataUpdatedAt" | "isError" | "isFetching" | "error"
+  > & { refetch: () => Promise<{ isError: boolean; error?: Error | null }> };
+  Drawer?: React.ComponentType<React.ComponentProps<typeof DetailDrawer>>;
+  Overlay?: React.ComponentType<
+    React.ComponentProps<typeof ContributionDetailOverlay>
+  >;
+}) {
+  const {
+    queryClient,
+    router,
+    pathname,
+    searchParams,
+    view,
+    setView,
+    donorParam,
+    giftParam,
+    selectedDonorId,
+    openGiftId,
+    setDonorSelection,
+    setGiftSelection,
+    markFreshness,
+    showFreshness,
+  } = selection;
 
   const gridState: CrmRecordsGridState = records.hasIncompleteRows
     ? {
@@ -450,7 +506,7 @@ export default function MissionControlCRM() {
 
   // Observe the same cache key as the drawer while a grid row is visible, so
   // its snapshot can distinguish cached detail from a subsequent fresh read.
-  const routeDonorDetailQuery = useAdminCrmRecordDetail(selectedDonorId);
+
   const detailUpdatedAt = routeDonorDetailQuery.dataUpdatedAt ?? 0;
 
   /**
@@ -606,7 +662,16 @@ export default function MissionControlCRM() {
         scroll: false,
       });
     },
-    [donorParam, giftParam, pathname, queryClient, router, searchParams],
+    [
+      donorParam,
+      giftParam,
+      pathname,
+      queryClient,
+      router,
+      searchParams,
+      setDonorSelection,
+      setGiftSelection,
+    ],
   );
 
   const giftOpenerRef = React.useRef<HTMLElement | null>(null);
@@ -646,7 +711,14 @@ export default function MissionControlCRM() {
       params.set("gift", donationId);
       router.push(`${pathname}?${params.toString()}`, { scroll: false });
     },
-    [giftParam, pathname, router, searchParams, selectedDonorId],
+    [
+      giftParam,
+      pathname,
+      router,
+      searchParams,
+      selectedDonorId,
+      setGiftSelection,
+    ],
   );
 
   const closeGift = useCallback(() => {
@@ -664,7 +736,14 @@ export default function MissionControlCRM() {
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
     });
-  }, [giftParam, pathname, router, searchParams, selectedDonorId]);
+  }, [
+    giftParam,
+    pathname,
+    router,
+    searchParams,
+    selectedDonorId,
+    setGiftSelection,
+  ]);
 
   const openRow = useCallback(
     (row: CrmGridRow) => selectRecord(toCrmRecord(row)),
@@ -698,7 +777,7 @@ export default function MissionControlCRM() {
       </PageShell>
 
       {drawerRecord && (
-        <DetailDrawer
+        <Drawer
           // A different record is a fresh drawer (no note draft carried over).
           key={drawerRecord.id}
           contact={drawerRecord}
@@ -710,7 +789,7 @@ export default function MissionControlCRM() {
         />
       )}
 
-      <ContributionDetailOverlay
+      <Overlay
         donationId={openGiftId}
         sourceSurface="donor_crm_record"
         onClose={closeGift}
@@ -718,4 +797,28 @@ export default function MissionControlCRM() {
       />
     </>
   );
+}
+
+function ConnectedRecords({ selection }: { selection: CrmSelection }) {
+  const records = useAdminCrmRecordsInfiniteGrid({
+    initialColumnFilters: selection.initialUrlState.columnFilters,
+    initialSorting: selection.initialUrlState.sorting,
+  });
+
+  const detail = useAdminCrmRecordDetail(selection.selectedDonorId);
+
+  return (
+    <CrmWorkspace selection={selection} records={records} detail={detail} />
+  );
+}
+
+export const CrmRecordsSource = React.createContext(
+  (selection: CrmSelection) => <ConnectedRecords selection={selection} />,
+);
+
+export default function MissionControlCRM() {
+  const selection = useCrmSelection();
+  const renderRecords = React.useContext(CrmRecordsSource);
+
+  return renderRecords(selection);
 }

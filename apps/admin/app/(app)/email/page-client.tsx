@@ -724,7 +724,15 @@ function useEmailStudioExportAndShortcuts({
   return { handleCopyHtml, handleDownloadHtml };
 }
 
-export default function EmailStudio() {
+export function EmailWorkspace({
+  Editor,
+  Preview,
+}: {
+  Editor: React.ComponentType<React.ComponentProps<typeof EmailStudioEditor>>;
+  Preview: React.ComponentType<
+    React.ComponentProps<typeof EmailStudioPreviewDialog>
+  >;
+}) {
   const queryClient = useQueryClient();
   const rootRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<EmailStudioEditorHandle>(null);
@@ -1027,7 +1035,7 @@ export default function EmailStudio() {
             </AlertDescription>
           </Alert>
         ) : (
-          <EmailStudioEditor
+          <Editor
             key={metadata.id ?? "draft"}
             ref={editorRef}
             initialDesign={initialDesign}
@@ -1041,7 +1049,7 @@ export default function EmailStudio() {
         )}
       </div>
 
-      <EmailStudioPreviewDialog
+      <Preview
         open={previewResult !== null}
         onOpenChange={(open) => {
           if (!open) {
@@ -1138,5 +1146,14 @@ export default function EmailStudio() {
       />
       <StudioDiscardDialog guard={discardGuard} />
     </div>
+  );
+}
+
+export default function EmailStudio() {
+  return (
+    <EmailWorkspace
+      Editor={EmailStudioEditor}
+      Preview={EmailStudioPreviewDialog}
+    />
   );
 }

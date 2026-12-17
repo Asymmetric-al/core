@@ -2,29 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DashboardAuthorizationError as DashboardError } from "../../../../../apps/admin/app/(app)/dashboard-stats-loader";
 import { MissionControlHome } from "../../../../../apps/admin/features/mission-control/components/tiles/mission-control-home";
-import MissionControlDashboard from "../../../../../apps/admin/app/(app)/page";
+import { renderDashboard } from "../../../../../apps/admin/app/(app)/dashboard-home";
 
-const { authMock, loadMock } = vi.hoisted(() => ({
-  authMock: vi.fn(),
-  loadMock: vi.fn(),
-}));
+import type { AuthContext, getAuthContext } from "@asym/auth/context";
+import type { loadDashboardStats } from "../../../../../apps/admin/app/(app)/dashboard-stats-loader";
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: authMock,
-}));
+const authMock = vi.fn<typeof getAuthContext>();
+const loadMock = vi.fn<typeof loadDashboardStats>();
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The dashboard refusal follows the tenant redirect with no address prefix, outside a Next request store.
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
-vi.mock(
-  "../../../../../apps/admin/app/(app)/dashboard-stats-loader",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../apps/admin/app/(app)/dashboard-stats-loader")
-    >()),
-    loadDashboardStats: loadMock,
-  }),
-);
+const MissionControlDashboard = () => renderDashboard(authMock, loadMock);
 
 describe("apps/admin/app/(app)/page", () => {
   beforeEach(() => {
@@ -32,7 +21,10 @@ describe("apps/admin/app/(app)/page", () => {
   });
 
   it("loads Home stats using staff auth context and passes stats through", async () => {
-    const auth = {
+    const auth: AuthContext = {
+      email: null,
+      profileId: null,
+      memberships: [],
       isAuthenticated: true,
       userId: "user-1",
       tenantId: "tenant-1",
@@ -66,7 +58,10 @@ describe("apps/admin/app/(app)/page", () => {
   });
 
   it("renders the null state when a post-authorization database error occurs", async () => {
-    const auth = {
+    const auth: AuthContext = {
+      email: null,
+      profileId: null,
+      memberships: [],
       isAuthenticated: true,
       userId: "user-1",
       tenantId: "tenant-1",

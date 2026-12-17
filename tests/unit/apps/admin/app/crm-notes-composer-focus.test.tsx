@@ -18,8 +18,6 @@ import {
   vi,
 } from "vitest";
 
-import type { ComponentType } from "react";
-
 /**
  * Save note on /crm/notes keeps keyboard focus: a natively disabled submit
  * button drops focus to the page, so focus waits on the busy composer, then
@@ -29,46 +27,57 @@ import type { ComponentType } from "react";
 const notes = vi.hoisted(() => ({
   configured: true,
   isCreatingNote: false,
-  createNote: vi.fn(),
+  createNote:
+    vi.fn<
+      ReturnType<
+        typeof import("@asym/database/hooks").useAdminCrmNotesGrid
+      >["createNote"]
+    >(),
 }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useAdminCrmNotesGrid: () => ({
-    configured: notes.configured,
-    createNote: notes.createNote,
-    createNoteError: null,
-    isCreatingNote: notes.isCreatingNote,
-    hasMore: false,
-    isFetchingMore: false,
-    isLoading: false,
-    loadMore: vi.fn(),
-    missing: [],
-    mode: "local",
-    notes: [],
-    onRefresh: vi.fn(),
-    onSearchChange: vi.fn(),
-    onSortingChange: vi.fn(),
-    rollback: { existingCrmPath: "/crm" },
-    search: "",
-    sorting: [{ id: "updatedAt", desc: true }],
-    tableError: null,
-  }),
-}));
+let Workspace: typeof import("../../../../../apps/admin/app/(app)/crm/notes/page-client").CrmNotesWorkspace;
 
-let NotesPage: ComponentType;
+function NotesPage() {
+  return (
+    <Workspace
+      grid={{
+        hasIncompleteRows: false,
+        totalCount: null,
+        configured: notes.configured,
+        createNote: notes.createNote,
+        createNoteError: null,
+        isCreatingNote: notes.isCreatingNote,
+        hasMore: false,
+        isFetchingMore: false,
+        isLoading: false,
+        loadMore: vi.fn<() => void>(),
+        missing: [],
+        mode: "local",
+        notes: [],
+        onRefresh: vi.fn(),
+        onSearchChange: vi.fn<() => void>(),
+        onSortingChange: vi.fn<() => void>(),
+        rollback: { existingCrmPath: "/crm" },
+        search: "",
+        sorting: [{ id: "updatedAt", desc: true }],
+        tableError: null,
+      }}
+    />
+  );
+}
 
 function deferred() {
-  let complete: () => void;
+  let complete: (receipt: { note: { id: string } }) => void;
   let fail: (error: Error) => void;
 
-  const promise = new Promise<void>((resolve, reject) => {
+  const promise = new Promise<{ note: { id: string } }>((resolve, reject) => {
     complete = resolve;
     fail = reject;
   });
 
   return {
     promise,
-    resolve: () => complete(),
+    resolve: () => complete({ note: { id: "saved" } }),
     reject: (error: Error) => fail(error),
   };
 }
@@ -120,9 +129,9 @@ function startSave() {
 
 describe("CRM notes composer focus", () => {
   beforeAll(async () => {
-    NotesPage = (
+    Workspace = (
       await import("../../../../../apps/admin/app/(app)/crm/notes/page-client")
-    ).default;
+    ).CrmNotesWorkspace;
   }, 120_000);
 
   beforeEach(() => {
@@ -142,11 +151,14 @@ describe("CRM notes composer focus", () => {
         dispatchEvent: vi.fn(),
       })),
     );
-    globalThis.ResizeObserver = class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    };
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
 
     if (
       Element.prototype.getAnimations === undefined ||
@@ -163,6 +175,7 @@ describe("CRM notes composer focus", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     vi.clearAllMocks();
   });
 

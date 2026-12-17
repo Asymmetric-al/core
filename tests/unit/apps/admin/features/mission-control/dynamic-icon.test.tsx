@@ -35,7 +35,8 @@ describe("DynamicIcon", () => {
     expect(empty.container.querySelector("svg.lucide-settings")).toBeTruthy();
     empty.unmount();
 
-    const missing = render(<DynamicIcon name={null as unknown as string} />);
+    // @ts-expect-error AL-2728: null is outside DynamicIconProps but must still render the Settings fallback.
+    const missing = render(<DynamicIcon name={null} />);
     expect(missing.container.querySelector("svg.lucide-settings")).toBeTruthy();
     missing.unmount();
   });

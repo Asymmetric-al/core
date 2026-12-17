@@ -21,30 +21,39 @@ import {
 
 import type { LegacyUnlayerDocumentEditorProps } from "@asym/ui/components/studio/legacy/UnlayerDocumentEditor";
 
-vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", async () => {
-  const { forwardRef, useEffect, useImperativeHandle } = await import("react");
-  const { getPDFStudioConfig } = await import("@asym/config/pdf-studio");
+import { useEffect, useImperativeHandle } from "react";
+import { getPDFStudioConfig } from "@asym/config/pdf-studio";
 
-  return {
-    LegacyUnlayerDocumentEditor: forwardRef<
-      { exportHtml: () => Promise<{ html: string }> },
-      LegacyUnlayerDocumentEditorProps
-    >(({ onReady }, ref) => {
-      useImperativeHandle(
-        ref,
-        () => ({
-          exportHtml: async () => ({ html: "<main>Document source</main>" }),
-        }),
-        [],
-      );
-      useEffect(() => {
-        onReady?.(getPDFStudioConfig());
-      }, [onReady]);
+function unexpectedEditorAction(): never {
+  throw new Error("Unexpected PDF editor action");
+}
 
-      return null;
+function DocumentEditor({ onReady, ref }: LegacyUnlayerDocumentEditorProps) {
+  useImperativeHandle(
+    ref,
+    () => ({
+      exportHtml: async () => ({
+        html: "<main>Document source</main>",
+        design: { body: { rows: [] } },
+      }),
+      exportPdf: unexpectedEditorAction,
+      exportDesign: unexpectedEditorAction,
+      saveDesign: unexpectedEditorAction,
+      loadDesign: unexpectedEditorAction,
+      setMergeTags: unexpectedEditorAction,
+      showPreview: unexpectedEditorAction,
+      undo: unexpectedEditorAction,
+      redo: unexpectedEditorAction,
+      getConfig: getPDFStudioConfig,
     }),
-  };
-});
+    [],
+  );
+  useEffect(() => {
+    onReady?.(getPDFStudioConfig());
+  }, [onReady]);
+
+  return null;
+}
 
 const loadStudio = () =>
   import("../../../../../../apps/admin/app/(app)/pdf/page-client");
@@ -353,7 +362,7 @@ describe("PDF Studio clipboard feedback", () => {
         platform: navigator.platform,
         clipboard: { writeText },
       });
-      render(<studio.default />);
+      render(<studio.PDFWorkspace DocumentEditor={DocumentEditor} />);
       fireEvent.click(screen.getByRole("button", { name: "Export" }));
       fireEvent.click(
         await screen.findByRole("menuitem", { name: /Export as HTML/ }),

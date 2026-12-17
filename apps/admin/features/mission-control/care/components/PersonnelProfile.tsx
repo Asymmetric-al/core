@@ -54,7 +54,7 @@ import {
   Lock,
   MessageSquareText,
 } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { createContext, useContext, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -62,6 +62,7 @@ import { z } from "zod";
 import { ACTIVITY_TYPE_LABELS, CHECK_IN_INTERVAL_DAYS } from "./care-display";
 import { LogCareContactDialog } from "./log-care-contact-dialog";
 import {
+  useLogCareActivity,
   useCreateCarePrivateNote,
   useCreateCareThreadPost,
   useCreateOrUpdateCareGoal,
@@ -77,7 +78,7 @@ import type {
   MemberCareRequirement,
 } from "@asym/database/hooks";
 
-interface PersonnelProfileProps {
+export interface PersonnelProfileProps {
   personnel: CarePersonnel;
   activities: ActivityLogEntry[];
   privateNotes: MemberCarePrivateNote[];
@@ -121,12 +122,32 @@ async function runCareAction(
   }
 }
 
-export function PersonnelProfileActions({
+type ProfileEditor = React.ComponentType<
+  React.ComponentProps<typeof LegacyRichTextEditor>
+>;
+
+export const CareTextDisplay = createContext(
+  (props: React.ComponentProps<typeof RichTextViewer>) => (
+    <RichTextViewer {...props} />
+  ),
+);
+
+function CareViewer(props: React.ComponentProps<typeof RichTextViewer>) {
+  return useContext(CareTextDisplay)(props);
+}
+
+export function ProfileActions({
+  setManualAttention,
+  log,
   personnel,
 }: {
   personnel: CarePersonnel;
+  setManualAttention: Pick<
+    ReturnType<typeof useSetManualAttentionFlag>,
+    "mutateAsync" | "isPending"
+  >;
+  log: React.ComponentProps<typeof LogCareContactDialog>["log"];
 }) {
-  const setManualAttention = useSetManualAttentionFlag();
   const flagged = Boolean(personnel.manualAttention);
 
   return (
@@ -155,8 +176,25 @@ export function PersonnelProfileActions({
         {flagged ? <FlagOff aria-hidden="true" /> : <Flag aria-hidden="true" />}
         {flagged ? "Clear attention flag" : "Flag for attention"}
       </Button>
-      <LogCareContactDialog personnel={personnel} />
+      <LogCareContactDialog personnel={personnel} log={log} />
     </>
+  );
+}
+
+export function PersonnelProfileActions({
+  personnel,
+}: {
+  personnel: CarePersonnel;
+}) {
+  const setManualAttention = useSetManualAttentionFlag();
+  const log = useLogCareActivity();
+
+  return (
+    <ProfileActions
+      personnel={personnel}
+      setManualAttention={setManualAttention}
+      log={log}
+    />
   );
 }
 
@@ -381,7 +419,7 @@ function ActivityTimeline({
               </div>
               {(rich && isRichText(activity.content)) ||
               hasCustodyImage(activity.content) ? (
-                <RichTextViewer
+                <CareViewer
                   value={activity.content}
                   size="sm"
                   imagePolicy="care"
@@ -480,14 +518,20 @@ function OverviewTab({
 }
 
 function CareThreadTab({
+  RichTextEditor,
+  createThreadPost,
   personnel,
   activities,
 }: {
+  RichTextEditor: ProfileEditor;
+  createThreadPost: Pick<
+    ReturnType<typeof useCreateCareThreadPost>,
+    "mutateAsync" | "isPending"
+  >;
   personnel: CarePersonnel;
   activities: ActivityLogEntry[];
 }) {
   const [draft, setDraft] = useState("");
-  const createThreadPost = useCreateCareThreadPost();
 
   const postUpdate = async () => {
     if (createThreadPost.isPending || isPostContentEmpty(draft)) {
@@ -527,7 +571,7 @@ function CareThreadTab({
             emptyText="No updates yet. Post the first one below."
           />
           <div className="flex flex-col gap-3 rounded-lg border p-3">
-            <LegacyRichTextEditor
+            <RichTextEditor
               aria-label="Care thread update"
               readOnly={createThreadPost.isPending}
               imagePurpose="care-thread"
@@ -568,10 +612,15 @@ const RHYTHM_ACTIVITY_LABELS = {
 
 type RhythmActivity = keyof typeof RHYTHM_ACTIVITY_LABELS;
 
-function CareRhythmForm({
+export function CareRhythmForm({
+  upsertRequirement,
   personnelId,
   requirements,
 }: {
+  upsertRequirement: Pick<
+    ReturnType<typeof useUpsertCareRequirement>,
+    "mutateAsync" | "isPending"
+  >;
   personnelId: string;
   requirements: MemberCareRequirement[];
 }) {
@@ -595,7 +644,6 @@ function CareRhythmForm({
     (requirement) => requirement.activityType === activity,
   );
 
-  const upsertRequirement = useUpsertCareRequirement();
   const interval = Number(days);
   const valid = Number.isInteger(interval) && interval > 0;
   const showDaysError = daysChecked && !valid;
@@ -744,6 +792,14 @@ function CareRhythmForm({
   );
 }
 
+function ConnectedRhythm(
+  props: Omit<React.ComponentProps<typeof CareRhythmForm>, "upsertRequirement">,
+) {
+  const upsertRequirement = useUpsertCareRequirement();
+
+  return <CareRhythmForm {...props} upsertRequirement={upsertRequirement} />;
+}
+
 function goalStatusLabel(status: MemberCareGoal["status"]): string {
   if (status === "completed") {
     return "Completed";
@@ -753,10 +809,17 @@ function goalStatusLabel(status: MemberCareGoal["status"]): string {
 }
 
 function CarePlanTab({
+  Rhythm,
+  upsertCareGoal,
   personnel,
   goals,
   requirements,
 }: {
+  Rhythm: typeof ConnectedRhythm;
+  upsertCareGoal: Pick<
+    ReturnType<typeof useCreateOrUpdateCareGoal>,
+    "mutateAsync" | "isPending"
+  >;
   personnel: CarePersonnel;
   goals: MemberCareGoal[];
   requirements: MemberCareRequirement[];
@@ -765,7 +828,6 @@ function CarePlanTab({
   const [goal, setGoal] = useState("");
   const [targetDate, setTargetDate] = useState<Date>();
   const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const upsertCareGoal = useCreateOrUpdateCareGoal();
   const { formatDate } = useLocaleFormat();
 
   const addGoal = async () => {
@@ -964,7 +1026,7 @@ function CarePlanTab({
               </ul>
             )}
           </div>
-          <CareRhythmForm
+          <Rhythm
             key={requirements
               .map(
                 (requirement) =>
@@ -997,14 +1059,20 @@ function ActivityTab({ activities }: { activities: ActivityLogEntry[] }) {
 }
 
 function PrivateNotesTab({
+  RichTextEditor,
+  createPrivateNote,
   personnelId,
   privateNotes,
 }: {
+  RichTextEditor: ProfileEditor;
+  createPrivateNote: Pick<
+    ReturnType<typeof useCreateCarePrivateNote>,
+    "mutateAsync" | "isPending"
+  >;
   personnelId: string;
   privateNotes: MemberCarePrivateNote[];
 }) {
   const [draft, setDraft] = useState("");
-  const createPrivateNote = useCreateCarePrivateNote();
   const entryDate = useEntryDate();
 
   const saveNote = async () => {
@@ -1059,7 +1127,7 @@ function PrivateNotesTab({
                   <div className="text-sm">
                     {isRichText(note.content) ||
                     hasCustodyImageHtml(note.content) ? (
-                      <RichTextViewer
+                      <CareViewer
                         value={note.content}
                         size="sm"
                         imagePolicy="care"
@@ -1075,7 +1143,7 @@ function PrivateNotesTab({
             </ol>
           )}
           <div className="flex flex-col gap-3 rounded-lg border p-3">
-            <LegacyRichTextEditor
+            <RichTextEditor
               aria-label="Private care note"
               readOnly={createPrivateNote.isPending}
               imagePurpose="care-note"
@@ -1121,13 +1189,28 @@ const NO_GOALS: MemberCareGoal[] = [];
 
 const NO_REQUIREMENTS: MemberCareRequirement[] = [];
 
-export function PersonnelProfile({
+export function ProfileWorkspace({
+  RichTextEditor = LegacyRichTextEditor,
+  createThreadPost,
+  createPrivateNote,
+  upsertCareGoal,
+  Rhythm,
   personnel,
   activities,
   privateNotes,
   goals = NO_GOALS,
   requirements = NO_REQUIREMENTS,
-}: PersonnelProfileProps) {
+}: PersonnelProfileProps & {
+  RichTextEditor?: ProfileEditor;
+  createThreadPost: React.ComponentProps<
+    typeof CareThreadTab
+  >["createThreadPost"];
+  createPrivateNote: React.ComponentProps<
+    typeof PrivateNotesTab
+  >["createPrivateNote"];
+  upsertCareGoal: React.ComponentProps<typeof CarePlanTab>["upsertCareGoal"];
+  Rhythm: typeof ConnectedRhythm;
+}) {
   const [tab, setTab] = useState<ProfileTab>("overview");
 
   return (
@@ -1172,14 +1255,42 @@ export function PersonnelProfile({
         </TabsList>
       </div>
       <OverviewTab personnel={personnel} activities={activities} />
-      <CareThreadTab personnel={personnel} activities={activities} />
+      <CareThreadTab
+        RichTextEditor={RichTextEditor}
+        createThreadPost={createThreadPost}
+        personnel={personnel}
+        activities={activities}
+      />
       <CarePlanTab
+        Rhythm={Rhythm}
+        upsertCareGoal={upsertCareGoal}
         personnel={personnel}
         goals={goals}
         requirements={requirements}
       />
       <ActivityTab activities={activities} />
-      <PrivateNotesTab personnelId={personnel.id} privateNotes={privateNotes} />
+      <PrivateNotesTab
+        RichTextEditor={RichTextEditor}
+        createPrivateNote={createPrivateNote}
+        personnelId={personnel.id}
+        privateNotes={privateNotes}
+      />
     </Tabs>
+  );
+}
+
+export function PersonnelProfile(props: PersonnelProfileProps) {
+  const createThreadPost = useCreateCareThreadPost();
+  const upsertCareGoal = useCreateOrUpdateCareGoal();
+  const createPrivateNote = useCreateCarePrivateNote();
+
+  return (
+    <ProfileWorkspace
+      {...props}
+      createThreadPost={createThreadPost}
+      createPrivateNote={createPrivateNote}
+      upsertCareGoal={upsertCareGoal}
+      Rhythm={ConnectedRhythm}
+    />
   );
 }

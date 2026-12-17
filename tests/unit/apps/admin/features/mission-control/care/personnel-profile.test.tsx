@@ -11,68 +11,64 @@ import {
 } from "@testing-library/react";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
-  PersonnelProfile,
-  PersonnelProfileActions,
+  ProfileActions,
+  ProfileWorkspace,
+  CareTextDisplay,
+  CareRhythmForm,
 } from "../../../../../../../apps/admin/features/mission-control/care/components/PersonnelProfile";
+import type { PersonnelProfileProps } from "../../../../../../../apps/admin/features/mission-control/care/components/PersonnelProfile";
 import type {
   CarePersonnel,
   ActivityLogEntry,
 } from "../../../../../../../apps/admin/features/mission-control/care/types";
 
 const { log, goal, rhythm, post, pending, goalPending } = vi.hoisted(() => ({
-  log: vi.fn(),
-  goal: vi.fn(),
-  rhythm: vi.fn(),
-  post: vi.fn(),
+  log: vi.fn<
+    React.ComponentProps<typeof ProfileActions>["log"]["mutateAsync"]
+  >(),
+  goal: vi.fn<
+    React.ComponentProps<
+      typeof ProfileWorkspace
+    >["upsertCareGoal"]["mutateAsync"]
+  >(),
+  rhythm:
+    vi.fn<
+      React.ComponentProps<
+        typeof CareRhythmForm
+      >["upsertRequirement"]["mutateAsync"]
+    >(),
+  post: vi.fn<
+    React.ComponentProps<
+      typeof ProfileWorkspace
+    >["createThreadPost"]["mutateAsync"]
+  >(),
   pending: { value: false },
   goalPending: { value: false },
 }));
 
-vi.mock("@asym/database/hooks", () => ({
-  useCreateCareThreadPost: () => ({
-    mutateAsync: post,
-    isPending: pending.value,
-  }),
-  useCreateCarePrivateNote: () => ({
-    mutateAsync: post,
-    isPending: pending.value,
-  }),
-  useCreateOrUpdateCareGoal: () => ({
-    mutateAsync: goal,
-    isPending: goalPending.value,
-  }),
-  useLogCareActivity: () => ({ mutateAsync: log, isPending: pending.value }),
-  useUpsertCareRequirement: () => ({ mutateAsync: rhythm }),
-  useSetManualAttentionFlag: () => ({ mutateAsync: vi.fn() }),
-}));
-
-vi.mock("@asym/ui/components/shadcn/rich-text-editor", async (original) => ({
-  ...(await original<object>()),
-  LegacyRichTextEditor: ({
+const editorSurface = {
+  edit: ({
+    "aria-label": label,
     value,
     onChange,
-    imagePurpose: _imagePurpose,
-    ...props
-  }: {
-    value: string;
-    onChange: (value: string) => void;
-    imagePurpose?: string;
-  }) => (
+    placeholder,
+    readOnly,
+  }: React.ComponentProps<
+    NonNullable<React.ComponentProps<typeof ProfileWorkspace>["RichTextEditor"]>
+  >) => (
     <textarea
-      {...props}
+      aria-label={label}
+      placeholder={placeholder}
+      readOnly={readOnly}
       value={value}
       onChange={(event) => onChange(event.target.value)}
     />
   ),
-  RichTextViewer: ({
+  show: ({
     value,
     size,
     imagePolicy,
-  }: {
-    value: string;
-    size?: string;
-    imagePolicy?: string;
-  }) => (
+  }: React.ComponentProps<React.ContextType<typeof CareTextDisplay>>) => (
     <div
       data-testid="rich-viewer"
       data-size={size ?? "responsive"}
@@ -81,7 +77,43 @@ vi.mock("@asym/ui/components/shadcn/rich-text-editor", async (original) => ({
       {value}
     </div>
   ),
-}));
+};
+
+function Rhythm(
+  props: Omit<React.ComponentProps<typeof CareRhythmForm>, "upsertRequirement">,
+) {
+  return (
+    <CareRhythmForm
+      {...props}
+      upsertRequirement={{ mutateAsync: rhythm, isPending: false }}
+    />
+  );
+}
+
+function PersonnelProfile(props: PersonnelProfileProps) {
+  return (
+    <CareTextDisplay value={editorSurface.show}>
+      <ProfileWorkspace
+        RichTextEditor={editorSurface.edit}
+        {...props}
+        createThreadPost={{ mutateAsync: post, isPending: pending.value }}
+        createPrivateNote={{ mutateAsync: post, isPending: pending.value }}
+        upsertCareGoal={{ mutateAsync: goal, isPending: goalPending.value }}
+        Rhythm={Rhythm}
+      />
+    </CareTextDisplay>
+  );
+}
+
+function PersonnelProfileActions({ personnel }: { personnel: CarePersonnel }) {
+  return (
+    <ProfileActions
+      personnel={personnel}
+      setManualAttention={{ mutateAsync: vi.fn(), isPending: false }}
+      log={{ mutateAsync: log, isPending: pending.value }}
+    />
+  );
+}
 
 const person: CarePersonnel = {
   id: "member",
@@ -131,9 +163,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   pending.value = false;
   goalPending.value = false;
-  log.mockResolvedValue({});
-  goal.mockResolvedValue({});
-  rhythm.mockResolvedValue({});
+  post.mockResolvedValue({ id: "post-1" });
+  log.mockResolvedValue({ id: "log-1" });
+  goal.mockResolvedValue({ id: "goal-1" });
+  rhythm.mockResolvedValue({ id: "rhythm-1" });
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener() {},

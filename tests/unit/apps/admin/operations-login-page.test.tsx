@@ -1,6 +1,9 @@
 // @vitest-environment node
 
+import { createAuthRequests } from "../../auth/next-auth-request";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { isValidElement } from "react";
 import type { LoginScreenProps } from "@asym/ui/components/auth/LoginScreen";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -14,28 +17,17 @@ import {
   vi,
 } from "vitest";
 
-const state = vi.hoisted(() => ({
+const state = {
   headers: new Headers(),
-  visitor: [] as unknown[],
   screen: [] as { nextPath: string | null; demoOnly: boolean }[],
   forgotPasswordHref: [] as (string | null | undefined)[],
-}));
+};
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The login page runs outside a Next request. Supply each operations host and proxy stamp to the real sign-in address check.
-vi.mock("next/headers", () => ({
-  headers: async () => state.headers,
-}));
+const requests = createAuthRequests();
 
-vi.mock("@asym/auth/auth-screen", () => ({
-  requireAnonymousVisitor: async (params: {
-    searchParams?: Record<string, string | string[] | undefined>;
-  }) => {
-    state.visitor.push(params);
-    const next = params.searchParams?.next;
-
-    return { nextPath: Array.isArray(next) ? null : (next ?? null) };
-  },
-}));
+const unexpected = vi
+  .fn<typeof fetch>()
+  .mockRejectedValue(new Error("Unexpected login request"));
 
 vi.stubEnv("DEMO_ONLY_LOGIN", "true");
 
@@ -49,7 +41,7 @@ const { default: LoginPage } =
 
 const OPS = "ops.test";
 
-async function render(next: string) {
+async function renderScreen(next: string) {
   const page: React.ReactElement<React.PropsWithChildren> = await LoginPage({
     searchParams: Promise.resolve({ next }),
   });
@@ -78,11 +70,24 @@ async function render(next: string) {
 
   for (const child of content) {
     if (isValidElement<LoginScreenProps>(child) && child.type === LoginScreen) {
-      const { nextPath, demoOnly, forgotPasswordHref } = child.props;
+      const { appId, nextPath, demoOnly, forgotPasswordHref } = child.props;
+      expect(appId).toBe("admin");
       state.screen.push({ nextPath, demoOnly });
       state.forgotPasswordHref.push(forgotPasswordHref);
     }
   }
+}
+
+async function render(next: string) {
+  const request = new Request("https://ops.test/login", {
+    headers: state.headers,
+  });
+
+  await requests.inRequest(request, async () => {
+    await renderScreen(next);
+
+    return new Response(null);
+  });
 
   const screen = state.screen.at(-1);
   assert.isDefined(screen);
@@ -90,16 +95,77 @@ async function render(next: string) {
   return screen;
 }
 
+async function signedInRedirect(next: string) {
+  const user = { id: "00000000-0000-4000-8000-000000000002" };
+
+  const session = Buffer.from(
+    JSON.stringify({
+      access_token: "login-test-access",
+      refresh_token: "login-test-refresh",
+      expires_at: 4_102_444_800,
+      user,
+    }),
+  ).toString("base64url");
+
+  const headers = new Headers(state.headers);
+  headers.set("cookie", `__Host-sb-127-auth-token=base64-${session}`);
+
+  const request = new Request(`https://${headers.get("host")}/login`, {
+    headers,
+  });
+
+  const userRead = vi.fn<typeof fetch>(async (input, init) => {
+    if (
+      input !== "http://127.0.0.1:54321/auth/v1/user" ||
+      (init?.method ?? "GET") !== "GET" ||
+      new Headers(init?.headers).get("authorization") !==
+        "Bearer login-test-access"
+    ) {
+      return await unexpected(input, init);
+    }
+
+    return Response.json(user);
+  });
+
+  vi.stubGlobal("fetch", userRead);
+
+  const outcome: unknown = await requests
+    .inRequest(request, async () => {
+      await LoginPage({
+        searchParams: Promise.resolve({ next }),
+      });
+
+      return new Response(null);
+    })
+    .catch((error: unknown) => error);
+
+  if (!isRedirectError(outcome)) {
+    throw new Error("Expected the signed-in visitor to be redirected", {
+      cause: outcome,
+    });
+  }
+
+  expect(userRead).toHaveBeenCalledOnce();
+
+  return getURLFromRedirectError(outcome);
+}
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", unexpected);
   state.headers = new Headers({ host: OPS });
-  state.visitor = [];
   state.screen = [];
   state.forgotPasswordHref = [];
   vi.stubEnv("OPERATIONS_NAMES", OPS);
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
+afterEach(async () => {
+  try {
+    await requests.settle();
+    assert.deepEqual(unexpected.mock.calls, []);
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("on: the sign-in page on an operations address", () => {
@@ -113,14 +179,18 @@ describe("on: the sign-in page on an operations address", () => {
       nextPath: "/operator",
       demoOnly: false,
     });
-    expect(state.visitor).toEqual([
-      { appId: "admin", searchParams: { next: "/operator" } },
-    ]);
+    await expect(signedInRedirect("/donors")).resolves.toBe("/operator");
+  });
+
+  it("uses the Admin landing page when a signed-in visitor has no usable next on another host", async () => {
+    state.headers = new Headers({ host: "a.test" });
+    await expect(signedInRedirect("/login")).resolves.toBe("/");
   });
 
   it("offers no password-reset link, which the operations address does not answer", async () => {
     await render("/donors");
     expect(state.forgotPasswordHref).toEqual([null]);
+    await expect(signedInRedirect("/donors")).resolves.toBe("/operator");
   });
 
   it.each([
@@ -139,6 +209,7 @@ describe("on: the sign-in page on an operations address", () => {
         demoOnly: true,
       });
       expect(state.forgotPasswordHref).toEqual([undefined]);
+      await expect(signedInRedirect("/donors")).resolves.toBe("/donors");
     },
   );
 });
@@ -155,5 +226,6 @@ describe.each([
       demoOnly: true,
     });
     expect(state.forgotPasswordHref).toEqual([undefined]);
+    await expect(signedInRedirect("/donors")).resolves.toBe("/donors");
   });
 });

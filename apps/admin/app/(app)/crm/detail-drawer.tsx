@@ -869,7 +869,9 @@ function DetailDrawerActivityTab({
   );
 }
 
-export function DetailDrawer({
+export function RecordDrawer({
+  detailQuery,
+  createNoteMutation,
   contact,
   open = true,
   onClose,
@@ -877,6 +879,14 @@ export function DetailDrawer({
   onOpenGift,
   onRowRefresh,
 }: {
+  detailQuery: Pick<
+    ReturnType<typeof useAdminCrmRecordDetail>,
+    "data" | "isError" | "error"
+  > & { refetch: () => Promise<{ isError: boolean; error?: Error | null }> };
+  createNoteMutation: Pick<
+    ReturnType<typeof useCreateLinkedCrmNote>,
+    "isPending" | "mutateAsync"
+  >;
   contact: CrmRecord;
   /** False while the sheet animates out; the host keeps it mounted. */
   open?: boolean;
@@ -889,8 +899,6 @@ export function DetailDrawer({
 }) {
   const [noteBody, setNoteBody] = useState("");
   const noteFieldId = useId();
-  const detailQuery = useAdminCrmRecordDetail(contact.id);
-  const createNoteMutation = useCreateLinkedCrmNote(contact.id);
   const owner = crmRecordOwner(contact);
 
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -1042,5 +1050,24 @@ export function DetailDrawer({
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+export function DetailDrawer(
+  props: Omit<
+    React.ComponentProps<typeof RecordDrawer>,
+    "detailQuery" | "createNoteMutation"
+  >,
+) {
+  const { contact } = props;
+  const detailQuery = useAdminCrmRecordDetail(contact.id);
+  const createNoteMutation = useCreateLinkedCrmNote(contact.id);
+
+  return (
+    <RecordDrawer
+      {...props}
+      detailQuery={detailQuery}
+      createNoteMutation={createNoteMutation}
+    />
   );
 }
