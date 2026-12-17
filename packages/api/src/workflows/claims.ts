@@ -1,12 +1,9 @@
-import type { getAdminClient } from "@asym/database/supabase/admin";
 import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
 import { TenantGuardError, withTenant } from "../identity";
 
-type WorkflowClaimsClient = NonNullable<
-  ReturnType<typeof getAdminClient>["client"]
->;
+import type { WorkflowClaimsClient } from "./ledger-client";
 
 const DEFAULT_CLAIM_TTL_SECONDS = 300;
 

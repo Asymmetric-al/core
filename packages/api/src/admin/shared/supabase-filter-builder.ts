@@ -18,55 +18,55 @@ export type AdminSupabaseFluentFilterBuilder<
 > = AdminSupabaseFilterMethods<TRow, TSelf>;
 
 interface AdminSupabaseFilterMethods<TRow extends object, TSelf> {
-  eq<ColumnName extends SupabaseColumn<TRow>>(
+  eq: <ColumnName extends SupabaseColumn<TRow>>(
     column: ColumnName,
     value: NonNullable<TRow[ColumnName]>,
-  ): TSelf;
-  neq<ColumnName extends SupabaseColumn<TRow>>(
+  ) => TSelf;
+  neq: <ColumnName extends SupabaseColumn<TRow>>(
     column: ColumnName,
     value: NonNullable<TRow[ColumnName]>,
-  ): TSelf;
-  gt<ColumnName extends SupabaseColumn<TRow>>(
+  ) => TSelf;
+  gt: <ColumnName extends SupabaseColumn<TRow>>(
     column: ColumnName,
     value: NonNullable<TRow[ColumnName]>,
-  ): TSelf;
-  lt<ColumnName extends SupabaseColumn<TRow>>(
+  ) => TSelf;
+  lt: <ColumnName extends SupabaseColumn<TRow>>(
     column: ColumnName,
     value: NonNullable<TRow[ColumnName]>,
-  ): TSelf;
-  gte<ColumnName extends SupabaseColumn<TRow>>(
+  ) => TSelf;
+  gte: <ColumnName extends SupabaseColumn<TRow>>(
     column: ColumnName,
     value: NonNullable<TRow[ColumnName]>,
-  ): TSelf;
-  lte<ColumnName extends SupabaseColumn<TRow>>(
+  ) => TSelf;
+  lte: <ColumnName extends SupabaseColumn<TRow>>(
     column: ColumnName,
     value: NonNullable<TRow[ColumnName]>,
-  ): TSelf;
-  in<ColumnName extends SupabaseColumn<TRow>>(
+  ) => TSelf;
+  in: <ColumnName extends SupabaseColumn<TRow>>(
     column: ColumnName,
     values: readonly NonNullable<TRow[ColumnName]>[],
-  ): TSelf;
-  is(column: SupabaseColumn<TRow>, value: null): TSelf;
-  not(
+  ) => TSelf;
+  is: (column: SupabaseColumn<TRow>, value: null) => TSelf;
+  not: (
     column: SupabaseColumn<TRow>,
     operator: string,
     value: SupabaseFilterValue,
-  ): TSelf;
-  overlaps<ColumnName extends SupabaseColumn<TRow>>(
+  ) => TSelf;
+  overlaps: <ColumnName extends SupabaseColumn<TRow>>(
     column: ColumnName,
     value: NonNullable<TRow[ColumnName]>,
-  ): TSelf;
+  ) => TSelf;
   /**
    * Raw PostgREST OR filter expression, for example:
    * `name.ilike.%ada%,email.ilike.%ada%`.
    */
-  or(filters: string): TSelf;
-  order(
+  or: (filters: string) => TSelf;
+  order: (
     column: SupabaseColumn<TRow>,
     options?: {
       ascending?: boolean;
       nullsFirst?: boolean;
     },
-  ): TSelf;
-  limit(count: number): TSelf;
+  ) => TSelf;
+  limit: (count: number) => TSelf;
 }

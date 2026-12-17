@@ -358,7 +358,7 @@ describe.skipIf(!ADMIN_URL)(
       side: Side,
       type: string,
       object: Record<string, unknown>,
-      payments: unknown = null,
+      payments: Parameters<typeof invoiceApplyArgs>[2] = null,
       created?: number,
     ): Promise<Attempt & { event: string }> {
       const stored = await deliver(side, type, object, created);
@@ -386,7 +386,7 @@ describe.skipIf(!ADMIN_URL)(
       side: Side,
       type: string,
       object: Record<string, unknown>,
-      payments: unknown = null,
+      payments: Parameters<typeof invoiceApplyArgs>[2] = null,
       created?: number,
     ) {
       const r = await tryInvoice(side, type, object, payments, created);

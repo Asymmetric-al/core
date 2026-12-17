@@ -1,4 +1,7 @@
+import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
+
+import type { RecurringOperationOutcome } from "./recurring-operations/contract";
 
 type AccountRequest = {
   account: string;
@@ -7,7 +10,7 @@ type AccountRequest = {
 
 export type RecurringProviderRequest = AccountRequest & {
   idempotencyKey: string;
-  params: Record<string, unknown>;
+  params: JsonObject;
   remainingMs?: () => number;
 };
 
@@ -39,27 +42,71 @@ export type RecurringProviderAdapter = {
 
 type InvoiceRequest = AccountRequest & { invoiceId: string };
 
+type ProviderReference = string | { id: string };
+
+export type RecurringInvoice = {
+  id: string;
+  object?: string;
+  payments?: {
+    object?: string;
+    has_more?: boolean;
+    data: {
+      id?: string;
+      object?: string;
+      status: string;
+      payment: { type?: string; payment_intent?: ProviderReference };
+    }[];
+  };
+};
+
 export type RecurringInvoiceReader = {
-  retrieveInvoiceWithPayments(input: InvoiceRequest): Promise<unknown>;
-  retrieveInvoiceClientSecret(input: InvoiceRequest): Promise<string | null>;
+  retrieveInvoiceWithPayments: (
+    input: InvoiceRequest,
+  ) => Promise<RecurringInvoice>;
+  retrieveInvoiceClientSecret: (
+    input: InvoiceRequest,
+  ) => Promise<string | null>;
+};
+
+export type RecurringPaymentMethod = {
+  id: string;
+  customer: ProviderReference | null;
+  type: string;
+  card?: {
+    brand: string;
+    last4: string;
+    exp_month: number;
+    exp_year: number;
+  };
+};
+
+export type RecurringSetupIntent = {
+  id: string;
+  customer: ProviderReference | null;
+  status: string;
+  usage: string;
+  livemode: boolean;
+  payment_method: string | RecurringPaymentMethod | null;
 };
 
 export type RecurringSetupAdapter = {
-  createSetupIntent(
+  createSetupIntent: (
     input: AccountRequest & {
       customerId: string;
       idempotencyKey: string;
     },
-  ): Promise<{ setupIntentId: string; clientSecret: string }>;
-  retrieveSetupIntent(
+  ) => Promise<{ setupIntentId: string; clientSecret: string }>;
+  retrieveSetupIntent: (
     input: AccountRequest & {
       setupIntentId: string;
     },
-  ): Promise<unknown>;
+  ) => Promise<RecurringSetupIntent>;
 };
 
 export type RecurringDispatchPort = {
-  sendOperation(opId: string): Promise<unknown>;
+  sendOperation: (
+    opId: string,
+  ) => Promise<RecurringOperationOutcome | null | undefined>;
 };
 
 const status = z.enum([

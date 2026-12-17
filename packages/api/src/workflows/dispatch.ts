@@ -36,6 +36,18 @@ export interface WorkflowDispatchResult {
   error: string | null;
 }
 
+function eventSchema(input: WorkflowDispatchInput) {
+  if (input.name === MEMBER_INVITATION_EVENT) {
+    return memberInvitationEvent;
+  }
+
+  if (input.name === CONTRIBUTION_RECEIPT_RESEND_EVENT) {
+    return receiptResendEvent;
+  }
+
+  return workflowEventEnvelopeSchema;
+}
+
 /**
  * The dispatch adapter hands a validated workflow event envelope to Inngest.
  * It never throws: callers (the dispatch ledger in ./ledger.ts and
@@ -45,13 +57,7 @@ export function createWorkflowDispatcher(
   client: WorkflowSendClient = inngest,
 ): (input: WorkflowDispatchInput) => Promise<WorkflowDispatchResult> {
   return async function dispatchWorkflowEvent(input) {
-    const parsed = (
-      input.name === MEMBER_INVITATION_EVENT
-        ? memberInvitationEvent
-        : input.name === CONTRIBUTION_RECEIPT_RESEND_EVENT
-          ? receiptResendEvent
-          : workflowEventEnvelopeSchema
-    ).safeParse(input.envelope);
+    const parsed = eventSchema(input).safeParse(input.envelope);
 
     if (!parsed.success) {
       return {

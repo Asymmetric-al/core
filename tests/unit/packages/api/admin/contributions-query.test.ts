@@ -1035,4 +1035,54 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
       expect(session.rpc).not.toHaveBeenCalled();
     },
   );
+
+  it("applies zero amountMax filter rather than dropping it as falsy and encodes nextCursor from the last visible row", async () => {
+    const sessionZero = sessionOf(TENANT_A);
+    const zeroResponse = await listAs(sessionZero, "amountMin=0&amountMax=0");
+
+    expect(zeroResponse.status).toBe(200);
+    await expect(zeroResponse.json()).resolves.toMatchObject({
+      rows: [],
+      hasMore: false,
+      nextCursor: null,
+    });
+
+    const sessionPaged = sessionOf(TENANT_A);
+
+    const pagedResponse = await listAs(
+      sessionPaged,
+      "limit=1&sort=amount&dir=desc",
+    );
+
+    expect(pagedResponse.status).toBe(200);
+    await expect(pagedResponse.json()).resolves.toMatchObject({
+      rows: [{ id: "gift-a2" }],
+      hasMore: true,
+      nextCursor: rawCursor({
+        id: "gift-a2",
+        field: "amount",
+        direction: "desc",
+        value: 2500,
+      }),
+    });
+
+    const sessionSecondPage = sessionOf(TENANT_A);
+
+    const cursor = encodeContributionCursor({
+      id: GIFT_ID,
+      field: "amount",
+      direction: "desc",
+      value: 0,
+    });
+
+    const cursorResponse = await listAs(
+      sessionSecondPage,
+      `sort=amount&dir=desc&after=${encodeURIComponent(cursor)}`,
+    );
+
+    expect(cursorResponse.status).toBe(200);
+    expect(sessionSecondPage.donationSearches).toContain(
+      `amount.lt.0,and(amount.eq.0,id.lt.${GIFT_ID})`,
+    );
+  });
 });

@@ -10,7 +10,10 @@ import {
 import { HandoffAndReleaseError } from "../workflows/ledger";
 import type { ClaimReleaseFailure } from "../workflows/ledger";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type {
+  WorkflowRecoveryClient,
+  InboundReplyClient,
+} from "../workflows/ledger-client";
 
 const MAX_MESSAGES = 25;
 const LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -56,7 +59,7 @@ export class DeferredRecoveryError extends Error {
 }
 
 export async function recoverInboundReplies(
-  client: AdminSupabaseClient,
+  client: InboundReplyClient,
   tenantId: string,
   verifiedAt: string,
   apiKey: string,
@@ -166,7 +169,7 @@ export async function recoverInboundReplies(
 }
 
 export async function resumeDeferredInboundRecovery(
-  client: AdminSupabaseClient,
+  client: WorkflowRecoveryClient,
   _now: Date,
   limit: number,
   deps?: InboundRecoveryDeps,
@@ -192,12 +195,7 @@ export async function resumeDeferredInboundRecovery(
 
   const failures: DeferredRecoveryFailure[] = [];
 
-  for (const settings of (data ?? []) as {
-    id: string;
-    tenant_id: string;
-    connection_verified_at: string;
-    resend_api_key_encrypted: string;
-  }[]) {
+  for (const settings of data ?? []) {
     let outcome: "recovered" | "incomplete" = "recovered";
 
     try {
@@ -230,7 +228,7 @@ export async function resumeDeferredInboundRecovery(
       );
 
       if (markError) {
-        throw markError;
+        throw new Error(markError.message, { cause: markError });
       }
     } catch {
       failures.push({

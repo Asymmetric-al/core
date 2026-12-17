@@ -13,6 +13,7 @@ import {
 } from "../../donate/money-schedule";
 import type {
   AccountReader,
+  MoneyScheduleDeps,
   MoneyScheduleRpc,
   PaymentReader,
   ProviderDispute,
@@ -288,13 +289,18 @@ export const recurringDispatch: RecurringDispatchPort = {
 };
 
 async function runWithAdminClient() {
-  return await runMoneySchedule({
+  const deps: MoneyScheduleDeps = {
     rpc: scheduleRpc(),
-    ...(serverEnv.STRIPE_SECRET_KEY ? { recurringAdapter } : {}),
     paymentAdapter: createSchedulePaymentAdapter,
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
-  });
+  };
+
+  if (serverEnv.STRIPE_SECRET_KEY) {
+    deps.recurringAdapter = recurringAdapter;
+  }
+
+  return await runMoneySchedule(deps);
 }
 
 export async function sendFirstPayment(operationId: string) {

@@ -1,12 +1,15 @@
-import type { Database } from "@asym/database/types";
+import type { Database, Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { DonorCommitment } from "../donate/recurring-contract";
 import type {
   RecurringDispatchPort,
+  RecurringPaymentMethod,
   RecurringSetupAdapter,
+  RecurringSetupIntent,
 } from "../donate/recurring-contract";
 import { ApiHttpError } from "../shared/http-errors";
+import { isText } from "../shared/json-coerce";
 
 const revision = z.int().nonnegative();
 const command = { revision, key: z.uuid() };
@@ -48,26 +51,26 @@ type Options = {
 
 type SetupClient = {
   setupIntents: {
-    create(
+    create: (
       params: {
         customer: string;
         payment_method_types: ["card"];
         usage: "off_session";
       },
       opts: Options & { idempotencyKey: string },
-    ): Promise<{ id: string; client_secret: string | null }>;
-    retrieve(
+    ) => Promise<{ id: string; client_secret: string | null }>;
+    retrieve: (
       id: string,
       params: Record<string, never>,
       opts: Options,
-    ): Promise<{ payment_method: unknown }>;
+    ) => Promise<RecurringSetupIntent>;
   };
   paymentMethods: {
-    retrieve(
+    retrieve: (
       id: string,
       params: Record<string, never>,
       opts: Options,
-    ): Promise<unknown>;
+    ) => Promise<RecurringPaymentMethod>;
   };
 };
 
@@ -109,7 +112,7 @@ export function createSetupAdapter(stripe: SetupClient): RecurringSetupAdapter {
       const intent = await stripe.setupIntents.retrieve(id, {}, opts);
       const method = intent.payment_method;
 
-      if (typeof method !== "string") {
+      if (!isText(method)) {
         return intent;
       }
 
@@ -243,7 +246,7 @@ export function donorRecurring({
         }),
       );
     },
-    async amount(groupId: string, body: unknown) {
+    async amount(groupId: string, body: Json) {
       const input = z
         .strictObject({
           ...command,
@@ -253,20 +256,20 @@ export function donorRecurring({
         })
         .parse(body);
 
-      return enqueue("change_recurring_amount", {
+      return await enqueue("change_recurring_amount", {
         ...changeArgs(groupId, input),
         p_line: input.lineId,
         p_cents: input.cents,
         p_fee: input.fee,
       });
     },
-    async cancel(groupId: string, body: unknown) {
-      return enqueue(
+    async cancel(groupId: string, body: Json) {
+      return await enqueue(
         "cancel_recurring",
         changeArgs(groupId, z.strictObject(command).parse(body)),
       );
     },
-    async setup(groupId: string, body: unknown) {
+    async setup(groupId: string, body: Json) {
       const input = z.strictObject({ revision }).parse(body);
       const row = await prepare(groupId, input.revision);
       const account = row.provider_account_id;
@@ -288,7 +291,7 @@ export function donorRecurring({
 
       return { account, setupId: row.setup_id, ...intent };
     },
-    async confirm(groupId: string, body: unknown) {
+    async confirm(groupId: string, body: Json) {
       const input = z
         .strictObject({ ...command, setupId, setupIntentId })
         .parse(body);
@@ -329,7 +332,7 @@ export function donorRecurring({
 
       const method = intent.data.payment_method;
 
-      return enqueue("set_recurring_pm", {
+      return await enqueue("set_recurring_pm", {
         ...changeArgs(groupId, input),
         p_setup: input.setupId,
         p_pm_id: method.id,

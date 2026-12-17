@@ -1,6 +1,4 @@
-import { z } from "zod";
-
-import { answer, claim, methods } from "./contract";
+import { answer, claim, methods, operationOutcome } from "./contract";
 
 import type { MoneyScheduleRpc } from "../money-schedule";
 import type {
@@ -49,10 +47,10 @@ export async function runRecurringOperation({
     throw new Error("recurring_claim_failed");
   }
 
-  const outcome = z.object({ outcome: z.string() }).parse(reply.data).outcome;
+  const response = operationOutcome.parse(reply.data);
 
-  if (outcome !== "claimed") {
-    return reply.data;
+  if (response.outcome !== "claimed") {
+    return response;
   }
 
   const op = claim.parse(reply.data);
@@ -103,9 +101,11 @@ export async function runRecurringOperation({
     reportArgs(opId, op.attempt, result),
   );
 
-  if (report.error || !report.data) {
+  const recorded = operationOutcome.safeParse(report.data);
+
+  if (report.error || !recorded.success) {
     throw new Error("recurring_report_failed");
   }
 
-  return report.data;
+  return recorded.data;
 }

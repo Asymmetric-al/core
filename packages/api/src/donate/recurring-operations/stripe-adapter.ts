@@ -1,4 +1,4 @@
-import Stripe from "stripe";
+import { Stripe } from "stripe";
 import { z } from "zod";
 
 import {
@@ -73,16 +73,17 @@ const invalidRequest = z.object({
   code: z.string().optional(),
 });
 
-function missingSetup(error: unknown) {
-  const parsed = invalidRequest.safeParse(error);
+const testMode = z.literal(false);
+const morePages = z.boolean();
+const referenceId = z.string();
 
-  return (
-    parsed.success &&
-    (parsed.data.statusCode === 400 || parsed.data.statusCode === 404)
-  );
+function isReferenceId(
+  reference: string | { id: string } | null | undefined,
+): reference is string {
+  return referenceId.safeParse(reference).success;
 }
 
-function check(condition: unknown): asserts condition {
+function check(condition: boolean): asserts condition {
   if (!condition) {
     throw new Error("stripe_unconfirmed");
   }
@@ -113,7 +114,7 @@ function bindings(
     );
 
     check(
-      item &&
+      item !== undefined &&
         !seen.has(item.id) &&
         item.price.unit_amount === line.amount_cents &&
         item.price.currency === currency &&
@@ -180,12 +181,15 @@ export function createStripeRecurringAdapter({
 
     const stripe = createStripeClient(key, limits);
 
-    const options = {
+    const options: Stripe.RequestOptions = {
       stripeAccount,
       timeout,
       maxNetworkRetries: 0,
-      ...(idempotencyKey ? { idempotencyKey } : {}),
     };
+
+    if (idempotencyKey) {
+      options.idempotencyKey = idempotencyKey;
+    }
 
     return await invoke(stripe, options);
   }
@@ -197,7 +201,7 @@ export function createStripeRecurringAdapter({
   ) {
     const result = await sendRequest(input, invoke, idempotencyKey);
 
-    check(result.livemode === false);
+    check(testMode.safeParse(result.livemode).success);
 
     return result;
   }
@@ -216,23 +220,24 @@ export function createStripeRecurringAdapter({
     while (rows.length < maxItems) {
       const cursor = rows.at(-1)?.id;
 
+      const params: Stripe.SubscriptionItemListParams = {
+        subscription,
+        limit: maxItems,
+      };
+
+      if (cursor) {
+        params.starting_after = cursor;
+      }
+
       const page = await sendRequest(
         input,
-        (s, o) =>
-          s.subscriptionItems.list(
-            {
-              subscription,
-              limit: maxItems,
-              ...(cursor ? { starting_after: cursor } : {}),
-            },
-            o,
-          ),
+        (s, o) => s.subscriptionItems.list(params, o),
         "",
       ).catch(() => null);
 
       check(
-        page &&
-          typeof page.has_more === "boolean" &&
+        page !== null &&
+          morePages.safeParse(page.has_more).success &&
           page.data.length > 0 &&
           rows.length + page.data.length <= maxItems,
       );
@@ -242,7 +247,7 @@ export function createStripeRecurringAdapter({
 
         check(
           entry.subscription === subscription &&
-            entry.price.livemode === false &&
+            testMode.safeParse(entry.price.livemode).success &&
             !seen.has(id),
         );
         seen.add(id);
@@ -280,11 +285,15 @@ export function createStripeRecurringAdapter({
     const id = `prod_AsymMonthlyGift${input.account.slice("acct_".length)}`;
     const name = "Monthly gift";
 
-    const product = await call(
-      input,
-      (s, o) => s.products.create({ id, name }, o),
-      `rec:${group}:create_product`,
-    ).catch(async (error: unknown) => {
+    let product: Stripe.Product;
+
+    try {
+      product = await call(
+        input,
+        (s, o) => s.products.create({ id, name }, o),
+        `rec:${group}:create_product`,
+      );
+    } catch (error) {
       const parsed = invalidRequest.safeParse(error);
 
       if (
@@ -295,11 +304,13 @@ export function createStripeRecurringAdapter({
         throw error;
       }
 
-      return await call(input, (s, o) => s.products.retrieve(id, {}, o), "");
-    });
+      product = await call(input, (s, o) => s.products.retrieve(id, {}, o), "");
+    }
 
     check(
-      product.id === id && product.active === true && product.name === name,
+      product.id === id &&
+        z.literal(true).safeParse(product.active).success &&
+        product.name === name,
     );
 
     return productId.parse(product.id);
@@ -314,18 +325,19 @@ export function createStripeRecurringAdapter({
     let original: Stripe.Subscription | undefined;
 
     for (;;) {
+      const params: Stripe.EventListParams = {
+        type: "customer.subscription.created",
+        created: { gte: Date.parse(req.anchor_date) / 1000 },
+        limit: 100,
+      };
+
+      if (cursor) {
+        params.starting_after = cursor;
+      }
+
       const page: Stripe.ApiList<Stripe.Event> = await sendRequest(
         input,
-        (s, o) =>
-          s.events.list(
-            {
-              type: "customer.subscription.created",
-              created: { gte: Date.parse(req.anchor_date) / 1000 },
-              limit: 100,
-              ...(cursor ? { starting_after: cursor } : {}),
-            },
-            o,
-          ),
+        (s, o) => s.events.list(params, o),
         "",
       );
 
@@ -337,28 +349,30 @@ export function createStripeRecurringAdapter({
         check(
           !original &&
             event.type === "customer.subscription.created" &&
-            event.livemode === false &&
+            testMode.safeParse(event.livemode).success &&
             (event.account === undefined || event.account === input.account),
         );
         original = event.data.object;
       }
 
-      if (page.has_more === false) {
+      if (!morePages.parse(page.has_more)) {
         break;
       }
 
       cursor = page.data.at(-1)?.id;
-      check(page.has_more === true && cursor && !cursors.has(cursor));
+      check(cursor !== undefined && cursor.length > 0 && !cursors.has(cursor));
       cursors.add(cursor);
     }
 
-    check(original && original.livemode === false);
+    check(
+      original !== undefined && testMode.safeParse(original.livemode).success,
+    );
     const id = subscriptionId.parse(original.id);
     const customer = customerId.parse(original.customer);
     const product = productId.parse(original.items.data[0]?.price.product);
 
     const invoice = invoiceId.parse(
-      typeof original.latest_invoice === "string"
+      isReferenceId(original.latest_invoice)
         ? original.latest_invoice
         : original.latest_invoice?.id,
     );
@@ -382,7 +396,7 @@ export function createStripeRecurringAdapter({
     check(
       sub.id === id &&
         sub.billing_cycle_anchor === original.billing_cycle_anchor &&
-        typeof sub.latest_invoice !== "string" &&
+        !isReferenceId(sub.latest_invoice) &&
         sub.latest_invoice?.id === invoice,
     );
 
@@ -433,35 +447,37 @@ export function createStripeRecurringAdapter({
       },
     };
 
-    const sub = await call(subscriptionRequest, (s, o) =>
-      s.subscriptions.create(
-        {
-          customer,
-          payment_behavior: "default_incomplete",
-          payment_settings: {
-            payment_method_types: ["card"],
-            save_default_payment_method: "on_subscription",
+    try {
+      const sub = await call(subscriptionRequest, (s, o) =>
+        s.subscriptions.create(
+          {
+            customer,
+            payment_behavior: "default_incomplete",
+            payment_settings: {
+              payment_method_types: ["card"],
+              save_default_payment_method: "on_subscription",
+            },
+            items: req.items.map((line) => ({
+              metadata: { asym_line: line.line_id },
+              price_data: price(product, req.currency, line.amount_cents),
+            })),
+            expand: [
+              "latest_invoice.confirmation_secret",
+              "latest_invoice.payments",
+            ],
           },
-          items: req.items.map((line) => ({
-            metadata: { asym_line: line.line_id },
-            price_data: price(product, req.currency, line.amount_cents),
-          })),
-          expand: [
-            "latest_invoice.confirmation_secret",
-            "latest_invoice.payments",
-          ],
-        },
-        o,
-      ),
-    ).catch((error: unknown) => {
+          o,
+        ),
+      );
+
+      return { sub, customer, product };
+    } catch (error) {
       if (expiredBeforeSend) {
         return null;
       }
 
       throw error;
-    });
-
-    return sub ? { sub, customer, product } : null;
+    }
   }
 
   return {
@@ -490,16 +506,18 @@ export function createStripeRecurringAdapter({
           Number.isSafeInteger(sub.billing_cycle_anchor) &&
           new Date(sub.billing_cycle_anchor * 1000)
             .toISOString()
-            .slice(0, 10) === req.anchor_date &&
-          invoice &&
-          typeof invoice !== "string",
+            .slice(0, 10) === req.anchor_date,
       );
+
+      if (isReferenceId(invoice) || !invoice) {
+        throw new Error("stripe_unconfirmed");
+      }
 
       const rows = await subscriptionItems(input, sub);
       check(rows.length === req.items.length);
 
-      const pi = invoice.payments?.data.find(
-        (entry) => entry.payment.payment_intent,
+      const pi = invoice.payments?.data.find((entry) =>
+        Boolean(entry.payment.payment_intent),
       )?.payment.payment_intent;
 
       return {
@@ -509,7 +527,7 @@ export function createStripeRecurringAdapter({
         customerId: customer,
         productId: product,
         latestInvoiceId: invoiceId.parse(invoice.id),
-        paymentIntentId: typeof pi === "string" ? pi : (pi?.id ?? null),
+        paymentIntentId: isReferenceId(pi) ? pi : (pi?.id ?? null),
         status: sub.status,
         items: bindings(rows, req.items, product, req.currency),
       };
@@ -574,7 +592,12 @@ export function createStripeRecurringAdapter({
           "",
         );
       } catch (error) {
-        if (missingSetup(error)) {
+        const parsed = invalidRequest.safeParse(error);
+
+        if (
+          parsed.success &&
+          (parsed.data.statusCode === 400 || parsed.data.statusCode === 404)
+        ) {
           return unverified;
         }
 
@@ -587,8 +610,8 @@ export function createStripeRecurringAdapter({
         setup.id !== intent.data ||
         setup.status !== "succeeded" ||
         setup.customer !== customer.data ||
+        isReferenceId(method) ||
         !method ||
-        typeof method === "string" ||
         method.customer !== customer.data ||
         method.id !== requested.data
       ) {
@@ -657,7 +680,9 @@ export function createStripeRecurringAdapter({
         ),
       );
 
-      check(setup.client_secret);
+      if (!setup.client_secret) {
+        throw new Error("stripe_unconfirmed");
+      }
 
       return {
         setupIntentId: setupId.parse(setup.id),

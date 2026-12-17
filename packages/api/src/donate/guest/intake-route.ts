@@ -20,6 +20,7 @@ import { createRecurringIntakeHandler } from "./recurring-intake-handler";
 import type {
   RecurringCommand,
   RecurringRpc,
+  RecurringRpcArgs,
 } from "./recurring-intake-handler";
 import type {
   RecurringDispatchPort,
@@ -88,7 +89,7 @@ const signedInRecurringGiftForWorkerArgsSchema = z.object({
 async function runGuestIntakeRpc(
   client: AdminSupabaseClient,
   fn: RecurringCommand,
-  args: unknown,
+  args: RecurringRpcArgs,
 ) {
   switch (fn) {
     case "take_intake_attempt": {
@@ -216,8 +217,8 @@ type MonthlyOperations = {
 };
 
 export async function recurringPOST(request: Request) {
-  const schedule = await import("../../workflows/functions/money-schedule");
-  const operations: typeof schedule & MonthlyOperations = schedule;
+  const operations: MonthlyOperations =
+    await import("../../workflows/functions/money-schedule");
 
   if (!operations.recurringDispatch || !operations.recurringAdapter) {
     return Response.json({ error: "giving_unavailable" }, { status: 503 });
@@ -225,7 +226,7 @@ export async function recurringPOST(request: Request) {
 
   const adapter = operations.recurringAdapter;
 
-  return createRecurringIntakeHandler({
+  return await createRecurringIntakeHandler({
     ...admission,
     dispatch: operations.recurringDispatch,
     invoices: {
@@ -237,6 +238,6 @@ export async function recurringPOST(request: Request) {
 
 export async function POST(request: Request) {
   return new URL(request.url).searchParams.get("cadence") === "monthly"
-    ? recurringPOST(request)
-    : once(request);
+    ? await recurringPOST(request)
+    : await once(request);
 }

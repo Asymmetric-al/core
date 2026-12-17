@@ -32,7 +32,7 @@ const intent = {
 const key = randomUUID();
 const confirm = { revision: 2, key, setupId, setupIntentId: intent.id };
 
-function fixture(answer: unknown = intent) {
+function fixture(answer = intent) {
   const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => ({
     data:
       name === "prepare_recurring_pm_setup"

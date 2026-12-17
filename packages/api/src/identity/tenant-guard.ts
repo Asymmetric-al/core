@@ -1,5 +1,5 @@
 import { getAdminClient } from "@asym/database/supabase/admin";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { WorkflowClaimsClient } from "../workflows/ledger-client";
 import type { Json, JsonObject } from "@asym/database/types";
 import { partialRpcArgs } from "@asym/database/types";
 import { z } from "zod";
@@ -46,7 +46,7 @@ export interface GuardedClient {
    * outside the allow-list, or a caller-supplied `p_tenant_id` for another
    * tenant.
    */
-  rpc: (name: string, args?: Record<string, unknown>) => Promise<JsonObject>;
+  rpc: (name: string, args?: JsonObject) => Promise<JsonObject>;
 }
 
 const uuidSchema = z.string().regex(UUID_PATTERN);
@@ -101,8 +101,18 @@ function canonicalTenantId(value: string): string {
   return parsed.data.toLowerCase();
 }
 
+function requireAdminClient() {
+  const admin = getAdminClient();
+
+  if (!admin.client) {
+    throw new TenantGuardError(admin.error);
+  }
+
+  return admin.client;
+}
+
 function invokeGuardedRpc(
-  resolveClient: () => AdminSupabaseClient,
+  client: WorkflowClaimsClient | undefined,
   name: GuardedRpcName,
   rawArgs: JsonObject,
   tenant: string,
@@ -133,7 +143,9 @@ function invokeGuardedRpc(
       payload.p_ttl_seconds = args.p_ttl_seconds;
     }
 
-    return resolveClient().rpc(
+    const claims: WorkflowClaimsClient = client ?? requireAdminClient();
+
+    return claims.rpc(
       "acquire_workflow_work_claim",
       partialRpcArgs("acquire_workflow_work_claim", payload),
     );
@@ -156,7 +168,9 @@ function invokeGuardedRpc(
     payload.p_status = args.p_status;
   }
 
-  return resolveClient().rpc(
+  const claims: WorkflowClaimsClient = client ?? requireAdminClient();
+
+  return claims.rpc(
     "release_workflow_work_claim",
     partialRpcArgs("release_workflow_work_claim", payload),
   );
@@ -177,23 +191,9 @@ function sameTenant(value: Json | undefined, tenantId: string): boolean {
 export async function withTenant<T>(
   tenantId: string,
   fn: (guarded: GuardedClient) => T | Promise<T>,
-  client?: AdminSupabaseClient,
+  client?: WorkflowClaimsClient,
 ): Promise<T> {
   const tenant = canonicalTenantId(tenantId);
-
-  const resolveClient = (): AdminSupabaseClient => {
-    if (client) {
-      return client;
-    }
-
-    const admin = getAdminClient();
-
-    if (!admin.client) {
-      throw new TenantGuardError(admin.error);
-    }
-
-    return admin.client;
-  };
 
   const guarded: GuardedClient = {
     async rpc(name, args = {}) {
@@ -217,7 +217,7 @@ export async function withTenant<T>(
       }
 
       const { data, error } = await invokeGuardedRpc(
-        resolveClient,
+        client,
         name,
         safeArgs,
         tenant,

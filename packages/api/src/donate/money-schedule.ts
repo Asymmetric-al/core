@@ -13,8 +13,9 @@ import {
   runProviderOperation,
 } from "./provider-operations/run";
 import type {
-  RecurringProviderAdapter,
+  RecurringInvoice,
   RecurringInvoiceReader,
+  RecurringProviderAdapter,
 } from "./recurring-contract";
 import { runRecurringOperation } from "./recurring-operations/run";
 import type {
@@ -343,21 +344,21 @@ const invoiceDetail = z.object({
   invoice_id: z.string().optional().catch(undefined),
 });
 
-function invoiceRead(detail: unknown): Due["invoice"] {
-  const parsed = invoiceDetail.safeParse(detail);
-
-  if (!parsed.success) {
+function invoiceRead(
+  detail: z.infer<typeof invoiceDetail> | undefined,
+): Due["invoice"] {
+  if (!detail) {
     return undefined;
   }
 
   const { event_type, has_subscription, provider_account_id, invoice_id } =
-    parsed.data;
+    detail;
 
   if (
     event_type !== undefined &&
     (event_type !== "invoice.paid" ||
       has_subscription === false ||
-      parsed.data.zero_due === true)
+      detail.zero_due === true)
   ) {
     return null;
   }
@@ -378,7 +379,10 @@ const dueWork = z.array(
       kind,
       id,
       detail: isText(detail) ? detail : null,
-      invoice: kind === "invoice_event" ? invoiceRead(detail) : undefined,
+      invoice:
+        kind === "invoice_event"
+          ? invoiceRead(invoiceDetail.safeParse(detail).data)
+          : undefined,
     })),
 );
 
@@ -524,126 +528,19 @@ function emptyPart(part: MoneySchedulePart): PartResult {
   };
 }
 
-export async function runMoneySchedule(
-  deps: MoneyScheduleDeps,
-): Promise<{ parts: PartResult[] }> {
-  const clock = deps.clock ?? (() => performance.now());
-  const started = clock();
-  const budget = deps.budgetMs ?? DEFAULT_BUDGET_MS;
-  const databaseReserve = deps.databaseDeadlineMs ?? DATABASE_CALL_DEADLINE_MS;
-  const scan = boundedScheduleRpc(deps.rpc, () => databaseReserve);
-
-  let eventQueue: Promise<unknown> = Promise.resolve();
-
-  const runEvent: RunEvent = (work) => {
-    const result = eventQueue.then(work);
-    eventQueue = result.catch(() => undefined);
-
-    return result;
-  };
-
-  const run = (rows: Due[]) => runDueRows(deps, rows, started, clock, runEvent);
-
-  async function read(source: "money_due_work" | "recurring_due_work") {
-    const reply = await scan(source, { p_limit: deps.limit ?? DEFAULT_LIMIT });
-    const listed = dueWork.safeParse(reply.data);
-
-    if (reply.error || !listed.success) {
-      throw new Error(reply.error?.message ?? "malformed due work");
-    }
-
-    return listed.data;
-  }
-
-  async function legacy(): Promise<PartResult[]> {
-    try {
-      try {
-        await scan("purge_intake_attempts", {});
-      } catch (error) {
-        if (error instanceof CallUnfinishedError) {
-          throw error;
-        }
-      }
-
-      return run(await read("money_due_work"));
-    } catch (error) {
-      return MONEY_SCHEDULE_PARTS.map((part) => ({
-        ...emptyPart(part),
-        status: "failed",
-        error: failureMessage.parse(error),
-      }));
-    }
-  }
-
-  async function monthly(): Promise<PartResult[]> {
-    if (
-      !deps.recurringAdapter ||
-      clock() - started + databaseReserve >= budget
-    ) {
-      return [];
-    }
-
-    let rows: Due[];
-
-    try {
-      rows = await read("recurring_due_work");
-    } catch {
-      return [
-        {
-          ...emptyPart("worker"),
-          status: "failed",
-          failures: 1,
-          error: "recurring_due_work_failed",
-        },
-      ];
-    }
-
-    const [operations, events] = await Promise.all([
-      run(rows.filter((row) => row.kind === "recurring_op")),
-      run(
-        rows.filter(
-          (row) =>
-            row.kind === "invoice_event" || row.kind === "subscription_event",
-        ),
-      ),
-    ]);
-
-    return [...operations, ...events];
-  }
-
-  const [parts, recurring] = await Promise.all([legacy(), monthly()]);
-
-  for (const extra of recurring) {
-    if (extra.status === "idle") {
-      continue;
-    }
-
-    const part = parts.find((entry) => entry.part === extra.part);
-
-    if (!part) {
-      throw new Error("missing_schedule_part");
-    }
-
-    part.handled += extra.handled;
-    part.failures += extra.failures;
-    part.deferred += extra.deferred;
-    part.unfinished += extra.unfinished;
-    part.status = part.status === "failed" ? "failed" : extra.status;
-    part.error ??= extra.error;
-  }
-
-  return { parts };
-}
-
-function recordPartError(result: PartResult, error: unknown) {
-  if (error instanceof CallUnfinishedError) {
+function recordPartError(
+  result: PartResult,
+  unfinished: boolean,
+  message: () => string,
+) {
+  if (unfinished) {
     result.unfinished += 1;
   } else {
     result.failures += 1;
   }
 
   if (!/^comparison_(refused|unrecorded)/.test(result.error ?? "")) {
-    result.error = failureMessage.parse(error);
+    result.error = message();
   }
 }
 
@@ -718,11 +615,7 @@ async function runDueRows(
       budgetMs: budget - (clock() - started),
     });
 
-    return isObjectValue(report) &&
-      "outcome" in report &&
-      LINKED.has(String(report.outcome))
-      ? true
-      : ("deferred" as const);
+    return LINKED.has(report.outcome) ? true : ("deferred" as const);
   }
 
   let openedAccountReader: AccountReader | null = null;
@@ -1328,7 +1221,9 @@ async function runDueRows(
           result.handled += 1;
         }
       } catch (error) {
-        recordPartError(result, error);
+        recordPartError(result, error instanceof CallUnfinishedError, () =>
+          failureMessage.parse(error),
+        );
       }
     }
 
@@ -1341,6 +1236,35 @@ async function runDueRows(
     (row.kind === "invoice_event" && row.invoice !== null)
       ? readerReserve
       : 0);
+
+  let adapter: PaymentProviderAdapter | null = null;
+  const parts: PartResult[] = [];
+
+  async function sendQueuedCancel(operationId: string) {
+    if (!withinBudget(operationReserve)) {
+      return;
+    }
+
+    try {
+      adapter ??= deps.paymentAdapter();
+      await runOperation({
+        rpc: operationRpc,
+        adapter,
+        operationId,
+        budgetMs: budget - (clock() - started),
+      });
+    } catch {
+      takeCarried();
+
+      return;
+    }
+
+    const lost = takeCarried();
+
+    if (lost) {
+      throw lost;
+    }
+  }
 
   async function settleEvent(
     row: Due,
@@ -1424,41 +1348,14 @@ async function runDueRows(
           await dispatchMonthly(queued.data.disable_op_id);
         } catch (error) {
           worker.status = worker.status === "idle" ? "done" : worker.status;
-          recordPartError(worker, error);
+          recordPartError(worker, error instanceof CallUnfinishedError, () =>
+            failureMessage.parse(error),
+          );
         }
       }
     }
 
     return step;
-  }
-
-  let adapter: PaymentProviderAdapter | null = null;
-  const parts: PartResult[] = [];
-
-  async function sendQueuedCancel(operationId: string) {
-    if (!withinBudget(operationReserve)) {
-      return;
-    }
-
-    try {
-      adapter ??= deps.paymentAdapter();
-      await runOperation({
-        rpc: operationRpc,
-        adapter,
-        operationId,
-        budgetMs: budget - (clock() - started),
-      });
-    } catch {
-      takeCarried();
-
-      return;
-    }
-
-    const lost = takeCarried();
-
-    if (lost) {
-      throw lost;
-    }
   }
 
   const worker = await part(
@@ -1556,7 +1453,7 @@ async function runDueRows(
               return await bounded("apply_subscription_state", args);
             }
 
-            let payments: unknown = null;
+            let payments: RecurringInvoice | null = null;
 
             try {
               if (row.invoice === undefined) {
@@ -1776,4 +1673,119 @@ async function runDueRows(
   );
 
   return parts;
+}
+
+export async function runMoneySchedule(
+  deps: MoneyScheduleDeps,
+): Promise<{ parts: PartResult[] }> {
+  const clock = deps.clock ?? (() => performance.now());
+  const started = clock();
+  const budget = deps.budgetMs ?? DEFAULT_BUDGET_MS;
+  const databaseReserve = deps.databaseDeadlineMs ?? DATABASE_CALL_DEADLINE_MS;
+  const scan = boundedScheduleRpc(deps.rpc, () => databaseReserve);
+
+  let eventQueue: Promise<unknown> = Promise.resolve();
+
+  const runEvent: RunEvent = (work) => {
+    const result = eventQueue.then(work);
+    eventQueue = result.catch(() => undefined);
+
+    return result;
+  };
+
+  const run = (rows: Due[]) => runDueRows(deps, rows, started, clock, runEvent);
+
+  async function read(source: "money_due_work" | "recurring_due_work") {
+    const reply = await scan(source, { p_limit: deps.limit ?? DEFAULT_LIMIT });
+    const listed = dueWork.safeParse(reply.data);
+
+    if (reply.error || !listed.success) {
+      throw new Error(reply.error?.message ?? "malformed due work");
+    }
+
+    return listed.data;
+  }
+
+  async function legacy(): Promise<PartResult[]> {
+    let rows: Due[];
+
+    try {
+      try {
+        await scan("purge_intake_attempts", {});
+      } catch (error) {
+        if (error instanceof CallUnfinishedError) {
+          throw error;
+        }
+      }
+
+      rows = await read("money_due_work");
+    } catch (error) {
+      return MONEY_SCHEDULE_PARTS.map((part) => ({
+        ...emptyPart(part),
+        status: "failed",
+        error: failureMessage.parse(error),
+      }));
+    }
+
+    return await run(rows);
+  }
+
+  async function monthly(): Promise<PartResult[]> {
+    if (
+      !deps.recurringAdapter ||
+      clock() - started + databaseReserve >= budget
+    ) {
+      return [];
+    }
+
+    let rows: Due[];
+
+    try {
+      rows = await read("recurring_due_work");
+    } catch {
+      return [
+        {
+          ...emptyPart("worker"),
+          status: "failed",
+          failures: 1,
+          error: "recurring_due_work_failed",
+        },
+      ];
+    }
+
+    const [operations, events] = await Promise.all([
+      run(rows.filter((row) => row.kind === "recurring_op")),
+      run(
+        rows.filter(
+          (row) =>
+            row.kind === "invoice_event" || row.kind === "subscription_event",
+        ),
+      ),
+    ]);
+
+    return [...operations, ...events];
+  }
+
+  const [parts, recurring] = await Promise.all([legacy(), monthly()]);
+
+  for (const extra of recurring) {
+    if (extra.status === "idle") {
+      continue;
+    }
+
+    const part = parts.find((entry) => entry.part === extra.part);
+
+    if (!part) {
+      throw new Error("missing_schedule_part");
+    }
+
+    part.handled += extra.handled;
+    part.failures += extra.failures;
+    part.deferred += extra.deferred;
+    part.unfinished += extra.unfinished;
+    part.status = part.status === "failed" ? "failed" : extra.status;
+    part.error ??= extra.error;
+  }
+
+  return { parts };
 }

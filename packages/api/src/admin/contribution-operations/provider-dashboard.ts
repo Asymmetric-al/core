@@ -1,3 +1,7 @@
+import { z } from "zod";
+
+const liveModeSchema = z.boolean();
+
 export interface StripeDashboardUrlsInput {
   paymentIntentId: string | null;
   chargeId: string | null;
@@ -16,15 +20,13 @@ export function stripeDashboardUrls({
   paymentIntentId,
   chargeId,
 }: StripeDashboardUrlsInput): StripeDashboardUrls {
-  if (
-    !account ||
-    !/^acct_[A-Za-z0-9]+$/.test(account) ||
-    typeof livemode !== "boolean"
-  ) {
+  const mode = liveModeSchema.safeParse(livemode);
+
+  if (!account || !/^acct_[A-Za-z0-9]+$/.test(account) || !mode.success) {
     return { paymentIntent: null, charge: null };
   }
 
-  const base = `https://dashboard.stripe.com/${account}${livemode ? "" : "/test"}`;
+  const base = `https://dashboard.stripe.com/${account}${mode.data ? "" : "/test"}`;
 
   return {
     paymentIntent:

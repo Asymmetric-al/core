@@ -69,7 +69,11 @@ function testCheckout() {
     latest_invoice_id: "in_monthly",
   };
 
-  const sendOperation = vi.fn(async (_op: string): Promise<unknown> => null);
+  const sendOperation = vi.fn(
+    async (_op: string): Promise<{ outcome: string; op_id: string } | null> =>
+      null,
+  );
+
   const retrieveInvoiceClientSecret = vi.fn(async () => "confirmation");
   const verifyChallenge = vi.fn(async () => ({ ok: true as const }));
 

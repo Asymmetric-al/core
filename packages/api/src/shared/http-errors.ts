@@ -4,6 +4,7 @@ import {
 } from "@asym/auth/request-headers";
 import { SCOPE_REFUSED_HEADER } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
+import type { Json } from "@asym/database/types";
 import {
   WORKER_RECORD_CHANGED,
   WORKER_RECORD_CHANGED_MESSAGE,
@@ -13,11 +14,7 @@ import {
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
-import {
-  ApiHttpError,
-  ApiOperatorRefusal,
-  ApiResponseContractError,
-} from "./api-http-error";
+import { ApiHttpError } from "./api-http-error";
 import { isObjectValue, isText } from "./json-coerce";
 
 export const WORKER_RECORD_NOT_SET_UP_HINT = "worker_record_not_set_up";
@@ -27,11 +24,11 @@ export const WORKER_RECORD_CHANGED_HINT = "worker_record_changed";
 
 // Browser-safe modules import the class from "./api-http-error" directly;
 // this re-export keeps the server-side import surface unchanged.
-export {
-  ApiHttpError,
-  ApiOperatorRefusal,
-  ApiResponseContractError,
-} from "./api-http-error";
+export { ApiHttpError } from "./api-http-error";
+
+export class ApiResponseContractError extends ApiHttpError {
+  override readonly name = "ApiResponseContractError";
+}
 
 interface DatabaseErrors {
   readonly [code: string]:
@@ -68,7 +65,7 @@ const SAFE_MESSAGE_BY_STATUS: FallbackMessages = {
 };
 
 const SAFE_ERROR_NAME_PATTERN =
-  /^(?:Type|Range|Reference|Syntax|Aggregate|ApiHttp)?Error$/;
+  /^(?:Type|Range|Reference|Syntax|Aggregate|ApiHttp|ApiResponseContract)?Error$/;
 
 const SAFE_ERROR_CODE_PATTERN =
   /^(?:[0-9A-Z]{5}|PGRST\d{3}|E(?:CONNRESET|CONNREFUSED|TIMEDOUT))$/;
@@ -81,7 +78,7 @@ const SAFE_ERROR_CODE_PATTERN =
  * reads: a non-empty body whose media type is not JSON gets the proxy's 415.
  * An empty body is what it always was here: invalid JSON (400).
  */
-export async function ensureJsonBody(request: Request): Promise<unknown> {
+export async function ensureJsonBody(request: Request): Promise<Json> {
   let text = "";
 
   if (mutationMediaType(request) === "application/json") {
@@ -123,6 +120,7 @@ export async function ensureJsonBody(request: Request): Promise<unknown> {
   }
 
   try {
+    // oxlint-disable-next-line typescript/no-unsafe-return -- Without a reviver JSON.parse can only return a JSON value or throw. Keep the original keys and numbers for the route schema. AL-2728
     return JSON.parse(text);
   } catch {
     throw new ApiHttpError(400, "Invalid JSON body");
@@ -134,7 +132,7 @@ export async function ensureJsonBody(request: Request): Promise<unknown> {
  * malformed body reads as `null`, as `request.json().catch(() => null)` did,
  * but a non-empty body that is not JSON is still refused with 415.
  */
-export async function readJsonBodyOrNull(request: Request): Promise<unknown> {
+export async function readJsonBodyOrNull(request: Request): Promise<Json> {
   try {
     return await ensureJsonBody(request);
   } catch (error) {
@@ -356,6 +354,7 @@ function workspaceRefusal(error: { hint: unknown }): ApiHttpError | null {
 }
 
 export function toApiHttpError(
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- The normalizer must handle arbitrary throws and nested database error codes before it can assign an HTTP status. AL-2728
   error: unknown,
   fallbackMessage = "Internal error",
 ): ApiHttpError {
@@ -461,6 +460,7 @@ interface ErrorBody {
 }
 
 export function toErrorResponse(
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- A handler can throw any value. Check the original error identity before exposing a message for a server failure. AL-2728
   error: unknown,
   fallbackMessage = "Internal error",
   requestId?: string,
@@ -471,8 +471,7 @@ export function toErrorResponse(
   const message =
     normalized.status >= 500 &&
     !sessionUnavailable &&
-    !(error instanceof ApiResponseContractError) &&
-    !(error instanceof ApiOperatorRefusal)
+    !(error instanceof ApiResponseContractError)
       ? "Internal error"
       : normalized.message;
 
@@ -494,6 +493,7 @@ export function toErrorResponse(
   });
 }
 
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Only a session outage becomes a response. Every other thrown value must propagate unchanged. AL-2728
 export function respondToSessionOutage(error: unknown) {
   if (!isSessionUnavailable(error)) {
     throw error;
@@ -520,6 +520,7 @@ function safeErrorCode(chain: Iterable<object>): string | null {
   return null;
 }
 
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Extract only allowlisted names and codes even when a provider throws a primitive or a plain object. AL-2728
 export function logApiError(operation: string, error: unknown): void {
   console.error(`[${operation}] Request failed`, {
     operation,
@@ -530,9 +531,11 @@ export function logApiError(operation: string, error: unknown): void {
 
 export async function reportOperationFailure(
   operation: string,
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Handler rejections can carry arbitrary values. Only sanitized frames and validated metadata reach the reporter. AL-2728
   error: unknown,
   requestId: string,
   status: number,
+  capture?: typeof import("@asym/lib/monitoring/sentry").captureError,
 ) {
   const name = safeErrorName(error instanceof Error ? error : null);
   const code = safeErrorCode(errorCauses(error));
@@ -561,7 +564,9 @@ export async function reportOperationFailure(
   try {
     // The Sentry reporter alone, not the monitoring barrel, which also
     // re-exports a client module and the admin-client audit scanner.
-    const { captureError } = await import("@asym/lib/monitoring/sentry");
+    const captureError =
+      capture ?? (await import("@asym/lib/monitoring/sentry")).captureError;
+
     captureError(sanitized, diagnostic, { request_id: requestId });
   } catch {
     console.error(`[${operation}] Error tracker unavailable`, { requestId });

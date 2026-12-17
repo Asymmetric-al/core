@@ -822,4 +822,54 @@ describe("profile revision review", () => {
       code: "UNCONFIRMED",
     });
   });
+
+  it("maps a plain worker_records 42501 RpcError to 403 and fails closed with 500 on generic or malformed worker reads", async () => {
+    const { GET } = await routes();
+    h.auth.mockResolvedValue(makeAuth("staff"));
+
+    const revisionRow = {
+      id: POST_ID,
+      ministry_assignment_id: WORKER,
+      display_name: "Jordan Hale",
+      story: "Proposed story",
+      tagline: "Proposed tagline",
+      photo_asset_id: null,
+      review_state: "submitted",
+      submitted_at: "2026-11-30T10:00:00.000Z",
+    };
+
+    stubSession({
+      "from:ministry_profile_revisions": { data: [revisionRow] },
+      worker_records: {
+        error: {
+          code: "42501",
+          message: "permission denied for worker_records",
+        },
+      },
+    });
+
+    const forbidden = await GET(send(path, "GET"));
+    expect(forbidden.status).toBe(403);
+
+    stubSession({
+      "from:ministry_profile_revisions": { data: [revisionRow] },
+      worker_records: {
+        error: { message: "worker_records offline secret detail" },
+      },
+    });
+
+    const failed = await GET(send(path, "GET"));
+    expect(failed.status).toBe(500);
+    expect(JSON.stringify(await body(failed))).not.toContain("secret detail");
+
+    stubSession({
+      "from:ministry_profile_revisions": { data: [revisionRow] },
+      worker_records: {
+        data: [{ bad: true }],
+      },
+    });
+
+    const malformed = await GET(send(path, "GET"));
+    expect(malformed.status).toBe(500);
+  });
 });

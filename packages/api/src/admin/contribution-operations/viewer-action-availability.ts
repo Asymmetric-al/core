@@ -29,12 +29,18 @@ export const CRM_INLINE_CONTRIBUTION_ACTION_TYPES = [
 ] as const satisfies readonly CrmGiftInlineActionType[];
 
 /** Direct capability required when the operation does not create a request. */
-export const CONTRIBUTION_OPERATION_CAPABILITY = Object.fromEntries(
-  CRM_INLINE_CONTRIBUTION_ACTION_TYPES.map((actionType) => [
-    actionType,
-    directContributionCapabilityForAction(actionType),
-  ]),
-) as Record<CrmGiftInlineActionType, ContributionCapability>;
+export const CONTRIBUTION_OPERATION_CAPABILITY: Record<
+  CrmGiftInlineActionType,
+  ContributionCapability
+> = {
+  amount_correction: directContributionCapabilityForAction("amount_correction"),
+  fund_correction: directContributionCapabilityForAction("fund_correction"),
+  resend_receipt: directContributionCapabilityForAction("resend_receipt"),
+  approve_staged_gift: directContributionCapabilityForAction(
+    "approve_staged_gift",
+  ),
+  refund: directContributionCapabilityForAction("refund"),
+};
 
 const CORRECTION_REQUEST_ACTION_TYPES = [
   "amount_correction",
@@ -47,27 +53,15 @@ type CorrectionRequestActionType =
 export function isCorrectionRequestActionType(
   actionType: string,
 ): actionType is CorrectionRequestActionType {
-  return (CORRECTION_REQUEST_ACTION_TYPES as readonly string[]).includes(
-    actionType,
-  );
+  return CORRECTION_REQUEST_ACTION_TYPES.some((type) => type === actionType);
 }
 
 export function isContributionOperationActionType(
   actionType: string,
 ): actionType is CrmGiftInlineActionType {
-  return (CRM_INLINE_CONTRIBUTION_ACTION_TYPES as readonly string[]).includes(
-    actionType,
+  return CRM_INLINE_CONTRIBUTION_ACTION_TYPES.some(
+    (type) => type === actionType,
   );
-}
-
-function correctionAvailabilityEntry(
-  actionType: CorrectionRequestActionType,
-  options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
-): CrmGiftInlineActionEntry {
-  return legacyCorrectionAvailability(
-    actionType,
-    options,
-  ) as CrmGiftInlineActionEntry;
 }
 
 /**
@@ -80,7 +74,7 @@ export function buildCorrectionActionAvailability(options?: {
   isPostedLineBasedGift?: boolean;
 }): CrmGiftInlineActionEntry[] {
   return CORRECTION_REQUEST_ACTION_TYPES.map((actionType) =>
-    correctionAvailabilityEntry(actionType, options),
+    legacyCorrectionAvailability(actionType, options),
   );
 }
 
@@ -89,9 +83,11 @@ export function buildCorrectionRequestAvailability(
   approvalPolicy: CorrectionApprovalPolicy,
   options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
 ): CrmGiftInlineActionEntry[] {
-  return CORRECTION_REQUEST_ACTION_TYPES.filter((actionType) =>
-    correctionRequiresApproval({ actionType, policy: approvalPolicy }),
-  ).map((actionType) => correctionAvailabilityEntry(actionType, options));
+  return CORRECTION_REQUEST_ACTION_TYPES.flatMap((actionType) =>
+    correctionRequiresApproval({ actionType, policy: approvalPolicy })
+      ? [legacyCorrectionAvailability(actionType, options)]
+      : [],
+  );
 }
 
 export function requiredCapabilitiesForContributionOperation(

@@ -1,5 +1,7 @@
 import { toJson } from "@asym/database/types";
 
+import type { RecurringInvoice } from "../donate/recurring-contract";
+
 export const DEFERRED_EVENT_TYPES: ReadonlySet<string> = new Set([
   "charge.refunded",
   "charge.refund.updated",
@@ -59,7 +61,7 @@ export function paymentEventRoute(type: string): PaymentEventRoute {
 export function invoiceApplyArgs(
   eventId: string,
   attempt: number,
-  payments: unknown,
+  payments: RecurringInvoice | null,
 ) {
   return { p_event: eventId, p_attempt: attempt, p_payments: toJson(payments) };
 }

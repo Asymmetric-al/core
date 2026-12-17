@@ -1,5 +1,6 @@
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { visitorAddress } from "@asym/auth/visitor-address";
+import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { normalizeRequestHost, verifyGuestChallenge } from "./challenge";
@@ -21,9 +22,13 @@ export type RecurringCommand =
   | "signed_in_recurring_gift_for_fund"
   | "signed_in_recurring_gift_for_worker";
 
+export type RecurringRpcArgs = {
+  readonly [name: string]: Json | readonly Json[] | undefined;
+};
+
 export type RecurringRpc = (
   fn: RecurringCommand,
-  args: Record<string, unknown>,
+  args: RecurringRpcArgs,
 ) => Promise<{ data: unknown; error: GuestRpcError | null }>;
 
 type Dependencies = Pick<
@@ -244,7 +249,7 @@ export function createRecurringIntakeHandler(deps: Dependencies) {
         guest
           ? body.mode !== "guest" ||
             body.surface !== "website" ||
-            body.sourceSiteId
+            Boolean(body.sourceSiteId)
           : body.mode !== "signed_in" || body.surface !== "donor_account"
       ) {
         return failure(400, "invalid_request");

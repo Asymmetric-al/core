@@ -34,26 +34,31 @@ type StaffCommand =
   | "adopt_recurring_invoice_case";
 
 export interface RecurringSession {
-  rpc<Name extends StaffCommand>(
+  rpc: <Name extends StaffCommand>(
     fn: Name,
     args: Database["public"]["Functions"][Name]["Args"],
-  ): PromiseLike<{ data: unknown; error: DatabaseError | null }>;
+  ) => PromiseLike<{ data: unknown; error: DatabaseError | null }>;
 }
 
-const REFUSALS: Readonly<Record<string, { status: number; message: string }>> =
-  {
-    "40001": {
+const REFUSALS = new Map([
+  [
+    "40001",
+    {
       status: 409,
       message: "This monthly gift changed. Reload it and try again.",
     },
-    "55000": {
+  ],
+  [
+    "55000",
+    {
       status: 409,
       message:
         "Core no longer controls this monthly gift. Cancel it in the payment provider's dashboard.",
     },
-    P0002: { status: 404, message: "Monthly gift not found." },
-    "22023": { status: 400, message: "Invalid request." },
-  };
+  ],
+  ["P0002", { status: 404, message: "Monthly gift not found." }],
+  ["22023", { status: 400, message: "Invalid request." }],
+]);
 
 export function recurringRefusal(
   error: DatabaseError,
@@ -65,7 +70,7 @@ export function recurringRefusal(
     return staff;
   }
 
-  const refusal = error.code ? REFUSALS[error.code] : undefined;
+  const refusal = error.code ? REFUSALS.get(error.code) : undefined;
 
   if (refusal) {
     return new ApiHttpError(refusal.status, refusal.message);

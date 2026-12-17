@@ -170,7 +170,7 @@ function asStringArray(value: Json | undefined): string[] {
 }
 
 export function getHeaderValue(
-  headers: unknown,
+  headers: Json | undefined,
   names: readonly string[],
 ): string | null {
   const normalizedNames = new Set(names.map((name) => name.toLowerCase()));

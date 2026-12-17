@@ -1,15 +1,18 @@
+import { z } from "zod";
+
 import { sharedContributionCorrectionStateSchema } from "./row-schema";
 import { ApiHttpError } from "../../shared/api-http-error";
 
 import type { SharedContributionCorrectionState } from "./row-contract";
 import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
 import type { RequestSessionClient } from "../../shared/request-session-client";
+import type { Json } from "@asym/database/types";
 
 export interface PostedContributionRowsClient {
-  rpc(
+  rpc: (
     fn: "staff_posted_contribution_rows",
     args: { p_tenant_id: string; p_donation_ids: string[] },
-  ): PromiseLike<{
+  ) => PromiseLike<{
     data: unknown;
     error: { message?: string | null } | null;
   }>;
@@ -37,17 +40,51 @@ export interface StaffPostedContributionRow {
 
 const MAX_POSTED_CONTRIBUTION_ROW_BATCH = 100;
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const jsonValueSchema = z.json();
 
-function parseNullableString(value: unknown, field: string): string | null {
-  if (value === null) {
-    return null;
-  }
+const nullableStringSchema = z.string().nullable();
 
-  if (typeof value === "string") {
-    return value;
+const booleanSchema = z.boolean();
+
+const positiveSafeIntegerSchema = z
+  .number()
+  .refine((value) => Number.isSafeInteger(value) && value > 0);
+
+const nonNegativeCentsSchema = z.union([
+  z.number().refine((value) => Number.isSafeInteger(value) && value >= 0),
+  z
+    .string()
+    .trim()
+    .refine((value) => /^(?:0|[1-9]\d*)$/.test(value))
+    .transform(Number)
+    .refine((value) => Number.isSafeInteger(value) && value >= 0),
+]);
+
+const rawPostedContributionRowSchema = z.object({
+  donation_id: z.string(),
+  correction_state: jsonValueSchema.optional(),
+  line_count: jsonValueSchema.optional(),
+  lines: jsonValueSchema.optional(),
+});
+
+const rawPostedContributionLineSchema = z.object({
+  line_number: jsonValueSchema.optional(),
+  fund_id: jsonValueSchema.optional(),
+  fund_name: jsonValueSchema.optional(),
+  missionary_id: jsonValueSchema.optional(),
+  worker_public_name: jsonValueSchema.optional(),
+  is_fee_cover: jsonValueSchema.optional(),
+  amount: jsonValueSchema.optional(),
+});
+
+function parseNullableString(
+  value: Json | undefined,
+  field: string,
+): string | null {
+  const parsed = nullableStringSchema.safeParse(value);
+
+  if (parsed.success) {
+    return parsed.data;
   }
 
   throw new ApiHttpError(
@@ -56,33 +93,21 @@ function parseNullableString(value: unknown, field: string): string | null {
   );
 }
 
-function parsePositiveInteger(value: unknown, field: string): number {
-  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
-    return value;
+function parsePositiveInteger(value: Json | undefined, field: string): number {
+  const parsed = positiveSafeIntegerSchema.safeParse(value);
+
+  if (parsed.success) {
+    return parsed.data;
   }
 
   throw new ApiHttpError(500, `Invalid posted contribution field: ${field}.`);
 }
 
-function parseNonNegativeCents(value: unknown): number {
-  if (typeof value === "number") {
-    if (Number.isSafeInteger(value) && value >= 0) {
-      return value;
-    }
+function parseNonNegativeCents(value: Json | undefined): number {
+  const parsed = nonNegativeCentsSchema.safeParse(value);
 
-    throw new ApiHttpError(500, "Invalid posted contribution line amount.");
-  }
-
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-
-    if (/^(?:0|[1-9]\d*)$/.test(trimmed)) {
-      const parsed = Number(trimmed);
-
-      if (Number.isSafeInteger(parsed) && parsed >= 0) {
-        return parsed;
-      }
-    }
+  if (parsed.success) {
+    return parsed.data;
   }
 
   throw new ApiHttpError(500, "Invalid posted contribution line amount.");
@@ -90,7 +115,7 @@ function parseNonNegativeCents(value: unknown): number {
 
 export function parseStaffPostedContributionRows(
   expectedDonationIds: readonly string[],
-  raw: unknown,
+  raw: Json | undefined,
 ): Map<string, StaffPostedContributionRow> {
   if (!Array.isArray(raw)) {
     throw new ApiHttpError(500, "Invalid posted contribution rows payload.");
@@ -100,11 +125,14 @@ export function parseStaffPostedContributionRows(
   const rowsByDonationId = new Map<string, StaffPostedContributionRow>();
 
   for (const item of raw) {
-    if (!isPlainRecord(item) || typeof item.donation_id !== "string") {
+    const parsedRow = rawPostedContributionRowSchema.safeParse(item);
+
+    if (!parsedRow.success) {
       throw new ApiHttpError(500, "Malformed posted contribution row.");
     }
 
-    const donationId = item.donation_id;
+    const row = parsedRow.data;
+    const donationId = row.donation_id;
 
     if (!expectedSet.has(donationId)) {
       throw new ApiHttpError(
@@ -121,7 +149,7 @@ export function parseStaffPostedContributionRows(
     }
 
     const parsedCorrectionState =
-      sharedContributionCorrectionStateSchema.safeParse(item.correction_state);
+      sharedContributionCorrectionStateSchema.safeParse(row.correction_state);
 
     if (!parsedCorrectionState.success) {
       throw new ApiHttpError(
@@ -132,9 +160,9 @@ export function parseStaffPostedContributionRows(
 
     const correctionState = parsedCorrectionState.data;
 
-    const lineCount = parsePositiveInteger(item.line_count, "line_count");
+    const lineCount = parsePositiveInteger(row.line_count, "line_count");
 
-    if (!Array.isArray(item.lines) || item.lines.length !== lineCount) {
+    if (!Array.isArray(row.lines) || row.lines.length !== lineCount) {
       throw new ApiHttpError(
         500,
         "Incomplete line set in posted contribution rows.",
@@ -145,15 +173,16 @@ export function parseStaffPostedContributionRows(
     let feeCoverCount = 0;
     const lines: LineBasedGiftLine[] = [];
 
-    for (const rawLine of item.lines) {
-      if (!isPlainRecord(rawLine)) {
+    for (const rawLine of row.lines) {
+      const parsedLine = rawPostedContributionLineSchema.safeParse(rawLine);
+
+      if (!parsedLine.success) {
         throw new ApiHttpError(500, "Malformed posted contribution line.");
       }
 
-      const lineNumber = parsePositiveInteger(
-        rawLine.line_number,
-        "line_number",
-      );
+      const line = parsedLine.data;
+
+      const lineNumber = parsePositiveInteger(line.line_number, "line_number");
 
       if (seenLineNumbers.has(lineNumber)) {
         throw new ApiHttpError(
@@ -164,14 +193,16 @@ export function parseStaffPostedContributionRows(
 
       seenLineNumbers.add(lineNumber);
 
-      if (typeof rawLine.is_fee_cover !== "boolean") {
+      const parsedFeeCover = booleanSchema.safeParse(line.is_fee_cover);
+
+      if (!parsedFeeCover.success) {
         throw new ApiHttpError(
           500,
           "Invalid fee cover flag in posted contribution rows.",
         );
       }
 
-      if (rawLine.is_fee_cover) {
+      if (parsedFeeCover.data) {
         feeCoverCount += 1;
 
         if (feeCoverCount > 1) {
@@ -185,18 +216,15 @@ export function parseStaffPostedContributionRows(
       lines.push({
         donation_id: donationId,
         line_number: lineNumber,
-        fund_id: parseNullableString(rawLine.fund_id, "fund_id"),
-        fund_name: parseNullableString(rawLine.fund_name, "fund_name"),
-        missionary_id: parseNullableString(
-          rawLine.missionary_id,
-          "missionary_id",
-        ),
+        fund_id: parseNullableString(line.fund_id, "fund_id"),
+        fund_name: parseNullableString(line.fund_name, "fund_name"),
+        missionary_id: parseNullableString(line.missionary_id, "missionary_id"),
         worker_public_name: parseNullableString(
-          rawLine.worker_public_name,
+          line.worker_public_name,
           "worker_public_name",
         ),
-        is_fee_cover: rawLine.is_fee_cover,
-        amount: parseNonNegativeCents(rawLine.amount),
+        is_fee_cover: parsedFeeCover.data,
+        amount: parseNonNegativeCents(line.amount),
       });
     }
 
@@ -219,6 +247,16 @@ export function parseStaffPostedContributionRows(
   return rowsByDonationId;
 }
 
+const callableSchema = z.function();
+
+function isPostedReader(
+  source:
+    | PostedContributionRowsSourceClient
+    | Partial<PostedContributionRowsClient>,
+): source is PostedContributionRowsReader {
+  return callableSchema.safeParse(source).success;
+}
+
 export async function loadStaffPostedContributionRows(
   client:
     | PostedContributionRowsSourceClient
@@ -228,7 +266,7 @@ export async function loadStaffPostedContributionRows(
   tenantId: string,
   donationIds: readonly string[],
 ): Promise<Map<string, StaffPostedContributionRow>> {
-  const uniqueIds = Array.from(new Set(donationIds.filter(Boolean)));
+  const uniqueIds = [...new Set(donationIds.filter(Boolean))];
 
   if (uniqueIds.length === 0) {
     return new Map();
@@ -251,14 +289,14 @@ export async function loadStaffPostedContributionRows(
     error: { message?: string | null } | null;
   };
 
-  if (typeof client === "function") {
+  if (client && isPostedReader(client)) {
     result = await client(args);
-  } else if (client && "from" in client) {
-    result = await client.rpc("staff_posted_contribution_rows", args);
-  } else if (client && typeof client.rpc === "function") {
+  } else if (!client?.rpc || !callableSchema.safeParse(client.rpc).success) {
+    throw new ApiHttpError(500, "Posted contribution row reader unavailable.");
+  } else if ("from" in client) {
     result = await client.rpc("staff_posted_contribution_rows", args);
   } else {
-    throw new ApiHttpError(500, "Posted contribution row reader unavailable.");
+    result = await client.rpc("staff_posted_contribution_rows", args);
   }
 
   const { data, error } = result;
@@ -270,5 +308,11 @@ export async function loadStaffPostedContributionRows(
     );
   }
 
-  return parseStaffPostedContributionRows(uniqueIds, data);
+  const parsedPayload = jsonValueSchema.safeParse(data);
+
+  if (!parsedPayload.success) {
+    throw new ApiHttpError(500, "Invalid posted contribution rows payload.");
+  }
+
+  return parseStaffPostedContributionRows(uniqueIds, parsedPayload.data);
 }

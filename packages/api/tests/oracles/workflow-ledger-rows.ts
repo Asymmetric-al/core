@@ -25,9 +25,9 @@ export type FixtureInput = Omit<CreateDispatchRequestInput, "context"> & {
 
 export type Fields = Record<string, Json | undefined>;
 
-export type Result = {
+export type Result<Data = never> = {
   count?: number | null;
-  data: unknown;
+  data: Data | null;
   error: { message: string; code?: string } | null;
 };
 

@@ -72,8 +72,8 @@ export function isAnonymousToRecipient(
   return !(parsed.success && parsed.data.defaultAnonymousToRecipient === false);
 }
 
-export function isWithheldFromWorker(namedToWorker: unknown): boolean {
-  return namedToWorker !== true;
+export function isNamedToWorker(namedToWorker: unknown): namedToWorker is true {
+  return namedToWorker === true;
 }
 
 export function isAnonymousToPublic(signal: AnonymitySignal): boolean {

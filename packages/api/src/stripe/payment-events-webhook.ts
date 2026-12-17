@@ -20,6 +20,7 @@ import {
 import { assertStripeTestModeKey } from "./test-mode-key";
 import type {
   RecurringDispatchPort,
+  RecurringInvoice,
   RecurringInvoiceReader,
 } from "../donate/recurring-contract";
 import {
@@ -56,11 +57,11 @@ export type InvoicePaymentsReader = Pick<
 
 export interface InvoiceRetriever {
   invoices: {
-    retrieve(
+    retrieve: (
       id: string,
       params: { expand: string[] },
       options: { stripeAccount: string; timeout: number },
-    ): Promise<unknown>;
+    ) => Promise<RecurringInvoice>;
   };
 }
 
@@ -185,7 +186,9 @@ function defaultInvoiceReader(): InvoicePaymentsReader {
   );
 }
 
-function paidSubscriptionInvoice(event: unknown): string | null {
+function paidSubscriptionInvoice(
+  event: Stripe.Event | PaymentEvent,
+): string | null {
   const invoice = subscriptionInvoiceSchema.safeParse(event).data?.data.object;
 
   return invoice && invoice.amount_due !== 0 ? invoice.id : null;
@@ -398,7 +401,7 @@ export function createStripePaymentEventsWebhookHandler(
           ? paidSubscriptionInvoice(verified)
           : null;
 
-      let payments: unknown = null;
+      let payments: RecurringInvoice | null = null;
 
       if (invoiceId && accountId) {
         try {

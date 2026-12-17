@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isText } from "../../shared/json-coerce";
+
 export const productId = z.string().regex(/^prod_[A-Za-z0-9]+$/);
 export const customerId = z.string().regex(/^cus_[A-Za-z0-9]+$/);
 export const subscriptionId = z.string().regex(/^sub_[A-Za-z0-9]+$/);
@@ -37,6 +39,10 @@ export const methods = {
   disable_invoice_auto_advance: "disableInvoiceAutoAdvance",
 } as const;
 
+export const operationOutcome = z.looseObject({ outcome: z.string() });
+
+export type RecurringOperationOutcome = z.infer<typeof operationOutcome>;
+
 export const claim = z.object({
   outcome: z.literal("claimed"),
   op_id: z.guid(),
@@ -45,10 +51,10 @@ export const claim = z.object({
   lease_at: z.iso.datetime({ offset: true }),
   send_deadline: z.iso.datetime({ offset: true }),
   request_kind: z.custom<keyof typeof methods>(
-    (key) => typeof key === "string" && Object.hasOwn(methods, key),
+    (key) => isText(key) && Object.hasOwn(methods, key),
   ),
   idem_key: z.string().min(1).max(255),
-  request: z.record(z.string(), z.unknown()),
+  request: z.record(z.string(), z.json()),
   req_digest: z.string().min(1),
   provider_account_id: accountId,
   livemode: z.literal(false),

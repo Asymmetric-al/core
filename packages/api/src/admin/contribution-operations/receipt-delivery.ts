@@ -1,6 +1,7 @@
 import { ApiHttpError } from "../../shared/http-errors";
 import { isObjectValue, isText } from "../../shared/json-coerce";
 
+import type { Json } from "@asym/database/types";
 import type { ContributionAdjustmentEffectiveValues } from "../contribution-shared/effective-values";
 
 /**
@@ -110,7 +111,7 @@ export type ResolvedReceiptDeliverySelection = ReceiptDeliverySelection & {
 
 /** Parses an untyped payload field into a delivery selection, if present. */
 export function parseReceiptDeliverySelection(
-  value: unknown,
+  value: Json | undefined,
 ): ResolvedReceiptDeliverySelection | null {
   if (!isObjectValue(value) || !("choice" in value)) {
     return null;
