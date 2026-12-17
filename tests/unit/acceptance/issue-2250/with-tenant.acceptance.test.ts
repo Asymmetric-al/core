@@ -112,6 +112,7 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
       await expect(run(A, (g) => g.rpc(name, args))).rejects.toBeInstanceOf(
         TenantGuardError,
       );
+      expect(rpc).toHaveBeenCalledOnce();
     },
   );
 
