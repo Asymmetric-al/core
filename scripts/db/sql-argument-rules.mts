@@ -84,6 +84,13 @@ export const sqlArgumentRules: SqlArgumentRules = {
       meaning: PLATFORM_MODEL_POLICY,
     },
     {
+      function: "fail_abandoned_media_uploads",
+      argument: "p_disposable_tenant_id",
+      nullTenant: "intended",
+      meaning:
+        "A null disposable tenant marks abandoned uploads failed and retires unused care media and replaced donor avatars in every organization, which is the scheduled sweep; a tenant restricts the sweep to that organization and is refused outside a disposable environment.",
+    },
+    {
       function: "rollback_eve_model_policy",
       argument: "p_tenant_id",
       nullTenant: "intended",

@@ -161,7 +161,7 @@ export function rejected() {
     ).toEqual(refusals.map(([marker]) => ({ marker, refused: true })));
   });
 
-  it("lists fourteen functions whose tenant id accepts null, each with what a null tenant means, and names the five where null looks unintended", () => {
+  it("lists fifteen functions whose tenant id accepts null, each with what a null tenant means, and names the five where null looks unintended", () => {
     const listed = sqlArgumentRules.tenantArgumentsAcceptingNull;
 
     expect(listed.map((entry) => entry.function)).toEqual([
@@ -174,6 +174,7 @@ export function rejected() {
       "create_eve_model_policy_draft",
       "delete_eve_admin_memory",
       "evaluate_eve_model_policy_draft",
+      "fail_abandoned_media_uploads",
       "rollback_eve_model_policy",
       "set_eve_admin_memory_auto_save",
       "set_eve_kill_switch",
