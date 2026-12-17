@@ -73,8 +73,13 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
 so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
-uncached (`cache: false`). Workspace `lint` scripts do not run `lint:residual`,
-`lint:query`, or `lint:ui`; run root `bun run lint` for the complete gate.
+uncached (`cache: false`). In the six UI workspaces the script then runs
+`node ../../tooling/eslint-config/lint.mjs`, the UI bridge scoped to that
+workspace, and `bun run verify:eslint` fails when one of them leaves it out.
+Workspace `lint` scripts do not run `lint:residual` or `lint:query`; run root
+`bun run lint` for the complete gate. Root `bun run lint`, and the preflight
+and CI lint stages that call it, run the UI bridge once through `lint:ui` and
+never call a workspace `lint` script. Pre-commit runs neither.
 
 Fast preflight and CI both run root `bun run lint`. The fast profile limits
 format checks to changed files and typechecks affected workspaces. See

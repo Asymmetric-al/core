@@ -147,6 +147,12 @@ Minimal app `package.json`:
 }
 ```
 
+An app or package that renders shared UI also goes in
+`tooling/eslint-config/ui-workspaces.mjs`, and its `lint` script ends with
+`&& node ../../tooling/eslint-config/lint.mjs` so workspace lint runs the UI
+bridge; `bun run verify:eslint` checks the `lint` script of every workspace
+that list names.
+
 ### Add a new package
 
 1. Create `packages/<package-name>/`.

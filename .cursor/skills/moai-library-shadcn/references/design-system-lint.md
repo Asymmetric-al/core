@@ -80,8 +80,10 @@ suppression counts; never regenerate or increase them to absorb new findings.
 
 The executable policy lives in `tooling/eslint-config/design-system.mjs`.
 The tooling package owns `@shadcn/lint`; it is not a product dependency.
-Root and workspace configurations compose the same policy in `apps/admin`,
-`apps/donor`, `apps/missionary`, `packages/ui`, and
+Root `lint:ui` and each UI workspace's `lint` script apply the same policy,
+through `tooling/quality/eslint-ui.config.mjs`, in the six workspaces that
+`tooling/eslint-config/ui-workspaces.mjs` lists: `apps/admin`, `apps/donor`,
+`apps/missionary`, `apps/factory-console`, `packages/ui`, and
 `packages/missionary`. Backend packages, email/document renderers, generated
 and vendor output retain their existing lint coverage outside this web policy.
 `packages/lib` currently contains unstyled providers and authored-HTML helpers,
@@ -262,7 +264,8 @@ Use the wrapper-backed commands for both enforcement and finding review:
 bun run lint:ui apps/donor/app/layout.tsx
 bun run lint:ui packages/ui/components/public
 
-# Equivalent workspace-local entry: paths are relative to apps/donor.
+# Workspace-local entry: typed Oxlint over apps/donor, then the UI bridge
+# on paths relative to apps/donor.
 bun run --cwd apps/donor lint app/layout.tsx
 
 # Full applicable UI or one workspace.
@@ -283,9 +286,13 @@ node scripts/verify/tests-naming-changes.mjs --run
 bun run ci:preflight -- --fast
 ```
 
-Workspace `lint` without paths checks its full workspace. Root `lint:ui`
-without paths checks all five UI workspaces. Root `lint` still uses Turbo
-across the repository; `check`, preflight, and existing CI reach normal lint.
+A UI workspace's `lint` runs typed Oxlint over that workspace and then the UI
+bridge; without paths the bridge checks the full workspace, and
+`bun run verify:eslint` fails when a UI workspace's `lint` leaves the bridge
+out. Root `lint:ui` without paths checks all six UI workspaces. Root `lint`
+runs typed Oxlint over the repository and then the residual, Query and UI
+bridges, and calls no workspace `lint`; `check`, preflight, and existing CI
+reach it.
 For shared component/token/export/policy changes, check all relevant consumers;
 scoping to the changed package alone is insufficient.
 
@@ -325,7 +332,7 @@ new findings introduced by the integration or unrelated existing rules.
 Reviewed legacy counts live in
 `tooling/eslint-config/suppressions.json`, keyed by repository-relative file
 and new rule ID. Native ESLint owns suppression application. The wrapper and
-`verify:eslint` reject unrelated rule IDs, paths outside the five UI scopes,
+`verify:eslint` reject unrelated rule IDs, paths outside the six UI scopes,
 and counts that are not positive safe integers. The initial
 adoption inventory and actual remaining counts must be reviewed with the
 local diff; the presence of this file is not completion evidence.
