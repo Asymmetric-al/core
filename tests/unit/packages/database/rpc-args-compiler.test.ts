@@ -38,6 +38,13 @@ const at = (source: string, marker: string) => lineOf(source, marker);
 const literalUnion = (names: readonly string[]) =>
   names.map((name) => JSON.stringify(name)).join(" | ");
 
+const tenantKey = `
+type TenantKey<A> = Extract<
+  keyof A,
+  \`\${string}_tenant_id\` | "p_tenant" | "target_tenant"
+>;
+`;
+
 describe("SQL function arguments in the Database type the typed clients take", () => {
   it("is the generator's output under the committed rules: applying them again changes nothing", () => {
     const committed = repositoryText(GENERATED);
@@ -198,6 +205,14 @@ export function rejected() {
   it("keeps a tenant id non-null in every function that is not listed and accepts null only in the listed ones", () => {
     const { tenantIds, tenantArgumentsAcceptingNull } = sqlArgumentRules;
 
+    expect({
+      suffix: tenantIds.suffix,
+      otherNames: tenantIds.otherNames.map((other) => other.name),
+    }).toEqual({
+      suffix: "_tenant_id",
+      otherNames: ["p_tenant", "target_tenant"],
+    });
+
     const { source, errors } = compileProbe(`
 export async function tenants(
   admin: AdminSupabaseClient,
@@ -215,10 +230,7 @@ export async function tenants(
   return [unlistedNullTenant, unlistedNullTenantOnTheClient];
 }
 
-type TenantKey<A> = Extract<
-  keyof A,
-  \`\${string}${tenantIds.suffix}\` | ${literalUnion(tenantIds.otherNames.map((other) => other.name))}
->;
+${tenantKey}
 type AcceptsNullTenant<A> = A extends unknown
   ? true extends { [K in TenantKey<A>]: null extends A[K] ? true : false }[TenantKey<A>]
     ? true
