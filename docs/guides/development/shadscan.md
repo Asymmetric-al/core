@@ -118,10 +118,13 @@ checks and focused behavior tests are the evidence for rendered behavior.
 Record the actual routes, viewport, keyboard checks, revision and environment
 when reporting rendered verification.
 
-Retiring the gate left no blocking static accessibility check beyond the six
-`jsx-a11y` rules `eslint-config-next` enables in the three Next apps. Full
-`jsx-a11y` enforcement is proposed, not ratified, in the OpenSpec change
-`enforce-jsx-a11y-lint`.
+The blocking static accessibility check is now Oxlint's: root `bun run lint`
+enforces 35 `jsx-a11y` rules on every `.tsx` and `.jsx` file under `apps/`,
+`packages/` and `tests/`, including the public CMS renderer in `packages/lib`.
+`jsx-a11y/no-autofocus` and `jsx-a11y/prefer-tag-over-role` are off, and the
+vendored ReUI data grid under `packages/ui/components/reui/data-grid/` stays
+outside the policy. The OpenSpec change `enforce-jsx-a11y-lint`, which asks for
+the plugin's full recommended set, is still proposed, not ratified.
 
 ## Core's intentional contracts
 

@@ -123,7 +123,9 @@ imported content as data and SHALL fail without writing when the formatter is un
 The root lint policy SHALL apply every rule to its declared scope. A change
 SHALL NOT reintroduce a pending list, a suppression file or a count allowance
 for migration findings. Permanent exceptions SHALL remain narrow and state
-their semantic reason. The existing shadcn ledger belongs to the UI bridge.
+their semantic reason. The existing shadcn ledger belongs to the UI bridge,
+and the per-file comment counts that `core/no-comments` reads belong to the
+`ban-source-comments` ratchet.
 
 #### Scenario: A rule was formerly deferred in a workspace
 
@@ -216,6 +218,12 @@ report lint findings and leave an edit available when a tool fails.
 - **THEN** it runs the formatter once and reports any rewrite
 - **AND** untyped lint feedback leaves the lint repair to the author
 - **AND** an unavailable tool is reported without blocking the edit
+
+#### Scenario: A checkout lacks the formatter or the lint launcher
+
+- **WHEN** an agent edits an eligible file in a checkout where Oxfmt or the lint launcher is not installed
+- **THEN** the hook names each missing tool and the files it did not format or lint, and exits successfully
+- **AND** it still runs the tool that is installed
 
 #### Scenario: An editor reports no findings
 
