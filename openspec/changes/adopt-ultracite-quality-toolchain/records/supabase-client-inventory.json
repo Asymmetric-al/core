@@ -6759,8 +6759,8 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1019,
-    "column": 11,
+    "line": 1017,
+    "column": 9,
     "kind": "call",
     "name": "receiptClient",
     "database": "generated"
@@ -6768,7 +6768,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1172,
+    "line": 1177,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -6777,16 +6777,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1766,
-    "column": 24,
-    "kind": "call",
-    "name": "receiptClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 1851,
+    "line": 1803,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",
@@ -6795,7 +6786,16 @@
   {
     "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1957,
+    "line": 1848,
+    "column": 26,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/receipt-resend-version.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 1954,
     "column": 17,
     "kind": "call",
     "name": "receiptClient",
