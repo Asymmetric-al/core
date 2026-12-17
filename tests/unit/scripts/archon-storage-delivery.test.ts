@@ -5,7 +5,11 @@ import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/w
 
 import type * as FileSystem from "node:fs";
 import type { Mock } from "vitest";
-import type * as Git from "../../../scripts/archon-factory/pack/.shared/git.mjs";
+import type * as ChildProcesses from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { replayCommand } from "./archon-admission-fixture";
 
 function present<T>(value: T | null): T {
   if (value === null) {
@@ -40,17 +44,81 @@ const state = vi.hoisted(() => ({
   remoteHead: vi.fn<(...args: unknown[]) => Promise<string>>(),
   behind: false,
   remove: vi.fn<(...args: unknown[]) => void>(),
+  outbox: vi.fn<(action: string, name: string) => void>(),
   events: [] as string[],
 }));
 
+const unexpected: string[] = [];
+let spawn: ReturnType<typeof replayCommand>;
+let root: string;
+
+function hookChange(action: string, file: FileSystem.PathOrFileDescriptor) {
+  const { repo, outbox } = present(state.round).where;
+  const hooks = `${repo}/.husky/_`;
+  const target = String(file);
+
+  if (
+    (action === "write" &&
+      [".gitignore", "pre-commit", "pre-push"].some(
+        (name) => target === `${hooks}/${name}`,
+      )) ||
+    (action !== "write" && target === hooks)
+  ) {
+    return true;
+  }
+
+  const name = path.posix.relative(outbox, target);
+
+  if (
+    (action === "remove" &&
+      [
+        "config.worktree",
+        "commondir",
+        "gitdir",
+        "worktrees",
+        "info/attributes",
+        "objects/info/http-alternates",
+        "hooks",
+        "objects/info/alternates",
+        "config",
+      ].includes(name)) ||
+    (action === "mkdir" && name === "hooks") ||
+    (action === "write" && name === "config")
+  ) {
+    state.outbox(action, name);
+
+    return false;
+  }
+
+  unexpected.push(`${action} ${target}`);
+  throw new Error("Unexpected publication filesystem request");
+}
+
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The publisher removes and recreates .husky/_ before pushing. Observe every removal so a refused storage probe cannot rewrite the candidate hooks.
-vi.mock("node:fs", async (original) => ({
-  ...(await original<typeof FileSystem>()),
-  lstatSync: () => ({ isSymbolicLink: () => false, isDirectory: () => true }),
-  rmSync: (...args: unknown[]) => state.remove(...args),
-  mkdirSync: vi.fn(),
-  writeFileSync: vi.fn(),
-}));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof FileSystem>();
+
+  return {
+    ...fs,
+    rmSync(...args: Parameters<typeof fs.rmSync>) {
+      state.remove(...args);
+
+      if (hookChange("remove", args[0])) {
+        fs.rmSync(...args);
+      }
+    },
+    mkdirSync(...args: Parameters<typeof fs.mkdirSync>) {
+      if (hookChange("mkdir", args[0])) {
+        fs.mkdirSync(...args);
+      }
+    },
+    writeFileSync(...args: Parameters<typeof fs.writeFileSync>) {
+      if (hookChange("write", args[0])) {
+        fs.writeFileSync(...args);
+      }
+    },
+  };
+});
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
@@ -82,20 +150,12 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   },
 }));
 
-vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
-  createGitHub: () => state.github,
-  githubToken: async () => "fixture-token",
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Readiness requests the gh token before its first GitHub fetch and accepts no injected runner. Replay that command and reject every other spawn.
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof ChildProcesses>()),
+  spawn: (file: string, args: string[], options: ChildProcesses.SpawnOptions) =>
+    spawn(file, args, options),
 }));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/git.mjs",
-  async (original) => ({
-    ...(await original<typeof Git>()),
-    revParse: async () => "b".repeat(40),
-    publishFromOutbox: (...args: unknown[]) => state.publish(...args),
-    remoteHead: (...args: unknown[]) => state.remoteHead(...args),
-  }),
-);
 
 type MergeRequest = { head: string; status: string };
 
@@ -129,7 +189,7 @@ type Round = {
   issue: number;
   runId: string;
   artifacts: string;
-  paths: { root: string };
+  paths: { root: string; issues: string; mirror: string };
   where: { root: string; repo: string; outbox: string };
   config: {
     root: string;
@@ -163,10 +223,162 @@ const refused = (code = "STORAGE_PROBE_FAILED") => ({
 
 const ready = () => ({ ok: true, code: "STORAGE_READY" });
 
-beforeEach(() => {
+const githubQuery = z.object({
+  query: z.string().regex(/reviewThreads\(/),
+  variables: z.object({
+    owner: z.literal("fixture"),
+    name: z.literal("core"),
+    number: z.literal(99),
+    cursor: z.null(),
+  }),
+});
+
+const mergeBody = z
+  .object({
+    sha: z.string(),
+    merge_method: z.string(),
+    commit_title: z.string(),
+  })
+  .strict();
+
+async function reply(url: string, init: RequestInit) {
+  const api = "https://api.github.com/repos/fixture/core/";
+  const github = present(state.github);
+
+  if (
+    new Headers(init.headers).get("authorization") !== "Bearer fixture-token"
+  ) {
+    throw new Error("Unexpected GitHub authorization");
+  }
+
+  if (url === "https://api.github.com/graphql" && init.method === "POST") {
+    const query = githubQuery.parse(JSON.parse(z.string().parse(init.body)));
+
+    return Response.json({
+      data: {
+        repository: {
+          pullRequest: {
+            reviewThreads: {
+              nodes: z
+                .array(z.unknown())
+                .parse(await github.reviewThreads(query.variables.number)),
+              pageInfo: { hasNextPage: false, endCursor: null },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  if (url === `${api}pulls/99/merge` && init.method === "PUT") {
+    const body = mergeBody.parse(JSON.parse(z.string().parse(init.body)));
+
+    return Response.json(
+      await github.merge(99, {
+        sha: body.sha,
+        method: body.merge_method,
+        title: body.commit_title,
+      }),
+    );
+  }
+
+  if (init.method === "GET" && url.startsWith(api)) {
+    const route = url.slice(api.length);
+
+    switch (route) {
+      case "pulls/99": {
+        return Response.json(await github.pull(99));
+      }
+
+      case "pulls/99/reviews?per_page=100": {
+        return Response.json(await github.reviews(99));
+      }
+
+      case "issues/99/comments?per_page=100": {
+        return Response.json(await github.issueComments(99));
+      }
+
+      case `commits/${HEAD}/check-runs?filter=latest&per_page=100`: {
+        return Response.json({
+          check_runs: z.array(z.unknown()).parse(await github.checkRuns(HEAD)),
+        });
+      }
+
+      case `commits/${HEAD}/status`: {
+        return Response.json(await github.statuses(HEAD));
+      }
+
+      case "branches/develop/protection": {
+        return Response.json(await github.branchProtection("develop"));
+      }
+
+      case "rules/branches/develop?per_page=100": {
+        return Response.json(await github.branchRules("develop"));
+      }
+
+      case `compare/${"d".repeat(40)}...develop`: {
+        return Response.json(await github.compare("d".repeat(40), "develop"));
+      }
+
+      case "issues/12": {
+        return Response.json(await github.issue(12));
+      }
+
+      default: {
+        break;
+      }
+    }
+  }
+
+  throw new Error("Unexpected readiness request");
+}
+
+beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
   state.events = [];
+  unexpected.length = 0;
+  root = (await mkdtemp(path.join(tmpdir(), "archon-publication-")))
+    .split(path.sep)
+    .join("/");
+
+  const issues = path.posix.join(root, "issues");
+  const mirror = path.posix.join(root, "mirror.git");
+  const checkout = path.posix.join(issues, "12");
+  const repo = path.posix.join(checkout, "repo");
+  const outbox = path.posix.join(checkout, "outbox.git");
+
+  await mkdir(outbox, { recursive: true });
+  await mkdir(path.posix.join(repo, ".husky"), { recursive: true });
+  await writeFile(
+    path.posix.join(checkout, "git-trust.json"),
+    JSON.stringify({
+      v: 1,
+      repoConfig: "",
+      alternates: "",
+      outboxConfig: "[core]\n bare = true\n",
+    }),
+  );
+  spawn = replayCommand(unexpected, async (file, args, options) => {
+    if (
+      file === "/fixture/bin/gh" &&
+      args.join(" ") === "auth token --hostname github.com" &&
+      options.env?.GH_CONFIG_DIR === "/no-auth"
+    ) {
+      return { code: 0, stdout: "fixture-token" };
+    }
+
+    return null;
+  });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    try {
+      return await reply(url, init);
+    } catch {
+      unexpected.push(`${init.method} ${url}`);
+
+      return new Response(null, { status: 400 });
+    }
+  });
   state.output = null;
   state.guard.mockImplementation(async () => {
     state.events.push("storage");
@@ -288,25 +500,86 @@ beforeEach(() => {
     issue: 12,
     runId: "round-12",
     artifacts: "/external/artifacts/round-12",
-    paths: { root: "/factory" },
+    paths: { root, issues, mirror },
     where: {
-      root: "/checkouts/12",
-      repo: "/checkouts/12/repo",
-      outbox: "/checkouts/12/outbox.git",
+      root: checkout,
+      repo,
+      outbox,
     },
     config: {
-      root: "/factory",
+      root,
       repository: {
         slug: "fixture/core",
         targetBranch: "develop",
         remote: "fixture-remote",
         mergeMethod: "merge",
       },
-      github: { executable: "/usr/bin/gh", configDir: "/no-auth" },
+      github: { executable: "/fixture/bin/gh", configDir: "/no-auth" },
     },
     limits: {},
     now: () => "2026-11-12T00:00:00Z",
-    git: { ok: vi.fn(), git: vi.fn() },
+    git: {
+      ok: vi.fn(
+        async (args: string[], options?: { cwd?: string; gitDir?: string }) => {
+          const command = args.join(" ");
+
+          if (
+            command === "rev-parse --verify --quiet origin/develop^{commit}" &&
+            options?.cwd === repo
+          ) {
+            return "b".repeat(40);
+          }
+
+          if (
+            command ===
+              "rev-parse --verify refs/heads/factory/12-fixture^{commit}" &&
+            options?.gitDir === outbox
+          ) {
+            return HEAD;
+          }
+
+          if (
+            command ===
+              `fetch --no-tags ${outbox} +refs/heads/factory/12-fixture:refs/factory/12/published` &&
+            options?.gitDir === mirror
+          ) {
+            return "";
+          }
+
+          if (
+            command ===
+              "rev-parse --verify --quiet refs/factory/12/published^{commit}" &&
+            options?.gitDir === mirror
+          ) {
+            return HEAD;
+          }
+
+          if (
+            command ===
+            "ls-remote --heads fixture-remote refs/heads/factory/12-fixture"
+          ) {
+            return `${await state.remoteHead(args)}\trefs/heads/factory/12-fixture`;
+          }
+
+          unexpected.push(command);
+          throw new Error("Unexpected publication read");
+        },
+      ),
+      git: vi.fn(async (args: string[], options: { gitDir: string }) => {
+        const command = args.join(" ");
+
+        if (
+          command !==
+            `-c credential.helper=!/fixture/bin/gh auth git-credential push --porcelain fixture-remote ${HEAD}:refs/heads/factory/12-fixture` ||
+          options.gitDir !== mirror
+        ) {
+          unexpected.push(command);
+          throw new Error("Unexpected publication command");
+        }
+
+        return await state.publish(args, options);
+      }),
+    },
     ledger: { read: () => ({}), write: vi.fn() },
     archon: {
       get: vi.fn(async (name: string) => {
@@ -328,7 +601,15 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  await rm(root, { force: true, recursive: true });
+
+  if (unexpected.length > 0) {
+    throw new Error(unexpected.join(", "));
+  }
+});
 
 const publish = async (branch = "factory/12-fixture") => {
   const { publishCandidate } =
@@ -419,9 +700,23 @@ describe("fresh storage on the actual publication caller", () => {
       hooks: { prePush: true },
     });
     expect(state.publish).toHaveBeenCalledWith(
-      expect.objectContaining({ expected: HEAD, branch: "factory/12-fixture" }),
+      [
+        "-c",
+        "credential.helper=!/fixture/bin/gh auth git-credential",
+        "push",
+        "--porcelain",
+        "fixture-remote",
+        `${HEAD}:refs/heads/factory/12-fixture`,
+      ],
+      expect.objectContaining({ gitDir: present(state.round).paths.mirror }),
     );
-    expect(state.remoteHead).toHaveBeenCalledOnce();
+    expect(state.remoteHead).toHaveBeenCalledExactlyOnceWith([
+      "ls-remote",
+      "--heads",
+      "fixture-remote",
+      "refs/heads/factory/12-fixture",
+    ]);
+    expect(state.outbox).toHaveBeenLastCalledWith("write", "config");
   });
 });
 

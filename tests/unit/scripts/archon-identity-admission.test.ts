@@ -1,174 +1,31 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import type { EligibilityInput } from "../../../scripts/archon-factory/pack/.shared/eligibility";
+import type * as ChildProcesses from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { writeAdmissionFiles } from "./support/archon-admission-files";
-import { scopeDigest } from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
-import type * as IdentityModule from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
-import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Binding = {
-  owner: string;
-  profile: string;
-  provider: string;
-  profileDigest: string;
-};
+import { bindRunIdentity } from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
+import { setupAdmission, writeEligibility } from "./archon-admission-fixture";
 
-const state = vi.hoisted(() => ({
-  config: {
-    version: 1,
-    root: "",
-    archon: {
-      home: "/fixture/archon",
-      executable: "/fixture/archon/bin",
-      hostId: "fixture",
-    },
-    repository: {
-      slug: "Asymmetric-al/core",
-      remote: "fixture",
-      targetBranch: "develop",
-      mergeMethod: "squash",
-    },
-    git: {
-      executable: "/fixture/git",
-      authorName: "Fixture",
-      authorEmail: "fixture@example.invalid",
-    },
-    github: { executable: "/fixture/gh", configDir: "/fixture/github" },
-    executor: { docker: "/fixture/docker", image: `sha256:${"e".repeat(64)}` },
-    owners: {
-      conrad: { profile: "/home/admin/.claude", githubLogin: "conrad" },
-    },
-    defaultEndState: "PR_READY",
-  },
-  scope: { v: 1, owner: "conrad", issues: [12], endState: "PR_READY" },
-  binding: {
-    owner: "conrad",
-    profile: "/home/admin/.claude",
-    provider: "claude",
-    profileDigest: "a".repeat(64),
-  },
-  input: {
-    scope: { revision: "b".repeat(64), approvedIssueIds: ["#12"] },
-    items: {
-      "#12": {
-        status: "found",
-        value: {
-          id: "#12",
-          contextRevision: "context-v1",
-          eligibleSinceMs: 1,
-          dependenciesReconciled: true,
-          dependencies: [],
-          evidence: [],
-          admission: {
-            hold: "clear",
-            owner: "clear",
-            sharedArea: "clear",
-            resources: "clear",
-          },
-        },
-      },
-    },
-  } satisfies EligibilityInput,
-  read: vi.fn<(...args: unknown[]) => Binding>(),
-  verify: vi.fn<(...args: unknown[]) => Promise<Binding>>(),
-  observe: vi.fn<
-    (...args: unknown[]) => Promise<{
-      scopeRevision: string;
-      scopeDocumentRevision: number;
-      capacity: number;
-      input: EligibilityInput;
-    }>
-  >(),
-  storage:
-    vi.fn<(...args: unknown[]) => Promise<{ ok: boolean; code: string }>>(),
-  put: vi.fn(),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The imported selector builds its own Archon, gh and native identity clients. Replay account status and conditional assignment at spawn before any CLI can run.
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof ChildProcesses>()),
+  spawn: (file: string, args: string[], options: ChildProcesses.SpawnOptions) =>
+    state.spawn(file, args, options),
 }));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/identity.mjs",
-  async (original) => ({
-    ...(await original<typeof IdentityModule>()),
-    readRunIdentity: (...args: unknown[]) => state.read(...args),
-    verifyNativeIdentity: (...args: unknown[]) => state.verify(...args),
-  }),
-);
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-  async (original) => ({
-    ...(await original<typeof ArchonModule>()),
-    createArchon: () => ({
-      get: async (name: string) => {
-        if (name === "core/factory") {
-          return { value: { v: 1, intake: "open", mode: "run" }, revision: 1 };
-        }
-
-        if (name === "core/issues/12") {
-          return { value: null, revision: 1 };
-        }
-
-        if (name !== "core/scope") {
-          throw new Error(`Unexpected state read: ${name}`);
-        }
-
-        return { value: state.scope, revision: 1 };
-      },
-      put: state.put,
-    }),
-  }),
-);
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
-  githubToken: async () => "fixture-token",
-  createGitHub: () => ({}),
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
-  () => ({ observeAdmission: (...args: unknown[]) => state.observe(...args) }),
-);
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
-  () => ({
-    checkFactoryStorage: (...args: unknown[]) => state.storage(...args),
-  }),
-);
 
 const stopped = new Error("admission fixture stopped");
-
+const runId = "run-select-identity";
+let state: Awaited<ReturnType<typeof setupAdmission>>;
 let root: string;
 let admissionFile: string;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
   root = mkdtempSync(path.join(tmpdir(), "archon-admission-"));
-  state.config.root = root
-    .split(path.sep)
-    .join("/")
-    .replace(/^[A-Za-z]:/, "");
-  state.input.scope.revision = scopeDigest(state.scope);
-
-  const workflow = "run-select-identity";
-  const files = writeAdmissionFiles(state.config, workflow, state.input);
-
-  admissionFile = files.admissionFile;
-  vi.stubEnv("CORE_FACTORY_CONFIG", files.configFile);
-  vi.stubEnv("WORKFLOW_ID", workflow);
-  state.read.mockReturnValue(state.binding);
-  state.verify.mockResolvedValue(state.binding);
-  state.observe.mockResolvedValue({
-    scopeRevision: state.input.scope.revision,
-    scopeDocumentRevision: 1,
-    capacity: 1,
-    input: structuredClone(state.input),
-  });
-  state.storage.mockResolvedValue({ ok: true, code: "STORAGE_READY" });
-  state.put.mockRejectedValue(stopped);
+  state = await setupAdmission(root, runId);
+  admissionFile = writeEligibility(state, runId);
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
   });
@@ -177,53 +34,98 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
+
+  state.storage.assertClean();
+
+  if (state.unexpected.length > 0) {
+    throw new Error(state.unexpected.join(", "));
+  }
 });
 
 describe("selector admission binding", () => {
   it("keeps the selector's bound digest instead of calculating a new ambient identity", async () => {
+    const {
+      config,
+      identity: { binding },
+    } = state;
+
+    bindRunIdentity({ config, runId, binding });
     await expect(
       import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),
-    ).rejects.toThrow(stopped);
-    expect(state.verify).toHaveBeenCalledWith({
-      config: state.config,
-      owner: "conrad",
-      expectedDigest: state.binding.profileDigest,
+    ).rejects.toMatchObject({
+      name: "ProcessError",
+      code: 1,
+      message: "state put core/issues/12 failed (1); reconcile before retry",
     });
-
-    const assignment: unknown = expect.objectContaining({
-      profileDigest: state.binding.profileDigest,
+    expect(state.verify).toHaveBeenCalledOnce();
+    expect(state.verify.mock.calls[0]?.[0]).toMatchObject({
+      cwd: state.identity.control,
+      env: {
+        HOME: config.archon.serviceHome,
+        CLAUDE_CONFIG_DIR: binding.profile,
+      },
     });
-
-    expect(state.put).toHaveBeenCalledWith(
+    expect(state.authenticate).toHaveBeenCalledOnce();
+    expect(state.observe).toHaveBeenCalledOnce();
+    expect(state.verify).toHaveBeenCalledBefore(state.observe);
+    expect(state.observe).toHaveBeenCalledBefore(state.storage.mounts);
+    expect(state.storage.mounts).toHaveBeenCalledTimes(2);
+    expect(state.storage.mounts).toHaveBeenCalledBefore(state.put);
+    expect(state.storage.probe.mock.calls.flat()).toEqual(state.targets);
+    expect(state.read.mock.calls.flat()).toEqual([
+      "core/scope",
+      "core/factory",
+      "core/scope",
+      "core/reservations",
       "core/issues/12",
-      expect.objectContaining({ assignment }),
-      expect.anything(),
-    );
+      "core/factory",
+      "core/scope",
+      "core/issues/12",
+    ]);
+    expect(state.routes.mock.calls.flat()).toEqual([
+      "pulls?state=open&per_page=100",
+      "issues/12",
+      "issues/12/dependencies/blocked_by?per_page=100",
+      "issues/12/comments?per_page=100",
+    ]);
+    expect(state.put).toHaveBeenCalledOnce();
+    expect(state.put.mock.calls[0]).toMatchObject([
+      ["state", "put", "core/issues/12", "--if-revision", "1"],
+      { assignment: { owner: "conrad", profileDigest: binding.profileDigest } },
+    ]);
   });
 
   it.each(["identity-drift", "identity-run-binding-missing"])(
     "refuses %s before recording any assignment",
     async (code) => {
-      const { NativeIdentityRefusal } =
-        await import("../../../scripts/archon-factory/pack/.shared/identity.mjs");
-
-      if (code === "identity-run-binding-missing") {
-        state.read.mockImplementation(() => {
-          throw new NativeIdentityRefusal(code);
+      if (code === "identity-drift") {
+        bindRunIdentity({
+          config: state.config,
+          runId,
+          binding: { ...state.identity.binding, profileDigest: "a".repeat(64) },
         });
-      } else {
-        state.verify.mockRejectedValue(new NativeIdentityRefusal(code));
       }
 
       await expect(
         import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),
-      ).rejects.toThrow(stopped);
+      ).rejects.toBe(stopped);
+      expect(state.verify).toHaveBeenCalledTimes(
+        code === "identity-drift" ? 1 : 0,
+      );
+      expect(state.read.mock.calls).toEqual([["core/scope"]]);
+      expect(state.authenticate).not.toHaveBeenCalled();
       expect(state.observe).not.toHaveBeenCalled();
-      expect(state.storage).not.toHaveBeenCalled();
+      expect(state.routes).not.toHaveBeenCalled();
+      expect(state.storage.mounts).not.toHaveBeenCalled();
       expect(state.put).not.toHaveBeenCalled();
-      expect(readFileSync(admissionFile, "utf-8")).toContain(code);
+      expect(JSON.parse(readFileSync(admissionFile, "utf-8"))).toMatchObject({
+        admitted: "",
+        code,
+        reason: `Native identity refused: ${code}`,
+      });
     },
   );
 });
