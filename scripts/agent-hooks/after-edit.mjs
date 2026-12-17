@@ -372,13 +372,27 @@ function formatErrors(result) {
   ];
 }
 
-function notChecked(root, command, why) {
+function didNot(root, command) {
   const names = command.files.map((file) => relativeName(root, file));
   const verb = command.tool === "oxlint" ? "lint" : "format";
+
+  return `The edit hook did not ${verb} ${names.join(", ")}`;
+}
+
+function notChecked(root, command, why) {
   const check = command.tool === "oxlint" ? "lint" : "check formatting";
 
   return [
-    `The edit hook did not ${verb} ${names.join(", ")}: ${why}. Pre-commit and CI still ${check}.`,
+    `${didNot(root, command)}: ${why}. Pre-commit and CI still ${check}.`,
+  ];
+}
+
+function notInstalled(root, command) {
+  const name = command.tool === "oxlint" ? "Oxlint" : "Oxfmt";
+  const check = command.tool === "oxlint" ? "lints" : "checks formatting";
+
+  return [
+    `${didNot(root, command)}: ${name} is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI ${check}.`,
   ];
 }
 
@@ -560,13 +574,7 @@ export function afterEdit({
   }
 
   for (const missing of unavailableTools({ edits, tools: available, lint })) {
-    lines.push(
-      ...notChecked(
-        root,
-        missing,
-        `${missing.tool === "oxlint" ? "Oxlint" : "Oxfmt"} is not installed in this checkout (run bun install)`,
-      ),
-    );
+    lines.push(...notInstalled(root, missing));
   }
 
   return hookResponse(harness, lines);

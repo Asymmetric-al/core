@@ -682,21 +682,25 @@ describe("edit hook runs and time budget", () => {
       { oxlint: false, oxfmt: false },
       [],
       [
-        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout \(run bun install\)/u,
-        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout \(run bun install\)/u,
+        /did not format packages\/api\/src\/a\.ts, .*docs\/notes\.md: Oxfmt is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI checks formatting\./u,
+        /did not lint packages\/api\/src\/a\.ts, .*e\.ts: Oxlint is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI lints\./u,
       ],
     ],
     [
       "Oxlint",
       { oxlint: false, oxfmt: true },
       ["oxfmt"],
-      [/did not lint .*: Oxlint is not installed in this checkout/u],
+      [
+        /did not lint .*: Oxlint is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI lints\./u,
+      ],
     ],
     [
       "Oxfmt",
       { oxlint: true, oxfmt: false },
       ["oxlint"],
-      [/did not format .*: Oxfmt is not installed in this checkout/u],
+      [
+        /did not format .*: Oxfmt is not installed in this checkout\. Run bun install: until then this checkout has no Git hooks and only CI checks formatting\./u,
+      ],
     ],
   ])(
     "reports a missing %s instead of passing quietly, and still exits 0",
@@ -725,6 +729,8 @@ describe("edit hook runs and time budget", () => {
       for (const report of reports) {
         expect(contextOf(response)).toMatch(report);
       }
+
+      expect(contextOf(response)).not.toContain("Pre-commit and CI still");
     },
   );
 
@@ -1282,6 +1288,70 @@ describe("edit hook process", () => {
     );
   });
 
+  it("leaves a named file alone when the formatter policy ignores it", () => {
+    const root = formattingCheckout();
+
+    for (const relative of [".prettierignore", "oxfmt.config.mts"]) {
+      copyFileSync(relative, path.join(root, relative));
+    }
+
+    symlinkSync(
+      path.resolve("scripts/lib"),
+      path.join(root, "scripts", "lib"),
+      "junction",
+    );
+    linked.push(path.join(root, "scripts", "lib"));
+
+    const source = "export   const a=1\n";
+    const control = "scripts/probe.mjs";
+
+    const ignored = [
+      "docs/qa/probe.mjs",
+      "packages/database/types/probe.generated.ts",
+    ];
+
+    for (const relative of [control, ...ignored]) {
+      mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      writeFileSync(path.join(root, relative), source);
+    }
+
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, HOOK), "codex"],
+      {
+        input: JSON.stringify({
+          cwd: root,
+          tool_name: "apply_patch",
+          tool_input: {
+            command: [
+              "*** Begin Patch",
+              ...[control, ...ignored].map(
+                (relative) => `*** Update File: ${relative}`,
+              ),
+              "*** End Patch",
+            ].join("\n"),
+          },
+        }),
+        encoding: "utf-8",
+        env: { ...process.env, ASYM_EDIT_HOOK: "format" },
+        timeout: 60_000,
+      },
+    );
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(path.join(root, control), "utf-8")).not.toBe(source);
+
+    for (const relative of ignored) {
+      expect(readFileSync(path.join(root, relative), "utf-8"), relative).toBe(
+        source,
+      );
+    }
+
+    expect(contextOf(result)).toBe(
+      `${control}: reformatted by Oxfmt; re-read it before the next edit.`,
+    );
+  }, 120_000);
+
   it("formats and says Oxlint is not installed in a checkout without the lint launcher", () => {
     const root = formattingCheckout();
     const file = path.join(root, "scripts", "probe.mjs");
@@ -1302,7 +1372,7 @@ describe("edit hook process", () => {
     expect(readFileSync(file, "utf-8")).not.toBe("export   const a=1\n");
     expect(contextOf(result).split("\n")).toEqual([
       "scripts/probe.mjs: reformatted by Oxfmt; re-read it before the next edit.",
-      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout (run bun install). Pre-commit and CI still lint.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI lints.",
     ]);
   }, 120_000);
 
@@ -1328,8 +1398,8 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
     expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
     expect(contextOf(result).split("\n")).toEqual([
-      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout (run bun install). Pre-commit and CI still check formatting.",
-      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout (run bun install). Pre-commit and CI still lint.",
+      "The edit hook did not format scripts/probe.mjs: Oxfmt is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI checks formatting.",
+      "The edit hook did not lint scripts/probe.mjs: Oxlint is not installed in this checkout. Run bun install: until then this checkout has no Git hooks and only CI lints.",
     ]);
   });
 

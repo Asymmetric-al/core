@@ -1,10 +1,69 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import ts from "typescript";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
-export function compileVirtualFixture(sourceText: string, fixturePath: string) {
+const FIXTURE_PATHS = {
+  "@asym/auth/bearer": [path.join(REPO_ROOT, "packages/auth/bearer.ts")],
+  "@asym/database/request-scope-headers": [
+    path.join(REPO_ROOT, "packages/database/request-scope-headers.ts"),
+  ],
+  "@asym/database/session-cookie": [
+    path.join(REPO_ROOT, "packages/database/session-cookie.ts"),
+  ],
+  "@asym/database/supabase/admin": [
+    path.join(REPO_ROOT, "packages/database/supabase/admin.ts"),
+  ],
+  "@asym/database/supabase/config": [
+    path.join(REPO_ROOT, "packages/database/supabase/config.ts"),
+  ],
+  "@asym/database/supabase/server": [
+    path.join(REPO_ROOT, "packages/database/supabase/server.ts"),
+  ],
+  "@asym/database/types": [
+    path.join(REPO_ROOT, "packages/database/types/index.ts"),
+  ],
+  "@supabase/ssr": [
+    path.join(REPO_ROOT, "packages/auth/node_modules/@supabase/ssr"),
+  ],
+  "@supabase/supabase-js": [
+    path.join(REPO_ROOT, "node_modules/@supabase/supabase-js"),
+  ],
+  zod: [path.join(REPO_ROOT, "packages/api/node_modules/zod")],
+};
+
+const NATIVE_COMPILER_OPTIONS = {
+  module: "esnext",
+  moduleResolution: "bundler",
+  target: "es2022",
+  strict: true,
+  noEmit: true,
+  skipLibCheck: true,
+  types: [],
+  paths: FIXTURE_PATHS,
+};
+
+const NATIVE_TSC = path.join(
+  REPO_ROOT,
+  "node_modules/@typescript/native/lib/tsc.js",
+);
+
+const LOCATED_ERROR = /^(.+)\((\d+),\d+\): error TS(\d+): (.*)$/;
+
+type FixtureDiagnostic = { code: number; line: number; message: string };
+
+type FixtureResult = {
+  diagnostics: FixtureDiagnostic[];
+  sourceFile: ts.SourceFile;
+};
+
+export function compileVirtualFixture(
+  sourceText: string,
+  fixturePath: string,
+): FixtureResult {
   const virtualFile = path.join(REPO_ROOT, fixturePath).replaceAll("\\", "/");
 
   const options: ts.CompilerOptions = {
@@ -15,34 +74,7 @@ export function compileVirtualFixture(sourceText: string, fixturePath: string) {
     noEmit: true,
     skipLibCheck: true,
     types: [],
-    paths: {
-      "@asym/auth/bearer": [path.join(REPO_ROOT, "packages/auth/bearer.ts")],
-      "@asym/database/request-scope-headers": [
-        path.join(REPO_ROOT, "packages/database/request-scope-headers.ts"),
-      ],
-      "@asym/database/session-cookie": [
-        path.join(REPO_ROOT, "packages/database/session-cookie.ts"),
-      ],
-      "@asym/database/supabase/admin": [
-        path.join(REPO_ROOT, "packages/database/supabase/admin.ts"),
-      ],
-      "@asym/database/supabase/config": [
-        path.join(REPO_ROOT, "packages/database/supabase/config.ts"),
-      ],
-      "@asym/database/supabase/server": [
-        path.join(REPO_ROOT, "packages/database/supabase/server.ts"),
-      ],
-      "@asym/database/types": [
-        path.join(REPO_ROOT, "packages/database/types/index.ts"),
-      ],
-      "@supabase/ssr": [
-        path.join(REPO_ROOT, "packages/auth/node_modules/@supabase/ssr"),
-      ],
-      "@supabase/supabase-js": [
-        path.join(REPO_ROOT, "node_modules/@supabase/supabase-js"),
-      ],
-      zod: [path.join(REPO_ROOT, "packages/api/node_modules/zod")],
-    },
+    paths: FIXTURE_PATHS,
   };
 
   const cache = ts.createModuleResolutionCache(
@@ -104,6 +136,80 @@ export function compileVirtualFixture(sourceText: string, fixturePath: string) {
     });
 
   return { diagnostics, sourceFile };
+}
+
+export function compileNativeFixture(
+  sourceText: string,
+  fixturePath: string,
+): FixtureResult {
+  const fileName = path.basename(fixturePath);
+
+  const scratch = mkdtempSync(
+    path.join(REPO_ROOT, path.dirname(path.dirname(fixturePath)), ".native-"),
+  );
+
+  try {
+    writeFileSync(path.join(scratch, fileName), sourceText);
+    writeFileSync(
+      path.join(scratch, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: NATIVE_COMPILER_OPTIONS,
+        files: [fileName],
+      }),
+    );
+
+    const result = spawnSync(
+      process.execPath,
+      [NATIVE_TSC, "--pretty", "false", "-p", scratch],
+      { cwd: REPO_ROOT, encoding: "utf-8", timeout: 60_000 },
+    );
+
+    if (result.error) {
+      throw result.error;
+    }
+
+    const output = `${result.stdout}${result.stderr}`;
+
+    if (result.status === null || ![0, 1, 2].includes(result.status)) {
+      throw new Error(`The native compiler failed:\n${output}`);
+    }
+
+    const diagnostics: FixtureDiagnostic[] = [];
+
+    for (const line of output.split(/\r?\n/)) {
+      if (line.trim() === "" || /^\s/.test(line)) {
+        continue;
+      }
+
+      const match = LOCATED_ERROR.exec(line);
+
+      if (!match) {
+        throw new Error(`Unexpected native compiler output: ${line}`);
+      }
+
+      const [, file = "", lineNumber = "", code = "", message = ""] = match;
+
+      if (path.resolve(REPO_ROOT, file) === path.join(scratch, fileName)) {
+        diagnostics.push({
+          code: Number(code),
+          line: Number(lineNumber),
+          message,
+        });
+      }
+    }
+
+    return {
+      diagnostics,
+      sourceFile: ts.createSourceFile(
+        fileName,
+        sourceText,
+        ts.ScriptTarget.ES2022,
+        true,
+      ),
+    };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 export function lineRangeForFunction(

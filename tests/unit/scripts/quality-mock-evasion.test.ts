@@ -126,6 +126,18 @@ export function evadeInHelper() {
 `,
         ],
         [
+          "tests/setup/mk1-setup-evasion.ts",
+          `import * as subject from "./subject";
+import { vi } from "vitest";
+
+export function evadeInSetup() {
+  const alias = vi;
+  alias.doMock("./target");
+  vi.spyOn(subject, "run");
+}
+`,
+        ],
+        [
           "tests/unit/mk1-restricted-methods.test.ts",
           `import { expect, test, vi } from "vitest";
 
@@ -183,6 +195,11 @@ test("uses denied vi mock methods", async () => {
       ]);
 
       expect(byFile("tests/unit/mk1-helper-evasion.ts")).toEqual([
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+      ]);
+
+      expect(byFile("tests/setup/mk1-setup-evasion.ts")).toEqual([
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
       ]);

@@ -214,6 +214,9 @@ function checkFixScope(paths: string[]) {
 export const toolFailure =
   /^[ \t]*(?:[x×!⚠][ \t]+)?(?:Error running (?:JS plugin|type-aware linter)|Failed to (?:parse oxlint configuration file|load config|write file|open file|initialize type-aware linting|(?:find|spawn|write to|read from|parse) type-aware linter|open tsgolint std(?:in|out)|wait for tsgolint process|find tsgolint executable|join stdout processing thread)|typescript\(tsconfig-error\))/im;
 
+const textFooter =
+  /^Finished in [\d.]+(?:ns|µs|ms|s) on (\d+) files?(?: with (\d+) rules?)? using \d+ threads?\.$/;
+
 function record(value: unknown): value is object {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -305,10 +308,7 @@ function classifyText(stdout: string) {
 
   const lines = plain.split(/\r?\n/);
 
-  const finished =
-    /^Finished in [\d.]+(?:ns|µs|ms|s) on (\d+) files?(?: with (\d+) rules?)? using \d+ threads?\.$/.exec(
-      lines.pop() ?? "",
-    );
+  const finished = textFooter.exec(lines.pop() ?? "");
 
   if (!finished) {
     return 2;
@@ -495,10 +495,19 @@ function classifyOutput(stdout: string, json: boolean) {
     return {
       status: report.diagnostics.length ? 1 : 0,
       diagnostics: report.diagnostics,
+      files: report.number_of_files,
     };
   }
 
-  return { status: classifyText(stdout), diagnostics: [] };
+  const footer = textFooter.exec(
+    stripVTControlCharacters(stdout).trimEnd().split(/\r?\n/).at(-1) ?? "",
+  );
+
+  return {
+    status: classifyText(stdout),
+    diagnostics: [],
+    files: footer ? Number(footer[1]) : undefined,
+  };
 }
 
 function runOxlint(args: string[], env: NodeJS.ProcessEnv, json: boolean) {
@@ -528,7 +537,7 @@ function runOxlint(args: string[], env: NodeJS.ProcessEnv, json: boolean) {
       throw new Error(`Oxlint terminated by ${result.signal}`);
     }
 
-    const { status, diagnostics } = classifyOutput(
+    const { status, diagnostics, files } = classifyOutput(
       result.stdout.toString(),
       json,
     );
@@ -543,7 +552,7 @@ function runOxlint(args: string[], env: NodeJS.ProcessEnv, json: boolean) {
       throw new Error(`Oxlint failed (exit ${result.status})`);
     }
 
-    return { status, diagnostics, print };
+    return { status, diagnostics, files, print };
   } catch (error) {
     print();
     throw error;
@@ -642,7 +651,7 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
           ...(write ? ["--fix"] : []),
           "--format",
           format,
-          ...(paths.length ? ["--no-error-on-unmatched-pattern"] : []),
+          "--no-error-on-unmatched-pattern",
           "--",
           ...files,
         ],
@@ -696,6 +705,10 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
 
     const result = lint(targets, json ? "json" : "default", fix);
     result.print();
+
+    if (paths.length === 0 && result.files === 0) {
+      throw new Error("The root lint run matched no file");
+    }
 
     return result.status;
   } catch (error) {

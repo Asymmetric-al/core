@@ -14,6 +14,7 @@ import {
   removeFixture,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 
 const root = process.cwd();
 
@@ -50,6 +51,23 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
       );
     },
   );
+
+  it("runs typed Oxlint over the whole tree first from the root lint script, which the CI lint job runs", () => {
+    const manifest = z
+      .object({ scripts: z.object({ lint: z.string() }) })
+      .parse(
+        JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")),
+      );
+
+    expect(manifest.scripts.lint.split(" && ")[0]).toBe(
+      "node tooling/quality/lint.mts --typed",
+    );
+    expect(
+      loadWorkflowJobs(".github/workflows/ci.yml").lint?.steps?.map(
+        (step) => step.run,
+      ),
+    ).toContain("bun run lint");
+  });
 
   it.each(workspaces)(
     "points the UI bridge at %s alone when its lint script passes no paths",

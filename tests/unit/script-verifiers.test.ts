@@ -2719,6 +2719,63 @@ describe("verify-eslint-config", () => {
       ),
     );
   });
+
+  it.each([
+    ".oxlintrc.json",
+    "apps/admin/.oxlintrc.json",
+    ".oxlintrc.jsonc",
+    "packages/lib/.oxlintrc.jsonc",
+    ".oxfmtrc.json",
+    "apps/admin/.oxfmtrc.json",
+    ".oxfmtrc.jsonc",
+    "packages/lib/.oxfmtrc.jsonc",
+    "oxlint.config.ts",
+    "apps/admin/oxlint.config.mts",
+    "oxfmt.config.ts",
+    "packages/lib/oxfmt.config.mts",
+  ])("rejects the second Oxlint or Oxfmt config %s", async (file) => {
+    const tempRoot = await createEslintVerifyRepo();
+    await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+    await writeFile(path.join(tempRoot, file), "{}\n");
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      new RegExp(
+        `Only the root oxlint\\.config\\.mts and oxfmt\\.config\\.mts may configure Oxlint or Oxfmt: ${file.replaceAll(".", "\\.")}`,
+        "u",
+      ),
+    );
+  });
+
+  it("accepts the root oxlint.config.mts and oxfmt.config.mts", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    await writeFile(
+      path.join(tempRoot, "oxfmt.config.mts"),
+      "export default {};\n",
+    );
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
+
+  it("skips Oxlint and Oxfmt config names in the root agent, vendor and scratch trees, as it skips the retired configs there", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+
+    for (const file of [
+      ".agents/skills/sample/.oxlintrc.json",
+      "vendor/sample/.oxfmtrc.json",
+      "tmp/oxlint.config.ts",
+    ]) {
+      await mkdir(path.dirname(path.join(tempRoot, file)), { recursive: true });
+      await writeFile(path.join(tempRoot, file), "{}\n");
+    }
+
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).not.toThrow();
+  });
 });
 
 describe("data-boundary-check", () => {
