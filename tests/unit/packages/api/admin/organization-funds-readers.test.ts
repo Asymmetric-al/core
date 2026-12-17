@@ -8,10 +8,12 @@ import type {
 } from "@asym/auth/context";
 import { withOperation } from "../../../../../packages/api/src/shared/with-operation";
 import {
+  GET as mountedSummary,
   FUND_SUMMARY_ACCESS,
   readFundSummary,
 } from "../../../../../packages/api/src/admin/funds/summary";
 import {
+  GET as mountedGifts,
   FUND_GIFTS_ACCESS,
   readFundGifts,
 } from "../../../../../packages/api/src/admin/funds/gifts";
@@ -267,7 +269,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
   ])("refuses %s with 403 before any session read", async (_label, member) => {
     funds.select(member.role);
 
-    const response = await getSummary(summaryRequest());
+    const response = await mountedSummary(summaryRequest());
     expect(response.status).toBe(403);
     expect(scopedClient).not.toHaveBeenCalled();
     expect(serviceClient).not.toHaveBeenCalled();
@@ -484,7 +486,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
   ])("refuses %s with 403 before any session read", async (_label, member) => {
     funds.select(member.role);
 
-    const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
+    const response = await mountedGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
     expect(response.status).toBe(403);
     expect(scopedClient).not.toHaveBeenCalled();
     expect(serviceClient).not.toHaveBeenCalled();
