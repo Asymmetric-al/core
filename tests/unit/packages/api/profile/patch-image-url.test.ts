@@ -14,9 +14,7 @@ import {
 import { z } from "zod";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import { patchProfile, PATCH } from "../../../../../packages/api/src/profile";
-import { checkProfileImageUrl as validateImage } from "../../../../../packages/api/src/profile/image-url";
 import { toErrorResponse } from "../../../../../packages/api/src/shared/http-errors";
-import { withOperation } from "../../../../../packages/api/src/shared/with-operation";
 import {
   createFakeSupabaseClient,
   FAKE_SUPABASE_URL,
@@ -31,20 +29,21 @@ type Row = Record<string, Json | undefined>;
 
 type Role = "staff" | "missionary" | "donor";
 
-const checkProfileImageUrl = vi.fn(validateImage);
-
-const observedPatch = withOperation(
-  async (context) => await patchProfile(context, checkProfileImageUrl),
-);
-
 const ORIGIN = "https://proj.supabase.co";
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "cccccccc-0000-4000-8000-00000000000c";
+const OTHER_T = "bbbbbbbb-0000-4000-8000-00000000000b";
+const OTHER_U = "dddddddd-0000-4000-8000-00000000000d";
 const ASSET = "11111111-1111-4111-8111-111111111111";
 const CUSTODY = `/api/media/${ASSET}`;
 
-const own = (purpose: string) =>
-  `${ORIGIN}/storage/v1/object/public/profiles/${purpose}/${T}/${U}/x.webp`;
+const NOT_OWN_AVATAR =
+  "Image URL must be an uploaded avatar in your own profile folder";
+
+const folder = (purpose: string, tenantId: string, userId: string) =>
+  `${ORIGIN}/storage/v1/object/public/profiles/${purpose}/${tenantId}/${userId}/x.webp`;
+
+const own = (purpose: string) => folder(purpose, T, U);
 
 const STORED_AVATAR = "https://images.unsplash.com/photo-1?w=400";
 const STORED_COVER = `${ORIGIN}/storage/v1/object/public/profiles/covers/${U}-1.webp`;
@@ -198,7 +197,7 @@ async function patch(body: Row, role: Role = "missionary") {
     body: JSON.stringify(body),
   });
 
-  const res = await (role === "staff" ? observedPatch : PATCH)(request);
+  const res = await PATCH(request);
   const payload: unknown = await res.json();
 
   return { status: res.status, body: payload };
@@ -236,10 +235,11 @@ async function patchWithExistingSession(body: Row, role: "donor" | "staff") {
     body: JSON.stringify(body),
   });
 
-  return await patchProfile(
-    { auth, request, sessionClient: createFakeSupabaseClient(database) },
-    checkProfileImageUrl,
-  ).catch((error: unknown) => toErrorResponse(error));
+  return await patchProfile({
+    auth,
+    request,
+    sessionClient: createFakeSupabaseClient(database),
+  }).catch((error: unknown) => toErrorResponse(error));
 }
 
 const written = (table: string) =>
@@ -270,15 +270,31 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
 
     const staffRes = await patch({ avatarUrl: own("avatars") }, "staff");
     expect(staffRes.status).toBe(200);
-    expect(checkProfileImageUrl).toHaveBeenCalledWith(own("avatars"), {
-      purpose: "avatars",
-      tenantId: T,
-      userId: U,
-      stored: [STORED_AVATAR],
-    });
     expect(written("profiles")[0]).toMatchObject({
       avatar_url: own("avatars"),
     });
+  });
+
+  it("checks a staff avatar against the caller's own avatar folder and stored photo", async () => {
+    for (const avatarUrl of [
+      own("covers"),
+      folder("avatars", OTHER_T, U),
+      folder("avatars", T, OTHER_U),
+    ]) {
+      const refused = await patch({ firstName: "Changed", avatarUrl }, "staff");
+      expect(refused.status).toBe(400);
+      expect(refused.body).toHaveProperty("error", NOT_OWN_AVATAR);
+      expect(m.writes).toEqual([]);
+    }
+
+    const kept = await patch(
+      { firstName: "Changed", avatarUrl: STORED_AVATAR },
+      "staff",
+    );
+
+    expect(kept.status).toBe(200);
+    expect(written("profiles")).toHaveLength(1);
+    expect(written("profiles")[0]).not.toHaveProperty("avatar_url");
   });
 
   it("refuses a missionary public-bucket photo or cover without writing personal or public fields", async () => {
@@ -316,16 +332,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     );
 
     expect(staffBad.status).toBe(400);
-    expect(staffBad.body).toHaveProperty("error", expect.any(String));
-    expect(checkProfileImageUrl).toHaveBeenCalledWith(
-      "https://evil.example/x.webp",
-      {
-        purpose: "avatars",
-        tenantId: T,
-        userId: U,
-        stored: [STORED_AVATAR],
-      },
-    );
+    expect(staffBad.body).toHaveProperty("error", NOT_OWN_AVATAR);
     expect(m.writes).toEqual([]);
   });
 

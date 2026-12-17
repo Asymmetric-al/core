@@ -37,6 +37,7 @@ export const INSTANT_NAVIGATION_INPUTS = Object.freeze([
 export const STAFF_IDLE_LIMIT_INPUTS = Object.freeze([
   "apps/admin/**",
   "apps/*/proxy.ts",
+  "apps/*/lib/proxy-pipeline.ts",
   ...INSTANT_NAVIGATION_INPUTS.filter(
     (pattern) => !pattern.startsWith("apps/"),
   ),

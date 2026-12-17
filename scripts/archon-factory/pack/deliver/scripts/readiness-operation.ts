@@ -114,9 +114,7 @@ export async function runReadiness(
       reason: string;
       merged_by?: string;
     }) => void;
-    checkStorage?: (
-      context: ReadinessRound & { operation: "merge" },
-    ) => Promise<{ ok: boolean; code: string }>;
+    checkStorage?: typeof checkFactoryStorage;
     run?: typeof runInIssueRepo;
   } = {},
 ) {

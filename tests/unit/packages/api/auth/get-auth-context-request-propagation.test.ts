@@ -50,7 +50,9 @@ describe("getAuthContext request propagation", () => {
         return false;
       }
 
-      return /\bgetAuthContext\(\)/.test(readSource(filePath));
+      return /\b(?:getAuthContext|readAuth)\(\s*(?:undefined\s*[,)]|\))/.test(
+        readSource(filePath),
+      );
     });
 
     expect(zeroArgumentCallers).toEqual([]);
