@@ -342,6 +342,46 @@ export const host: string = rpcArgs("activate_domain", { p_host: null, p_tenant_
     ]);
   });
 
+  it("takes and returns the function's own Args, overloads included, so a key only one overload has passes through the helper", () => {
+    const { errors } = compileProbe(`
+type Overloaded = "apply_contribution_adjustment_locked";
+export const plainParameter: Same<
+  Parameters<typeof rpcArgs<"activate_domain">>[1],
+  Fns["activate_domain"]["Args"]
+> = true;
+export const plainResult: Same<
+  ReturnType<typeof rpcArgs<"activate_domain">>,
+  Fns["activate_domain"]["Args"]
+> = true;
+export const overloadedParameter: Same<
+  Parameters<typeof rpcArgs<Overloaded>>[1],
+  Fns[Overloaded]["Args"]
+> = true;
+export const overloadedResult: Same<
+  ReturnType<typeof rpcArgs<Overloaded>>,
+  Fns[Overloaded]["Args"]
+> = true;
+export const variantOnlyKey = rpcArgs("apply_contribution_adjustment_locked", {
+  p_actor_profile_id: "actor",
+  p_adjustment_type: "amount",
+  p_base_revision: "revision",
+  p_confirmed_receipt_delivery: null,
+  p_correction_request_id: null,
+  p_decider_profile_id: null,
+  p_decision_reason: null,
+  p_donation_id: "donation",
+  p_effective_values: null,
+  p_expected_receipt_decision: "keep",
+  p_idempotency_key: "key",
+  p_reason: "reason",
+  p_source_surface: "admin",
+  p_tenant_id: "tenant",
+});
+`);
+
+    expect(errors).toEqual([]);
+  });
+
   it("checks the helper's body against its result: a body of return {} does not compile", () => {
     const original = repositoryText(RPC);
 

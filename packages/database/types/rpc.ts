@@ -4,11 +4,11 @@ type PublicFunctions = Database["public"]["Functions"];
 
 export type RpcFunctionName = keyof PublicFunctions;
 
-export type NullableRpcArgs<FnName extends RpcFunctionName> = {
-  [
-    K in keyof PublicFunctions[FnName]["Args"]
-  ]: PublicFunctions[FnName]["Args"][K];
-};
+type EachOverload<Args> = { [Key in keyof Args]: Args[Key] };
+
+export type NullableRpcArgs<FnName extends RpcFunctionName> = EachOverload<
+  PublicFunctions[FnName]["Args"]
+>;
 
 export function rpcArgs<FnName extends RpcFunctionName>(
   _fn: FnName,
