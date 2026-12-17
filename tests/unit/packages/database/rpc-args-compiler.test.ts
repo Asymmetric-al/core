@@ -276,6 +276,35 @@ export const everyTenantNameIsDecided: Same<
     expect(errors).toEqual([]);
   });
 
+  it("finds no arguments typed any or unknown and no optional tenant id but the three sweeps', so hand edits of either kind fail here", () => {
+    const { errors } = compileProbe(`
+${tenantKey}
+type UncheckedArgs = {
+  [F in keyof Fns]: unknown extends Fns[F]["Args"] ? F : never;
+}[keyof Fns];
+export const noArgumentsAreAnyOrUnknown: Same<UncheckedArgs, never> = true;
+type OptionalTenantId = {
+  [F in keyof Fns]: Fns[F]["Args"] extends infer A
+    ? A extends unknown
+      ? {
+          [K in TenantKey<A>]-?: {} extends Pick<A, K>
+            ? \`\${F & string}.\${K & string}\`
+            : never;
+        }[TenantKey<A>]
+      : never
+    : never;
+}[keyof Fns];
+export const onlyTheSweepsHaveAnOptionalTenantId: Same<
+  OptionalTenantId,
+  | "claim_media_generation_purges.p_disposable_tenant_id"
+  | "claim_media_staging_sweeps.p_disposable_tenant_id"
+  | "fail_abandoned_media_uploads.p_disposable_tenant_id"
+> = true;
+`);
+
+    expect(errors).toEqual([]);
+  });
+
   it("accepts a decimal string for the two bigint arguments without a per-call conversion, because a JavaScript number cannot hold a bigint above 2^53", () => {
     const { source, errors } = compileProbe(`
 export async function bigints(admin: AdminSupabaseClient) {
