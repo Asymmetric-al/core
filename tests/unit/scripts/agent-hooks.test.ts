@@ -1288,6 +1288,70 @@ describe("edit hook process", () => {
     );
   });
 
+  it("leaves a named file alone when the formatter policy ignores it", () => {
+    const root = formattingCheckout();
+
+    for (const relative of [".prettierignore", "oxfmt.config.mts"]) {
+      copyFileSync(relative, path.join(root, relative));
+    }
+
+    symlinkSync(
+      path.resolve("scripts/lib"),
+      path.join(root, "scripts", "lib"),
+      "junction",
+    );
+    linked.push(path.join(root, "scripts", "lib"));
+
+    const source = "export   const a=1\n";
+    const control = "scripts/probe.mjs";
+
+    const ignored = [
+      "docs/qa/probe.mjs",
+      "packages/database/types/probe.generated.ts",
+    ];
+
+    for (const relative of [control, ...ignored]) {
+      mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      writeFileSync(path.join(root, relative), source);
+    }
+
+    const result = spawnSync(
+      process.execPath,
+      [path.join(root, HOOK), "codex"],
+      {
+        input: JSON.stringify({
+          cwd: root,
+          tool_name: "apply_patch",
+          tool_input: {
+            command: [
+              "*** Begin Patch",
+              ...[control, ...ignored].map(
+                (relative) => `*** Update File: ${relative}`,
+              ),
+              "*** End Patch",
+            ].join("\n"),
+          },
+        }),
+        encoding: "utf-8",
+        env: { ...process.env, ASYM_EDIT_HOOK: "format" },
+        timeout: 60_000,
+      },
+    );
+
+    expect(result.status).toBe(0);
+    expect(readFileSync(path.join(root, control), "utf-8")).not.toBe(source);
+
+    for (const relative of ignored) {
+      expect(readFileSync(path.join(root, relative), "utf-8"), relative).toBe(
+        source,
+      );
+    }
+
+    expect(contextOf(result)).toBe(
+      `${control}: reformatted by Oxfmt; re-read it before the next edit.`,
+    );
+  }, 120_000);
+
   it("formats and says Oxlint is not installed in a checkout without the lint launcher", () => {
     const root = formattingCheckout();
     const file = path.join(root, "scripts", "probe.mjs");
