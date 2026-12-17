@@ -199,6 +199,8 @@ export type DocumentCutoverCommandDeps = {
   env: CommandEnv;
   detectors?: DocumentCutoverDetector[];
   store?: DocumentCutoverProofStore;
+  recordApproval?: typeof recordDocumentCutoverApproval;
+  readerTimeoutMs?: number;
 };
 
 type CliArgs = {
@@ -572,7 +574,7 @@ const GATE_APPLICATION_NAME = "document-cutover-gate";
  * server-side statement_timeout, so a server that stops replying can't hold a
  * read open even where the gate's own deadlines don't reach.
  */
-const READER_QUERY_TIMEOUT_MS = DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS + 5000;
+const READER_QUERY_GRACE_MS = 5000;
 
 /**
  * Supabase's shared session/transaction pooler hosts,
@@ -754,6 +756,7 @@ function tlsConfigFor(
  */
 function resolvedConfig(
   url: URL,
+  timeoutMs: number,
   expected: {
     host: string;
     port: number;
@@ -772,8 +775,8 @@ function resolvedConfig(
     connectionString: withoutQuery.href,
     application_name: GATE_APPLICATION_NAME,
     connectionTimeoutMillis: 10_000,
-    statement_timeout: DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS,
-    query_timeout: READER_QUERY_TIMEOUT_MS,
+    statement_timeout: timeoutMs,
+    query_timeout: timeoutMs + READER_QUERY_GRACE_MS,
     ssl: expected.tls,
   };
 
@@ -794,7 +797,7 @@ function resolvedConfig(
     Boolean(effective.binary) && "binary",
     Boolean(effective.client_encoding) && "client_encoding",
     effective.application_name !== GATE_APPLICATION_NAME && "application_name",
-    effective.query_timeout !== READER_QUERY_TIMEOUT_MS && "query_timeout",
+    effective.query_timeout !== config.query_timeout && "query_timeout",
     JSON.stringify(effective.ssl) !== JSON.stringify(expected.tls) && "ssl",
   ].filter((field): field is string => typeof field === "string");
 
@@ -807,16 +810,9 @@ function resolvedConfig(
   return { config };
 }
 
-/**
- * Checks DOCUMENT_CUTOVER_DATABASE_URL before any connection: present, a
- * postgres URL whose only query parameter is sslmode, naming a network host,
- * port, database, the reader's user and its password, and pointing at the
- * same project as SUPABASE_URL. The URL is the only source; PG* fallbacks are
- * never used. The config pg will actually use is then resolved by pg itself
- * and must match the URL field by field. Returns that config, or a blocker.
- */
-export function checkDatabaseUrl(
+function checkedReaderConfig(
   env: CommandEnv,
+  timeoutMs: number,
 ): { config: PgClientConfig } | { blocker: string } {
   const raw = env.DOCUMENT_CUTOVER_DATABASE_URL?.trim();
 
@@ -969,7 +965,7 @@ export function checkDatabaseUrl(
       );
     }
 
-    return resolvedConfig(parsed, {
+    return resolvedConfig(parsed, timeoutMs, {
       host,
       port: Number(parsed.port),
       database,
@@ -1014,7 +1010,7 @@ export function checkDatabaseUrl(
     );
   }
 
-  return resolvedConfig(parsed, {
+  return resolvedConfig(parsed, timeoutMs, {
     host,
     port: Number(parsed.port),
     database,
@@ -1022,6 +1018,20 @@ export function checkDatabaseUrl(
     password,
     tls: tlsConfigFor(loopback, sslmode),
   });
+}
+
+/**
+ * Checks DOCUMENT_CUTOVER_DATABASE_URL before any connection: present, a
+ * postgres URL whose only query parameter is sslmode, naming a network host,
+ * port, database, the reader's user and its password, and pointing at the
+ * same project as SUPABASE_URL. The URL is the only source; PG* fallbacks are
+ * never used. The config pg will actually use is then resolved by pg itself
+ * and must match the URL field by field. Returns that config, or a blocker.
+ */
+export function checkDatabaseUrl(
+  env: CommandEnv,
+): { config: PgClientConfig } | { blocker: string } {
+  return checkedReaderConfig(env, DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS);
 }
 
 const SESSION_IDENTITY_SQL =
@@ -1087,7 +1097,7 @@ async function readerIdentityBlocker(
  * and releases the queue, so one hung read can't hold the gate or the others
  * past it.
  */
-function serialReader(client: Client): ReaderClient {
+function serialReader(client: Client, timeoutMs: number): ReaderClient {
   let tail: Promise<unknown> = Promise.resolve();
 
   return {
@@ -1095,6 +1105,7 @@ function serialReader(client: Client): ReaderClient {
       const run = withDeadline(
         tail.then(() => client.query(text, [...values])),
         "a document_cutover read",
+        timeoutMs,
       );
 
       tail = run.catch(() => undefined);
@@ -1129,8 +1140,17 @@ function errorCode(error: unknown): string | undefined {
  */
 async function openReaderConnection(
   env: CommandEnv,
+  timeoutMs = DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS,
 ): Promise<{ client: ReaderClient } | { blocker: string }> {
-  const checked = checkDatabaseUrl(env);
+  if (
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS
+  ) {
+    return { blocker: "STOP THE LINE — Invalid reader deadline." };
+  }
+
+  const checked = checkedReaderConfig(env, timeoutMs);
 
   if ("blocker" in checked) {
     return checked;
@@ -1146,14 +1166,15 @@ async function openReaderConnection(
     return { connection: created, connecting: created.connect() };
   });
 
-  const client = serialReader(connection);
+  const client = serialReader(connection, timeoutMs);
 
   try {
-    await withDeadline(connecting, "connecting as the reader");
+    await withDeadline(connecting, "connecting as the reader", timeoutMs);
 
     const blocker = await withDeadline(
       readerIdentityBlocker(client),
       "checking the reader identity",
+      timeoutMs,
     );
 
     if (blocker) {
@@ -1165,6 +1186,7 @@ async function openReaderConnection(
     await withDeadline(
       client.query("set default_transaction_read_only = on"),
       "making the reader session read-only",
+      timeoutMs,
     );
 
     return { client };
@@ -1827,6 +1849,7 @@ const StoredProof = z.looseObject({
 async function verifyStoredProof(
   proofPath: string,
   env: CommandEnv,
+  readerTimeoutMs: number | undefined,
 ): Promise<number> {
   const absolute = path.resolve(repoRoot, proofPath);
 
@@ -1876,7 +1899,7 @@ async function verifyStoredProof(
   let result = await verifyDocumentCutoverEnvironmentProof(proof);
 
   if (result.valid && proof.outcome === "clean_preproduction_proof") {
-    const opened = await openReaderConnection(env);
+    const opened = await openReaderConnection(env, readerTimeoutMs);
 
     if ("blocker" in opened) {
       console.error(opened.blocker);
@@ -1890,6 +1913,7 @@ async function verifyStoredProof(
       schemaVersion = await withDeadline(
         targetSchemaVersion(opened.client),
         "reading the target schema version",
+        readerTimeoutMs,
       ).catch(() => UNREADABLE_SCHEMA_VERSION);
     } finally {
       await closeReader(opened.client);
@@ -1933,6 +1957,7 @@ async function assessAndRecord(input: {
   reader: ReaderClient | null;
   detectors: DocumentCutoverDetector[];
   store: DocumentCutoverProofStore;
+  recordApproval: typeof recordDocumentCutoverApproval;
 }): Promise<number> {
   const { args, env, allowlist, reader } = input;
 
@@ -1976,7 +2001,7 @@ async function assessAndRecord(input: {
   }
 
   try {
-    const proof = await recordDocumentCutoverApproval({
+    const proof = await input.recordApproval({
       assessment,
       owner: { ownerId: args.owner, ownerRole: args.ownerRole },
       approval: {
@@ -2024,7 +2049,7 @@ async function assessAndRecord(input: {
 export async function runDocumentCutoverCommand(
   deps: DocumentCutoverCommandDeps,
 ): Promise<number> {
-  const { env } = deps;
+  const { env, readerTimeoutMs } = deps;
   let args: CliArgs;
 
   try {
@@ -2053,7 +2078,7 @@ export async function runDocumentCutoverCommand(
 
   if (args.verify) {
     try {
-      return await verifyStoredProof(args.verify, env);
+      return await verifyStoredProof(args.verify, env, readerTimeoutMs);
     } catch (error) {
       // A structurally malformed proof is invalid, never a crash.
       console.error(
@@ -2118,7 +2143,7 @@ export async function runDocumentCutoverCommand(
   let detectors = deps.detectors;
 
   if (!detectors) {
-    const opened = await openReaderConnection(env);
+    const opened = await openReaderConnection(env, readerTimeoutMs);
 
     if ("blocker" in opened) {
       console.error(opened.blocker);
@@ -2139,6 +2164,7 @@ export async function runDocumentCutoverCommand(
       reader,
       detectors,
       store: deps.store ?? committedProofFileWriter,
+      recordApproval: deps.recordApproval ?? recordDocumentCutoverApproval,
     });
   } finally {
     if (reader) {

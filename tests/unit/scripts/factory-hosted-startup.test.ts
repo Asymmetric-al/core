@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import * as fs from "node:fs";
+
 import path from "node:path";
 
 import { assert, afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
+import ts from "typescript";
 import { isString, isNumber } from "../helpers/workflow-values";
 import type { SpawnSyncOptionsWithStringEncoding } from "node:child_process";
 
@@ -15,7 +16,8 @@ const audit = vi.hoisted(() => ({
   writes: [] as string[],
   activeHomeReads: [] as string[],
   processes: [] as string[],
-  installerCalls: 0,
+  installerReads: 0,
+  unexpectedOperations: new Array<string>(),
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect even caught write attempts and active-home reads while the hosted validator inspects retained files.
@@ -27,51 +29,64 @@ vi.mock("node:fs", async () => {
   const mutations =
     /^(?:appendFile|writeFile|write|writev|mkdir|mkdtemp|rename|rm|rmdir|unlink|copyFile|cp|link|symlink|chmod|chown|lchmod|lchown|fchmod|fchown|truncate|ftruncate|utimes|lutimes|futimes)(?:Sync)?$/;
 
-  for (const [name, value] of Object.entries(actual)) {
-    if (!isCallable(value)) {
-      continue;
-    }
+  function auditCall(name: string, args: readonly unknown[]) {
+    if (audit.active) {
+      const flags = args[1];
 
-    const audited = (...args: unknown[]) => {
-      if (audit.active) {
-        const flags = args[1];
+      const writingOpen =
+        /^open(?:Sync)?$/.test(name) &&
+        (isString(flags)
+          ? /[wa+]/.test(flags)
+          : isNumber(flags) &&
+            Boolean(
+              flags &
+              (actual.constants.O_WRONLY |
+                actual.constants.O_RDWR |
+                actual.constants.O_CREAT |
+                actual.constants.O_TRUNC |
+                actual.constants.O_APPEND),
+            ));
 
-        const writingOpen =
-          /^open(?:Sync)?$/.test(name) &&
-          (isString(flags)
-            ? /[wa+]/.test(flags)
-            : isNumber(flags) &&
-              Boolean(
-                flags &
-                (actual.constants.O_WRONLY |
-                  actual.constants.O_RDWR |
-                  actual.constants.O_CREAT |
-                  actual.constants.O_TRUNC |
-                  actual.constants.O_APPEND),
-              ));
-
-        if (
-          mutations.test(name) ||
-          writingOpen ||
-          name === "createWriteStream"
-        ) {
-          audit.writes.push(name);
-          throw new Error(`Unexpected filesystem mutation: ${name}`);
-        }
-
-        if (String(args[0]).startsWith(audit.activeHome)) {
-          audit.activeHomeReads.push(`${name}: ${String(args[0])}`);
-        }
+      if (mutations.test(name) || writingOpen || name === "createWriteStream") {
+        audit.writes.push(name);
+        throw new Error(`Unexpected filesystem mutation: ${name}`);
       }
 
-      return Reflect.apply(value, actual, args);
-    };
+      if (
+        name === "readFileSync" &&
+        path.basename(String(args[0])) === "config.toml"
+      ) {
+        audit.installerReads++;
+        throw new Error(
+          "Hosted startup attempted to read the native installer configuration",
+        );
+      }
 
-    Object.assign(wrapped, { [name]: audited });
+      if (String(args[0]).startsWith(audit.activeHome)) {
+        audit.activeHomeReads.push(`${name}: ${String(args[0])}`);
+      }
+    }
+  }
+
+  for (const [name, value] of Object.entries(actual)) {
+    if (isCallable(value) && name !== "readFileSync") {
+      Object.assign(wrapped, {
+        [name]: (...args: unknown[]) => {
+          auditCall(name, args);
+          audit.unexpectedOperations.push(name);
+          throw new Error(`Unexpected hosted filesystem operation: ${name}`);
+        },
+      });
+    }
   }
 
   const api = {
     ...wrapped,
+    readFileSync(...args: Parameters<typeof actual.readFileSync>) {
+      auditCall("readFileSync", args);
+
+      return actual.readFileSync(...args);
+    },
     promises: (await import("node:fs/promises")).default,
   };
 
@@ -162,17 +177,6 @@ vi.mock("node:fs/promises", async () => {
   return { ...wrapped, default: wrapped };
 });
 
-vi.mock("../../../scripts/factory/install-native.mjs", () => ({
-  installNative: () => {
-    audit.installerCalls++;
-    throw new Error("Hosted startup invoked the local installer");
-  },
-  runNativeCli: () => {
-    audit.installerCalls++;
-    throw new Error("Hosted startup invoked the installer CLI");
-  },
-}));
-
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Fail any spawn outside the inspected execute callback so hosted startup cannot launch an installer or an unreviewed command.
 vi.mock("node:child_process", async () => {
   const actual =
@@ -203,6 +207,8 @@ vi.mock("node:child_process", async () => {
 
   return { ...wrapped, default: wrapped };
 });
+
+const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
 
 const roles = ["samson", "ezra", "bezalel", "micaiah", "luke", "agabus"];
 
@@ -296,6 +302,67 @@ function fixture(consumption: "retained" | "mirror" = "retained") {
 }
 
 type Fixture = ReturnType<typeof fixture>;
+
+function checkStartupImports(source: string) {
+  const allowed = new Set([
+    "node:fs",
+    "node:crypto",
+    "node:child_process",
+    "node:path",
+  ]);
+
+  const indirect = new Set([
+    "require",
+    "createRequire",
+    "module",
+    "process",
+    "global",
+    "globalThis",
+    "eval",
+    "Function",
+    "constructor",
+  ]);
+
+  const file = ts.createSourceFile(
+    "validate-hosted-startup.mjs",
+    source,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.JS,
+  );
+
+  function visit(node: ts.Node): void {
+    if (ts.isImportDeclaration(node)) {
+      const specifier = node.moduleSpecifier;
+
+      if (!ts.isStringLiteral(specifier) || !allowed.has(specifier.text)) {
+        throw new Error(
+          "Hosted startup must only import its reviewed Node builtins",
+        );
+      }
+    }
+
+    if (
+      ts.isExportDeclaration(node) ||
+      ts.isImportEqualsDeclaration(node) ||
+      node.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node) && indirect.has(node.text))
+    ) {
+      throw new Error("Hosted startup must not load indirect dependencies");
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(file);
+}
+
+const startupSource = fs.readFileSync(
+  "scripts/factory/validate-hosted-startup.mjs",
+  "utf-8",
+);
+
+checkStartupImports(startupSource);
 
 async function invoke(
   f: Fixture,
@@ -415,8 +482,9 @@ afterEach(() => {
 
   try {
     assert.deepEqual(audit.writes, []);
+    assert.deepEqual(audit.unexpectedOperations, []);
     assert.deepEqual(audit.activeHomeReads, []);
-    assert.strictEqual(audit.installerCalls, 0);
+    assert.strictEqual(audit.installerReads, 0);
     assert.isFalse(
       audit.processes.some((command) =>
         /install-native|setup-cloud|\bcodex\b|app-server/.test(command),
@@ -424,9 +492,10 @@ afterEach(() => {
     );
   } finally {
     audit.writes.length = 0;
+    audit.unexpectedOperations.length = 0;
     audit.activeHomeReads.length = 0;
     audit.processes.length = 0;
-    audit.installerCalls = 0;
+    audit.installerReads = 0;
     vi.unstubAllEnvs();
 
     for (const root of roots.splice(0)) {
@@ -440,6 +509,21 @@ afterEach(() => {
     }
   }
 });
+
+test.each([
+  'import {installNative} from "./install-native.mjs"; try {installNative()} catch {}',
+  'import {run} from "./helper.mjs"; try {run()} catch {}',
+  'export * from "./helper.mjs"',
+  'try { require("./install-native.mjs").runNativeCli() } catch {}',
+  'import {createRequire} from "node:module"; const load=createRequire(import.meta.url); load("./helper.mjs")',
+  'try { (await import("./install-native.mjs")).installNative() } catch {}',
+  "try { await import(target) } catch {}",
+])(
+  "rejects unreviewed startup dependencies before evaluation: %s",
+  (source) => {
+    expect(() => checkStartupImports(source)).toThrow(/Hosted startup must/);
+  },
+);
 
 test.each(["absent", "read-only"])(
   "validates hosted startup with %s active CODEX_HOME without touching it",

@@ -25,7 +25,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { InMemoryDocumentCutoverProofStore } from "../../../packages/api/src/document-cutover";
+import {
+  InMemoryDocumentCutoverProofStore,
+  recordDocumentCutoverApproval,
+} from "../../../packages/api/src/document-cutover";
 import { runDocumentCutoverCommand } from "../../../scripts/document-cutover/assess-document-cutover";
 import {
   DocumentEnvironmentFixture,
@@ -33,33 +36,6 @@ import {
 } from "../packages/api/document-cutover-test-fixture";
 
 const createClientCalls = vi.hoisted(() => ({ count: 0 }));
-
-const approvalCalls = vi.hoisted(() => ({
-  authorizations: [] as unknown[],
-}));
-
-// Transparent wrapper: records the authorization the command passes to the
-// library approval, then runs the real implementation.
-vi.mock(
-  "../../../packages/api/src/document-cutover",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("../../../packages/api/src/document-cutover")
-      >();
-
-    return {
-      ...actual,
-      recordDocumentCutoverApproval: (
-        input: Parameters<typeof actual.recordDocumentCutoverApproval>[0],
-      ) => {
-        approvalCalls.authorizations.push(input.authorization);
-
-        return actual.recordDocumentCutoverApproval(input);
-      },
-    };
-  },
-);
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count and reject Supabase client construction even when injected detectors have a key and no request would follow.
 vi.mock("@supabase/supabase-js", async (importOriginal) => {
@@ -184,7 +160,7 @@ describe("#2066 command seam — injected detectors", () => {
 });
 
 describe("#2067 approval path — owners from allowlist.json, never allowedOwnerIds", () => {
-  it("passes authorization { owners: [{ id, role }] } from the committed allowlist and no allowedOwnerIds", async () => {
+  function listedOwner() {
     const allowlist = z
       .object({
         owners: z.array(z.looseObject({ id: z.string(), role: z.string() })),
@@ -204,7 +180,63 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
       throw new Error("allowlist.json lists no owner");
     }
 
-    approvalCalls.authorizations = [];
+    return { allowlist, owner };
+  }
+
+  it("refuses an unlisted role for a real owner before recording a proof", async () => {
+    const { owner } = listedOwner();
+    const store = new InMemoryDocumentCutoverProofStore();
+
+    const status = await runDocumentCutoverCommand({
+      argv: [
+        "--decision",
+        "no_go",
+        "--owner",
+        owner.id,
+        "--owner-role",
+        `${owner.role}-unlisted`,
+        "--statement",
+        "Offline rejected approval.",
+      ],
+      env: { SUPABASE_URL: LOOPBACK_URL },
+      detectors: cleanDetectors(),
+      store,
+    });
+
+    expect(status).toBe(1);
+    expect(output.join("\n")).toContain(
+      "--owner/--owner-role must name an owner listed in docs/ops/document-cutover/allowlist.json; no proof recorded.",
+    );
+    await expect(store.list()).resolves.toEqual([]);
+  });
+
+  it("records a listed owner's no-go through the default approval implementation", async () => {
+    const { owner } = listedOwner();
+    const store = new InMemoryDocumentCutoverProofStore();
+
+    const status = await runDocumentCutoverCommand({
+      argv: [
+        "--decision",
+        "no_go",
+        "--owner",
+        owner.id,
+        "--owner-role",
+        owner.role,
+        "--statement",
+        "Offline default approval.",
+      ],
+      env: { SUPABASE_URL: LOOPBACK_URL },
+      detectors: cleanDetectors(),
+      store,
+    });
+
+    expect(status).toBe(1);
+    await expect(store.list()).resolves.toHaveLength(1);
+  });
+
+  it("passes authorization { owners: [{ id, role }] } from the committed allowlist and no allowedOwnerIds", async () => {
+    const { allowlist, owner } = listedOwner();
+    const recordApproval = vi.fn(recordDocumentCutoverApproval);
     const store = new InMemoryDocumentCutoverProofStore();
 
     const exitCode = await runDocumentCutoverCommand({
@@ -220,17 +252,19 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
       ],
       env: { SUPABASE_URL: LOOPBACK_URL },
       detectors: cleanDetectors(),
+      recordApproval,
       store,
     });
 
     expect(exitCode).not.toBe(0);
     await expect(store.list()).resolves.toHaveLength(1);
-    expect(approvalCalls.authorizations).toEqual([
-      { owners: allowlist.owners },
-    ]);
-    expect(approvalCalls.authorizations[0]).not.toHaveProperty(
-      "allowedOwnerIds",
+
+    const authorizations = recordApproval.mock.calls.map(
+      ([input]) => input.authorization,
     );
+
+    expect(authorizations).toEqual([{ owners: allowlist.owners }]);
+    expect(authorizations[0]).not.toHaveProperty("allowedOwnerIds");
   });
 });
 

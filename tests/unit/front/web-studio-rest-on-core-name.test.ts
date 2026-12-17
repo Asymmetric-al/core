@@ -47,8 +47,6 @@ const payload = vi.hoisted(() => ({
   OPTIONS: vi.fn(async () => new Response("served")),
 }));
 
-vi.mock("@payload-config", () => ({ default: {} }));
-
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The REST gate counts GET and PATCH dispatches and must refuse stale selections before a Payload handler can read or write CMS records.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",

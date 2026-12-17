@@ -1,11 +1,20 @@
-import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   EveNotificationDeferralUnrecorded,
   EveNotificationDeliveredUnrecorded,
   EveNotificationReportRefusal,
 } from "@asym/api/eve/notifications";
-import { runEveNotificationSweep } from "../../packages/eve-runtime/src/notifications/sweep";
+import { createFakeSupabaseClient } from "../../packages/api/tests/fixtures/fake-supabase-client";
+import { runEveNotificationSweep as sweep } from "../../packages/eve-runtime/src/notifications/sweep";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 import type {
@@ -13,50 +22,73 @@ import type {
   EveNotificationRecord,
 } from "@asym/api/eve/notifications";
 
-const mocks = vi.hoisted(() => ({
-  claimDueRecords: vi.fn(),
+type Operations = NonNullable<Parameters<typeof sweep>[0]>;
+
+const mocks = {
+  claimDueRecords: vi.fn<Operations["claimDueEveNotificationRecords"]>(),
   claimSessionOwnership: vi.fn(),
-  completeAttempt: vi.fn(),
-  deliverRecord: vi.fn(),
-  getAdminClient: vi.fn(),
-  loadWorkerContext: vi.fn(),
+  completeAttempt: vi.fn<Operations["completeEveNotificationAttempt"]>(),
+  deliverRecord: vi.fn<Operations["deliverEveNotificationRecord"]>(),
+  getAdminClient: vi.fn<Operations["notificationAdmin"]>(),
+  loadWorkerContext: vi.fn<Operations["loadEveNotificationWorkerContext"]>(),
   loadGovernance:
     vi.fn<(args: unknown) => Promise<ReturnType<typeof governanceResult>>>(),
-  resolveAttemptState: vi.fn(),
-}));
+  resolveAttemptState:
+    vi.fn<Operations["resolveEveNotificationAttemptState"]>(),
+};
 
-vi.mock("@asym/api/eve/notifications", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/api/eve/notifications")>()),
-  claimDueEveNotificationRecords: mocks.claimDueRecords,
-  completeEveNotificationAttempt: mocks.completeAttempt,
-  deliverEveNotificationRecord: mocks.deliverRecord,
-  loadEveNotificationWorkerContext: mocks.loadWorkerContext,
-  resolveEveNotificationAttemptState: mocks.resolveAttemptState,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
+function runEveNotificationSweep() {
+  return sweep({
+    notificationAdmin: mocks.getAdminClient,
+    claimDueEveNotificationRecords: mocks.claimDueRecords,
+    completeEveNotificationAttempt: mocks.completeAttempt,
+    deliverEveNotificationRecord: mocks.deliverRecord,
+    loadEveNotificationWorkerContext: mocks.loadWorkerContext,
+    resolveEveNotificationAttemptState: mocks.resolveAttemptState,
+  });
+}
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-07-18T09:30:00.000Z");
 
-const adminClient = {
-  from(table: string) {
-    if (table !== "eve_session_ownership") {
-      throw new Error(`Unexpected table ${table}`);
+const failures: unknown[] = [];
+
+const adminClient = createFakeSupabaseClient(async (input, init) => {
+  try {
+    const request = new Request(input, init);
+    assert.strictEqual(request.method, "POST");
+    const body: unknown = await request.json();
+
+    if (
+      request.url ===
+      "https://example.supabase.co/rest/v1/eve_session_ownership"
+    ) {
+      mocks.claimSessionOwnership(body);
+
+      return new Response(null, { status: 201 });
     }
 
-    return { insert: mocks.claimSessionOwnership };
-  },
-  rpc(name: string, args: unknown) {
-    if (name !== "read_eve_governance_for_worker") {
-      throw new Error(`Unexpected RPC ${name}`);
-    }
+    assert.strictEqual(
+      request.url,
+      "https://example.supabase.co/rest/v1/rpc/read_eve_governance_for_worker",
+    );
+    assert.deepStrictEqual(body, {});
+    const result = await mocks.loadGovernance(body);
 
-    return mocks.loadGovernance(args);
-  },
-};
+    return Response.json(result.data);
+  } catch (error) {
+    failures.push(error);
+    throw error;
+  }
+});
+
+function workerContext(channelConfig: EveNotificationChannelConfig) {
+  return {
+    channelConfig,
+    channel: channelConfig.channel,
+    tenantId: channelConfig.tenantId,
+  };
+}
 
 function governanceResult(snapshot: EveGovernanceSnapshot) {
   return {
@@ -148,19 +180,42 @@ function notificationRecord(
 
 describe("Eve notification runtime sweep", () => {
   beforeEach(() => {
-    process.env.EVE_GITHUB_TENANT_ID = TENANT_ID;
-    mocks.getAdminClient.mockReturnValue({ client: adminClient });
-    mocks.claimSessionOwnership.mockResolvedValue({ error: null });
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", TENANT_ID);
+    mocks.getAdminClient.mockResolvedValue({
+      client: adminClient,
+      error: null,
+    });
     mocks.completeAttempt.mockResolvedValue(undefined);
     mocks.deliverRecord.mockResolvedValue(undefined);
     mocks.loadGovernance.mockResolvedValue(governanceResult(governance));
-    mocks.loadWorkerContext.mockResolvedValue({
-      channelConfig: notificationConfig(),
-    });
+    mocks.loadWorkerContext.mockResolvedValue(
+      workerContext(notificationConfig()),
+    );
   });
 
-  afterAll(() => {
-    delete process.env.EVE_GITHUB_TENANT_ID;
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetAllMocks();
+    assert.deepStrictEqual(failures.splice(0), []);
+  });
+
+  it("refuses an invalid worker tenant before obtaining a client", async () => {
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", "invalid");
+    await expect(sweep()).rejects.toThrow(
+      "Eve notification tenant configuration is unavailable.",
+    );
+    await expect(runEveNotificationSweep()).rejects.toThrow(
+      "Eve notification tenant configuration is unavailable.",
+    );
+    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(mocks.claimDueRecords).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on the default worker when unit setup has removed the service key", async () => {
+    await expect(sweep()).rejects.toThrow(
+      "Eve notification store is unavailable.",
+    );
+    expect(mocks.claimDueRecords).not.toHaveBeenCalled();
   });
 
   it("reloads governance and channel controls for every delivery attempt", async () => {
@@ -180,8 +235,8 @@ describe("Eve notification runtime sweep", () => {
       .mockResolvedValueOnce(governanceResult(governance))
       .mockResolvedValueOnce(governanceResult(emergencyGovernance));
     mocks.loadWorkerContext
-      .mockResolvedValueOnce({ channelConfig: notificationConfig() })
-      .mockResolvedValueOnce({ channelConfig: pausedConfig });
+      .mockResolvedValueOnce(workerContext(notificationConfig()))
+      .mockResolvedValueOnce(workerContext(pausedConfig));
 
     await runEveNotificationSweep();
 
@@ -214,7 +269,7 @@ describe("Eve notification runtime sweep", () => {
       failed: [],
       skipped: 0,
     });
-    mocks.loadWorkerContext.mockResolvedValue({ channelConfig: otherConfig });
+    mocks.loadWorkerContext.mockResolvedValue(workerContext(otherConfig));
     mocks.claimSessionOwnership.mockClear();
     mocks.loadWorkerContext.mockClear();
     mocks.deliverRecord.mockClear();
@@ -355,7 +410,7 @@ describe("Eve notification runtime sweep", () => {
   });
 
   it("stays off without EVE_GITHUB_TENANT_ID and claims nothing", async () => {
-    delete process.env.EVE_GITHUB_TENANT_ID;
+    vi.stubEnv("EVE_GITHUB_TENANT_ID", undefined);
     mocks.claimDueRecords.mockClear();
 
     await expect(runEveNotificationSweep()).rejects.toThrow(
@@ -385,12 +440,12 @@ describe("Eve notification runtime sweep", () => {
     {
       attemptCount: 0,
       expectedDelay: 60,
-      expectedStatus: "retryable_failed",
+      expectedStatus: "retryable_failed" as const,
     },
     {
       attemptCount: 2,
       expectedDelay: undefined,
-      expectedStatus: "terminal_failed",
+      expectedStatus: "terminal_failed" as const,
     },
   ])(
     "bounds runtime failures at attempt $attemptCount, with the retry a delay the database applies on its own clock",
@@ -410,6 +465,7 @@ describe("Eve notification runtime sweep", () => {
       );
       mocks.resolveAttemptState.mockReturnValue({
         retryDelaySeconds: expectedDelay,
+        retryable: expectedDelay !== undefined,
         status: expectedStatus,
       });
 

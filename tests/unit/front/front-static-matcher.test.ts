@@ -10,6 +10,7 @@ import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import {
+  assert,
   afterAll,
   afterEach,
   beforeEach,
@@ -126,7 +127,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {

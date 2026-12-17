@@ -171,7 +171,16 @@ const entry = (
   ...overrides,
 });
 
-const judge = (overrides: Record<string, unknown> = {}) =>
+const judge = (
+  overrides: {
+    exitCode?: number;
+    doneLine?: string;
+    report?: unknown;
+    expected?: typeof expected;
+    ledger?: ReturnType<typeof entry>[];
+    exploratory?: boolean;
+  } = {},
+) =>
   judgeGapRun({
     exitCode: 0,
     doneLine: DONE,
@@ -586,7 +595,16 @@ describe("a run that had both a loop and a budget cut does not say which change 
   );
 
   it("keeps the kill of a change its own run showed looping, and counts the other as a budget cut", () => {
-    const verdict = judge({ report: mixed, spun: [LOOP] });
+    const verdict = judgeGapRun({
+      exitCode: 0,
+      doneLine: DONE,
+      report: mixed,
+      expected,
+      ledger: [],
+      // @ts-expect-error AL-2728: The JavaScript empty-array default infers never[] but this loop must be marked as spun.
+      spun: [LOOP],
+    });
+
     expect(verdict.problems).toEqual([
       `unlisted gap work-budget at src/money/index.ts:10 (${BUDGET_CUT}): < -> <=`,
     ]);

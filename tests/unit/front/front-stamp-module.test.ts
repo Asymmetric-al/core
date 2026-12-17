@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  assert,
   afterAll,
   afterEach,
   beforeEach,
@@ -34,7 +35,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {

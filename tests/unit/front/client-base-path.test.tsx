@@ -309,9 +309,8 @@ describe("Item 6c & 6d: invitation fragment, doorway, chooser, reload notices, a
       }),
     ).toBe("/admin/web-studio/preview/pages/7");
     const previewFn = createWebStudioAuthenticatedPreviewURL("pages");
-    expect(previewFn({}, {} as never)).toBe(
-      "/admin/web-studio/collections/pages",
-    );
+    // @ts-expect-error AL-2728: The missing-ID fallback must work without Payload request options.
+    expect(previewFn({}, {})).toBe("/admin/web-studio/collections/pages");
 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");

@@ -101,6 +101,7 @@ const INVALID_UPSTREAMS = [
   "https://a.example.test/admin",
   "http://a.example.test",
   "https://user@a.example.test",
+  // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Both front upstream origins must refuse this script URL without echoing it.
   "javascript:alert(1)",
 ];
 

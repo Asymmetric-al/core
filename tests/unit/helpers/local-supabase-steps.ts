@@ -26,12 +26,20 @@ export const BROWSER_JOURNEYS = [
   "Render the public pages from their live releases with the switch on (AL-2680)",
 ];
 
-export function localSupabaseJob(): WorkflowJob {
-  return loadWorkflowJobs(LOCAL_SUPABASE_WORKFLOW)["local-supabase"]!;
+export function localSupabaseJob(): WorkflowJob | undefined {
+  return loadWorkflowJobs(LOCAL_SUPABASE_WORKFLOW)["local-supabase"];
 }
 
 export function localSupabaseSteps(): WorkflowStep[] {
-  return allSteps(localSupabaseJob());
+  const job = localSupabaseJob();
+
+  if (!job) {
+    throw new TypeError(
+      "Cannot read properties of undefined (reading 'steps')",
+    );
+  }
+
+  return allSteps(job);
 }
 
 export function expectedCondition(step: WorkflowStep): string | undefined {

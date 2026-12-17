@@ -149,7 +149,9 @@ describe("Local Supabase Stack workflow: one run reports every failure (AL-2671)
   );
 
   it("lets no step and not the job turn a failure green", () => {
-    expect(localSupabaseJob()["continue-on-error"]).toBeUndefined();
+    const job = localSupabaseJob();
+    assert.isDefined(job);
+    expect(job["continue-on-error"]).toBeUndefined();
     expect(
       names(steps.filter((step) => step["continue-on-error"] !== undefined)),
     ).toEqual([]);

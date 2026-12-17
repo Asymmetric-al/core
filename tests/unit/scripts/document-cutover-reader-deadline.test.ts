@@ -2,7 +2,7 @@
  * #2067 PR #2169 review r4340210576, Builder-owned: every reader query is
  * bounded. A mocked `pg` driver answers connect and the identity check, then
  * never replies to the query named by `stallOn`. The gate's deadline is
- * shortened to 200ms through the document-cutover barrel (the library's own
+ * shortened to 200ms through the command dependencies (the library's own
  * detector deadline stays 30s), so a run that is only bounded by the library
  * would exceed the per-test timeout.
  */
@@ -22,6 +22,7 @@ import {
 } from "vitest";
 
 import {
+  DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS,
   DOCUMENT_CUTOVER_PROOFS_DIR,
   InMemoryDocumentCutoverProofStore,
   assessDocumentCutoverEnvironment,
@@ -36,16 +37,6 @@ import {
 import type { PgClientConfig } from "../../../scripts/document-cutover/assess-document-cutover";
 
 const TEST_DEADLINE_MS = 200;
-
-vi.mock(
-  "../../../packages/api/src/document-cutover",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../packages/api/src/document-cutover")
-    >()),
-    DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS: 200,
-  }),
-);
 
 const READER = "document_cutover_reader";
 
@@ -187,10 +178,43 @@ async function cleanProofOnDisk(): Promise<string> {
 }
 
 describe("#2067 review r4340210576 — the reader setup and every read are bounded", () => {
-  it("the pg client gets a client-side query_timeout past statement_timeout", async () => {
+  it("uses the full production deadline and query grace when no timeout is supplied", async () => {
     await runDocumentCutoverCommand({ argv: [], env: LOCAL_ENV });
     const [config] = fakePg.configs;
     assert.isDefined(config);
+    expect(config.statement_timeout).toBe(DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS);
+    expect(config.query_timeout).toBe(
+      DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS + 5000,
+    );
+    expect(fakePg.ended).toBe(1);
+  });
+
+  it.each([0, -1, 0.5, Number.NaN, DOCUMENT_CUTOVER_DETECTOR_TIMEOUT_MS + 1])(
+    "rejects an invalid reader deadline %s before connecting",
+    async (readerTimeoutMs) => {
+      const status = await runDocumentCutoverCommand({
+        argv: [],
+        env: LOCAL_ENV,
+        readerTimeoutMs,
+      });
+
+      expect(status).toBe(1);
+      expect(output.join("\n")).toContain(
+        "STOP THE LINE — Invalid reader deadline.",
+      );
+      expect(fakePg.configs).toEqual([]);
+    },
+  );
+
+  it("the pg client gets a client-side query_timeout past statement_timeout", async () => {
+    await runDocumentCutoverCommand({
+      argv: [],
+      env: LOCAL_ENV,
+      readerTimeoutMs: TEST_DEADLINE_MS,
+    });
+    const [config] = fakePg.configs;
+    assert.isDefined(config);
+    expect(config.statement_timeout).toBe(TEST_DEADLINE_MS);
     expect(config.query_timeout).toBe(TEST_DEADLINE_MS + 5000);
     expect(config.query_timeout).toBeGreaterThan(config.statement_timeout);
   });
@@ -199,7 +223,11 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
     fakePg.stallOn = /^set default_transaction_read_only/;
 
     const run = await timed(
-      runDocumentCutoverCommand({ argv: [], env: LOCAL_ENV }),
+      runDocumentCutoverCommand({
+        argv: [],
+        env: LOCAL_ENV,
+        readerTimeoutMs: TEST_DEADLINE_MS,
+      }),
     );
 
     expect(run.exitCode).toBe(1);
@@ -221,6 +249,7 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
       runDocumentCutoverCommand({
         argv: ["--verify", proofPath],
         env: LOCAL_ENV,
+        readerTimeoutMs: TEST_DEADLINE_MS,
       }),
     );
 
@@ -236,7 +265,11 @@ describe("#2067 review r4340210576 — the reader setup and every read are bound
     fakePg.stallOn = /document_cutover\.schema_version/;
 
     const run = await timed(
-      runDocumentCutoverCommand({ argv: [], env: LOCAL_ENV }),
+      runDocumentCutoverCommand({
+        argv: [],
+        env: LOCAL_ENV,
+        readerTimeoutMs: TEST_DEADLINE_MS,
+      }),
     );
 
     expect(run.exitCode).toBe(1);
