@@ -251,6 +251,31 @@ export const exactlyTheListedFunctions: Same<
     ]);
   });
 
+  it("knows every argument name that mentions a tenant, so a new one fails here until it is decided as a tenant id or not", () => {
+    const { errors } = compileProbe(`
+type LiteralKey<K> = K extends string ? (string extends K ? never : K) : never;
+type ArgumentName = {
+  [F in keyof Fns]: Fns[F]["Args"] extends infer A
+    ? A extends unknown
+      ? LiteralKey<keyof A>
+      : never
+    : never;
+}[keyof Fns];
+export const everyTenantNameIsDecided: Same<
+  Extract<ArgumentName, \`\${string}tenant\${string}\`>,
+  | "p_tenant_id"
+  | "p_expected_tenant_id"
+  | "p_disposable_tenant_id"
+  | "p_tenant"
+  | "target_tenant"
+  | "p_is_tenant_admin"
+  | "p_tenant_admin"
+> = true;
+`);
+
+    expect(errors).toEqual([]);
+  });
+
   it("accepts a decimal string for the two bigint arguments without a per-call conversion, because a JavaScript number cannot hold a bigint above 2^53", () => {
     const { source, errors } = compileProbe(`
 export async function bigints(admin: AdminSupabaseClient) {
