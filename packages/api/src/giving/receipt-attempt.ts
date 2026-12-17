@@ -37,7 +37,7 @@ export async function readReceiptAttempt(
   const scoped = () =>
     client
       .from("email_send_logs")
-      .select("id,status,idempotency_key,metadata")
+      .select("id,status,idempotency_key,resend_of,metadata")
       .eq("tenant_id", tenantId)
       .eq("purpose", "receipt")
       .eq("staged_gift_id", stagedGiftId)
@@ -111,14 +111,19 @@ export async function readStaffGiftReceiptAttempt(
   client: Pick<RequestSessionClient, "from">,
   tenantId: string,
   stagedGiftId: string,
+  attemptId?: string,
 ) {
-  return await latestInChain(async (parent?: string) => {
+  const read = async (parent?: string) => {
     let query = client
       .from("email_send_logs")
       .select("id,status,purpose,recipient_id,resend_of,error_code")
       .eq("tenant_id", tenantId)
       .eq("staged_gift_id", stagedGiftId)
       .in("purpose", ["receipt", "updated_receipt"]);
+
+    if (attemptId) {
+      query = query.eq("id", attemptId);
+    }
 
     if (parent) {
       query = query.eq("resend_of", parent);
@@ -135,7 +140,9 @@ export async function readStaffGiftReceiptAttempt(
     }
 
     return data;
-  });
+  };
+
+  return attemptId ? await read() : await latestInChain(read);
 }
 
 export function isLinkedReceiptReplay(

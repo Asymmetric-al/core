@@ -1,4 +1,9 @@
-import { normalizeSharedPaymentStatus } from "../contribution-shared/row-contract";
+import type { ReceiptDeliveryState } from "../contribution-shared/receipt-delivery-state";
+import {
+  isSharedReceiptSuppressed,
+  normalizeSharedPaymentStatus,
+} from "../contribution-shared/row-contract";
+import type { SharedContributionRowFields } from "../contribution-shared/row-contract";
 
 import type { ContributionActionType } from "./types";
 
@@ -236,6 +241,19 @@ export interface ContributionReceiptSendBlock {
   nextStep: string;
 }
 
+export function receiptStatusForAction(
+  shared: SharedContributionRowFields,
+  delivery: ReceiptDeliveryState | null | undefined,
+) {
+  if (delivery?.state === "withheld" && delivery.factsVersion === null) {
+    return "withheld";
+  }
+
+  return isSharedReceiptSuppressed(shared, delivery)
+    ? "suppressed"
+    : shared.receiptStatus;
+}
+
 export function firstReceiptNotGone(
   receiptStatus: string | null | undefined,
 ): boolean {
@@ -334,6 +352,13 @@ export function getContributionReceiptSendBlock(input: {
     };
   }
 
+  if (input.receiptStatus === "withheld") {
+    return {
+      blockedReason: "This receipt is withheld.",
+      nextStep: "Ask a receipt manager to review the gift.",
+    };
+  }
+
   if (input.receiptStatus === "suppressed") {
     return {
       blockedReason: "Receipts are suppressed for this gift.",
@@ -346,6 +371,13 @@ export function getContributionReceiptSendBlock(input: {
     return {
       blockedReason: "The payment is not completed yet.",
       nextStep: "Receipts can be sent once the gift payment completes.",
+    };
+  }
+
+  if (input.isLineBasedGift !== true) {
+    return {
+      blockedReason: "Receipts cannot be sent for gifts in the older format.",
+      nextStep: "Check the gift's receipt history before contacting the donor.",
     };
   }
 
@@ -583,4 +615,149 @@ export function isStaleContributionErrorMessage(message: string): boolean {
     /already been refunded, voided, or closed/i.test(message) ||
     STALE_POSTING_REFUSAL_MESSAGES.has(message)
   );
+}
+
+const RECEIPT_RESEND_INVALID_MESSAGE =
+  "The resend request is not valid. Reload the gift and try again.";
+
+const RECEIPT_RESEND_REFUSAL_MAP = {
+  unposted_line_based_receipt: {
+    status: 409,
+    message: UNPOSTED_LINE_BASED_RECEIPT_REASON,
+    stale: false,
+  },
+  receipt_delivery_bounced: {
+    status: 409,
+    message:
+      "This receipt bounced or was reported as spam, so nothing was queued. Check the email send log for this gift.",
+    stale: false,
+  },
+  receipt_delivery_not_found: {
+    status: 404,
+    message: "Receipt delivery not found. Reload the gift and try again.",
+    stale: false,
+  },
+  corrected_receipt_file_unavailable: {
+    status: 409,
+    message:
+      "The correction was applied. Its corrected receipt is waiting for a PDF linked to this correction, so nothing was queued.",
+    stale: false,
+  },
+  receipt_delivery_cycle: {
+    status: 409,
+    message:
+      "This gift's receipt history cannot be followed, so nothing was queued. Check the email send log for this gift.",
+    stale: false,
+  },
+  receipt_resend_key_reused: {
+    status: 409,
+    message:
+      "That request was already used for a different receipt. Reload the gift and send again.",
+    stale: false,
+  },
+  contribution_not_found: {
+    status: 404,
+    message:
+      "This gift could not be found in your organization. Reload the list and try again.",
+    stale: false,
+  },
+  receipt_resend_input_invalid: {
+    status: 400,
+    message: RECEIPT_RESEND_INVALID_MESSAGE,
+    stale: false,
+  },
+  receipt_resend_request_key_invalid: {
+    status: 400,
+    message: RECEIPT_RESEND_INVALID_MESSAGE,
+    stale: false,
+  },
+  receipt_resend_source_surface_invalid: {
+    status: 400,
+    message: RECEIPT_RESEND_INVALID_MESSAGE,
+    stale: false,
+  },
+  receipt_resend_evidence_invalid: {
+    status: 400,
+    message:
+      "The provider evidence does not establish non-delivery for this receipt.",
+    stale: false,
+  },
+  receipt_resend_evidence_requires_parent: {
+    status: 400,
+    message:
+      "The provider evidence does not establish non-delivery for this receipt.",
+    stale: false,
+  },
+} as const satisfies Record<string, PostingCommandRefusalDescriptor>;
+
+const RECEIPT_RESEND_SENTENCES: ReadonlySet<string> = new Set([
+  "Delivery is unresolved. Review the provider outcome before sending another receipt.",
+  "Reload and review the current receipt delivery before sending another copy.",
+  "The reviewed delivery does not belong to the current receipt.",
+  "A linked resend already exists. Reload the gift to review its delivery.",
+  "This delivery is no longer unknown. Reload the gift.",
+]);
+
+const RECEIPT_RESEND_CODE_REFUSALS = {
+  "40001": {
+    status: 409,
+    message:
+      "The delivery changed. Reload the gift and review its current delivery.",
+    stale: true,
+  },
+  "42501": {
+    status: 403,
+    message: "Your active assignment cannot authorize this receipt resend.",
+    stale: false,
+  },
+  P0002: {
+    status: 404,
+    message:
+      "No unknown receipt delivery matches this gift and provider identifier.",
+    stale: false,
+  },
+  "22023": {
+    status: 400,
+    message:
+      "The provider evidence does not establish non-delivery for this receipt.",
+    stale: false,
+  },
+} as const satisfies Record<string, PostingCommandRefusalDescriptor>;
+
+export const RECEIPT_IN_PROGRESS_MESSAGE =
+  "This receipt is being sent now, so nothing was queued. Reload to see whether it went out.";
+
+function hasReceiptRefusalKey<T extends object>(
+  table: T,
+  key: string,
+): key is keyof T & string {
+  return Object.hasOwn(table, key);
+}
+
+export function describeReceiptResendRefusal(error: {
+  code?: string;
+  message: string;
+}): PostingCommandRefusalDescriptor {
+  const key = error.message.trim();
+
+  if (hasReceiptRefusalKey(RECEIPT_RESEND_REFUSAL_MAP, key)) {
+    return RECEIPT_RESEND_REFUSAL_MAP[key];
+  }
+
+  if (RECEIPT_RESEND_SENTENCES.has(key)) {
+    return { status: 409, message: key, stale: error.code === "40001" };
+  }
+
+  const code = error.code ?? "";
+
+  if (hasReceiptRefusalKey(RECEIPT_RESEND_CODE_REFUSALS, code)) {
+    return RECEIPT_RESEND_CODE_REFUSALS[code];
+  }
+
+  const posting = describePostingCommandRefusal(
+    error,
+    "The receipt could not be queued. Retry with the same request.",
+  );
+
+  return posting.status === 500 ? { ...posting, status: 503 } : posting;
 }

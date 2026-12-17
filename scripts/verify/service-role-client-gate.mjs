@@ -86,8 +86,6 @@ export const isExempt = (file) =>
   file === "packages/database/supabase/admin.ts";
 
 export const CEILING_ROWS = `
-packages/api/src/admin/contribution-batches/route.ts operation_admin_context 2
-packages/api/src/admin/contribution-operations/route.ts operation_admin_context 1
 packages/api/src/auth/auth-links.ts service_role_key 1 ruling:D-266-Q2
 packages/api/src/auth/cleanup-demo-users.ts admin_client 1
 packages/api/src/auth/doorway-password.ts visitor_forwarding_fetch 2 ruling:D-2910
@@ -108,7 +106,7 @@ packages/api/src/identity/sign-in-limits.ts admin_client 1 ruling:D-2910
 packages/api/src/identity/tenant-guard.ts admin_client 1 ruling:D-2910
 packages/api/src/operator/mfa.ts visitor_forwarding_fetch 1 ruling:D-2910
 packages/api/src/receipt-files/donor-route.ts admin_client 1 ruling:W8-R45
-packages/api/src/receipt-files/staff-route.ts operation_admin_context 2 ruling:W8-R44
+packages/api/src/receipt-files/staff-route.ts operation_admin_context 1 ruling:W8-R44
 packages/api/src/shared/with-operation.ts admin_client 1
 packages/api/src/storage/media-store.ts admin_client 1
 packages/api/src/stripe/connect-webhook.ts admin_client 1

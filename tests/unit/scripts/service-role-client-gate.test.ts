@@ -32,8 +32,8 @@ const OP = 'import { withOperation } from "../shared/with-operation";\n';
 const PLATFORM =
   'import { withPlatformOperation } from "../shared/with-operation";\n';
 
-const FILE = "packages/api/src/admin/contribution-batches/route.ts";
-const KIND = "operation_admin_context";
+const FILE = "packages/database/scripts/seed-demo-users.ts";
+const KIND = "service_role_key";
 
 const lines = (text: string, file = "packages/api/src/admin/x.ts") =>
   scanSource(file, text).sites.map((s: { kind: string; line: number }) =>
@@ -806,7 +806,7 @@ const evaluate = (
   );
 
 describe("evaluateServiceRoleClientGate", () => {
-  it("passes when the real count equals the entry and the entry is within the ceiling", () => {
+  it("passes when the real count equals the entry and the entry is within the ceiling (AL-2681: the two-site fixture is the demo-user seed script, because the contribution-batches route left the ceiling for the caller's session and the receipt-files staff route came down to one site)", () => {
     const result = evaluate(sites(2), [entry()]);
     expect(result.failures).toEqual([]);
     expect(result).toMatchObject({ ok: true, files: 1 });
@@ -852,15 +852,18 @@ describe("evaluateServiceRoleClientGate", () => {
   });
 
   it("fails a re-export even when its file and kind are listed", () => {
+    const file = "packages/api/src/receipt-files/staff-route.ts";
+    const kind = "operation_admin_context";
+
     const result = evaluate(
-      sites(2),
-      [entry()],
-      [{ file: FILE, kind: KIND, line: 1 }],
+      sites(1, file, kind),
+      [entry({ file, kind, count: 1 })],
+      [{ file, kind, line: 1 }],
     );
 
     expect(result.failures).toEqual([
       expect.stringMatching(
-        /^REEXPORT operation_admin_context .*contribution-batches\/route\.ts:1: .*never allowlisted/,
+        /^REEXPORT operation_admin_context .*receipt-files\/staff-route\.ts:1: .*never allowlisted/,
       ),
     ]);
   });

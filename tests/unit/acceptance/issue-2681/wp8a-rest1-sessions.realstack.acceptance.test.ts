@@ -161,13 +161,35 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].r as Outcome;
     }
 
-    async function committed(body: (fx: Fixture) => Promise<void>) {
+    type SessionFixture = Fixture & {
+      newLogin: (
+        options?: Parameters<typeof person>[2],
+      ) => ReturnType<typeof person>;
+      newStaff: (kind: Parameters<typeof staff>[2]) => ReturnType<typeof staff>;
+    };
+
+    async function committed(body: (fx: SessionFixture) => Promise<void>) {
       await db.query("BEGIN");
       const fx = await seedTwoTenants(db);
       await db.query("COMMIT");
 
+      const users = new Set<string>();
+
+      async function remember<T extends { user: string }>(
+        creation: Promise<T>,
+      ) {
+        const result = await creation;
+        users.add(result.user);
+
+        return result;
+      }
+
       try {
-        await body(fx);
+        await body({
+          ...fx,
+          newLogin: (options) => remember(person(db, fx.A, options)),
+          newStaff: (kind) => remember(staff(db, fx.A, kind)),
+        });
       } finally {
         for (const s of sessions.splice(0)) {
           await s.end().catch(() => {});
@@ -181,9 +203,13 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await removeTwoTenants(db, fx);
-        await db.query(
-          "DELETE FROM auth.users WHERE email LIKE 'rest1-%@example.test'",
-        );
+
+        if (users.size > 0) {
+          await db.query(
+            "DELETE FROM auth.users WHERE id = ANY($1::uuid[]) AND NOT EXISTS (SELECT 1 FROM public.tenants WHERE id = $2)",
+            [[...users], fx.A.tenant],
+          );
+        }
       }
     }
 
@@ -262,10 +288,35 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows.parties).toHaveLength(1);
       }));
 
+    it("removes its own temporary login but preserves another test's login with the same email prefix", async () => {
+      const other = randomUUID();
+      await db.query(
+        "INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ($1, $2, now())",
+        [other, uniqueEmail("staff")],
+      );
+
+      try {
+        let mine: string | undefined;
+        await committed(async (fx) => {
+          mine = (await commit(() => fx.newLogin())).user;
+        });
+        expect(mine).toBeTruthy();
+
+        const remaining = await db.query<{ id: string }>(
+          "SELECT id FROM auth.users WHERE id = ANY($1::uuid[])",
+          [[mine, other]],
+        );
+
+        expect(remaining.rows).toEqual([{ id: other }]);
+      } finally {
+        await db.query("DELETE FROM auth.users WHERE id = $1", [other]);
+      }
+    });
+
     it("two gifts at once for one linked Party without a donor: one donor relationship and one donor membership", () =>
       committed(async (fx) => {
         const { login, e1, e2 } = await commit(async () => {
-          const l = await person(db, fx.A, {
+          const l = await fx.newLogin({
             link: true,
             partyName: "Linked Party",
           });
@@ -307,7 +358,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toHaveLength(1);
       }));
 
-    async function heldGiftCommitted(fx: Fixture, reasons = 1) {
+    async function heldGiftCommitted(fx: SessionFixture, reasons = 1) {
       return await commit(async () => {
         const lines = [];
 
@@ -333,7 +384,7 @@ describe.skipIf(!ADMIN_URL)(
         return {
           gift,
           holds: await holdsOf(db, gift.id as string),
-          finance: await staff(db, fx.A, "finance"),
+          finance: await fx.newStaff("finance"),
         };
       });
     }
@@ -380,7 +431,7 @@ describe.skipIf(!ADMIN_URL)(
     it("AL-2681 WP8b fix round R8: two first gifts of one unlinked login at once, each session holding its own intake before either takes the Party writer's lock: one Party and one donor, the second waits on the writer and is given the first's donor", () =>
       committed(async (fx) => {
         const { login, a, b, e1, e2 } = await commit(async () => {
-          const l = await person(db, fx.A);
+          const l = await fx.newLogin();
 
           const x = await giftIntake(db, fx.A, {
             actor: { user: l.user, email: l.email, confirmed: true },
@@ -468,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("addendum C6 a: two Party writers of one login at once, neither holding a lock of its own: donor_party_for_insert's own lock makes the second wait and name the first's Party, so the login has one Party and one donor (D-18, AL-2678 WP5-Expand: the first writer ties the login to its Party with an account link, never donors.profile_id, and the second names that linked Party)", () =>
       committed(async (fx) => {
-        const login = await commit(() => person(db, fx.A));
+        const login = await commit(() => fx.newLogin());
         const s1 = await opened();
         const s2 = await opened();
 
@@ -629,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0] as { updated_at: string };
 
-          const financeUser = await staff(db, fx.A, "finance");
+          const financeUser = await fx.newStaff("finance");
 
           return {
             giftId: gift.id as string,
@@ -1114,7 +1165,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          return await staff(db, fx.A, "admin");
+          return await fx.newStaff("admin");
         });
 
         const setIn = async (s: pg.Client, cents: number) => {

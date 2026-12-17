@@ -51,6 +51,10 @@ export type Request = {
   rivalDelivers?: boolean;
   preexisting?: boolean;
   resumeMessageId?: string;
+  receiptBinding?: {
+    giftId: string;
+    decision: { intent: string; receiptReason: string };
+  };
   storedOnly?: "disabled" | "future";
   fault?: "insert" | "read" | "update";
   area?: "donations";

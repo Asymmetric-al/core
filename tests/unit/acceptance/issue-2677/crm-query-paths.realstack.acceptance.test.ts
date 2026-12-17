@@ -116,7 +116,7 @@ it.skipIf(!ADMIN_URL)(
 );
 
 it.skipIf(!ADMIN_URL)(
-  "D-18 (AL-2678 r3: the search returns the record's assignment key last, which the records list names its owner by): searches the four CRM fields under the staff token using the same substring patterns",
+  "D-18 (AL-2678 r3: the search returns the record's assignment key last, which the records list names its owner by; AL-2681: search_crm_donors escapes \\, % and _ inside SQL so callers pass literal search text rather than LIKE patterns): searches the four CRM fields under the staff token using literal case-insensitive substring matching",
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
@@ -143,7 +143,7 @@ it.skipIf(!ADMIN_URL)(
       const shape = await read(
         "authenticated",
         caller,
-        `select to_jsonb(result) as row from public.search_crm_donors('${ids.TA}','b_12') as result limit 1`,
+        `select to_jsonb(result) as row from public.search_crm_donors('${ids.TA}','bc12') as result limit 1`,
       );
 
       expect(shape.code).toBeNull();
@@ -179,7 +179,7 @@ it.skipIf(!ADMIN_URL)(
         const r = await read(
           "authenticated",
           caller,
-          `select tenant_id from public.search_crm_donors('${tenant}','b_12')`,
+          `select tenant_id from public.search_crm_donors('${tenant}','bc12')`,
         );
 
         expect(r.code).toBeNull();
@@ -198,6 +198,7 @@ it.skipIf(!ADMIN_URL)(
         "straße",
         "ÅNG",
         "ΣΊ",
+        "a_b",
         "a\\_b",
         "ist",
         "_tr",
@@ -208,7 +209,7 @@ it.skipIf(!ADMIN_URL)(
         const native = await read(
           "authenticated",
           caller,
-          `select id from public.donors where tenant_id='${ids.TA}' and (name ilike '%'||${value}||'%' or email ilike '%'||${value}||'%' or organization ilike '%'||${value}||'%' or phone ilike '%'||${value}||'%') order by id`,
+          `with pat as (select '%'||pg_catalog.replace(pg_catalog.replace(pg_catalog.replace(${value},E'\\\\',E'\\\\\\\\'),'%',E'\\\\%'),'_',E'\\\\_')||'%' as p) select d.id from public.donors d, pat where d.tenant_id='${ids.TA}' and (d.name ilike pat.p escape E'\\\\' or d.email ilike pat.p escape E'\\\\' or d.organization ilike pat.p escape E'\\\\' or d.phone ilike pat.p escape E'\\\\') order by d.id`,
         );
 
         const scoped = await read(

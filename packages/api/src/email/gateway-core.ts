@@ -11,7 +11,7 @@ import {
   evaluateEmailConsentRecord,
 } from "./consent";
 import type { EmailConsentRecord } from "./consent";
-import { asString, isRecord } from "../shared/json-coerce";
+import { asString, isRecord, isText } from "../shared/json-coerce";
 
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { Json, JsonObject } from "@asym/database/types";
@@ -116,6 +116,7 @@ export interface PostedReceiptFacts {
   amountCents: number;
   currency: string;
   giftDate: string;
+  replacesPrior?: boolean;
 }
 
 export interface MailContent {
@@ -443,6 +444,15 @@ type MailRpcCall =
         p_purpose: MailPurpose;
         p_source_id: string;
       };
+    }
+  | {
+      fn: "mail_delivery_defer_target_anchored";
+      args: {
+        p_expected_tenant_id: string;
+        p_source_id: string;
+        p_facts_id: string;
+        p_reason: ReceiptTargetFailure;
+      };
     };
 
 async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
@@ -496,6 +506,10 @@ async function invokeMailRpc(client: MailClient, rpc: MailRpcCall) {
 
     case "mail_delivery_repair_anchored": {
       return await client.rpc("mail_delivery_repair_anchored", rpc.args);
+    }
+
+    case "mail_delivery_defer_target_anchored": {
+      return await client.rpc("mail_delivery_defer_target_anchored", rpc.args);
     }
 
     default: {
@@ -727,7 +741,10 @@ export async function deliverMail(
   if (
     sender === null &&
     consent.allowed &&
-    Boolean(submission.metadata?.restriction_reissue)
+    Boolean(
+      submission.metadata?.restriction_reissue ??
+      submission.metadata?.receipt_target,
+    )
   ) {
     return {
       recordId: "",
@@ -796,6 +813,12 @@ export async function deliverMail(
 
   if (payload && "attachment" in payload && payload.factsId) {
     requestMetadata.receipt_facts_id = payload.factsId;
+  } else if (
+    !consent.allowed &&
+    submission.purpose === "receipt" &&
+    isText(requestMetadata.restriction_reissue)
+  ) {
+    requestMetadata.receipt_facts_id ??= requestMetadata.restriction_reissue;
   }
 
   if (payload && "attachment" in payload && payload.facts) {
@@ -1036,6 +1059,40 @@ export async function deliverMail(
   }
 
   const key = asString(claim.submission_key) ?? submission.submissionKey;
+
+  const hasReceiptTarget = Boolean(submission.metadata?.receipt_target);
+
+  if (hasReceiptTarget) {
+    const clock = await client.rpc("mail_receipt_clock", {});
+
+    const clockTime = isText(clock.data) ? Date.parse(clock.data) : Number.NaN;
+
+    const openedAt = requestedAt ? Date.parse(requestedAt) : Number.NaN;
+
+    if (
+      clock.error ||
+      !Number.isFinite(clockTime - openedAt) ||
+      clockTime - openedAt >= 23 * 60 * 60 * 1000
+    ) {
+      const expired = await call(client, {
+        fn: "mail_delivery_settle_anchored",
+        args: {
+          p_expected_tenant_id: submission.tenantId,
+          p_source_id: submission.source.id,
+          p_id: openedId,
+          p_outcome: claim.repeat === true ? "unknown" : "preflight_failed",
+          p_message_id: null,
+          p_error_code:
+            claim.repeat === true ? "outcome_unknown" : "not_taken_up",
+          p_error_message: null,
+          p_claimed_at: asString(claim.claimed_at),
+        },
+      });
+
+      return outcomeOf(expired, consent, { created, called: false });
+    }
+  }
+
   let result: EmailSendResult;
 
   try {
@@ -1149,6 +1206,35 @@ export async function withholdMail(
     withheld: row.withheld === true,
     status: parseMailRecordStatus(row.status),
   };
+}
+
+export type ReceiptTargetFailure =
+  | "sender_missing"
+  | "recipient_invalid"
+  | "recipient_changed"
+  | "receipt_file_not_ready"
+  | "receipt_preparation_failed";
+
+export async function deferMailTarget(
+  client: MailClient,
+  input: {
+    tenantId: string;
+    stagedGiftId: string;
+    factsId: string;
+    reason: ReceiptTargetFailure;
+  },
+) {
+  const row = await call(client, {
+    fn: "mail_delivery_defer_target_anchored",
+    args: {
+      p_expected_tenant_id: input.tenantId,
+      p_source_id: input.stagedGiftId,
+      p_facts_id: input.factsId,
+      p_reason: input.reason,
+    },
+  });
+
+  return { deferred: row.deferred === true };
 }
 
 export async function repairMailGift(

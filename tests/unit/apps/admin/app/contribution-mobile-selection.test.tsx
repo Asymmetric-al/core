@@ -16,8 +16,10 @@ import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contr
 // Real ReUI DataGridPanel mobile list, installed TanStack v9 engine, shared Checkbox,
 // in-flow selection bar and confirmation dialog. Only browser/network seams adapted.
 const rows = [
-  makeMobileContribution(),
+  makeMobileContribution({ isLineBasedGift: true, stagedGiftStatus: "posted" }),
   makeMobileContribution({
+    isLineBasedGift: true,
+    stagedGiftStatus: "posted",
     id: "00000000-0000-4000-8000-000000000002",
     donorName: "Fixture Beta",
     donorEmail: "beta@example.invalid",

@@ -112,6 +112,16 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       await expect(
         command(db, "select public.auto_post_staged_gift($1) r", [stage]),
       ).resolves.toMatchObject({ outcome: "posted" });
+
+      const held = await db.query(
+        "update private.receipt_reissues set mail_disposition='held' where tenant_id=$1 and previous_facts_id is null and mail_disposition is null",
+        [A.tenant],
+      );
+
+      expect(
+        held.rowCount,
+        "D-18, AL-2681 RC1-9: the posted gift's first target is held as one posted before the hold lifted, so a staff send still owns it",
+      ).toBe(1);
     }
 
     return {
@@ -505,7 +515,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     },
   );
 
-  it("reserves a du_ dispute, refuses an excess refund, and withholds the receipt after loss", async () => {
+  it("reserves a du_ dispute, refuses an excess refund, and withholds the receipt after loss (D-18, AL-2681 RC1-9: a later money target is released, and a fresh send of a head whose file is not ready waits)", async () => {
     const f = await committed(() => gift());
     const id = `du_${randomUUID().replaceAll("-", "")}`;
     await committed(async () => {
@@ -554,7 +564,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         stagedGiftId: f.stage,
         mail: mailDeps(ADMIN_URL, fake.send),
       }),
-    ).rejects.toThrow(/corrected receipt/i);
+    ).rejects.toThrow(/receipt PDF is not ready/i);
     expect(fake.calls).toHaveLength(0);
   });
 
@@ -956,7 +966,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     }));
 
   it.each(["sent", "accepted after loss", "response lost"])(
-    "links one successor at dispute loss for a receipt %s",
+    "links one successor at dispute loss for a receipt %s (D-18, AL-2681 RC1-9: a later money target is released, and a fresh send of a head whose file is not ready waits)",
     async (answer) => {
       const f = await committed(() => gift());
       const id = disputeId();
@@ -1031,7 +1041,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
             fact_reason: "dispute",
             cents: 7000,
             mail_reason: "money",
-            mail_disposition: "held",
+            mail_disposition: null,
           },
         ]);
         expect(fake.calls).toHaveLength(1);
@@ -1280,7 +1290,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     }));
 
   it.each(["pending", "fresh"])(
-    "withholds a %s initial receipt after a signed partial dispute loss",
+    "withholds a %s initial receipt after a signed partial dispute loss (D-18, AL-2681 RC1-9: a later money target is released, and a fresh send of a head whose file is not ready waits)",
     async (variant) => {
       const f = await committed(() => gift());
 
@@ -1356,7 +1366,13 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         resume.resolve();
       }
 
-      expect.soft(await sending).toMatch(/corrected receipt/i);
+      expect
+        .soft(await sending)
+        .toMatch(
+          variant === "fresh"
+            ? /receipt PDF is not ready/i
+            : /corrected receipt/i,
+        );
       expect(fake.calls).toHaveLength(0);
     },
   );
