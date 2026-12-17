@@ -1,72 +1,25 @@
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
+import "next/dist/server/node-environment-baseline";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { z } from "zod";
-import { callerFetch, callerHeaders } from "./organization-funds-fixture";
 
-const state = vi.hoisted(() => ({
-  getAdminClient: vi.fn(),
-  tenantError: null as { message: string } | null,
-}));
+import { callerHeaders, strictReadFetch } from "./organization-funds-fixture";
+import {
+  stubCaller,
+  getAdminClient,
+  inContributionRequest,
+} from "./contribution-route-fixture";
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: state.getAdminClient,
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
 
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/store",
-  () => ({
-    loadContributionDetailFromSupabase: vi.fn(async () => ({
-      id: "00000000-0000-4000-8000-0000000000cc",
-      tenantId: "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
-      revision: "rev-1",
-      shared: {
-        donationId: "00000000-0000-4000-8000-0000000000cc",
-        receiptStatus: "pending",
-        paymentStatus: "completed",
-        crmPostStatus: null,
-        amountCents: 10_000,
-        refundedAmountCents: 0,
-        currencyCode: "USD",
-        giftDate: "2026-06-01",
-        donorId: null,
-        donorName: "Test Donor",
-        designationSummary: {
-          fundId: null,
-          fundName: "General",
-          missionaryId: null,
-          missionaryName: null,
-        },
-      },
-      donor: null,
-      stagedGift: null,
-      correctionRequests: [],
-      actionAvailability: [],
-      providerProof: null,
-      crm: {
-        parent: { status: null, twentyRecordId: null, lastError: null },
-        designationRecords: [],
-        failedScopes: [],
-        adapterLimitation: null,
-      },
-    })),
-    appendContributionOperationAuditEvent: vi.fn(),
-    createContributionCorrectionRecord: vi.fn(),
-  }),
-);
-
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/operations",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/admin/contribution-operations/operations")
-    >()),
-    loadCorrectionApprovalPolicy: vi.fn(async () => ({})),
-  }),
-);
+afterAll(expectUnusedAdminClient);
 
 const root = fileURLToPath(new URL("../../../../../", import.meta.url));
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
@@ -85,45 +38,99 @@ const caller = {
   revision: "r1",
 } satisfies import("./organization-funds-fixture").Caller;
 
-function makeSupabaseAdmin() {
-  return {
-    from: (table: string) => {
-      if (table !== "tenants") {
-        throw new Error(`unexpected table ${table}`);
+const stagedGift = "00000000-0000-4000-8000-0000000000ee";
+
+function lookupReceipt(lookupMessage?: string) {
+  const history = vi.fn();
+
+  const read = strictReadFetch(
+    {
+      donations: [
+        {
+          id: CONTRIBUTION,
+          tenant_id: TENANT,
+          amount: 10_000,
+          currency: "usd",
+          status: "completed",
+          intake_format: "legacy_header",
+          gift_date: "2026-06-01",
+          created_at: "2026-06-01",
+          updated_at: "2026-06-01",
+        },
+      ],
+      staged_gifts: [
+        {
+          id: stagedGift,
+          tenant_id: TENANT,
+          donation_id: CONTRIBUTION,
+          status: "posted",
+          receipt_status: "pending",
+        },
+      ],
+      contribution_adjustments: [],
+      contribution_approval_policies: [],
+      contribution_receipt_delivery_policies: [],
+      contribution_corrections: [],
+      contribution_correction_requests: [],
+      contribution_operation_audit_events: [],
+      staged_gift_allocations: [],
+      donation_crm_links: [],
+      audit_logs: [],
+      posted_gifts: [],
+    },
+    undefined,
+    async (name, args) => {
+      if (name === "staff_receipt_delivery_states") {
+        z.strictObject({
+          p_contribution_ids: z.tuple([z.literal(CONTRIBUTION)]),
+          p_include_attempts: z.literal(true),
+        }).parse(args);
+
+        return Response.json([]);
       }
 
-      return {
-        select: () => ({
-          eq: () => ({
-            maybeSingle: async () => ({
-              data: null,
-              error: state.tenantError,
-            }),
-          }),
-        }),
-      };
+      if (
+        name !== "staff_staged_gift_holds" ||
+        args.p_staged_gift_id !== stagedGift
+      ) {
+        throw new Error("Unexpected gift lookup");
+      }
+
+      return Response.json([]);
     },
+  );
+
+  stubCaller(caller, async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+
+    if (url.pathname !== "/rest/v1/email_send_logs") {
+      return await read(input, init);
+    }
+
+    history(
+      url.searchParams.get("tenant_id"),
+      url.searchParams.get("staged_gift_id"),
+    );
+
+    return lookupMessage
+      ? Response.json({ message: lookupMessage }, { status: 400 })
+      : Response.json([]);
+  });
+
+  const request = new NextRequest(
+    `https://admin.example.test/api/admin/contribution-operations/${CONTRIBUTION}`,
+    { method: "GET", headers: callerHeaders(caller) },
+  );
+
+  return {
+    history,
+    response: inContributionRequest(request, () =>
+      GET(request, {
+        params: Promise.resolve({ contributionId: CONTRIBUTION }),
+      }),
+    ),
   };
 }
-
-beforeEach(() => {
-  state.tenantError = null;
-  vi.stubGlobal(
-    "fetch",
-    callerFetch(caller, async () =>
-      Response.json(state.tenantError, { status: 400 }),
-    ),
-  );
-  state.getAdminClient.mockReset();
-  state.getAdminClient.mockReturnValue({
-    client: makeSupabaseAdmin(),
-    error: null,
-  });
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 describe("AL-2681 #2857 item 77: contribution operations route returns 500 Internal error regardless of tenant Stripe lookup error text", () => {
   it("mounts GET /api/admin/contribution-operations/[contributionId] from the contribution-operations route", () => {
@@ -148,15 +155,17 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
         .mockImplementation(() => {});
 
       try {
-        state.tenantError = { message: lookupMessage };
-
-        const response = await GET(
-          new NextRequest(
-            `https://admin.example.test/api/admin/contribution-operations/${CONTRIBUTION}`,
-            { method: "GET", headers: callerHeaders(caller) },
-          ),
-          { params: Promise.resolve({ contributionId: CONTRIBUTION }) },
-        );
+        const control = lookupReceipt();
+        expect((await control.response).status).toBe(200);
+        expect(control.history.mock.calls).toEqual([
+          [`eq.${TENANT}`, `eq.${stagedGift}`],
+        ]);
+        const failure = lookupReceipt(lookupMessage);
+        const response = await failure.response;
+        expect(failure.history.mock.calls).toEqual([
+          [`eq.${TENANT}`, `eq.${stagedGift}`],
+        ]);
+        expect(getAdminClient).not.toHaveBeenCalled();
 
         const body = z.looseObject({}).parse(await response.json());
 

@@ -20,7 +20,7 @@ function persona(input: {
   role: AuthenticatedContext["role"];
   staffRole?: "finance" | "care";
 }) {
-  const memberships =
+  const memberships: AuthenticatedContext["memberships"] =
     input.staffRole === undefined
       ? []
       : [
@@ -28,7 +28,8 @@ function persona(input: {
             isActive: true,
             tenantId: TENANT_ID,
             role: "staff",
-            staffRole: input.staffRole,
+            staffRole:
+              input.staffRole === "care" ? "member_care" : input.staffRole,
           },
         ];
 
@@ -42,7 +43,7 @@ function persona(input: {
       memberships,
       profileId: "00000000-0000-4000-8000-000000000002",
       isAuthenticated: true,
-    } as AuthenticatedContext,
+    } satisfies AuthenticatedContext,
   };
 }
 
@@ -50,7 +51,11 @@ const PERSONAS = [
   persona({ name: "super admin", role: "super_admin" }),
   persona({ name: "finance approver (admin)", role: "admin" }),
   persona({ name: "finance staff", role: "staff", staffRole: "finance" }),
-  persona({ name: "donor care staff", role: "staff", staffRole: "care" }),
+  persona({
+    name: "donor care staff",
+    role: "staff",
+    staffRole: "care",
+  }),
   persona({ name: "no access", role: "donor" }),
 ];
 

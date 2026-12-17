@@ -1,8 +1,10 @@
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
 import { getCurrentScope } from "@sentry/nextjs";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
 import {
+  afterAll,
   afterEach,
   aroundEach,
   beforeEach,
@@ -23,6 +25,12 @@ import {
 import { SupabaseClient } from "../../../../../node_modules/@supabase/supabase-js/dist/index.cjs";
 import type * as AuthModule from "../../../../../packages/auth/context";
 import type { AuthContext } from "../../../../../packages/auth/context";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
+
+afterAll(expectUnusedAdminClient);
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";

@@ -1,85 +1,42 @@
-import { withRequestStore } from "../../../../../packages/api/tests/unit/next-request-store";
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
+import "next/dist/server/node-environment-baseline";
+
+import { administrator, callerHeaders } from "./organization-funds-fixture";
+import {
+  actionWithDetail,
+  getAdminClient,
+  invalidations,
+  inContributionRequest,
+  observeClients,
+  stubCaller,
+} from "./contribution-route-fixture";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { inngest } from "../../../../../packages/api/src/workflows/inngest/client";
 import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import {
-  afterEach,
-  assert,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { isStaleContributionErrorMessage } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import {
-  POST,
-  actionRequestSchema,
-} from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { actionRequestSchema } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { z } from "zod";
 
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-  requestScopeOf: vi.fn(),
-  getAdminClient: vi.fn<
-    typeof import("@asym/database/supabase/admin").getAdminClient
-  >(() => {
-    throw new Error("approve and relink take no service-role client");
-  }),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(),
-  revalidateTag: vi.fn(),
-  loadContributionDetail: vi.fn(),
-  loadApprovalPolicy: vi.fn(),
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
 
-  requireFreshProof: vi.fn(),
-}));
+afterAll(expectUnusedAdminClient);
 
-vi.mock("@asym/auth/context", () => ({
-  contextCapabilities: (auth: { capabilities?: string[] }) =>
-    auth.capabilities ?? [],
-  getAuthContext: mocks.getAuthContext,
-  requireAuth: mocks.requireAuth,
-  requireCapability: mocks.requireCapability,
-  requireRoleClass: vi.fn(),
-  requireTenantAdministrator: vi.fn(),
-  requestScopeOf: mocks.requestScopeOf,
-}));
+const loadDetail =
+  vi.fn<
+    typeof import("../../../../../packages/api/src/admin/contribution-operations/store").loadContributionDetailFromSupabase
+  >();
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
+const submit = actionWithDetail(loadDetail);
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: mocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: mocks.requestCarriesSupabaseSession,
-  }),
-);
-
-vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
-  requireFreshProof: mocks.requireFreshProof,
-}));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The session action tests assert exact tag invalidations and their absence on refusals. Vitest has no Next.js cache store for revalidateTag.
-vi.mock("next/cache", () => ({ revalidateTag: mocks.revalidateTag }));
-
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/operations",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/admin/contribution-operations/operations")
-    >()),
-    loadContributionDetailFromSupabase: mocks.loadContributionDetail,
-    loadCorrectionApprovalPolicy: mocks.loadApprovalPolicy,
-  }),
-);
+function POST(request: NextRequest) {
+  return inContributionRequest(request, () => submit(request));
+}
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DONATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -149,12 +106,14 @@ function framelessBodyRequest(headers: Record<string, string>): NextRequest {
   );
 }
 
-const STAFF_CAPABILITIES = [
-  "admin.gifts.manage",
-  "contributions.view_detail",
-  "contributions.apply_corrections",
-  "contributions.manage_receipts",
-];
+const staff = {
+  ...administrator,
+  tenantId: TENANT_ID,
+  assignmentId: ASSIGNMENT_ID,
+  isTenantAdmin: false,
+};
+
+let caller = staff;
 
 const defaultDonor = { id: "donor-1", email: "donor@example.test" };
 
@@ -225,46 +184,71 @@ type RpcAnswer = {
 };
 
 function sessionWith(
-  answers: Record<string, RpcAnswer | (() => RpcAnswer) | undefined>,
+  answers: Record<
+    string,
+    RpcAnswer | ((args: Record<string, Json>) => RpcAnswer) | undefined
+  >,
   readRows?: Record<string, Json>,
 ) {
   const calls: [string, Record<string, Json | undefined>][] = [];
+  const proof = vi.fn();
 
-  const session = {
-    rpc: vi.fn(async (fn: string, args: Record<string, Json | undefined>) => {
+  const observed = stubCaller(
+    caller,
+    async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+
+      if (
+        url.pathname === "/rest/v1/contribution_approval_policies" &&
+        url.searchParams.get("tenant_id") === `eq.${TENANT_ID}`
+      ) {
+        return Response.json([]);
+      }
+
+      if (!url.pathname.startsWith("/rest/v1/rpc/")) {
+        const table = url.pathname.slice("/rest/v1/".length);
+
+        if (readRows && Object.hasOwn(readRows, table)) {
+          return Response.json(readRows[table]);
+        }
+
+        throw new Error("Unexpected session read");
+      }
+
+      const fn = url.pathname.slice("/rest/v1/rpc/".length);
+
+      const args = z
+        .record(z.string(), z.json())
+        .parse(await new Request(input, init).json());
+
+      if (fn === "check_staff_session") {
+        proof(args);
+
+        return Response.json({
+          state: "active",
+          user_id: caller.userId,
+          session_id: "staff-session",
+          proof: "password",
+        });
+      }
+
       calls.push([fn, args]);
       const answer = answers[fn];
 
-      if (answer === undefined) {
-        return { data: null, error: { message: `unexpected ${fn}` } };
+      if (!answer) {
+        throw new Error(`Unexpected command ${fn}`);
       }
 
-      return "data" in answer ? answer : answer();
-    }),
-    from: vi.fn((table: string) => {
-      if (!readRows) {
-        throw new Error(
-          "the route reads tables only through the detail loader",
-        );
-      }
+      const result = "data" in answer ? answer : answer(args);
 
-      const result = { data: readRows[table] ?? null, error: null };
+      return Response.json(result.error ?? result.data, {
+        status: result.error ? 400 : 200,
+      });
+    },
+    "caller-jwt",
+  );
 
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        in: () => chain,
-        order: async () => result,
-        maybeSingle: async () => result,
-      };
-
-      return chain;
-    }),
-  };
-
-  mocks.createRequestSessionClient.mockResolvedValue(session);
-
-  return { session, calls };
+  return { proof, calls, observed };
 }
 
 const afterTasks: (() => Promise<void>)[] = [];
@@ -282,13 +266,13 @@ function post(body: Record<string, Json | undefined>) {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer caller-jwt",
+        ...callerHeaders(caller, "caller-jwt"),
       },
       body: JSON.stringify(body),
     },
   );
 
-  return withRequestStore(request, () => {
+  return inContributionRequest(request, () => {
     const work = workAsyncStorage.getStore();
     assert.isDefined(work);
     vi.spyOn(work.afterContext, "after").mockImplementation((task) => {
@@ -301,7 +285,7 @@ function post(body: Record<string, Json | undefined>) {
       });
     });
 
-    return POST(request);
+    return submit(request);
   });
 }
 
@@ -348,33 +332,16 @@ async function runAfterTasks() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  caller = staff;
+  loadDetail.mockResolvedValue(giftDetail());
+  sessionWith({});
   afterTasks.length = 0;
-  mocks.getAuthContext.mockResolvedValue({
-    userId: "user-1",
-    profileId: "profile-1",
-    tenantId: TENANT_ID,
-    role: "staff",
-    roleClass: "staff",
-    capabilities: STAFF_CAPABILITIES,
-  });
-  mocks.requestScopeOf.mockReturnValue({
-    tenantId: TENANT_ID,
-    assignmentId: ASSIGNMENT_ID,
-  });
-  mocks.requestCarriesSupabaseSession.mockReturnValue(true);
-  mocks.loadContributionDetail.mockResolvedValue(giftDetail());
-  mocks.loadApprovalPolicy.mockResolvedValue(null);
-  mocks.requireFreshProof.mockResolvedValue(null);
   dispatch = recordDispatch();
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
 });
 
 describe("single contribution actions run on the caller's session", () => {
   it("approve calls approve_and_post_staged_gift on the session, reads the detail on the session and touches no service-role client", async () => {
-    const { session, calls } = sessionWith({
+    const { calls, observed } = sessionWith({
       approve_and_post_staged_gift: {
         data: { posted_gift_id: "posted-1", duplicate: false },
         error: null,
@@ -397,14 +364,25 @@ describe("single contribution actions run on the caller's session", () => {
         },
       ],
     ]);
-    expect(mocks.loadContributionDetail).toHaveBeenCalledWith({
+
+    const index = observed.rpc.mock.calls.findIndex(
+      ([name]) => name === "approve_and_post_staged_gift",
+    );
+
+    const session = observed.rpc.mock.contexts[index];
+    assert.isDefined(session);
+    expect(loadDetail).toHaveBeenCalledWith({
       sessionClient: session,
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(observed.rpc).toHaveBeenCalledWith(
+      "approve_and_post_staged_gift",
+      calls[0]?.[1],
+    );
+    expect(getAdminClient).not.toHaveBeenCalled();
     expect(replayAnswer.parse(body).result.idempotentReplay).toBe(false);
-    expect(mocks.revalidateTag.mock.calls).toEqual([
+    expect(invalidations).toEqual([
       ["admin:contributions", "max"],
       [`admin:contributions:tenant:${TENANT_ID}`, "max"],
       ["admin:contributions:list", "max"],
@@ -426,7 +404,7 @@ describe("single contribution actions run on the caller's session", () => {
 
     expect(response.status).toBe(200);
     expect(replayAnswer.parse(body).result.idempotentReplay).toBe(true);
-    expect(mocks.revalidateTag).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
   });
 
   it("a gift whose money has all gone back is closed by one close_returned_staged_gift call on the session and answered 409 stale with the plain sentence", async () => {
@@ -457,7 +435,7 @@ describe("single contribution actions run on the caller's session", () => {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,
     });
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
   it("a failed close call refuses posting with 409 stale and the unclosed message instead of claiming closure, and its log line carries no gift detail (AL-2681: only report closure when close_returned_staged_gift confirms refunded or voided)", async () => {
@@ -584,8 +562,8 @@ describe("single contribution actions run on the caller's session", () => {
     expect(correctionAnswer.parse(body).result.correctionId).toBe(
       "correction-1",
     );
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(mocks.revalidateTag.mock.calls).toEqual([
+    expect(getAdminClient).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([
       ["admin:contributions", "max"],
       [`admin:contributions:tenant:${TENANT_ID}`, "max"],
       ["admin:contributions:list", "max"],
@@ -678,8 +656,8 @@ describe("single contribution actions run on the caller's session", () => {
       },
       id: `contributions/receipt-resend.requested:${DISPATCH_ID}`,
     });
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(mocks.revalidateTag.mock.calls).toEqual([
+    expect(getAdminClient).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([
       ["admin:contributions", "max"],
       [`admin:contributions:tenant:${TENANT_ID}`, "max"],
       ["admin:contributions:list", "max"],
@@ -742,9 +720,16 @@ describe("single contribution actions run on the caller's session", () => {
     const rows = new Map<string, string>();
 
     sessionWith({
-      request_receipt_resend: () => {
-        const outcome = rows.has(REQUEST_KEY) ? "replay" : "queued";
-        rows.set(REQUEST_KEY, DISPATCH_ID);
+      request_receipt_resend: (args) => {
+        expect(args).toMatchObject({
+          p_tenant_id: TENANT_ID,
+          p_request_key: REQUEST_KEY,
+          p_staged_gift_id: STAGED_GIFT_ID,
+          p_donation_id: DONATION_ID,
+        });
+        const key = z.string().parse(args.p_request_key);
+        const outcome = rows.has(key) ? "replay" : "queued";
+        rows.set(key, DISPATCH_ID);
 
         return {
           data: { outcome, dispatch_request_id: DISPATCH_ID },
@@ -762,7 +747,9 @@ describe("single contribution actions run on the caller's session", () => {
       replayAnswer.parse(await second.json()).result.idempotentReplay,
     ).toBe(true);
     expect(rows.size).toBe(1);
-    expect(mocks.revalidateTag.mock.calls).toEqual([
+    await expect(runAfterTasks()).resolves.toBe(1);
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(invalidations).toEqual([
       ["admin:contributions", "max"],
       [`admin:contributions:tenant:${TENANT_ID}`, "max"],
       ["admin:contributions:list", "max"],
@@ -889,7 +876,7 @@ describe("single contribution actions run on the caller's session", () => {
 
 describe("a receipt with no one to send it to is refused before it is queued", () => {
   it("reports the command's missing mailbox refusal without a profile read or handoff", async () => {
-    const { session, calls } = sessionWith(
+    const { observed, calls } = sessionWith(
       {
         request_receipt_resend: {
           data: null,
@@ -902,7 +889,7 @@ describe("a receipt with no one to send it to is refused before it is queued", (
       },
     );
 
-    mocks.loadContributionDetail.mockResolvedValue(
+    loadDetail.mockResolvedValue(
       giftDetail("posted", { id: "donor-1", email: null }),
     );
 
@@ -911,7 +898,7 @@ describe("a receipt with no one to send it to is refused before it is queued", (
 
     expect(response.status).toBe(409);
     expect(body.error).toBe("Cannot send a receipt without donor email.");
-    expect(session.from).not.toHaveBeenCalled();
+    expect(observed.from).not.toHaveBeenCalled();
     expect(calls.map(([fn]) => fn)).toEqual(["request_receipt_resend"]);
     await expect(runAfterTasks()).resolves.toBe(0);
   });
@@ -924,7 +911,7 @@ describe("a receipt with no one to send it to is refused before it is queued", (
       },
     });
 
-    mocks.loadContributionDetail.mockResolvedValue(giftDetail("posted", null));
+    loadDetail.mockResolvedValue(giftDetail("posted", null));
 
     const response = await post(resendBody);
     const body = errorAnswer.parse(await response.json());
@@ -948,7 +935,7 @@ describe("a receipt with no one to send it to is refused before it is queued", (
       },
     );
 
-    mocks.loadContributionDetail.mockResolvedValue(
+    loadDetail.mockResolvedValue(
       giftDetail("posted", { id: "donor-1", email: null }),
     );
 
@@ -1015,16 +1002,7 @@ describe("the route refuses before any command", () => {
       [relinkBody, "contributions.apply_corrections"],
       [resendBody, "contributions.manage_receipts"],
     ] as const) {
-      mocks.getAuthContext.mockResolvedValue({
-        userId: "user-1",
-        profileId: "profile-1",
-        tenantId: TENANT_ID,
-        role: "staff",
-        roleClass: "staff",
-        permissions: ["finance:manage_contributions"],
-        capabilities: STAFF_CAPABILITIES.filter((cap) => cap !== capability),
-      });
-
+      caller = { ...staff, staffRole: "development" };
       const { calls } = sessionWith({});
       const response = await post(body);
       const answer: unknown = await response.json();
@@ -1036,7 +1014,8 @@ describe("the route refuses before any command", () => {
   });
 
   it("a retired refund asks for a fresh proof on the route's own session client before its 410", async () => {
-    const { session, calls } = sessionWith({});
+    const countClients = observeClients();
+    const { proof, calls, observed } = sessionWith({});
 
     const response = await post({
       contributionId: DONATION_ID,
@@ -1049,9 +1028,17 @@ describe("the route refuses before any command", () => {
 
     expect(response.status).toBe(410);
     expect(calls).toEqual([]);
-    expect(mocks.requireFreshProof).toHaveBeenCalledOnce();
-    expect(mocks.requireFreshProof.mock.calls[0]?.[2]).toBe(session);
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(proof.mock.calls).toEqual([
+      [{ p_tenant_id: TENANT_ID, p_touch: false }],
+    ]);
+    expect(observed.rpc).toHaveBeenCalledExactlyOnceWith(
+      "check_staff_session",
+      {
+        p_tenant_id: TENANT_ID,
+        p_touch: false,
+      },
+    );
+    expect(countClients()).toBe(2);
   });
 
   it("a retired refund or correction is 410 and runs nothing", async () => {
@@ -1073,7 +1060,7 @@ describe("the route refuses before any command", () => {
 
       expect(response.status, actionType).toBe(410);
       expect(calls).toEqual([]);
-      expect(mocks.loadContributionDetail).not.toHaveBeenCalled();
+      expect(loadDetail).not.toHaveBeenCalled();
     }
   });
 
@@ -1106,7 +1093,7 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
         method: "POST",
         headers: {
           "content-type": "text/plain",
-          authorization: "Bearer caller-jwt",
+          ...callerHeaders(caller, "caller-jwt"),
         },
         body: "x",
       },
@@ -1127,7 +1114,7 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     sessionWith({});
 
     const request = framelessBodyRequest({
-      authorization: "Bearer caller-jwt",
+      ...callerHeaders(caller, "caller-jwt"),
     });
 
     const response = await postWithinDeadline(request);
@@ -1142,38 +1129,21 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
   });
 
   it("answers 401 within the deadline for a frameless non-JSON body with no session", async () => {
-    mocks.getAuthContext.mockResolvedValue({
-      isAuthenticated: false,
-      userId: null,
-      profileId: null,
-      tenantId: null,
-      role: null,
-      roleClass: null,
-      capabilities: [],
-    });
-    mocks.requireAuth.mockImplementation(() => {
-      throw new Error("Unauthorized");
-    });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(false);
+    const request = framelessBodyRequest({});
 
-    try {
-      const request = framelessBodyRequest({});
+    const response = await postWithinDeadline(request);
 
-      const response = await postWithinDeadline(request);
+    expect(
+      response,
+      "unauthenticated frameless non-JSON request stalled instead of answering 401",
+    ).not.toBe("stalled");
 
-      expect(
-        response,
-        "unauthenticated frameless non-JSON request stalled instead of answering 401",
-      ).not.toBe("stalled");
-
-      assert.instanceOf(response, Response);
-      expect(response.status).toBe(401);
-    } finally {
-      mocks.requireAuth.mockReset();
-    }
+    assert.instanceOf(response, Response);
+    expect(response.status).toBe(401);
   });
 
   it("validates JSON resends and runs approvals on the caller's session", async () => {
+    const countClients = observeClients();
     const malformed = sessionWith({});
 
     const resendRequest = new NextRequest(
@@ -1182,7 +1152,7 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
         method: "POST",
         headers: {
           "content-type": "application/json; charset=utf-8",
-          authorization: "Bearer caller-jwt",
+          ...callerHeaders(caller, "caller-jwt"),
         },
         body: JSON.stringify({
           contributionId: "not-a-guid",
@@ -1197,10 +1167,10 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     assert.instanceOf(resendResponse, Response);
     expect(resendResponse.status).toBe(400);
     expect(malformed.calls).toEqual([]);
-    expect(malformed.session.from).not.toHaveBeenCalled();
-    expect(mocks.loadContributionDetail).not.toHaveBeenCalled();
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(malformed.observed.from).not.toHaveBeenCalled();
+    expect(loadDetail).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
+    expect(countClients()).toBe(2);
 
     const { calls } = sessionWith({
       approve_and_post_staged_gift: {
@@ -1215,7 +1185,7 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: "Bearer caller-jwt",
+          ...callerHeaders(caller, "caller-jwt"),
         },
         body: JSON.stringify(approveBody),
       },
@@ -1228,7 +1198,7 @@ describe("non-JSON bodies do not stall the route before dispatch", () => {
     assert.instanceOf(approveResponse, Response);
     expect(approveResponse.status).toBe(200);
     expect(calls.map(([fn]) => fn)).toEqual(["approve_and_post_staged_gift"]);
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 });
 
@@ -1260,28 +1230,37 @@ describe("returned gift close answers honestly and refreshes cache only on a com
       "approve_and_post_staged_gift",
       "close_returned_staged_gift",
     ]);
-    expect(mocks.revalidateTag).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
   });
 
   it("answers 409 stale with the unclosed message and logs without gift detail when close_returned_staged_gift throws", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
-    sessionWith({
-      approve_and_post_staged_gift: {
-        data: null,
-        error: {
-          code: "23514",
-          message: "Pre-posted reversals exhaust gift balance.",
-        },
-      },
-      close_returned_staged_gift: () => {
-        throw new Error("connection reset");
+    const disconnect = vi.fn(() => {
+      throw new Error("connection reset");
+    });
+
+    const { observed } = sessionWith({
+      approve_and_post_staged_gift: () => {
+        observed.rpc.mockImplementationOnce(disconnect);
+
+        return {
+          data: null,
+          error: {
+            code: "23514",
+            message: "Pre-posted reversals exhaust gift balance.",
+          },
+        };
       },
     });
 
     const response = await post(approveBody);
     const body: unknown = await response.json();
 
+    expect(disconnect).toHaveBeenCalledExactlyOnceWith(
+      "close_returned_staged_gift",
+      { p_tenant_id: TENANT_ID, p_staged_gift_id: STAGED_GIFT_ID },
+    );
     expect(response.status).toBe(409);
     expect(errorAnswer.parse(body).error).toBe(RETURNED_GIFT_UNCLOSED_MESSAGE);
     expect(isStaleContributionErrorMessage(errorAnswer.parse(body).error)).toBe(
@@ -1294,7 +1273,7 @@ describe("returned gift close answers honestly and refreshes cache only on a com
       expect(JSON.stringify(call)).not.toContain(TENANT_ID);
     }
 
-    expect(mocks.revalidateTag).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
     errors.mockRestore();
   });
 
@@ -1318,7 +1297,7 @@ describe("returned gift close answers honestly and refreshes cache only on a com
 
     expect(changedResponse.status).toBe(409);
     expect(errorAnswer.parse(changedBody).error).toBe(RETURNED_GIFT_MESSAGE);
-    expect(mocks.revalidateTag.mock.calls).toEqual([
+    expect(invalidations).toEqual([
       ["admin:contributions", "max"],
       [`admin:contributions:tenant:${TENANT_ID}`, "max"],
       ["admin:contributions:list", "max"],
@@ -1326,7 +1305,7 @@ describe("returned gift close answers honestly and refreshes cache only on a com
       ["admin:contributions:summary", "max"],
     ]);
 
-    mocks.revalidateTag.mockClear();
+    invalidations.length = 0;
 
     sessionWith({
       approve_and_post_staged_gift: {
@@ -1347,7 +1326,7 @@ describe("returned gift close answers honestly and refreshes cache only on a com
 
     expect(unchangedResponse.status).toBe(409);
     expect(errorAnswer.parse(unchangedBody).error).toBe(RETURNED_GIFT_MESSAGE);
-    expect(mocks.revalidateTag).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
   });
 });
 
@@ -1403,7 +1382,7 @@ describe("session action receipt evidence", () => {
           `${body.actionType} ${JSON.stringify(receiptEvidence)}`,
         ).toBe(400);
         expect(calls).toEqual([]);
-        expect(mocks.loadContributionDetail).not.toHaveBeenCalled();
+        expect(loadDetail).not.toHaveBeenCalled();
       }
     }
   });

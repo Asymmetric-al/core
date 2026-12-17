@@ -1,26 +1,27 @@
-import { withRequestStore } from "../../../../../packages/api/tests/unit/next-request-store";
-import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
+import "next/dist/server/node-environment-baseline";
 import {
-  administrator,
-  callerFetch,
-  callerHeaders,
-} from "./organization-funds-fixture";
+  actionWithDetail,
+  inContributionRequest,
+  invalidations,
+  stubCaller,
+} from "./contribution-route-fixture";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { administrator, callerHeaders } from "./organization-funds-fixture";
 import type { Caller } from "./organization-funds-fixture";
 import { NextRequest } from "next/server";
-import {
-  afterEach,
-  assert,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { afterAll, assert, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { POST as submitAction } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
-import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { ContributionDetailInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { z } from "zod";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
+
+afterAll(expectUnusedAdminClient);
 
 const actionAnswer = z.looseObject({
   result: z.looseObject({
@@ -29,43 +30,21 @@ const actionAnswer = z.looseObject({
   }),
 });
 
-const {
-  loadContributionDetailMock,
-  loadCorrectionApprovalPolicyMock,
-  revalidateTagMock,
-  rpcMock,
-} = vi.hoisted(() => ({
-  loadContributionDetailMock: vi.fn(),
-  loadCorrectionApprovalPolicyMock: vi.fn(),
-  revalidateTagMock: vi.fn(),
-  rpcMock:
-    vi.fn<
-      (
-        name: string,
-        parameters: import("@asym/database/types").JsonObject,
-      ) => Promise<{ data: unknown; error: unknown }>
-    >(),
-}));
+const loadContributionDetailMock =
+  vi.fn<
+    typeof import("../../../../../packages/api/src/admin/contribution-operations/store").loadContributionDetailFromSupabase
+  >();
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    throw new Error("the single actions take no service-role client");
-  },
-}));
+const submit = actionWithDetail(loadContributionDetailMock);
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The receipt and relink tests record the exact tenant tags and invalidation order without a Next cache store.
-vi.mock("next/cache", () => ({ revalidateTag: revalidateTagMock }));
+function POST(request: NextRequest) {
+  return inContributionRequest(request, () => submit(request));
+}
 
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/operations",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/api/src/admin/contribution-operations/operations")
-    >()),
-    loadContributionDetailFromSupabase: loadContributionDetailMock,
-    loadCorrectionApprovalPolicy: loadCorrectionApprovalPolicyMock,
-  }),
-);
+const rpcMock =
+  vi.fn<
+    Parameters<typeof import("./contribution-route-fixture").stubCommands>[2]
+  >();
 
 const DONATION_ID = "11111111-1111-4111-8111-111111111111";
 const STAGED_GIFT_ID = "33333333-3333-4333-8333-333333333333";
@@ -89,34 +68,44 @@ function useActor(tenantId: string, denied = false) {
     actor = { ...actor, role: "donor", staffRole: null, isTenantAdmin: false };
   }
 
-  vi.stubGlobal(
-    "fetch",
-    callerFetch(
-      actor,
-      async (url, request) => {
-        const { pathname } = url;
+  stubCaller(
+    actor,
+    async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
 
-        if (!pathname.includes("/rpc/")) {
-          throw new Error("Expected session RPC");
-        }
+      if (
+        url.pathname === "/rest/v1/contribution_approval_policies" &&
+        url.searchParams.get("tenant_id") === `eq.${tenantId}`
+      ) {
+        return Response.json([]);
+      }
 
-        const name = z.string().parse(pathname.split("/").at(-1));
-        const args = z.record(z.string(), z.json()).parse(await request.json());
-        const { data, error } = await rpcMock(name, args);
+      const name = url.pathname.slice("/rest/v1/rpc/".length);
 
-        return Response.json(error ?? data, {
-          status: error === null ? 200 : 400,
-        });
-      },
-      "caller-jwt",
-    ),
+      if (
+        !url.pathname.startsWith("/rest/v1/rpc/") ||
+        ![
+          "approve_and_post_staged_gift",
+          "relink_staged_gift_donor",
+          "request_receipt_resend",
+        ].includes(name)
+      ) {
+        throw new Error("Unexpected session request");
+      }
+
+      const args = z
+        .record(z.string(), z.json())
+        .parse(await new Request(input, init).json());
+
+      const { data, error } = await rpcMock(name, args);
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
+    },
+    "caller-jwt",
   );
 }
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
 
 function giftDetail(tenantId: string) {
   const source: ContributionDetailInput = {
@@ -190,7 +179,7 @@ function actionRequest(
   );
 }
 
-function sendReceipt() {
+function sendReceipt(handler = submit) {
   const request = actionRequest({
     contributionId: DONATION_ID,
     stagedGiftId: STAGED_GIFT_ID,
@@ -200,7 +189,7 @@ function sendReceipt() {
     payload: {},
   });
 
-  return withRequestStore(request, async () => {
+  return inContributionRequest(request, async () => {
     const work = workAsyncStorage.getStore();
     assert.isDefined(work);
 
@@ -208,7 +197,7 @@ function sendReceipt() {
       .spyOn(work.afterContext, "after")
       .mockImplementation(() => {});
 
-    return { response: await POST(request), scheduled };
+    return { response: await handler(request), scheduled };
   });
 }
 
@@ -225,7 +214,7 @@ function relinkRequest(): NextRequest {
 }
 
 function expectContributionInvalidation(tenantId: string) {
-  expect(revalidateTagMock.mock.calls).toEqual([
+  expect(invalidations).toEqual([
     ["admin:contributions", "max"],
     [`admin:contributions:tenant:${tenantId}`, "max"],
     ["admin:contributions:list", "max"],
@@ -249,7 +238,7 @@ describe("contribution route cache invalidation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     useActor(primaryTenant);
-    loadCorrectionApprovalPolicyMock.mockResolvedValue(null);
+
     loadContributionDetailMock.mockImplementation(
       async ({ tenantId }: { tenantId: string }) => giftDetail(tenantId),
     );
@@ -313,17 +302,20 @@ describe("contribution route cache invalidation", () => {
         expect.objectContaining({ p_tenant_id: primaryTenant }),
       );
       expect(scheduled).not.toHaveBeenCalled();
-      expect(revalidateTagMock).not.toHaveBeenCalled();
+      expect(invalidations).toEqual([]);
     },
   );
 
   it("does not invalidate for a role-denied receipt resend", async () => {
     useActor(primaryTenant, true);
-    const { response, scheduled } = await sendReceipt();
+    const { response, scheduled } = await sendReceipt(submitAction);
     expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Forbidden: requires admin.gifts.manage",
+    });
     expect(scheduled).not.toHaveBeenCalled();
     expect(rpcMock).not.toHaveBeenCalled();
-    expect(revalidateTagMock).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
   });
 
   it("keeps the cache on a replay with a current receipt version", async () => {
@@ -342,7 +334,7 @@ describe("contribution route cache invalidation", () => {
       receiptRequest: { state: "not_due", factsVersion: 3 },
     });
     expect(scheduled).not.toHaveBeenCalled();
-    expect(revalidateTagMock).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
   });
 
   it("invalidates a queued resend before a later projection failure", async () => {
@@ -368,7 +360,7 @@ describe("contribution route cache invalidation", () => {
     expect(response.status).toBe(500);
     expect(scheduled).not.toHaveBeenCalled();
     expect(rpcMock).not.toHaveBeenCalled();
-    expect(revalidateTagMock).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
   });
 
   it.each(["tenant-1", "tenant-2"])(
@@ -406,7 +398,7 @@ describe("contribution route cache invalidation", () => {
       const response = await POST(relinkRequest());
 
       expect(response.status).toBe(status);
-      expect(revalidateTagMock).not.toHaveBeenCalled();
+      expect(invalidations).toEqual([]);
     },
   );
 
@@ -425,7 +417,7 @@ describe("contribution route cache invalidation", () => {
 
     expect(response.status).toBe(410);
     expect(rpcMock).not.toHaveBeenCalled();
-    expect(revalidateTagMock).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
   });
 
   it.each([
@@ -467,18 +459,25 @@ describe("contribution route cache invalidation", () => {
       expect(
         actionAnswer.parse(await response.json()).result.idempotentReplay,
       ).toBe(true);
-      expect(revalidateTagMock).not.toHaveBeenCalled();
+      expect(invalidations).toEqual([]);
     },
   );
 
   it("does not invalidate for a role-denied direct request", async () => {
     useActor(primaryTenant, true);
 
-    const response = await POST(relinkRequest());
+    const request = relinkRequest();
+
+    const response = await inContributionRequest(request, () =>
+      submitAction(request),
+    );
 
     expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Forbidden: requires admin.gifts.manage",
+    });
     expect(rpcMock).not.toHaveBeenCalled();
-    expect(revalidateTagMock).not.toHaveBeenCalled();
+    expect(invalidations).toEqual([]);
   });
 
   it("invalidates an applied direct write before a later projection failure", async () => {

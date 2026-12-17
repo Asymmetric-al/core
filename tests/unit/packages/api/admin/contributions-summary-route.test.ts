@@ -1,3 +1,4 @@
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
 import { GoTrueClient } from "@supabase/supabase-js";
 import { isNumeric } from "../../../../../packages/auth/guards";
 import { SupabaseClient } from "../../../../../node_modules/@supabase/supabase-js/dist/index.cjs";
@@ -10,8 +11,22 @@ import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import { NextRequest } from "next/server";
-import { afterEach, aroundEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  aroundEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GET as summaryGET } from "../../../../../packages/api/src/admin/contributions/summary";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
+
+afterAll(expectUnusedAdminClient);
 
 const routeMocks = {
   getAdminClient: vi.fn(() => {
