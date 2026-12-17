@@ -130,8 +130,6 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
     const claim = await claimFor(db, "validate", id);
 
     const people = [
-      row,
-      { ...row, external_id: "monthly", email: monthlyEmail },
       {
         kind: "worker",
         source: row.source,
@@ -139,6 +137,8 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
         legal_name: "Monthly recipient",
         legal_entity_id: fx.A.entity,
       },
+      row,
+      { ...row, external_id: "monthly", email: monthlyEmail },
     ];
 
     const bytes = Buffer.from(
@@ -156,6 +156,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       await readImportBatchRpc(db, admin, { p_batch_id: id, p_after: 0 }),
     );
 
+    expect(ready.errors).toEqual([]);
     expect(ready.state).toBe("ready");
     ok(
       await commitImportRpc(db, admin, {
