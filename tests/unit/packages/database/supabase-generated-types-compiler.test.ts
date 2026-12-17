@@ -8,9 +8,10 @@ import {
 describe("generated Supabase Database types under the compiler", () => {
   it("rejects wrong projections and wrong field types across generated database reads while accepting the clean control", () => {
     const fixture = `
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { AdminSupabaseClient, getAdminClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { Database, Json, Tables } from "@asym/database/types";
+import type { InboundWorkerClient } from "../../../../packages/api/src/admin/support-hub/inbound-router";
 import type { RequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 import type { WorkflowLedgerClient } from "../../../../packages/api/src/workflows/ledger-client";
 import type { createDatabaseClient } from "../../../../scripts/lib/database-client.mjs";
@@ -24,6 +25,9 @@ type ScriptClient = ReturnType<typeof createDatabaseClient>;
 type VerificationSdk = ReturnType<typeof databaseFactories>;
 type QualificationClient = ReturnType<VerificationSdk["createClient"]>;
 type QualificationServer = ReturnType<VerificationSdk["createServerClient"]>;
+type InboundWorkflowClient = NonNullable<
+  ReturnType<typeof getAdminClient>["client"]
+>;
 
 type IsTyped<T> = 0 extends 1 & T ? false : true;
 type Exact<A, B> =
@@ -55,6 +59,8 @@ export async function positiveControl(
   ssr: QualificationServer,
   service: Service,
   sweep: Sweep,
+  worker: InboundWorkerClient,
+  workflow: InboundWorkflowClient,
   fulfilArgs: Database["public"]["Functions"]["fulfil_site_publish"]["Args"],
   firstChallengeArgs: Database["public"]["Functions"]["start_first_domain_verification"]["Args"],
 ) {
@@ -716,7 +722,106 @@ export async function positiveControl(
   });
   const exactAttachmentReply: Exact<typeof attachment.data, Json> = true;
 
+  const routerTenantStatus = await worker
+    .from("tenants")
+    .select("status")
+    .eq("id", "t")
+    .maybeSingle();
+  const exactRouterTenantStatus: ExactRow<
+    NonNullable<typeof routerTenantStatus.data>,
+    { status: string }
+  > = true;
+  const careActivities = await session
+    .from("member_care_activities")
+    .select(
+      "id, missionary_id, author_user_id, author_name_snapshot, type, title, description, occurred_at",
+    )
+    .eq("tenant_id", "t")
+    .order("occurred_at", { ascending: false })
+    .limit(500);
+  const exactCareActivity: ExactRow<
+    NonNullable<typeof careActivities.data>[number],
+    {
+      id: string;
+      missionary_id: string;
+      author_user_id: string;
+      author_name_snapshot: string | null;
+      type: string;
+      title: string | null;
+      description: string;
+      occurred_at: string;
+    }
+  > = true;
+  const careRequirements = await session
+    .from("member_care_requirements")
+    .select("id, missionary_id, activity_type, interval_days, notes")
+    .eq("tenant_id", "t")
+    .order("updated_at", { ascending: false })
+    .limit(1000);
+  const exactCareRequirement: ExactRow<
+    NonNullable<typeof careRequirements.data>[number],
+    {
+      id: string;
+      missionary_id: string;
+      activity_type: string;
+      interval_days: number;
+      notes: string | null;
+    }
+  > = true;
+  const careNotes = await session
+    .from("member_care_private_notes")
+    .select(
+      "id, missionary_id, author_user_id, author_name_snapshot, content, created_at",
+    )
+    .eq("tenant_id", "t")
+    .eq("author_user_id", "a")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  const exactCareNote: ExactRow<
+    NonNullable<typeof careNotes.data>[number],
+    {
+      id: string;
+      missionary_id: string;
+      author_user_id: string;
+      author_name_snapshot: string | null;
+      content: string;
+      created_at: string;
+    }
+  > = true;
+  const backfillProfile = await admin
+    .from("profiles")
+    .select("id, avatar_url")
+    .eq("user_id", "u")
+    .maybeSingle();
+  const exactBackfillProfile: ExactRow<
+    NonNullable<typeof backfillProfile.data>,
+    { id: string; avatar_url: string | null }
+  > = true;
+  const adapterDispatchKey = await workflow
+    .from("workflow_dispatch_requests")
+    .select("idempotency_key")
+    .eq("tenant_id", "t")
+    .eq("id", "d")
+    .maybeSingle();
+  const exactAdapterDispatchKey: ExactRow<
+    NonNullable<typeof adapterDispatchKey.data>,
+    { idempotency_key: string }
+  > = true;
+  const adapterMessageLink = await workflow
+    .from("email_inbound_messages")
+    .select("initial_dispatch_request_id")
+    .eq("id", "r")
+    .eq("tenant_id", "t")
+    .maybeSingle();
+  const exactAdapterMessageLink: ExactRow<
+    NonNullable<typeof adapterMessageLink.data>,
+    { initial_dispatch_request_id: string | null }
+  > = true;
+
   return {
+    exactRouterTenantStatus, exactCareActivity, exactCareRequirement,
+    exactCareNote, exactBackfillProfile, exactAdapterDispatchKey,
+    exactAdapterMessageLink,
     exactFeedContext, exactMetricsWorker, exactRecipientAnonymity,
     exactMediaAccess, exactContainReply, exactFulfilReply,
     exactFirstChallengeReply, exactAttachmentReply,
@@ -1391,6 +1496,90 @@ export async function negAttachmentReplyUnparsed(
   const bad: { attached_at: string } | null = data;
   return bad;
 }
+
+export async function negRouterTenantStatus(worker: InboundWorkerClient) {
+  const { data } = await worker
+    .from("tenants")
+    .select("status")
+    .eq("id", "t")
+    .maybeSingle();
+  const bad: { status: number } | null = data;
+  return bad;
+}
+
+export async function negCareActivityDescription(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("member_care_activities")
+    .select(
+      "id, missionary_id, author_user_id, author_name_snapshot, type, title, description, occurred_at",
+    )
+    .eq("tenant_id", "t")
+    .order("occurred_at", { ascending: false })
+    .limit(500);
+  const bad: { description: number }[] | null = data;
+  return bad;
+}
+
+export async function negCareRequirementIntervalDays(
+  session: RequestSessionClient,
+) {
+  const { data } = await session
+    .from("member_care_requirements")
+    .select("id, missionary_id, activity_type, interval_days, notes")
+    .eq("tenant_id", "t")
+    .order("updated_at", { ascending: false })
+    .limit(1000);
+  const bad: { interval_days: string }[] | null = data;
+  return bad;
+}
+
+export async function negCareNoteContent(session: RequestSessionClient) {
+  const { data } = await session
+    .from("member_care_private_notes")
+    .select(
+      "id, missionary_id, author_user_id, author_name_snapshot, content, created_at",
+    )
+    .eq("tenant_id", "t")
+    .eq("author_user_id", "a")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  const bad: { content: number }[] | null = data;
+  return bad;
+}
+
+export async function negBackfillProfileAvatarUrl(admin: AdminSupabaseClient) {
+  const { data } = await admin
+    .from("profiles")
+    .select("id, avatar_url")
+    .eq("user_id", "u")
+    .maybeSingle();
+  const bad: { avatar_url: number } | null = data;
+  return bad;
+}
+
+export async function negAdapterDispatchKey(workflow: InboundWorkflowClient) {
+  const { data } = await workflow
+    .from("workflow_dispatch_requests")
+    .select("idempotency_key")
+    .eq("tenant_id", "t")
+    .eq("id", "d")
+    .maybeSingle();
+  const bad: { idempotency_key: number } | null = data;
+  return bad;
+}
+
+export async function negAdapterMessageLink(workflow: InboundWorkflowClient) {
+  const { data } = await workflow
+    .from("email_inbound_messages")
+    .select("initial_dispatch_request_id")
+    .eq("id", "r")
+    .eq("tenant_id", "t")
+    .maybeSingle();
+  const bad: { initial_dispatch_request_id: number } | null = data;
+  return bad;
+}
 `;
 
     const { diagnostics, sourceFile } = compileVirtualFixture(
@@ -1480,6 +1669,13 @@ export async function negAttachmentReplyUnparsed(
       "negFulfilReplyUnparsed",
       "negFirstChallengeReplyUnparsed",
       "negAttachmentReplyUnparsed",
+      "negRouterTenantStatus",
+      "negCareActivityDescription",
+      "negCareRequirementIntervalDays",
+      "negCareNoteContent",
+      "negBackfillProfileAvatarUrl",
+      "negAdapterDispatchKey",
+      "negAdapterMessageLink",
     ];
 
     for (const fnName of negativeCases) {
