@@ -933,7 +933,9 @@ test("changes only the named item without proration, then saves a card without b
 });
 
 test("refuses a card change at once unless the stored setup succeeded for the gift's own customer and names the same card", async () => {
-  const cases: [Record<string, unknown>, unknown][] = [
+  type CardParams = Parameters<typeof adapter.setPaymentMethod>[0]["params"];
+
+  const cases: [CardParams, unknown][] = [
     [cardChange, { ...verifiedSetup, status: "requires_payment_method" }],
     [cardChange, { ...verifiedSetup, customer: "cus_other" }],
     [

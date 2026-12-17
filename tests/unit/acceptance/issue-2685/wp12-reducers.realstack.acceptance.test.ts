@@ -71,6 +71,8 @@ type Commitment = {
   occurrence: string;
 };
 
+type InvoiceEventOutcome = Outcome & { event: string };
+
 type InvoiceOptions = {
   id?: string;
   reason?: string;
@@ -394,19 +396,17 @@ describe.skipIf(!ADMIN_URL)(
       object: Record<string, unknown>,
       payments: Parameters<typeof invoiceApplyArgs>[2] = null,
       created?: number,
-    ) {
+    ): Promise<InvoiceEventOutcome> {
       const r = await tryInvoice(side, type, object, payments, created);
 
-      return { ...outcomeOf(r), event: r.event } as Outcome & {
-        event: string;
-      };
+      return { ...outcomeOf(r), event: r.event };
     }
 
     async function paid(
       c: Commitment,
       o: InvoiceOptions = {},
       eventAt?: number,
-    ) {
+    ): Promise<InvoiceEventOutcome & { invoice: string; pi: string }> {
       const object = invoiceObject(c, o);
       const pi = sid("pi");
 
