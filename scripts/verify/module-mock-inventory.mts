@@ -41,7 +41,11 @@ export type MockInventory = {
 const MOCK_METHODS = new Set(["mock", "doMock", "unstable_mockModule"]);
 
 const TEST_FILE_PATTERN =
-  /^(?:tests\/unit\/.*\.[cm]?[jt]sx?|packages\/api\/tests\/unit\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.[cm]?[jt]sx?|tests\/integration\/api-contract\/.*\.[cm]?[jt]sx?|packages\/(?:api|auth)\/tests\/oracles\/.*\.[cm]?[jt]sx?)$/;
+  /^(?:tests\/unit\/.*\.[cm]?[jt]sx?|tests\/setup\/.*\.[cm]?[jt]sx?|packages\/api\/tests\/unit\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.[cm]?[jt]sx?|tests\/integration\/api-contract\/.*\.[cm]?[jt]sx?|packages\/(?:api|auth)\/tests\/oracles\/.*\.[cm]?[jt]sx?)$/;
+
+export function scannedTestFiles(files: readonly string[]) {
+  return files.filter((file) => TEST_FILE_PATTERN.test(file)).sort();
+}
 
 function workspaceOf(file: string) {
   const parts = file.split("/");
@@ -431,14 +435,13 @@ if (import.meta.main) {
     throw new Error("Expected --check, --write or --policy");
   }
 
-  const files = execFileSync(
-    "git",
-    ["ls-files", "-c", "-z", "--", "tests", "packages", "apps"],
-    { cwd: repo, encoding: "utf-8" },
-  )
-    .split("\0")
-    .filter((file) => TEST_FILE_PATTERN.test(file))
-    .sort();
+  const files = scannedTestFiles(
+    execFileSync(
+      "git",
+      ["ls-files", "-c", "-z", "--", "tests", "packages", "apps"],
+      { cwd: repo, encoding: "utf-8" },
+    ).split("\0"),
+  );
 
   const current = collectModuleMocks(repo, files);
   const target = path.join(repo, record);

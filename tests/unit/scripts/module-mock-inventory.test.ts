@@ -17,10 +17,14 @@ import {
   collectModuleMocks,
   moduleMockPolicyFailure,
   moduleMockPolicyOffenders,
+  scannedTestFiles,
   workspacePackageNames,
 } from "../../../scripts/verify/module-mock-inventory.mts";
 
-function scan(files: Record<string, string>) {
+function scan(
+  files: Record<string, string>,
+  select: (names: string[]) => string[] = (names) => names.sort(),
+) {
   const root = mkdtempSync(path.join(tmpdir(), "module-mock-inventory-"));
 
   try {
@@ -31,7 +35,7 @@ function scan(files: Record<string, string>) {
       writeFileSync(target, source);
     }
 
-    return collectModuleMocks(root, Object.keys(files).sort());
+    return collectModuleMocks(root, select(Object.keys(files)));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -410,5 +414,48 @@ describe("design L6 module mock policy", () => {
     );
     expect(lines[1]).toMatch(/design L6/i);
     expect(lines[1]).toMatch(/external boundary/i);
+  });
+});
+
+describe("module mock discovery", () => {
+  it("reads the setup files Vitest loads before every unit test", () => {
+    expect(
+      scannedTestFiles([
+        "tests/unit/scripts/a.test.ts",
+        "tests/setup/unit-env.ts",
+        "tests/setup/tsc-diagnostics.ts",
+        "tests/e2e/flow.spec.ts",
+        "docs/notes.md",
+      ]),
+    ).toEqual([
+      "tests/setup/tsc-diagnostics.ts",
+      "tests/setup/unit-env.ts",
+      "tests/unit/scripts/a.test.ts",
+    ]);
+
+    const offenders = moduleMockPolicyOffenders(
+      scan(
+        {
+          "tests/setup/unit-env.ts": [
+            `import { vi } from "vitest";`,
+            `vi.mock("@asym/api/shared/http-errors");`,
+          ].join("\n"),
+          "tests/e2e/flow.spec.ts": [
+            `import { vi } from "vitest";`,
+            `vi.mock("@asym/api/admin");`,
+          ].join("\n"),
+        },
+        scannedTestFiles,
+      ),
+    );
+
+    expect(offenders).toMatchObject([
+      {
+        file: "tests/setup/unit-env.ts",
+        line: 2,
+        specifier: "@asym/api/shared/http-errors",
+        category: "core-internal",
+      },
+    ]);
   });
 });
