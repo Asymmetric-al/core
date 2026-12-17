@@ -18,6 +18,13 @@ const B = "22222222-2222-4222-8222-222222222222";
 const CLAIM = "55555555-5555-4555-8555-555555555555";
 const ACQ = "acquire_workflow_work_claim";
 const REL = "release_workflow_work_claim";
+
+const ACQ_ARGS = {
+  p_subject_type: "s",
+  p_subject_id: "1",
+  p_claimed_by: "acc",
+};
+
 const GUARD = "../../../../packages/api/src/identity/tenant-guard";
 
 const payload = z.looseObject({ p_tenant_id: z.string() });
@@ -101,7 +108,8 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
       const { TenantGuardError } = await guard();
       nextRpc = name;
       answer(data);
-      await expect(run(A, (g) => g.rpc(name, {}))).rejects.toBeInstanceOf(
+      const args = name === ACQ ? ACQ_ARGS : { p_claim_id: CLAIM };
+      await expect(run(A, (g) => g.rpc(name, args))).rejects.toBeInstanceOf(
         TenantGuardError,
       );
     },
@@ -111,16 +119,16 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
     const C = "abcdefab-cdef-4abc-8def-abcdefabcdef";
     nextRpc = ACQ;
     answer({ acquired: true, tenant_id: C });
-    await run(C.toUpperCase(), (g) => g.rpc(ACQ, {}));
+    await run(C.toUpperCase(), (g) => g.rpc(ACQ, ACQ_ARGS));
     expect(rpc.mock.calls[0]?.[1].p_tenant_id.toLowerCase()).toBe(C);
   });
 
   it("injects p_tenant_id; a caller-supplied other tenant never reaches the client", async () => {
     nextRpc = ACQ;
-    await run(A, (g) => g.rpc(ACQ, { p_subject_type: "s" }));
+    await run(A, (g) => g.rpc(ACQ, ACQ_ARGS));
     expect(rpc).toHaveBeenCalledWith(
       ACQ,
-      expect.objectContaining({ p_tenant_id: A, p_subject_type: "s" }),
+      expect.objectContaining({ ...ACQ_ARGS, p_tenant_id: A }),
     );
     nextRpc = REL;
     await run(A, (g) =>
@@ -144,7 +152,9 @@ describe("#2250 withTenant fail-closed (criteria 6, 16(ii))", () => {
     expect(fn).toHaveBeenCalledOnce();
     nextRpc = ACQ;
     answer(null, { message: "pg down" });
-    await expect(run(A, (g) => g.rpc(ACQ, {}))).rejects.toThrow("pg down");
+    await expect(run(A, (g) => g.rpc(ACQ, ACQ_ARGS))).rejects.toThrow(
+      "pg down",
+    );
     expect(rpc).toHaveBeenCalledOnce();
   });
 
