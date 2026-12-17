@@ -2,8 +2,13 @@
 import { getQueryClient } from "@asym/database/providers";
 import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { z } from "zod";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { act } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ComponentType } from "react";
 import {
   beforeEach,
@@ -15,7 +20,12 @@ import {
   vi,
 } from "vitest";
 
-import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
+import type { DonorPortalSnapshot } from "@asym/database/hooks";
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import {
+  draftTestOwner,
+  renderWithDrafts as render,
+} from "../../fixtures/retained-drafts";
 
 type DonorState = {
   doNotEmail: boolean;
@@ -56,21 +66,40 @@ const store = vi.hoisted(() => {
 });
 
 function snapshot() {
+  const portal = getDemoDonorPortalSnapshot(draftTestOwner.tenantId);
+
   return {
+    ...portal,
     profile: {
+      ...portal.profile,
       displayName: "Fixture Donor",
+      firstName: "Fixture",
+      lastName: "Donor",
+      fullName: "Fixture Donor",
       email: "fixture@example.test",
       phone: null,
       avatarUrl: null,
     },
     donor: {
+      ...portal.donor,
+      name: null,
       ...store.state.donor,
-      address: {},
     },
-  };
+  } satisfies DonorPortalSnapshot;
 }
 
 const unexpected: string[] = [];
+
+const patchRequest = z.strictObject({
+  method: z.literal("PATCH"),
+  cache: z.literal("no-store"),
+  credentials: z.literal("same-origin"),
+  headers: z.strictObject({
+    accept: z.literal("application/json"),
+    "content-type": z.literal("application/json"),
+  }),
+  body: z.string(),
+});
 
 const patchBody = z.strictObject({
   doNotEmail: z.boolean().optional(),
@@ -99,27 +128,29 @@ beforeAll(async () => {
 beforeEach(() => {
   getQueryClient().setQueryData(["donor", "portal"], snapshot());
   vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
-    if (path === "/api/donor/portal" && init.method === "PATCH") {
-      try {
-        const patch = patchBody.parse(JSON.parse(z.string().parse(init.body)));
+    try {
+      z.literal("/api/donor/portal").parse(path);
 
-        return new Promise<Response>((resolve) => {
-          store.state.calls.push({
-            patch,
-            resolve: () => {
-              store.state.donor = { ...store.state.donor, ...patch };
-              resolve(Response.json({ saved: true, portal: snapshot() }));
-            },
-          });
+      const { body } = patchRequest.parse({
+        ...init,
+        headers: Object.fromEntries(new Headers(init.headers)),
+      });
+
+      const patch = patchBody.parse(JSON.parse(body));
+
+      return new Promise<Response>((resolve) => {
+        store.state.calls.push({
+          patch,
+          resolve: () => {
+            store.state.donor = { ...store.state.donor, ...patch };
+            resolve(Response.json({ saved: true, portal: snapshot() }));
+          },
         });
-      } catch (error) {
-        unexpected.push(String(error));
-        throw error;
-      }
+      });
+    } catch (error) {
+      unexpected.push(`${init.method} ${path}: ${String(error)}`);
+      throw error;
     }
-
-    unexpected.push(`${init.method} ${path}`);
-    throw new Error(`Unexpected request ${path}`);
   });
   vi.stubGlobal("innerWidth", 800);
   vi.stubGlobal("matchMedia", (media: string) => ({
@@ -154,9 +185,11 @@ test("serializes repeated email preference flips so the last click wins", async 
 
   expect(news.getAttribute("aria-checked")).toBe("true");
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
+  expect(getQueryClient().isMutating()).toBe(1);
   await act(async () => {
     const call = store.state.calls[0];
     assert.isDefined(call);
+    expect(call.patch).toStrictEqual({ doNotEmail: true });
     call.resolve();
   });
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
@@ -164,12 +197,15 @@ test("serializes repeated email preference flips so the last click wins", async 
   await act(async () => {
     const call1 = store.state.calls[1];
     assert.isDefined(call1);
+    expect(call1.patch).toStrictEqual({ doNotEmail: false });
     call1.resolve();
   });
   view.rerender(settings());
 
   await waitFor(() => expect(news.getAttribute("aria-checked")).toBe("true"));
   expect(store.state.donor.doNotEmail).toBe(false);
+  expect(screen.getByRole("status").textContent).toBe("Saved.");
+  expect(store.state.calls).toHaveLength(2);
 });
 
 // Each save answers with the whole donor snapshot, so two preference saves in
@@ -187,16 +223,16 @@ test("saves different preferences one at a time, in click order", async () => {
   });
 
   fireEvent.click(news);
-  fireEvent.click(showName);
+  await act(async () => {
+    fireEvent.click(showName);
+  });
 
   await waitFor(() => expect(store.state.calls).toHaveLength(1));
   const call2 = store.state.calls[0];
   assert.isDefined(call2);
   expect(call2.patch).toEqual({ doNotEmail: true });
   // The name save waits for the email save instead of racing it.
-  await new Promise((resolve) => {
-    setTimeout(resolve, 20);
-  });
+  expect(getQueryClient().isMutating()).toBe(1);
   expect(store.state.calls).toHaveLength(1);
 
   await act(async () => {
@@ -207,7 +243,7 @@ test("saves different preferences one at a time, in click order", async () => {
   await waitFor(() => expect(store.state.calls).toHaveLength(2));
   const call4 = store.state.calls[1];
   assert.isDefined(call4);
-  expect(call4.patch).toMatchObject({
+  expect(call4.patch).toStrictEqual({
     givingPreferences: { defaultAnonymousToRecipient: true },
   });
   await act(async () => {
@@ -215,6 +251,10 @@ test("saves different preferences one at a time, in click order", async () => {
     assert.isDefined(call5);
     call5.resolve();
   });
+  expect(store.state.calls).toHaveLength(2);
+  expect(screen.getByRole("status").textContent).toBe("Saved.");
+  expect(news.getAttribute("aria-checked")).toBe("false");
+  expect(showName.getAttribute("aria-checked")).toBe("false");
   expect(store.state.donor).toMatchObject({
     doNotEmail: true,
     givingPreferences: { defaultAnonymousToRecipient: true },

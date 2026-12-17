@@ -181,7 +181,7 @@ async function startSave() {
   }
 
   function resolve() {
-    request.resolve(Response.json({}));
+    request.resolve(Response.json({ note: { id: "note-1" } }, { status: 201 }));
     loading.resolve(undefined);
   }
 
@@ -258,7 +258,7 @@ describe("CRM record drawer note focus", () => {
     await act(async () => {
       resolve();
     });
-    await waitFor(() => expect(field.value).toBe(""));
+    expect(field.value).toBe("");
 
     expect(document.activeElement).toBe(field);
   });
@@ -268,12 +268,14 @@ describe("CRM record drawer note focus", () => {
     expect(document.activeElement).toBe(form);
 
     act(reset);
-    await waitFor(() => expect(document.activeElement).toBe(save));
+    await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
+    expect(document.activeElement).toBe(save);
+    expect(field.value).toBe("Called to thank him.");
     await act(async () => {
       resolve();
     });
 
-    await waitFor(() => expect(field.value).toBe(""));
+    expect(field.value).toBe("");
     expect(document.activeElement).toBe(field);
   });
 });

@@ -22,7 +22,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { useEffect, useImperativeHandle } from "react";
+import { useImperativeHandle, useLayoutEffect } from "react";
 import type { Ref } from "react";
 import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
@@ -90,7 +90,7 @@ function OfflineEmailEditor({
 }) {
   useImperativeHandle(ref, () => ({ editor: documentEditor }), []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     signalReady = () => onReady(documentEditor);
 
     return () => {
