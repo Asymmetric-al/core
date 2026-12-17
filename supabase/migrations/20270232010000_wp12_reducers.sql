@@ -303,12 +303,14 @@ BEGIN
       pg_catalog.hashtext(p_tenant::text || ':' || v_norm)
     );
 
-    SELECT d.id, d.name, d.party_id
-      INTO v_donor, v_name, v_party
+    SELECT d.id, d.party_id
+      INTO v_donor, v_party
       FROM public.donors AS d
      WHERE d.tenant_id = p_tenant
        AND d.email_normalized = v_norm;
 
+    -- An archive locks the Party before the donor. Read the donor's current
+    -- status only after any archive holding that Party has finished.
     IF v_donor IS NOT NULL AND k.actor_user_id IS NOT NULL AND k.email_confirmed THEN
       PERFORM 1
          FROM public.parties AS p
@@ -316,6 +318,12 @@ BEGIN
         WHERE d.tenant_id = p_tenant
           AND d.id = v_donor
           FOR UPDATE OF p;
+    ELSIF v_donor IS NOT NULL THEN
+      PERFORM 1
+         FROM public.parties AS p
+        WHERE p.tenant_id = p_tenant
+          AND p.id = v_party
+          FOR SHARE;
     END IF;
 
     IF k.actor_user_id IS NOT NULL
@@ -338,11 +346,27 @@ BEGIN
       v_party := NULL;
       v_via := 'another_login';
     ELSIF v_donor IS NOT NULL THEN
-      v_via := 'email_match';
-      IF private.money_entered_name(k.first_name, k.last_name) IS DISTINCT FROM private.money_norm(v_name) THEN
-        v_holds := v_holds || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
-          'reason', 'name_mismatch',
-          'details', pg_catalog.jsonb_build_object('donor_id', v_donor)));
+      SELECT d.name
+        INTO v_name
+        FROM public.donors AS d
+       WHERE d.tenant_id = p_tenant
+         AND d.id = v_donor
+         AND d.party_id = v_party
+         AND d.email_normalized = v_norm
+         AND d.status IS DISTINCT FROM 'archived'
+         FOR SHARE;
+
+      IF NOT FOUND THEN
+        v_donor := NULL;
+        v_party := NULL;
+        v_via := 'archived_donor';
+      ELSE
+        v_via := 'email_match';
+        IF private.money_entered_name(k.first_name, k.last_name) IS DISTINCT FROM private.money_norm(v_name) THEN
+          v_holds := v_holds || pg_catalog.jsonb_build_array(pg_catalog.jsonb_build_object(
+            'reason', 'name_mismatch',
+            'details', pg_catalog.jsonb_build_object('donor_id', v_donor)));
+        END IF;
       END IF;
     ELSE
       v_candidates := private.money_duplicate_donors(p_tenant, k.first_name, k.last_name, k.address, NULL);

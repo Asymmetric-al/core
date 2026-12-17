@@ -26,15 +26,18 @@ import {
   feeFund,
   giftOf,
   holdsOf,
+  identityRows,
   inTx,
   outcomeOf,
   person,
+  removeTwoTenants,
   role,
   seedTwoTenants,
   staff,
   storeEvent,
   work,
 } from "../issue-2681/wp8a-rest1-harness";
+import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
 import type {
   Attempt,
   Outcome,
@@ -2061,6 +2064,151 @@ describe.skipIf(!ADMIN_URL)(
         expect(await tasksOf(A)).toEqual([]);
         expect((await groupOf(c)).status).toBe("active");
       }));
+
+    it("keeps the first guest payment and each renewal in review without assigning an archived email match", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        await enableAutoPosting(A);
+        const email = `archived-${randomUUID()}@example.test`;
+        const contact = { name: "Grace Hopper", email };
+        const archived = await existingDonor(db, A, contact);
+        const active = await existingDonor(db, B, contact);
+        await rows(
+          "UPDATE public.donors SET status = 'archived' WHERE tenant_id = $1 AND id = $2",
+          [A.tenant, archived],
+        );
+        const before = await identityRows(db, A.tenant);
+
+        const guest = await commitment(A, {
+          contact: { email: email.toUpperCase() },
+        });
+
+        const first = await paid(guest);
+
+        const again = await invoiceEvent(
+          A,
+          "invoice.paid",
+          { ...invoiceObject(guest, { id: first.invoice }), amount_paid: 7000 },
+          paymentsOf(first.invoice, first.pi),
+        );
+
+        expect(again).toMatchObject({
+          outcome: "already_recorded",
+          donation_id: first.donation_id,
+        });
+        const renewal = await paid(guest, { cycle: 1 });
+        expect(await groupOf(guest)).toMatchObject({
+          donor_id: null,
+          party_id: null,
+        });
+        const gifts = await giftsOf(A);
+        expect(gifts).toHaveLength(2);
+
+        for (const invoice of [first, renewal]) {
+          expect(invoice.outcome).toBe("applied");
+          expect(gifts.find((g) => g.pi === invoice.pi)).toMatchObject({
+            id: invoice.donation_id,
+            amount: "7000",
+            status: "completed",
+            donor_id: null,
+          });
+          expect(await giftOf(db, invoice.donation_id as string)).toMatchObject(
+            {
+              id: invoice.staged_gift_id,
+              donor_id: null,
+              status: "needs_review",
+              donor_match_status: "needs_review",
+            },
+          );
+          expect(
+            outcomeOf(
+              await asService(
+                "SELECT public.auto_post_staged_gift($1::uuid) AS r",
+                [invoice.staged_gift_id],
+              ),
+            ),
+          ).toMatchObject({
+            outcome: "refused",
+            refusal: "staged_gift_donor_required",
+          });
+        }
+
+        expect(await identityRows(db, A.tenant)).toEqual(before);
+        expect(
+          await rows(
+            "SELECT donor_id FROM public.donor_provider_customers WHERE tenant_id = $1",
+            [A.tenant],
+          ),
+        ).toEqual([]);
+
+        const other = await commitment(B, { contact: { email } });
+        await paid(other);
+        expect(await groupOf(other)).toMatchObject({
+          donor_id: active,
+          needs_proof: true,
+        });
+      }));
+
+    it("rechecks the donor after a concurrent archive releases the Party lock", async () => {
+      const archive = new pg.Client({ connectionString: ADMIN_URL });
+      const fixture = await seedTwoTenants(db);
+      const { A } = fixture;
+
+      try {
+        await archive.connect();
+        const email = `archiving-${randomUUID()}@example.test`;
+
+        const donor = await existingDonor(db, A, {
+          name: "Grace Hopper",
+          email,
+        });
+
+        const key = [A.tenant, donor];
+        await inTx(db, async () => {
+          const guest = await commitment(A, { contact: { email } });
+          const payer = await pidOf(db);
+          await archive.query("BEGIN");
+          await archive.query(
+            `SELECT p.id FROM public.parties p
+               JOIN public.donors d ON d.tenant_id = p.tenant_id AND d.party_id = p.id
+              WHERE d.tenant_id = $1 AND d.id = $2 FOR UPDATE OF p`,
+            key,
+          );
+
+          async function finishArchive() {
+            try {
+              expect(await blockedBy(archive, payer)).toBe(true);
+              await archive.query(
+                "SELECT id FROM public.donors WHERE tenant_id = $1 AND id = $2 FOR UPDATE NOWAIT",
+                key,
+              );
+              await archive.query(
+                "UPDATE public.donors SET status = 'archived' WHERE tenant_id = $1 AND id = $2",
+                key,
+              );
+              await archive.query("COMMIT");
+            } catch (error) {
+              await archive.query("ROLLBACK");
+              throw error;
+            }
+          }
+
+          const [first] = await Promise.all([paid(guest), finishArchive()]);
+          expect(first.outcome).toBe("applied");
+          expect(await groupOf(guest)).toMatchObject({
+            party_id: null,
+            donor_id: null,
+          });
+          expect(await giftOf(db, first.donation_id as string)).toMatchObject({
+            donor_id: null,
+            donor_match_status: "needs_review",
+          });
+        });
+      } finally {
+        await archive.end();
+        await removeTwoTenants(db, fixture);
+      }
+    });
 
     it("matching names and email do not prove the giver for the first payment or its renewals", () =>
       inTx(db, async () => {
