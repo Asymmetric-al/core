@@ -332,7 +332,7 @@ export async function bigints(admin: AdminSupabaseClient) {
     ]);
   });
 
-  it("does not read an argument passed as null as non-null, so the helper converts nothing", () => {
+  it("carries the null through the generated type, so an argument passed as null cannot be read as a string", () => {
     const { source, errors } = compileProbe(`
 export const host: string = rpcArgs("activate_domain", { p_host: null, p_tenant_id: "tenant" }).p_host;
 `);
