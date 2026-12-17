@@ -1,5 +1,7 @@
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+import adminConfig from "../../apps/admin/tsconfig.json" with { type: "json" };
 import vitestConfig from "../../vitest.config.mts";
 
 describe("unit test harness", () => {
@@ -22,6 +24,18 @@ describe("unit test harness", () => {
 
   it("sets PAYLOAD_SECRET via unit-env setup", () => {
     expect(process.env.PAYLOAD_SECRET).toBe("unit-test-payload-secret");
+  });
+
+  it("resolves @payload-config to the Admin TypeScript target", () => {
+    const targets = adminConfig.compilerOptions.paths["@payload-config"];
+    expect(targets).toHaveLength(1);
+    expect(vitestConfig.resolve?.alias).toMatchObject({
+      "@payload-config": path.resolve(
+        import.meta.dirname,
+        "../../apps/admin",
+        ...targets,
+      ),
+    });
   });
 
   it("enables clearMocks in vitest config", () => {

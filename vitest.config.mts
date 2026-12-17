@@ -67,6 +67,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
+      "@payload-config": path.join(rootDir, "apps/admin/payload.config.ts"),
       /** Vitest runs in Node (a server context); the marker must not throw. */
       "server-only": path.join(rootDir, "tests/mocks/server-only.ts"),
       "@tiptap/react/menus": path.join(
