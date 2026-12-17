@@ -26,6 +26,7 @@
 -- caller. Reversal archives and never erases: rows stay, the Party gains
 -- import_archived_at and the donor gains status archived.
 --
+-- LOCK-REVIEWED: issue=AL-2686 The guest block replaces money_apply_payment_event without running its donor and Party lookup. Later trigger installation takes SHARE ROW EXCLUSIVE on public.donors and public.parties with a 5s lock timeout per acquisition. No row scan or rewrite follows before commit.
 -- Locks: CREATE OR REPLACE TRIGGER, and on the three posted tables a plain
 -- CREATE TRIGGER only where the trigger is absent, takes SHARE ROW EXCLUSIVE
 -- on each table it names until COMMIT, blocking writes to that table for the
