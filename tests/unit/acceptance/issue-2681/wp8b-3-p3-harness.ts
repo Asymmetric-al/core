@@ -618,7 +618,7 @@ const access = {
       "audit_logs",
       "email_send_logs",
     ],
-    commands: ["staff_staged_gift_holds"],
+    commands: ["staff_staged_gift_holds", "staff_receipt_delivery_states"],
   },
   settings: {
     tables: ["tenant_email_settings"],
