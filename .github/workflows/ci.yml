@@ -109,6 +109,7 @@ jobs:
           MIGRATION_EXPAND_ONLY_PUSHED_FROM: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}
         run: bun run verify:migration-expand-only -- --require-base
       - run: bun run verify:supabase-client-inventory
+      - run: bun run verify:module-mocks
       - name: Check out the Phase 24 proof candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
