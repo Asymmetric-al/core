@@ -198,26 +198,31 @@ async function downloadOwnReceiptFile(
   });
 }
 
-export async function GET_DONOR_RECEIPT_FILE(
-  request: NextRequest,
-  context: DonorReceiptFileRouteContext,
-): Promise<NextResponse> {
-  try {
-    const { client: supabaseAdmin, error: adminError } = getAdminClient();
+export function createDonorReceiptFileHandler(readAuth: typeof getAuthContext) {
+  return async function GET_DONOR_RECEIPT_FILE(
+    request: NextRequest,
+    context: DonorReceiptFileRouteContext,
+  ): Promise<NextResponse> {
+    try {
+      const { client: supabaseAdmin, error: adminError } = getAdminClient();
 
-    if (!supabaseAdmin) {
-      return NextResponse.json({ error: adminError }, { status: 503 });
+      if (!supabaseAdmin) {
+        return NextResponse.json({ error: adminError }, { status: 503 });
+      }
+
+      const auth = await readAuth(request);
+      requireAuth(auth);
+
+      if (!hasContextRoleClass(auth, "donor")) {
+        throw notFound();
+      }
+
+      return await downloadOwnReceiptFile(supabaseAdmin, auth, context);
+    } catch (error) {
+      return toErrorResponse(error, "Failed to download the receipt file.");
     }
-
-    const auth = await getAuthContext(request);
-    requireAuth(auth);
-
-    if (!hasContextRoleClass(auth, "donor")) {
-      throw notFound();
-    }
-
-    return await downloadOwnReceiptFile(supabaseAdmin, auth, context);
-  } catch (error) {
-    return toErrorResponse(error, "Failed to download the receipt file.");
-  }
+  };
 }
+
+export const GET_DONOR_RECEIPT_FILE =
+  createDonorReceiptFileHandler(getAuthContext);

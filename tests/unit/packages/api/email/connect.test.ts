@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import {
   afterEach,
@@ -6,12 +7,14 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 import {
   DELETE,
   GET,
-  POST,
+  createConnectHandler,
+  POST as defaultPost,
 } from "../../../../../packages/api/src/email/connect";
 import {
   FIXED_RESEND_VALIDATED_AT,
@@ -25,92 +28,147 @@ import {
   resendDisconnectAnswerSchema,
 } from "../../../../../packages/api/src/email/resend-answers";
 
-const {
-  getAuthContextMock,
-  requireRoleMock,
-  validateResendApiKeyMock,
-  encryptResendApiKeyMock,
-  decryptResendApiKeyMock,
-  readTenantEmailSettingsMock,
-  upsertTenantEmailSettingsMock,
-  recordVerifiedProviderFactsMock,
-  disconnectTenantEmailSettingsMock,
-  tenantEmailSettingsStorageUnavailableError,
-  sessionClient,
-} = vi.hoisted(() => ({
-  sessionClient: { kind: "session" },
-  getAuthContextMock: vi.fn(),
-  requireRoleMock: vi.fn(),
-  validateResendApiKeyMock: vi.fn(),
-  encryptResendApiKeyMock: vi.fn(),
-  decryptResendApiKeyMock: vi.fn(),
-  readTenantEmailSettingsMock: vi.fn(),
-  upsertTenantEmailSettingsMock: vi.fn(),
-  recordVerifiedProviderFactsMock: vi.fn(),
-  disconnectTenantEmailSettingsMock: vi.fn(),
-  tenantEmailSettingsStorageUnavailableError: Object.assign(
-    new Error("storage unavailable"),
-    {
-      name: "TenantEmailSettingsStorageUnavailableError",
-      status: 503,
-    },
-  ),
-}));
+import { callerHeaders } from "../admin/organization-funds-fixture";
+import { mailCaller, mailRequests, sessionRequests } from "./mail-requests";
+import { decryptResendApiKey } from "../../../../../packages/api/src/email/crypto";
+import { z } from "zod";
+import type { validateResendApiKey } from "@asym/email";
+import type { JsonObject } from "@asym/database/types";
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: getAuthContextMock,
-  requireRole: requireRoleMock,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-  requireAuth: () => undefined,
-  requestScopeOf: () => ({
-    tenantId: "tenant_1",
-    assignmentId: "assignment_1",
-  }),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => sessionClient,
-  }),
-);
-
-vi.mock("@asym/email", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/email")>();
-
-  return {
-    ...actual,
-    validateResendApiKey: validateResendApiKeyMock,
-  };
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "connection-fixture");
 });
 
-vi.mock("../../../../../packages/api/src/email/crypto", () => ({
-  encryptResendApiKey: encryptResendApiKeyMock,
-  decryptResendApiKey: decryptResendApiKeyMock,
-}));
+const transport = mailRequests();
+const validateResendApiKeyMock = vi.fn<typeof validateResendApiKey>();
+const POST = createConnectHandler(validateResendApiKeyMock);
 
-vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
-  readTenantEmailSettings: readTenantEmailSettingsMock,
-  upsertTenantEmailSettings: upsertTenantEmailSettingsMock,
-  disconnectTenantEmailSettings: disconnectTenantEmailSettingsMock,
-  isTenantEmailSettingsStorageUnavailable: (error: unknown) =>
-    error === tenantEmailSettingsStorageUnavailableError,
-}));
+const readTenantEmailSettingsMock = vi.fn<() => Promise<JsonObject | null>>(
+  async () => {
+    throw new Error("Unexpected settings read");
+  },
+);
 
-vi.mock("../../../../../packages/api/src/email/sender-secrets", () => ({
-  recordVerifiedProviderFacts: recordVerifiedProviderFactsMock,
-}));
+const upsertTenantEmailSettingsMock = vi.fn<
+  (args: JsonObject) => Promise<JsonObject>
+>(async () => {
+  throw new Error("Unexpected settings write");
+});
+
+const recordVerifiedProviderFactsMock = vi.fn<
+  (args: JsonObject) => Promise<JsonObject | null>
+>(async () => {
+  throw new Error("Unexpected provider facts");
+});
+
+const disconnectTenantEmailSettingsMock = vi.fn<
+  (args: JsonObject) => Promise<JsonObject>
+>(async () => {
+  throw new Error("Unexpected disconnect");
+});
+
+const selectedColumns = vi.fn<(columns: string) => void>();
+
+const tenantEmailSettingsStorageUnavailableError = new Error(
+  "tenant_email_settings unavailable",
+);
+
+const rpcBody = z.record(z.string(), z.json());
+
+function settings(overrides: JsonObject) {
+  return {
+    id: "settings",
+    tenant_id: mailCaller.tenantId,
+    is_connected: true,
+    connection_verified_at: FIXED_RESEND_VALIDATED_AT,
+    last_error: null,
+    inbound_domain_proven: null,
+    inbound_domain_proven_at: null,
+    default_from_email: "from@example.com",
+    default_from_name: "From Team",
+    reply_to_email: null,
+    resend_api_key_hint: "1234",
+    domain_authenticated: true,
+    dkim_verified: true,
+    spf_verified: true,
+    deliverability_score: 100,
+    webhook_url: null,
+    validation_snapshot: null,
+    updated_at: FIXED_RESEND_VALIDATED_AT,
+    ...overrides,
+  };
+}
+
+const session = sessionRequests(async (url, request) => {
+  try {
+    if (
+      request.method === "GET" &&
+      url.pathname === "/rest/v1/tenant_email_settings"
+    ) {
+      const columns = z.string().parse(url.searchParams.get("select"));
+      selectedColumns(columns);
+
+      if (
+        columns.includes("resend_api_key_encrypted") ||
+        columns.includes("*") ||
+        url.searchParams.size !== 1
+      ) {
+        throw new Error("Unexpected settings projection");
+      }
+
+      const row = await readTenantEmailSettingsMock();
+
+      return Response.json(row ? [settings(row)] : []);
+    }
+
+    if (request.method === "POST" && !url.search) {
+      const args = rpcBody.parse(await request.json());
+
+      if (url.pathname === "/rest/v1/rpc/upsert_tenant_email_settings") {
+        const saved = await upsertTenantEmailSettingsMock(args);
+
+        return Response.json(settings(saved));
+      }
+
+      if (url.pathname === "/rest/v1/rpc/disconnect_tenant_email_settings") {
+        const saved = await disconnectTenantEmailSettingsMock(args);
+
+        return Response.json(settings({ ...saved, is_connected: false }));
+      }
+    }
+
+    throw new Error("Unexpected settings request");
+  } catch (error) {
+    if (error !== tenantEmailSettingsStorageUnavailableError) {
+      throw error;
+    }
+
+    return Response.json(
+      { code: "42P01", message: "tenant_email_settings does not exist" },
+      { status: 400 },
+    );
+  }
+});
+
+function settingsRequests() {
+  return transport.mock.calls.map(
+    ([input]) => new URL(input instanceof Request ? input.url : input).pathname,
+  );
+}
+
+const readOnlySettingsRequests = [
+  "/auth/v1/user",
+  "/rest/v1/profiles",
+  "/rest/v1/rpc/current_user_assignments",
+  "/rest/v1/tenant_email_settings",
+];
 
 function createPostRequest(body: unknown): NextRequest {
   return new NextRequest("https://example.com/api/email/connect", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      authorization: "Bearer fixture",
+      ...callerHeaders(mailCaller),
     },
     body: JSON.stringify(body),
   });
@@ -119,7 +177,7 @@ function createPostRequest(body: unknown): NextRequest {
 function sessionRequest(method = "GET"): NextRequest {
   return new NextRequest("https://example.com/api/email/connect", {
     method,
-    headers: { authorization: "Bearer fixture" },
+    headers: { ...callerHeaders(mailCaller) },
   });
 }
 
@@ -136,13 +194,31 @@ describe("api/email/connect", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useRealTimers();
-    getAuthContextMock.mockResolvedValue({
-      tenantId: "tenant_1",
-      userId: "user_1",
-      role: "admin",
-      assignment: { assignmentId: "assignment_1" },
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "connection-fixture");
+    transport.mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+
+      if (request.headers.get("authorization") === "Bearer fixture") {
+        return await session(request);
+      }
+
+      if (
+        request.url !==
+          "http://127.0.0.1:54321/rest/v1/rpc/record_tenant_email_provider_facts" ||
+        request.method !== "POST" ||
+        request.headers.get("authorization") !== "Bearer connection-fixture" ||
+        request.headers.get("apikey") !== "connection-fixture"
+      ) {
+        throw new Error("Unexpected mail hub request");
+      }
+
+      const row = await recordVerifiedProviderFactsMock(
+        rpcBody.parse(await request.json()),
+      );
+
+      return Response.json(row ? settings(row) : null);
     });
-    requireRoleMock.mockReturnValue(undefined);
   });
 
   afterEach(() => {
@@ -156,7 +232,6 @@ describe("api/email/connect", () => {
     validateResendApiKeyMock.mockResolvedValueOnce(
       verifiedResendValidationResult(),
     );
-    encryptResendApiKeyMock.mockReturnValueOnce("encrypted-key");
     upsertTenantEmailSettingsMock.mockResolvedValueOnce({
       connection_verified_at: FIXED_RESEND_VALIDATED_AT,
     });
@@ -176,16 +251,25 @@ describe("api/email/connect", () => {
     expect(body.success).toBe(true);
     expect(body.sendReady).toBe(true);
     expect(body.validatedAt).toBe(FIXED_RESEND_VALIDATED_AT);
-    const keyHint: unknown = expect.any(String);
 
-    expect(upsertTenantEmailSettingsMock).toHaveBeenCalledWith({
-      client: sessionClient,
-      tenantId: "tenant_1",
-      encryptedApiKey: "encrypted-key",
-      apiKeyHint: keyHint,
-      defaultFromEmail: "from@example.com",
-      defaultFromName: "From Team",
-      replyToEmail: undefined,
+    const ciphertext = z
+      .object({
+        p_settings: z.object({ resend_api_key_encrypted: z.string() }),
+      })
+      .parse(upsertTenantEmailSettingsMock.mock.calls[0]?.[0])
+      .p_settings.resend_api_key_encrypted;
+
+    expect(decryptResendApiKey(ciphertext)).toBe("re_live_1234");
+    expect(upsertTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith({
+      p_tenant_id: mailCaller.tenantId,
+      p_settings: {
+        resend_api_key_encrypted: ciphertext,
+        resend_api_key_hint: "1234",
+        default_from_email: "from@example.com",
+        default_from_name: "From Team",
+        reply_to_email: null,
+        webhook_url: null,
+      },
     });
     const validationTime: unknown = expect.any(String);
 
@@ -198,18 +282,18 @@ describe("api/email/connect", () => {
     });
 
     const verifiedFacts: unknown = expect.objectContaining({
-      domainAuthenticated: true,
-      dkimVerified: true,
-      spfVerified: true,
-      deliverabilityScore: 100,
-      validationSnapshot: snapshot,
+      domain_authenticated: true,
+      dkim_verified: true,
+      spf_verified: true,
+      deliverability_score: 100,
+      validation_snapshot: snapshot,
     });
 
-    expect(recordVerifiedProviderFactsMock).toHaveBeenCalledWith({
-      membershipId: "assignment_1",
-      actorUserId: "user_1",
-      connectionVerifiedAt: FIXED_RESEND_VALIDATED_AT,
-      facts: verifiedFacts,
+    expect(recordVerifiedProviderFactsMock).toHaveBeenCalledExactlyOnceWith({
+      p_membership_id: mailCaller.assignmentId,
+      p_actor_user_id: mailCaller.userId,
+      p_connection_verified_at: FIXED_RESEND_VALIDATED_AT,
+      p_facts: verifiedFacts,
     });
   });
 
@@ -260,7 +344,6 @@ describe("api/email/connect", () => {
     "AL-2681 P3b-2b fix 4: connecting stores the inbound proof only when %s (D-18: AL-2677 WP4b Wave 3 fix W1: the proof goes to the mail hub, not the session)",
     async (_case, defaultFromEmail, validation, proven) => {
       validateResendApiKeyMock.mockResolvedValueOnce(validation);
-      encryptResendApiKeyMock.mockReturnValueOnce("encrypted-key");
       upsertTenantEmailSettingsMock.mockResolvedValueOnce({
         connection_verified_at: FIXED_RESEND_VALIDATED_AT,
       });
@@ -274,19 +357,20 @@ describe("api/email/connect", () => {
         }),
       );
 
-      const anyProof: unknown = expect.anything();
-
-      expect(upsertTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith(
-        expect.not.objectContaining({ inboundDomainProven: anyProof }),
-      );
+      expect(upsertTenantEmailSettingsMock).toHaveBeenCalledOnce();
+      const write = upsertTenantEmailSettingsMock.mock.calls[0]?.[0];
+      expect(write).not.toHaveProperty("inboundDomainProven");
+      expect(write).not.toHaveProperty("p_settings.inbound_domain_proven");
+      expect(write).not.toHaveProperty("p_settings.inboundDomainProven");
+      expect(write).not.toHaveProperty("p_inbound_domain_proven");
 
       const inboundFacts: unknown = expect.objectContaining({
-        inboundDomainProven: proven,
+        inbound_domain_proven: proven,
       });
 
       expect(recordVerifiedProviderFactsMock).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
-          facts: inboundFacts,
+          p_facts: inboundFacts,
         }),
       );
       expect(response.status).toBeLessThan(500);
@@ -327,7 +411,7 @@ describe("api/email/connect", () => {
     expect(body.defaultFromEmail).toBe("saved-from@example.com");
     expect(body.defaultFromName).toBe("Saved Sender");
     expect(body.replyToEmail).toBe("reply@example.com");
-    expect(validateResendApiKeyMock).not.toHaveBeenCalled();
+    expect(settingsRequests()).toEqual(readOnlySettingsRequests);
   });
 
   it("hydrates persisted connected state from the stored validation snapshot without revalidating against Resend on GET", async () => {
@@ -403,8 +487,14 @@ describe("api/email/connect", () => {
         }),
       ]),
     );
-    expect(validateResendApiKeyMock).not.toHaveBeenCalled();
-    expect(decryptResendApiKeyMock).not.toHaveBeenCalled();
+    expect(settingsRequests()).toEqual(readOnlySettingsRequests);
+    expect(
+      readFileSync("packages/api/src/email/connect.ts", "utf-8"),
+    ).not.toMatch(/\bdecryptResendApiKey\b/u);
+    expect(selectedColumns).toHaveBeenCalledOnce();
+    expect(selectedColumns.mock.calls[0]?.[0]).not.toContain(
+      "resend_api_key_encrypted",
+    );
   });
 
   it("marks legacy connected rows without a validation snapshot as requiring revalidation", async () => {
@@ -436,7 +526,7 @@ describe("api/email/connect", () => {
         }),
       ]),
     );
-    expect(validateResendApiKeyMock).not.toHaveBeenCalled();
+    expect(settingsRequests()).toEqual(readOnlySettingsRequests);
   });
 
   it("disconnects tenant integration and clears persisted key (D-18: AL-2677 WP4b Wave 3: the caller's session client disconnects)", async () => {
@@ -448,10 +538,9 @@ describe("api/email/connect", () => {
     expect(response.status).toBe(200);
     expect(body.connected).toBe(false);
     expect(body.sendReady).toBe(false);
-    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledWith(
-      sessionClient,
-      "tenant_1",
-    );
+    expect(disconnectTenantEmailSettingsMock).toHaveBeenCalledExactlyOnceWith({
+      p_tenant_id: mailCaller.tenantId,
+    });
   });
 
   it("returns disconnected session-only state when persistence storage is unavailable", async () => {
@@ -490,7 +579,6 @@ describe("api/email/connect", () => {
       deliverabilityScore: 88,
       warnings: [],
     });
-    encryptResendApiKeyMock.mockReturnValueOnce("encrypted-key");
     upsertTenantEmailSettingsMock.mockRejectedValueOnce(
       tenantEmailSettingsStorageUnavailableError,
     );
@@ -551,4 +639,108 @@ describe("api/email/connect", () => {
     expect(body.error).toContain("exact verified Resend domains");
     expect(upsertTenantEmailSettingsMock).not.toHaveBeenCalled();
   });
+});
+
+test("rejects an invalid provider key on the default route without saving anything", async () => {
+  transport.mockImplementation(session);
+
+  const response = await defaultPost(
+    createPostRequest({
+      apiKey: "invalid",
+      defaultFromEmail: "from@example.com",
+      defaultFromName: "From Team",
+    }),
+  );
+
+  expect(response.status).toBe(400);
+  expect(upsertTenantEmailSettingsMock).not.toHaveBeenCalled();
+  expect(recordVerifiedProviderFactsMock).not.toHaveBeenCalled();
+});
+
+test("validates the default connection with the real Resend client before the caller saves the key", async () => {
+  const requests: string[] = [];
+  const providerFacts = vi.fn<(input: unknown) => void>();
+
+  const domain = {
+    id: "example",
+    name: "example.com",
+    status: "verified",
+    records: verifiedDomain().records,
+  };
+
+  vi.stubEnv("RESEND_ENCRYPTION_KEY", "offline-connection-key");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "connection-fixture");
+  upsertTenantEmailSettingsMock.mockResolvedValueOnce({
+    connection_verified_at: FIXED_RESEND_VALIDATED_AT,
+  });
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (request.headers.get("authorization") === "Bearer fixture") {
+      return await session(request);
+    }
+
+    requests.push(url.pathname + url.search);
+
+    if (
+      request.url ===
+        "http://127.0.0.1:54321/rest/v1/rpc/record_tenant_email_provider_facts" &&
+      request.method === "POST" &&
+      request.headers.get("authorization") === "Bearer connection-fixture" &&
+      request.headers.get("apikey") === "connection-fixture"
+    ) {
+      const args: unknown = await request.json();
+      providerFacts(args);
+
+      return Response.json(null);
+    }
+
+    if (
+      url.origin !== "https://api.resend.com" ||
+      request.method !== "GET" ||
+      request.headers.get("authorization") !== "Bearer re_offline"
+    ) {
+      throw new Error("Unexpected provider connection");
+    }
+
+    if (url.pathname === "/domains" && url.search === "?limit=100") {
+      return Response.json({ data: [domain], has_more: false });
+    }
+
+    if (url.pathname === "/domains/example" && !url.search) {
+      return Response.json(domain);
+    }
+
+    if (url.pathname === "/api-keys" && url.search === "?limit=1") {
+      return Response.json({ data: [], has_more: false });
+    }
+
+    throw new Error("Unexpected provider lookup");
+  });
+
+  const response = await defaultPost(
+    createPostRequest({
+      apiKey: "re_offline",
+      defaultFromEmail: "from@example.com",
+      defaultFromName: "From Team",
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(upsertTenantEmailSettingsMock).toHaveBeenCalledOnce();
+  expect(providerFacts.mock.calls[0]?.[0]).toMatchObject({
+    p_membership_id: mailCaller.assignmentId,
+    p_actor_user_id: mailCaller.userId,
+    p_facts: {
+      inbound_domain_proven: "example.com",
+      deliverability_score: 100,
+    },
+  });
+  expect(requests).toEqual([
+    "/domains?limit=100",
+    "/domains/example",
+    "/api-keys?limit=1",
+    "/rest/v1/rpc/record_tenant_email_provider_facts",
+  ]);
 });

@@ -5,6 +5,7 @@ import {
 } from "@asym/email/merge-tags";
 import { z } from "zod";
 
+import type { TestSendPorts } from "./sender-secrets";
 import { deliverAuthorizedTestSend } from "./sender-secrets";
 import {
   listEmailTemplateVersions,
@@ -41,6 +42,7 @@ const templateTestSendSchema = z.object({
 });
 
 async function sendTemplateTestEmail(input: {
+  provider?: TestSendPorts["provider"];
   request: Request;
   ctx: AuthenticatedContext;
   templateId?: string | null;
@@ -60,154 +62,167 @@ async function sendTemplateTestEmail(input: {
   replyToEmail?: string | null;
   sampleMergeTags?: Record<string, string>;
 }) {
-  return await deliverAuthorizedTestSend({
-    tenantId: input.ctx.tenantId,
-    membershipId: input.ctx.assignment?.assignmentId,
-    actorUserId: input.ctx.userId,
-    askerId: input.ctx.profileId,
-    toEmail: input.toEmail,
-    fromEmail: input.fromEmail,
-    fromName: input.fromName,
-    replyToEmail: input.replyToEmail ?? undefined,
-    replyToFromSettings: true,
-    refusals: {
-      apiKey: "Connect Resend before sending template tests.",
-      fromEmail: "From email is required.",
-      fromName: "From name is required.",
-    },
-    keyPrefix: `template-test-send/${input.ctx.tenantId}/${
-      input.templateId ?? "draft"
-    }`,
-    templateId: input.templateId ?? null,
-    templateVersionId: input.templateVersionId ?? null,
-    compose: async () => {
-      const organizationWebsiteHost = await readOrganizationWebsiteHost(
-        input.request,
-        input.ctx,
-      );
+  return await deliverAuthorizedTestSend(
+    {
+      tenantId: input.ctx.tenantId,
+      membershipId: input.ctx.assignment?.assignmentId,
+      actorUserId: input.ctx.userId,
+      askerId: input.ctx.profileId,
+      toEmail: input.toEmail,
+      fromEmail: input.fromEmail,
+      fromName: input.fromName,
+      replyToEmail: input.replyToEmail ?? undefined,
+      replyToFromSettings: true,
+      refusals: {
+        apiKey: "Connect Resend before sending template tests.",
+        fromEmail: "From email is required.",
+        fromName: "From name is required.",
+      },
+      keyPrefix: `template-test-send/${input.ctx.tenantId}/${
+        input.templateId ?? "draft"
+      }`,
+      templateId: input.templateId ?? null,
+      templateVersionId: input.templateVersionId ?? null,
+      compose: async () => {
+        const organizationWebsiteHost = await readOrganizationWebsiteHost(
+          input.request,
+          input.ctx,
+        );
 
-      const rendered = renderTemplateForRecipient(
-        { html: input.html, text: input.text },
-        {
-          ...getMergeTagSamples(),
-          ...input.sampleMergeTags,
-          ...organizationWebsiteMergeTagSamples(organizationWebsiteHost),
-        },
-        {},
-        { messageType: input.messageType },
-      );
+        const rendered = renderTemplateForRecipient(
+          { html: input.html, text: input.text },
+          {
+            ...getMergeTagSamples(),
+            ...input.sampleMergeTags,
+            ...organizationWebsiteMergeTagSamples(organizationWebsiteHost),
+          },
+          {},
+          { messageType: input.messageType },
+        );
 
-      return {
-        content: {
-          subject: input.subject,
-          html: rendered.html,
-          text: rendered.text,
-        },
-        metadata: {
-          source: "email_studio_template_test_send",
-          builder: input.builder,
-          templateVersion: input.templateVersion ?? null,
-          mergeTags: rendered.validation.tags,
-        },
-      };
+        return {
+          content: {
+            subject: input.subject,
+            html: rendered.html,
+            text: rendered.text,
+          },
+          metadata: {
+            source: "email_studio_template_test_send",
+            builder: input.builder,
+            templateVersion: input.templateVersion ?? null,
+            mergeTags: rendered.validation.tags,
+          },
+        };
+      },
+      includeWarnings: true,
     },
-    includeWarnings: true,
-  });
+    input.provider,
+  );
 }
 
-export const POST = withOperation(
-  async ({ auth, request }) => {
-    const body = templateTestSendSchema.parse(await ensureJsonBody(request));
+export function createTemplateTestSendHandlers(ports?: TestSendPorts) {
+  const POST = withOperation(
+    async ({ auth, request }) => {
+      const body = templateTestSendSchema.parse(await ensureJsonBody(request));
 
-    if (!body.html || !body.text || !body.subject) {
-      throw new ApiHttpError(
-        400,
-        "Draft template test-send requires subject, HTML, and text content.",
+      if (!body.html || !body.text || !body.subject) {
+        throw new ApiHttpError(
+          400,
+          "Draft template test-send requires subject, HTML, and text content.",
+        );
+      }
+
+      return await sendTemplateTestEmail({
+        provider: ports?.provider,
+        request,
+        ctx: auth,
+        templateId: null,
+        templateVersionId: null,
+        templateVersion: null,
+        builder: body.builder ?? "react_email",
+        builderVersion: body.builderVersion,
+        designJson: body.designJson,
+        html: body.html,
+        text: body.text,
+        subject: body.subject,
+        preheader: body.preheader,
+        messageType: body.messageType ?? "transactional",
+        toEmail: body.toEmail,
+        fromEmail: body.fromEmail,
+        fromName: body.fromName,
+        replyToEmail: body.replyToEmail,
+        sampleMergeTags: body.sampleMergeTags,
+      });
+    },
+    { tenantAdministrator: true },
+    ports,
+  );
+
+  const POST_STORED_TEMPLATE = withOperation<{
+    params: Promise<{ templateId: string }>;
+  }>(
+    async ({ auth, request, sessionClient }, context) => {
+      if (!context) {
+        throw new ApiHttpError(400, "Missing template route parameters.");
+      }
+
+      const { templateId } = await context.params;
+      const body = templateTestSendSchema.parse(await ensureJsonBody(request));
+
+      const template = await requireEmailTemplate(
+        sessionClient,
+        auth.tenantId,
+        templateId,
       );
-    }
 
-    return await sendTemplateTestEmail({
-      request,
-      ctx: auth,
-      templateId: null,
-      templateVersionId: null,
-      templateVersion: null,
-      builder: body.builder ?? "react_email",
-      builderVersion: body.builderVersion,
-      designJson: body.designJson,
-      html: body.html,
-      text: body.text,
-      subject: body.subject,
-      preheader: body.preheader,
-      messageType: body.messageType ?? "transactional",
-      toEmail: body.toEmail,
-      fromEmail: body.fromEmail,
-      fromName: body.fromName,
-      replyToEmail: body.replyToEmail,
-      sampleMergeTags: body.sampleMergeTags,
-    });
-  },
-  { tenantAdministrator: true },
-);
-
-export const POST_STORED_TEMPLATE = withOperation<{
-  params: Promise<{ templateId: string }>;
-}>(
-  async ({ auth, request, sessionClient }, context) => {
-    if (!context) {
-      throw new ApiHttpError(400, "Missing template route parameters.");
-    }
-
-    const { templateId } = await context.params;
-    const body = templateTestSendSchema.parse(await ensureJsonBody(request));
-
-    const template = await requireEmailTemplate(
-      sessionClient,
-      auth.tenantId,
-      templateId,
-    );
-
-    const versions = await listEmailTemplateVersions(
-      sessionClient,
-      auth.tenantId,
-      template.id,
-    );
-
-    const currentVersion = versions.find(
-      (version) => version.version === template.version,
-    );
-
-    const subject = body.subject ?? template.default_subject;
-
-    if (!template.html_content || !template.text_content || !subject) {
-      throw new ApiHttpError(
-        409,
-        "Stored template test-send requires exported HTML, text, and a subject.",
+      const versions = await listEmailTemplateVersions(
+        sessionClient,
+        auth.tenantId,
+        template.id,
       );
-    }
 
-    return await sendTemplateTestEmail({
-      request,
-      ctx: auth,
-      templateId: template.id,
-      templateVersionId: currentVersion?.id ?? null,
-      templateVersion: template.version,
-      builder: template.builder,
-      builderVersion: template.builder_version,
-      designJson: template.design_json,
-      html: body.html ?? template.html_content,
-      text: body.text ?? template.text_content,
-      subject,
-      preheader: body.preheader ?? template.default_preheader,
-      messageType:
-        body.messageType ??
-        (template.category === "campaign" ? "marketing" : "transactional"),
-      toEmail: body.toEmail,
-      fromEmail: body.fromEmail,
-      fromName: body.fromName,
-      replyToEmail: body.replyToEmail,
-      sampleMergeTags: body.sampleMergeTags,
-    });
-  },
-  { tenantAdministrator: true },
-);
+      const currentVersion = versions.find(
+        (version) => version.version === template.version,
+      );
+
+      const subject = body.subject ?? template.default_subject;
+
+      if (!template.html_content || !template.text_content || !subject) {
+        throw new ApiHttpError(
+          409,
+          "Stored template test-send requires exported HTML, text, and a subject.",
+        );
+      }
+
+      return await sendTemplateTestEmail({
+        provider: ports?.provider,
+        request,
+        ctx: auth,
+        templateId: template.id,
+        templateVersionId: currentVersion?.id ?? null,
+        templateVersion: template.version,
+        builder: template.builder,
+        builderVersion: template.builder_version,
+        designJson: template.design_json,
+        html: body.html ?? template.html_content,
+        text: body.text ?? template.text_content,
+        subject,
+        preheader: body.preheader ?? template.default_preheader,
+        messageType:
+          body.messageType ??
+          (template.category === "campaign" ? "marketing" : "transactional"),
+        toEmail: body.toEmail,
+        fromEmail: body.fromEmail,
+        fromName: body.fromName,
+        replyToEmail: body.replyToEmail,
+        sampleMergeTags: body.sampleMergeTags,
+      });
+    },
+    { tenantAdministrator: true },
+    ports,
+  );
+
+  return { POST, POST_STORED_TEMPLATE };
+}
+
+export const { POST, POST_STORED_TEMPLATE } = createTemplateTestSendHandlers();

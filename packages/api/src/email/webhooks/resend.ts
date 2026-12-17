@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import type { requestWorkflowDispatch } from "../../workflows/ledger";
 import { withoutAddress } from "../address";
 import { MAIL_RECORD_MARK, mailClient } from "../gateway";
 import {
@@ -561,6 +562,8 @@ async function holdInbound(
 async function receiveInboundEvent(
   supabaseAdmin: AdminSupabaseClient,
   input: {
+    requestDispatch: typeof requestWorkflowDispatch | undefined;
+    dispatcher: Parameters<typeof dispatchInboundMessage>[4];
     event: ResendWebhookEnvelope;
     eventData: JsonRecord;
     eventId: string;
@@ -662,6 +665,8 @@ async function receiveInboundEvent(
       tenantId,
       inboundRowId,
       emailId,
+      input.dispatcher,
+      input.requestDispatch,
     );
 
     dispatchOutcome =
@@ -694,7 +699,12 @@ async function receiveInboundEvent(
   );
 }
 
-export async function POST(request: NextRequest) {
+export async function processResendWebhook(
+  request: NextRequest,
+  verify: typeof verifyResendWebhookSignature,
+  requestDispatch?: typeof requestWorkflowDispatch,
+  dispatcher?: Parameters<typeof dispatchInboundMessage>[4],
+) {
   const payload = await request.text();
   const { apiKey, webhookSecret } = getResendWebhookConfig();
 
@@ -718,7 +728,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const verification = verifyResendWebhookSignature({
+  const verification = verify({
     payload,
     headers: getWebhookHeaders(request),
     secret: webhookSecret,
@@ -782,6 +792,8 @@ export async function POST(request: NextRequest) {
   try {
     return event.type === "email.received"
       ? await receiveInboundEvent(supabaseAdmin, {
+          requestDispatch,
+          dispatcher,
           event,
           eventData,
           eventId,
@@ -803,4 +815,8 @@ export async function POST(request: NextRequest) {
 
     return unexpectedFailureResponse(event.type, messageId, error);
   }
+}
+
+export async function POST(request: NextRequest) {
+  return await processResendWebhook(request, verifyResendWebhookSignature);
 }

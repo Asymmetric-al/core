@@ -16,6 +16,7 @@ import {
 } from "./gateway-core";
 import type {
   MailContent,
+  MailDependencies,
   MailOutcome,
   MailSender,
   MailSubmission,
@@ -201,6 +202,7 @@ function answerOf(outcome: MailOutcome, warnings?: DeliverabilityWarning[]) {
 }
 
 export async function deliverTestSend(input: {
+  sendEmail?: MailDependencies["sendEmail"];
   supabaseAdmin: EvaluateEmailConsentInput["supabaseAdmin"] | null;
   tenantId: string;
   askerId: string;
@@ -300,7 +302,7 @@ export async function deliverTestSend(input: {
         sendEmail: (...args) => {
           called = true;
 
-          return dependencies.sendEmail(...args);
+          return (input.sendEmail ?? dependencies.sendEmail)(...args);
         },
       },
     );

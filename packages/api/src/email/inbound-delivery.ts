@@ -225,6 +225,7 @@ export async function dispatchInboundMessage(
   rowId: string,
   emailId: string,
   dispatcher?: Dispatcher,
+  requestDispatch: typeof requestWorkflowDispatch = requestWorkflowDispatch,
 ): Promise<InboundDispatchResult> {
   if (!(await isInboundTenantActive(client, tenantId))) {
     return { outcome: "held" };
@@ -274,7 +275,7 @@ export async function dispatchInboundMessage(
         ? providerKey
         : `inbound-email-row/${rowId}`;
 
-    return await requestWorkflowDispatch(
+    return await requestDispatch(
       { client, dispatcher },
       {
         tenantId,

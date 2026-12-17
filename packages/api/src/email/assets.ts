@@ -18,7 +18,7 @@ import {
 } from "../upload/image-format";
 import type { ProfileImageType } from "../upload/image-format";
 
-import type { AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext, getAuthContext } from "@asym/auth/context";
 
 sharp.cache(false);
 
@@ -306,28 +306,33 @@ async function uploadToSupabaseStorage(input: {
   return { provider: "supabase" as const, ...uploaded };
 }
 
-export const POST = withOperation(
-  async ({ auth: ctx, request }) => {
-    const formData = await readForm(request);
-    const templateId = parseTemplateId(formData.get("templateId"));
-    const verified = await validateImageFile(formData.get("file"));
+export function createEmailAssetHandler(readAuth?: typeof getAuthContext) {
+  return withOperation(
+    async ({ auth: ctx, request }) => {
+      const formData = await readForm(request);
+      const templateId = parseTemplateId(formData.get("templateId"));
+      const verified = await validateImageFile(formData.get("file"));
 
-    const uploaded = isCloudinaryEnabled()
-      ? await uploadToCloudinary({ ctx, templateId, file: verified.file })
-      : await uploadToSupabaseStorage({ ctx, templateId, verified });
+      const uploaded = isCloudinaryEnabled()
+        ? await uploadToCloudinary({ ctx, templateId, file: verified.file })
+        : await uploadToSupabaseStorage({ ctx, templateId, verified });
 
-    return NextResponse.json(
-      {
-        success: true,
-        url: uploaded.url,
-        asset: {
-          ...uploaded,
-          contentType: verified.contentType,
-          size: verified.file.size,
+      return NextResponse.json(
+        {
+          success: true,
+          url: uploaded.url,
+          asset: {
+            ...uploaded,
+            contentType: verified.contentType,
+            size: verified.file.size,
+          },
         },
-      },
-      { status: 201 },
-    );
-  },
-  { tenantAdministrator: true },
-);
+        { status: 201 },
+      );
+    },
+    { tenantAdministrator: true },
+    readAuth ? { readAuth } : undefined,
+  );
+}
+
+export const POST = createEmailAssetHandler();

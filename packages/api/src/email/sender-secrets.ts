@@ -1,3 +1,4 @@
+import type { getAuthContext } from "@asym/auth/context";
 import { getAdminClient } from "@asym/database/supabase/admin";
 import { toJsonObject } from "@asym/database/types";
 import {
@@ -15,7 +16,12 @@ import type { TenantEmailSettingsRow } from "./settings-store";
 import { deliverTestSend, statusFromErrorCode } from "./test-send-mail";
 import { ApiHttpError } from "../shared/http-errors";
 
-import type { MailContent, MailSender, MailSubmission } from "./gateway-core";
+import type {
+  MailContent,
+  MailDependencies,
+  MailSender,
+  MailSubmission,
+} from "./gateway-core";
 import type { StoredTenantEmailKeys } from "./key-rotation";
 import type { ResendValidationSnapshot } from "@asym/email/types";
 
@@ -177,8 +183,19 @@ function refusal(
   return NextResponse.json(body, { status });
 }
 
+export interface TestSendProvider {
+  validateResendApiKey: typeof validateResendApiKey;
+  sendEmail: MailDependencies["sendEmail"];
+}
+
+export interface TestSendPorts {
+  readAuth: typeof getAuthContext;
+  provider: TestSendProvider;
+}
+
 export async function deliverAuthorizedTestSend(
   input: AuthorizedTestSendInput,
+  provider?: TestSendProvider,
 ): Promise<NextResponse> {
   if (!input.membershipId) {
     throw new ApiHttpError(403, NOT_ADMINISTRATOR, undefined, "42501");
@@ -223,7 +240,9 @@ export async function deliverAuthorizedTestSend(
       : null,
   };
 
-  const validation = await validateResendApiKey(apiKey, {
+  const validate = provider?.validateResendApiKey ?? validateResendApiKey;
+
+  const validation = await validate(apiKey, {
     defaultFromEmail: fromEmail,
   });
 
@@ -268,6 +287,7 @@ export async function deliverAuthorizedTestSend(
     templateVersionId: input.templateVersionId ?? null,
     content: composed.content,
     warnings: input.includeWarnings ? validation.warnings : undefined,
+    sendEmail: provider?.sendEmail,
   });
 }
 

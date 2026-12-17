@@ -7,6 +7,7 @@ import {
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
+import { receiptRequests } from "./receipt-requests";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   RECEIPT_FILE_JOB_BUDGET_MS,
@@ -19,6 +20,9 @@ import type { ReceiptRenderer } from "../../../../../packages/api/src/receipt-fi
 const transportErrors: unknown[] = [];
 
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+
   if (transportErrors.length > 0) {
     throw new AggregateError(
       transportErrors.splice(0),
@@ -33,16 +37,7 @@ function unexpectedRequest(path: string): never {
   throw error;
 }
 
-const sendEmailMock = vi.hoisted(() =>
-  vi.fn(() => {
-    throw new Error("the receipt-file job sends no mail");
-  }),
-);
-
-vi.mock("@asym/email", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/email")>()),
-  sendEmail: sendEmailMock,
-}));
+const outgoing = receiptRequests();
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const FILE = "22222222-2222-4222-8222-222222222222";
@@ -230,7 +225,7 @@ function fakeClient(options: {
   const client = {
     from: (table: string) => {
       tables.push(table);
-      throw new Error(`the receipt-file job reads no table (${table})`);
+      unexpectedRequest(table);
     },
     rpc: vi.fn(async (fn: string, args: Call["args"] = {}) => {
       rpcCalls.push({ fn, args });
@@ -261,7 +256,7 @@ function fakeClient(options: {
         return { data: { outcome: "pending" }, error: null };
       }
 
-      return { data: null, error: { message: `unexpected ${fn}` } };
+      return unexpectedRequest(fn);
     }),
     storage,
   };
@@ -597,7 +592,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
         buckets.add(c.bucket);
       });
       tables.push(...fake.tables);
-      expect(sendEmailMock).not.toHaveBeenCalled();
+      expect(outgoing).not.toHaveBeenCalled();
     }
 
     expect([...fns].sort()).toEqual([
@@ -625,7 +620,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
 
     expect(source).not.toMatch(/mail/i);
     expect(source).not.toMatch(/\.pdf["'`]/);
-    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(outgoing).not.toHaveBeenCalled();
   });
 
   it("(note 6) claims one file just before each render, so an attempt is counted only for a file whose render begins; ten files a run at most", async () => {

@@ -1,3 +1,4 @@
+import { receiptRequests } from "./receipt-requests";
 import { isDeepStrictEqual } from "node:util";
 import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
 import { strictReadFetch } from "../admin/organization-funds-fixture";
@@ -17,14 +18,7 @@ import {
   vi,
 } from "vitest";
 
-const h = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-}));
-
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: h.getAuthContext,
-}));
+import type { AuthContext } from "@asym/auth/context";
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -347,9 +341,9 @@ const observe = () => ({
 
 let observed: ReturnType<typeof observe>;
 const readNames: string[] = [];
-const transport = vi.fn<typeof fetch>();
+const transport = receiptRequests();
 
-function authOf(person: Person) {
+function authOf(person: Person): AuthContext {
   return {
     isAuthenticated: true,
     userId: person.userId,
@@ -370,10 +364,13 @@ function authOf(person: Person) {
   };
 }
 
-async function route() {
+async function route(auth: AuthContext) {
   vi.resetModules();
 
-  return await import("../../../../../packages/api/src/receipt-files/donor-route");
+  const { createDonorReceiptFileHandler } =
+    await import("../../../../../packages/api/src/receipt-files/donor-route");
+
+  return createDonorReceiptFileHandler(async () => auth);
 }
 
 async function download(input: {
@@ -381,7 +378,7 @@ async function download(input: {
   giftId: string;
   tables: Record<string, Row[]>;
   url?: string;
-  auth?: unknown;
+  auth?: AuthContext;
   receiptProjection?: string;
 }) {
   const client = fakeClient({
@@ -390,7 +387,7 @@ async function download(input: {
     receiptProjection: input.receiptProjection,
   });
 
-  h.getAuthContext.mockResolvedValue(
+  const GET_DONOR_RECEIPT_FILE = await route(
     input.auth ??
       (input.person
         ? authOf(input.person)
@@ -404,7 +401,6 @@ async function download(input: {
             memberships: [],
           }),
   );
-  const { GET_DONOR_RECEIPT_FILE } = await route();
 
   const response = await GET_DONOR_RECEIPT_FILE(
     new NextRequest(
@@ -426,8 +422,6 @@ beforeEach(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "receipt-fixture");
   observed = observe();
   readNames.length = 0;
-  vi.stubGlobal("fetch", transport);
-  h.getAuthContext.mockReset();
 });
 
 afterEach(() => {
@@ -750,8 +744,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
 
   it("answers 500 when a ready row's stored object is missing, and reads no other object", async () => {
     const client = fakeClient({ tables: world(), objects: {} });
-    h.getAuthContext.mockResolvedValue(authOf(DONOR_A));
-    const { GET_DONOR_RECEIPT_FILE } = await route();
+    const GET_DONOR_RECEIPT_FILE = await route(authOf(DONOR_A));
 
     const response = await GET_DONOR_RECEIPT_FILE(
       new NextRequest(
@@ -775,8 +768,10 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     expect(anonymous.client.reads).toEqual([]);
 
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
-    h.getAuthContext.mockResolvedValue(authOf(DONOR_A));
-    const { GET_DONOR_RECEIPT_FILE } = await route();
+    vi.resetModules();
+
+    const { GET_DONOR_RECEIPT_FILE } =
+      await import("../../../../../packages/api/src/receipt-files/donor-route");
 
     const response = await GET_DONOR_RECEIPT_FILE(
       new NextRequest(

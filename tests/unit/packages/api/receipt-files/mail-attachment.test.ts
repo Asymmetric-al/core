@@ -1,12 +1,19 @@
+import { receiptRequests } from "./receipt-requests";
 import { createHash } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
-import { receiptMailPayload } from "../../../../../packages/api/src/receipt-files/mail-attachment";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import {
+  receiptMailPayload,
+  readCurrentReceiptFacts,
+} from "../../../../../packages/api/src/receipt-files/mail-attachment";
+import { strictReadFetch } from "../admin/organization-funds-fixture";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import type { MailSubmission } from "../../../../../packages/api/src/email/gateway";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 class OffsetCalendarDate extends Date {
   private readonly calendarYear: number;
@@ -38,7 +45,21 @@ class OffsetCalendarDate extends Date {
   }
 }
 
-function buildMailPayloadClient(giftDate: unknown) {
+receiptRequests();
+
+const transport = vi.fn<typeof fetch>();
+
+afterEach(() => {
+  const failures = transport.mock.settledResults.filter(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failures.length) {
+    throw new AggregateError(failures, "Unexpected receipt mail transport");
+  }
+});
+
+function buildMailPayloadClient(giftDate: string) {
   const tenantId = "11111111-1111-4111-8111-111111111111";
   const otherTenantId = "22222222-2222-4222-8222-222222222222";
   const pdf = new TextEncoder().encode("%PDF-1.7 stored fixture");
@@ -46,7 +67,7 @@ function buildMailPayloadClient(giftDate: unknown) {
   const key = `${tenantId}/file-1.pdf`;
   const foreignKey = `${otherTenantId}/file-foreign.pdf`;
 
-  const tables = strictTableClient({
+  const read = strictReadFetch({
     email_send_logs: [
       {
         tenant_id: otherTenantId,
@@ -126,23 +147,38 @@ function buildMailPayloadClient(giftDate: unknown) {
     ],
   });
 
-  return {
-    from: (table: string) => tables.from(table),
-    storage: {
-      from: (bucket: string) => ({
-        info: async (object: string) => ({
-          data:
-            bucket === "gift-files" && object === key ? { metadata: {} } : null,
-          error: null,
-        }),
-        download: async (object: string) => ({
-          data:
-            bucket === "gift-files" && object === key ? new Blob([pdf]) : null,
-          error: null,
-        }),
-      }),
-    },
-  } as unknown as AdminSupabaseClient;
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const { origin, pathname, search } = new URL(request.url);
+
+    if (origin !== FAKE_SUPABASE_URL || request.method !== "GET") {
+      throw new Error("Unexpected receipt read");
+    }
+
+    if (pathname.startsWith("/rest/v1/")) {
+      return await read(input, init);
+    }
+
+    if (!search && pathname === `/storage/v1/object/info/gift-files/${key}`) {
+      return Response.json({ metadata: {} });
+    }
+
+    if (!search && pathname === `/storage/v1/object/gift-files/${key}`) {
+      return new Response(pdf);
+    }
+
+    throw new Error("Unexpected receipt storage read");
+  });
+
+  return createFakeSupabaseClient(transport);
+}
+
+function pgFacts(giftDate: Date) {
+  return async (...args: Parameters<typeof readCurrentReceiptFacts>) => {
+    const row = await readCurrentReceiptFacts(...args);
+
+    return row ? { ...row, gift_date: giftDate } : null;
+  };
 }
 
 const gift = {
@@ -201,9 +237,10 @@ describe("receiptMailPayload gift_date Date handling", () => {
 
     for (const testCase of cases) {
       const result = await receiptMailPayload(
-        buildMailPayloadClient(testCase.value),
+        buildMailPayloadClient("2021-03-04"),
         gift,
         submission,
+        pgFacts(testCase.value),
       );
 
       expect("facts" in result, testCase.label).toBe(true);
@@ -218,13 +255,35 @@ describe("receiptMailPayload gift_date Date handling", () => {
   it("rejects invalid Date instances as receipt_file_not_ready", async () => {
     await expect(
       receiptMailPayload(
-        buildMailPayloadClient(new Date(Number.NaN)),
+        buildMailPayloadClient("2021-03-04"),
         gift,
         submission,
+        pgFacts(new Date(Number.NaN)),
       ),
     ).rejects.toMatchObject({
       status: 409,
       code: "receipt_file_not_ready",
     });
+  });
+});
+
+test("reads the calendar date and amount through the default receipt wire path", async () => {
+  const result = await receiptMailPayload(
+    buildMailPayloadClient("2026-04-17"),
+    gift,
+    submission,
+  );
+
+  expect(result).toMatchObject({
+    facts: {
+      giftDate: "2026-04-17",
+      amountCents: 2500,
+      receiptNumber: 42,
+      donorName: "Ada Lovelace",
+    },
+    attachment: {
+      filename: "receipt-42.pdf",
+      content: new TextEncoder().encode("%PDF-1.7 stored fixture"),
+    },
   });
 });

@@ -86,9 +86,46 @@ function formatDateColumn(value: string | Date | null | undefined): string {
   return "";
 }
 
+export async function readCurrentReceiptFacts(
+  client: AdminSupabaseClient,
+  tenantId: string,
+  postedId: string,
+) {
+  const facts = await client
+    .from("gift_receipt_facts")
+    .select(
+      "id, donor_id, receipt_number, facts_version, fact_reason, donor_legal_name, currency, gift_date, total_amount_cents, lines_snapshot",
+    )
+    .eq("tenant_id", tenantId)
+    .eq("posted_gift_id", postedId)
+    .order("facts_version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (facts.error) {
+    throw new Error("Failed to read the current receipt facts.");
+  }
+
+  return facts.data;
+}
+
+type ReceiptFactsRow = NonNullable<
+  Awaited<ReturnType<typeof readCurrentReceiptFacts>>
+>;
+
+type ReceiptFactsReader = (
+  ...args: Parameters<typeof readCurrentReceiptFacts>
+) => Promise<
+  | (Omit<ReceiptFactsRow, "gift_date"> & {
+      gift_date: ReceiptFactsRow["gift_date"] | Date;
+    })
+  | null
+>;
+
 async function currentReceiptPayload(
   client: AdminSupabaseClient,
   gift: ReceiptSource,
+  readFacts: ReceiptFactsReader,
 ) {
   const posted = await client
     .from("posted_gifts")
@@ -106,26 +143,13 @@ async function currentReceiptPayload(
     throw receiptFileUnavailable();
   }
 
-  const facts = await client
-    .from("gift_receipt_facts")
-    .select(
-      "id, donor_id, receipt_number, facts_version, fact_reason, donor_legal_name, currency, gift_date, total_amount_cents, lines_snapshot",
-    )
-    .eq("tenant_id", gift.tenantId)
-    .eq("posted_gift_id", posted.data.id)
-    .order("facts_version", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const facts = await readFacts(client, gift.tenantId, posted.data.id);
 
-  if (facts.error) {
-    throw new Error("Failed to read the current receipt facts.");
-  }
-
-  if (!facts.data?.id || facts.data.donor_id !== gift.donorId) {
+  if (!facts?.id || facts.donor_id !== gift.donorId) {
     throw receiptFileUnavailable();
   }
 
-  if (facts.data.facts_version > 1) {
+  if (facts.facts_version > 1) {
     const successor = await client
       .from("gift_receipt_facts")
       .select("id")
@@ -150,7 +174,7 @@ async function currentReceiptPayload(
       "id, status, storage_key, sha256, byte_size, receipt_file_reissue_pending",
     )
     .eq("tenant_id", gift.tenantId)
-    .eq("facts_id", facts.data.id)
+    .eq("facts_id", facts.id)
     .order("template_version", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -187,7 +211,7 @@ async function currentReceiptPayload(
     client,
     gift.tenantId,
     row.storage_key,
-    facts.data.lines_snapshot,
+    facts.lines_snapshot,
   );
 
   if (publication === "unavailable") {
@@ -217,36 +241,29 @@ async function currentReceiptPayload(
     throw receiptFileUnavailable();
   }
 
-  const version =
-    facts.data.facts_version > 1 ? `-v${facts.data.facts_version}` : "";
+  const version = facts.facts_version > 1 ? `-v${facts.facts_version}` : "";
 
   const attachment: MailAttachment = {
-    filename: `receipt-${facts.data.receipt_number}${version}.pdf`,
+    filename: `receipt-${facts.receipt_number}${version}.pdf`,
     contentType: "application/pdf",
     content: bytes,
   };
 
   const amountCentsResult = positiveIntSchema.safeParse(
-    facts.data.total_amount_cents,
+    facts.total_amount_cents,
   );
 
-  const factsVersionResult = positiveIntSchema.safeParse(
-    facts.data.facts_version,
-  );
+  const factsVersionResult = positiveIntSchema.safeParse(facts.facts_version);
 
-  const receiptNumberResult = positiveIntSchema.safeParse(
-    facts.data.receipt_number,
-  );
+  const receiptNumberResult = positiveIntSchema.safeParse(facts.receipt_number);
 
   const donorNameResult = trimmedNonEmptyStringSchema.safeParse(
-    facts.data.donor_legal_name,
+    facts.donor_legal_name,
   );
 
-  const currencyResult = trimmedNonEmptyStringSchema.safeParse(
-    facts.data.currency,
-  );
+  const currencyResult = trimmedNonEmptyStringSchema.safeParse(facts.currency);
 
-  const giftDate = formatDateColumn(facts.data.gift_date);
+  const giftDate = formatDateColumn(facts.gift_date);
 
   if (
     !amountCentsResult.success ||
@@ -262,7 +279,7 @@ async function currentReceiptPayload(
   const amountCents = amountCentsResult.data;
 
   const postedFacts: PostedReceiptFacts = {
-    factsId: facts.data.id,
+    factsId: facts.id,
     factsVersion: factsVersionResult.data,
     receiptNumber: receiptNumberResult.data,
     donorName: donorNameResult.data,
@@ -272,7 +289,7 @@ async function currentReceiptPayload(
   };
 
   const reissueAmount =
-    facts.data.fact_reason === "worker_restricted" ? amountCents : undefined;
+    facts.fact_reason === "worker_restricted" ? amountCents : undefined;
 
   return {
     attachment,
@@ -286,6 +303,7 @@ export async function receiptMailPayload(
   client: AdminSupabaseClient,
   gift: ReceiptSource,
   submission: MailSubmission,
+  readFacts: ReceiptFactsReader = readCurrentReceiptFacts,
 ) {
   let attemptLookupKey: string | undefined;
 
@@ -320,7 +338,7 @@ export async function receiptMailPayload(
       return {
         existingKey: existing.idempotency_key,
         loadClaimedAttachment: async () => {
-          const current = await currentReceiptPayload(client, gift);
+          const current = await currentReceiptPayload(client, gift, readFacts);
 
           if (current.superseded) {
             throw correctedReceiptFileUnavailable();
@@ -367,7 +385,7 @@ export async function receiptMailPayload(
 
   if (isRestrictionReissue) {
     try {
-      return await currentReceiptPayload(client, gift);
+      return await currentReceiptPayload(client, gift, readFacts);
     } catch (error) {
       if (
         error instanceof ApiHttpError &&
@@ -380,5 +398,5 @@ export async function receiptMailPayload(
     }
   }
 
-  return await currentReceiptPayload(client, gift);
+  return await currentReceiptPayload(client, gift, readFacts);
 }

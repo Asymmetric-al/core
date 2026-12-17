@@ -12,62 +12,57 @@ import {
   vi,
 } from "vitest";
 
-const {
-  getAuthContextMock,
-  requireRoleMock,
-  getAdminClientMock,
-  uploadMock,
-  getPublicUrlMock,
-  storageFromMock,
-} = vi.hoisted(() => {
-  const upload = vi
-    .fn<
-      (
-        path: string,
-        body: unknown,
-        options: unknown,
-      ) => Promise<{ data: null; error: null }>
-    >()
-    .mockResolvedValue({ data: null, error: null });
+import { mailAdministrator, mailRequests } from "./mail-requests";
 
-  const getPublicUrl = vi.fn(() => ({
-    data: { publicUrl: "https://storage.example/email-assets/file.png" },
-  }));
+const transport = mailRequests();
 
-  const storageFrom = vi.fn(() => ({ upload, getPublicUrl }));
-
-  return {
-    getAuthContextMock: vi.fn(),
-    requireRoleMock: vi.fn(),
-    getAdminClientMock: vi.fn(),
-    uploadMock: upload,
-    getPublicUrlMock: getPublicUrl,
-    storageFromMock: storageFrom,
-  };
+const fetchMock = vi.fn<typeof fetch>(async () => {
+  throw new Error("Unexpected asset upload");
 });
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: getAuthContextMock,
-  requireRole: requireRoleMock,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-  requireAuth: () => undefined,
-  requestScopeOf: () => ({
-    tenantId: "tenant_1",
-    assignmentId: "assignment_1",
-  }),
-}));
+const uploadMock =
+  vi.fn<(path: string, body: unknown, options: unknown) => void>();
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+const storageFromMock = vi.fn<(bucket: string) => void>();
+const getPublicUrlMock = vi.fn<(path: string) => void>();
+const storageErrors: unknown[] = [];
 
 async function postUpload(request: NextRequest) {
-  const { POST } = await import("../../../../../packages/api/src/email/assets");
+  const { getAdminClient } = await import("@asym/database/supabase/admin");
+  const { client } = getAdminClient();
+  assert.isNotNull(client);
+  const bucket = client.storage.from("email-assets");
+  const upload = bucket.upload.bind(bucket);
+  vi.spyOn(bucket, "upload").mockImplementation((path, body, options) => {
+    uploadMock(path, body, options);
 
-  return await POST(request);
+    return upload(path, body, options);
+  });
+  vi.spyOn(bucket, "getPublicUrl").mockImplementation((path) => {
+    getPublicUrlMock(path);
+
+    return {
+      data: { publicUrl: "https://storage.example/email-assets/file.png" },
+    };
+  });
+  vi.spyOn(client.storage, "from").mockImplementation((name) => {
+    storageFromMock(name);
+
+    if (name !== "email-assets") {
+      const error = new Error("Unexpected asset bucket");
+      storageErrors.push(error);
+      throw error;
+    }
+
+    return bucket;
+  });
+
+  const { createEmailAssetHandler } =
+    await import("../../../../../packages/api/src/email/assets");
+
+  return await createEmailAssetHandler(async () => mailAdministrator())(
+    request,
+  );
 }
 
 const PNG_TRUNCATED = new Uint8Array([
@@ -168,20 +163,36 @@ describe("api/email/assets/upload", () => {
     vi.resetModules();
     resetEnv();
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue("uuid-1234");
-    getAuthContextMock.mockResolvedValue({
-      isAuthenticated: true,
-      tenantId: "tenant_1",
-      profileId: "profile_1",
-      role: "admin",
-    });
-    requireRoleMock.mockReturnValue(undefined);
-    getAdminClientMock.mockReturnValue({
-      client: {
-        storage: {
-          from: storageFromMock,
-        },
-      },
-      error: null,
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "asset-fixture");
+    fetchMock.mockReset();
+    transport.mockImplementation(async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+
+      if (
+        url.href === "https://api.cloudinary.com/v1_1/demo/image/upload" &&
+        init?.method === "POST"
+      ) {
+        return await fetchMock(input, init);
+      }
+
+      const headers = new Headers(init?.headers);
+
+      if (
+        url.origin !== "http://127.0.0.1:54321" ||
+        !/^\/storage\/v1\/object\/email-assets\/email-assets\/tenant_1\/template_[129]\/uuid-1234\.(png|jpg|webp|gif)$/u.test(
+          url.pathname,
+        ) ||
+        url.search ||
+        init?.method !== "POST" ||
+        headers.get("authorization") !== "Bearer asset-fixture" ||
+        headers.get("apikey") !== "asset-fixture" ||
+        !(init.body instanceof FormData) ||
+        !(init.body.get("") instanceof File)
+      ) {
+        throw new Error("Unexpected asset storage request");
+      }
+
+      return Response.json({ Key: url.pathname });
     });
   });
 
@@ -189,6 +200,13 @@ describe("api/email/assets/upload", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+
+    if (storageErrors.length) {
+      throw new AggregateError(
+        storageErrors.splice(0),
+        "Unexpected asset storage",
+      );
+    }
   });
 
   it.each([
@@ -292,10 +310,6 @@ describe("api/email/assets/upload", () => {
   it("returns 503 when Cloudinary is enabled but not fully configured", async () => {
     vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_ENABLED", "true");
 
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockRejectedValue(new Error("Unexpected asset upload"));
-
     const response = await postUpload(
       createUploadRequest(
         new File([REAL_PNG], "hero.png", { type: "image/png" }),
@@ -319,7 +333,7 @@ describe("api/email/assets/upload", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(1_315_060_510 * 1000));
 
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    fetchMock.mockResolvedValueOnce(
       Response.json(
         {
           secure_url:
@@ -472,10 +486,6 @@ describe("api/email/assets/upload", () => {
   it.each(["../other-tenant/evil", "a/b", "..", "a\\b", "a%2fb", "bad id"])(
     "rejects malformed or traversal templateId %s with 400 before Storage or Cloudinary",
     async (badTemplateId) => {
-      const fetchMock = vi
-        .spyOn(globalThis, "fetch")
-        .mockRejectedValue(new Error("Unexpected asset upload"));
-
       for (const useCloudinary of [false, true]) {
         vi.resetModules();
         vi.stubEnv(
