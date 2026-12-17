@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -203,6 +204,62 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       ]);
       expect(await archivedDonor()).toEqual(archived);
       expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+    }));
+
+  it("keeps the archived email unassigned after rollback and restores the full check on reapplication", () =>
+    inTx(db, async () => {
+      const migration = readFileSync(
+        "supabase/migrations/20270242010000_al2686_wp13_people.sql",
+        "utf-8",
+      ).replaceAll("\r\n", "\n");
+
+      const guestPatch = (source: string) => {
+        const start = source.indexOf("DO $guest$");
+        const end = source.indexOf("\n$guest$;", start);
+
+        if (start === -1 || end === -1) {
+          throw new Error("Missing guest attribution migration step");
+        }
+
+        return source.slice(start, end + "\n$guest$;".length);
+      };
+
+      const definition = async () => {
+        const { rows } = await db.query<{ body: string }>(
+          "SELECT pg_get_functiondef('tenant_guard.money_apply_payment_event(uuid)'::regprocedure) AS body",
+        );
+
+        return rows[0]!.body;
+      };
+
+      const installed = await definition();
+      const [header, forward] = migration.split("-- Down ends");
+
+      if (!header || !forward) {
+        throw new Error("Missing import rollback boundary");
+      }
+
+      const before = await identityRows(db, fx.A.tenant);
+
+      await db.query(guestPatch(header.replaceAll(/^-- ?/gm, "")));
+      expect(await definition()).not.toContain("import_archived_at");
+
+      const intake = await giftIntake(db, fx.A, { contact });
+      const { outcome } = await pay(db, intake);
+
+      expect(outcome).toMatchObject({
+        effect: "succeeded",
+        status: "completed",
+        donor_id: null,
+      });
+      expect(await giftOf(db, intake.donationId)).toMatchObject({
+        donor_id: null,
+        donor_match_status: "needs_review",
+      });
+      expect(await identityRows(db, fx.A.tenant)).toEqual(before);
+
+      await db.query(guestPatch(forward));
+      expect(await definition()).toBe(installed);
     }));
 
   it("matches an active donor with the same email in another tenant and still holds a different name", () =>
