@@ -8,7 +8,15 @@ import {
   waitFor,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
+
+import { MonthlyGifts } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/recurring-controls";
+import { useDonorRecurring } from "../../../../packages/database/hooks/donor-recurring";
+import { RecurringCommitmentsPanel } from "../../../../apps/admin/app/(app)/contributions/recurring-commitments-panel";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const state = vi.hoisted(() => ({
   query: {} as Record<string, unknown>,
@@ -26,14 +34,6 @@ vi.mock("@asym/database/hooks", () => ({
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: state.fetch }));
 
 vi.mock("sonner", () => ({ toast: { success: state.toast } }));
-
-import { MonthlyGifts } from "../../../../apps/donor/app/(dashboard)/donor-dashboard/pledges/recurring-controls";
-import { useDonorRecurring } from "../../../../packages/database/hooks/donor-recurring";
-import { RecurringCommitmentsPanel } from "../../../../apps/admin/app/(app)/contributions/recurring-commitments-panel";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const gift = {
   group_id: "6f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a10",
@@ -88,7 +88,7 @@ afterEach(() => {
   state.query = {};
 });
 
-it("keeps the existing page while monthly gifts load", () => {
+test("keeps the existing page while monthly gifts load", () => {
   state.query = { isPending: true, isError: false };
   show(true);
   expect(screen.getByText("Earlier page")).toBeTruthy();
@@ -97,7 +97,7 @@ it("keeps the existing page while monthly gifts load", () => {
   ).toBeTruthy();
 });
 
-it("keeps the existing page above the load error when monthly gifts fail", () => {
+test("keeps the existing page above the load error when monthly gifts fail", () => {
   state.query = { isPending: false, isError: true, refetch: vi.fn() };
   show(true);
   const page = screen.getByText("Earlier page");
@@ -108,7 +108,7 @@ it("keeps the existing page above the load error when monthly gifts fail", () =>
   ).toBeTruthy();
 });
 
-it.each(["loading", "failed"])(
+test.each(["loading", "failed"])(
   "does not report an empty gift history while the monthly read is %s",
   (phase) => {
     state.query = {
@@ -128,8 +128,8 @@ it.each(["loading", "failed"])(
   },
 );
 
-it("keeps an older wallet failure and retry available alongside monthly cards with no loaded methods", () => {
-  const retry = vi.fn();
+test("keeps an older wallet failure and retry available alongside monthly cards with no loaded methods", () => {
+  const retry = vi.fn<React.MouseEventHandler<HTMLButtonElement>>();
   state.recurring.mockReturnValue({ data: [gift] });
   render(
     <MonthlyGifts donorId="donor" hasLegacy={false} wallet>
@@ -145,7 +145,7 @@ it("keeps an older wallet failure and retry available alongside monthly cards wi
   expect(retry).toHaveBeenCalledOnce();
 });
 
-it("keeps a known gift visible with a retry after a failed refresh", () => {
+test("keeps a known gift visible with a retry after a failed refresh", () => {
   const refetch = vi.fn().mockResolvedValue({});
   state.query = { data: [gift], isError: true, refetch };
   show(false);
@@ -154,7 +154,7 @@ it("keeps a known gift visible with a retry after a failed refresh", () => {
   expect(refetch).toHaveBeenCalledOnce();
 });
 
-it.each([401, 403, 404])(
+test.each([401, 403, 404])(
   "withholds cached monthly gifts when access is refused with %s",
   (status) => {
     state.query = { data: [gift], isError: true, error: { status } };
@@ -164,14 +164,14 @@ it.each([401, 403, 404])(
   },
 );
 
-it("shows monthly gifts in place of an empty earlier list", () => {
+test("shows monthly gifts in place of an empty earlier list", () => {
   state.query = { isPending: false, isError: false, data: [gift] };
   show(false);
   expect(screen.getByText("$25.00 a month")).toBeTruthy();
   expect(screen.queryByText("Earlier page")).toBeNull();
 });
 
-it.each(["retry", "another control"])(
+test.each(["retry", "another control"])(
   "loads an older gift after a page retry and respects focus on %s",
   async (focus) => {
     const earlier = {
@@ -192,7 +192,7 @@ it.each(["retry", "another control"])(
         Response.json({ commitments: [earlier], nextCursor: null }),
       );
     showFromApi();
-    expect(await screen.findByText("$25.00 a month")).toBeTruthy();
+    await expect(screen.findByText("$25.00 a month")).resolves.toBeTruthy();
     fireEvent.click(
       screen.getByRole("button", { name: "Show more monthly gifts" }),
     );
@@ -239,7 +239,7 @@ const failedStop = {
   stop_failed: true,
 };
 
-it("shows a moved gift once with its latest status and keeps the older page reachable", async () => {
+test("shows a moved gift once with its latest status and keeps the older page reachable", async () => {
   const cursor = `current:${gift.group_id}`;
 
   const older = {
@@ -262,7 +262,7 @@ it("shows a moved gift once with its latest status and keeps the older page reac
   fireEvent.click(
     await screen.findByRole("button", { name: "Show more monthly gifts" }),
   );
-  expect(await screen.findByText("$35.00 a month")).toBeTruthy();
+  await expect(screen.findByText("$35.00 a month")).resolves.toBeTruthy();
   expect(screen.getAllByText("$25.00 a month")).toHaveLength(1);
   expect(screen.getByText("Cancelled")).toBeTruthy();
   expect(
@@ -273,7 +273,7 @@ it("shows a moved gift once with its latest status and keeps the older page reac
   );
 });
 
-it("follows a history cursor after a full page of earlier gifts", async () => {
+test("follows a history cursor after a full page of earlier gifts", async () => {
   const previous = { ...gift, status: "cancelled", next_date: null };
   const cursor = `history:${previous.group_id}`;
 
@@ -294,14 +294,14 @@ it("follows a history cursor after a full page of earlier gifts", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: "Show more monthly gifts" }),
   );
-  expect(await screen.findByText("$35.00 a month")).toBeTruthy();
+  await expect(screen.findByText("$35.00 a month")).resolves.toBeTruthy();
   expect(screen.getAllByText("Cancelled")).toHaveLength(2);
   expect(state.fetch.mock.calls[1]![0]).toBe(
     `/api/donor/recurring?after=${encodeURIComponent(cursor)}`,
   );
 });
 
-it.each([`other:${gift.group_id}`, "history:invalid", "current:"])(
+test.each([`other:${gift.group_id}`, "history:invalid", "current:"])(
   "rejects an invalid monthly page cursor (%s)",
   async (nextCursor) => {
     state.fetch.mockResolvedValueOnce(
@@ -318,7 +318,7 @@ it.each([`other:${gift.group_id}`, "history:invalid", "current:"])(
   },
 );
 
-it.each([false, true])(
+test.each([false, true])(
   "hides restricted edits but keeps a stop available in the gift list (wallet %s)",
   async (wallet) => {
     state.fetch.mockResolvedValueOnce(
@@ -328,7 +328,7 @@ it.each([false, true])(
       }),
     );
     showFromApi(wallet);
-    expect(await screen.findByText("$25.00 a month")).toBeTruthy();
+    await expect(screen.findByText("$25.00 a month")).resolves.toBeTruthy();
     expect(
       screen.queryAllByRole("button", { name: /Change (amount|card)/ }),
     ).toHaveLength(0);
@@ -342,7 +342,7 @@ it.each([false, true])(
   },
 );
 
-it.each(["Stop failed", "Cancelled", "Access denied"])(
+test.each(["Stop failed", "Cancelled", "Access denied"])(
   "refreshes a pending stop only until it reports %s",
   async (outcome) => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -365,17 +365,17 @@ it.each(["Stop failed", "Cancelled", "Access denied"])(
           : Response.json({ commitments: [settled], nextCursor: null }),
       );
     showFromApi();
-    expect(await screen.findByText("Stop pending")).toBeTruthy();
+    await expect(screen.findByText("Stop pending")).resolves.toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry stop" })).toBeNull();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
 
     if (outcome === "Access denied") {
-      expect(await screen.findByRole("alert")).toBeTruthy();
+      await expect(screen.findByRole("alert")).resolves.toBeTruthy();
       expect(screen.queryByText("$25.00 a month")).toBeNull();
     } else {
-      expect(await screen.findByText(outcome)).toBeTruthy();
+      await expect(screen.findByText(outcome)).resolves.toBeTruthy();
     }
 
     expect(Boolean(screen.queryByRole("button", { name: "Retry stop" }))).toBe(
@@ -388,7 +388,7 @@ it.each(["Stop failed", "Cancelled", "Access denied"])(
   },
 );
 
-it.each([
+test.each([
   ["amount_change", /last confirmed/i, /amount change failed/i],
   ["card_change", /card change is pending/i, /card change failed/i],
 ] as const)(
@@ -406,11 +406,11 @@ it.each([
     }
 
     showFromApi();
-    expect(await screen.findByText(pending)).toBeTruthy();
+    await expect(screen.findByText(pending)).resolves.toBeTruthy();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
-    expect(await screen.findByText(failed)).toBeTruthy();
+    await expect(screen.findByText(failed)).resolves.toBeTruthy();
     expect(
       screen.getByRole("button", {
         name: field === "amount_change" ? /Change amount/ : "Retry card change",
@@ -423,7 +423,7 @@ it.each([
   },
 );
 
-it("lets the donor confirm another stop request without promising the gift has stopped", async () => {
+test("lets the donor confirm another stop request without promising the gift has stopped", async () => {
   state.query = { data: [failedStop] };
   show(false);
   expect(screen.getByText(/payments may continue/i)).toBeTruthy();
@@ -438,7 +438,7 @@ it("lets the donor confirm another stop request without promising the gift has s
   expect(screen.queryByText(/will stop/i)).toBeNull();
 });
 
-it.each([{ ctrl_state: "control_lost" }, { stop_failed: false }])(
+test.each([{ ctrl_state: "control_lost" }, { stop_failed: false }])(
   "withholds donor retry when a stop is already pending or control is lost",
   (override) => {
     state.query = { data: [{ ...failedStop, ...override }] };
@@ -447,7 +447,7 @@ it.each([{ ctrl_state: "control_lost" }, { stop_failed: false }])(
   },
 );
 
-it("distinguishes a failed amount from the last confirmed amount and offers another request", async () => {
+test("distinguishes a failed amount from the last confirmed amount and offers another request", async () => {
   state.query = { data: [{ ...gift, amount_change: "failed" }] };
   show(false);
   expect(screen.getByText(/amount change failed/i)).toBeTruthy();
@@ -469,7 +469,7 @@ it("distinguishes a failed amount from the last confirmed amount and offers anot
   );
 });
 
-it.each(["pending", "uncertain"])(
+test.each(["pending", "uncertain"])(
   "qualifies the amount while the change is %s and still allows a stop",
   (amount_change) => {
     state.query = { data: [{ ...gift, amount_change }] };
@@ -482,7 +482,7 @@ it.each(["pending", "uncertain"])(
   },
 );
 
-it.each([false, true])(
+test.each([false, true])(
   "offers a fresh setup after a refused card change in the gift list and wallet (wallet %s)",
   async (wallet) => {
     state.query = {
@@ -503,7 +503,7 @@ it.each([false, true])(
   },
 );
 
-it.each([
+test.each([
   ["pending", /card change is pending/i],
   ["uncertain", /couldn’t confirm the card change/i],
 ] as const)(
@@ -520,7 +520,7 @@ it.each([
   },
 );
 
-it("confirms only a successful card change without promising a missed payment", () => {
+test("confirms only a successful card change without promising a missed payment", () => {
   state.query = {
     data: [
       { ...gift, invoice_status: "payment_failed", card_change: "succeeded" },
@@ -557,10 +557,10 @@ async function openStaff(canCancel: boolean, ctrl_state = "managed") {
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
-  expect(await screen.findByText("Stop failed")).toBeTruthy();
+  await expect(screen.findByText("Stop failed")).resolves.toBeTruthy();
 }
 
-it("requires a staff reason to requeue a failed stop and never promises cancellation", async () => {
+test("requires a staff reason to requeue a failed stop and never promises cancellation", async () => {
   await openStaff(true);
   const retry = screen.getByRole("button", { name: "Retry stop" });
   fireEvent.click(retry);
@@ -589,7 +589,7 @@ it("requires a staff reason to requeue a failed stop and never promises cancella
   expect(state.toast).not.toHaveBeenCalledWith("The monthly gift will stop.");
 });
 
-it.each([
+test.each([
   [false, "managed"],
   [true, "control_lost"],
 ] as const)(

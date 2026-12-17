@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { runMoneySchedule } from "../../../../../../packages/api/src/donate/money-schedule";
 import type { MoneyScheduleRpc } from "../../../../../../packages/api/src/donate/money-schedule";
@@ -26,8 +26,31 @@ function invoiceEvent(type: string, subscription = true) {
   };
 }
 
-function schedule(monthly: unknown[], legacy: unknown[] = []) {
-  const answers: Record<string, unknown> = {
+type ScheduledWork = {
+  kind: string;
+  id: string;
+  tenant_id?: string;
+  detail?:
+    | string
+    | (ReturnType<typeof invoiceEvent>["detail"] & { zero_due?: boolean });
+};
+
+type ScheduleAnswer =
+  | ScheduledWork[]
+  | { claimed: true; attempt: number }
+  | { outcome: "applied"; disable_op_id?: string }
+  | { outcome: "linked" };
+
+function delay(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function schedule(monthly: ScheduledWork[], legacy: ScheduledWork[] = []) {
+  const answers: Partial<
+    Record<Parameters<MoneyScheduleRpc>[0], ScheduleAnswer>
+  > = {
     money_due_work: legacy,
     recurring_due_work: monthly,
     claim_provider_event: { claimed: true, attempt: 3 },
@@ -92,7 +115,7 @@ function schedule(monthly: unknown[], legacy: unknown[] = []) {
   return { answers, deps, rpc, calls, disable, retrieve };
 }
 
-it("recovers a failed renewal from stored evidence and immediately disables automatic retries without a Stripe read", async () => {
+test("recovers a failed renewal from stored evidence and immediately disables automatic retries without a Stripe read", async () => {
   const t = schedule([invoiceEvent("invoice.payment_failed")]);
   t.answers.apply_invoice = { outcome: "applied", disable_op_id: stop };
   t.retrieve.mockRejectedValue(new Error("Stripe unavailable"));
@@ -118,7 +141,7 @@ it("recovers a failed renewal from stored evidence and immediately disables auto
   });
 });
 
-it.each([
+test.each([
   ["invoice.created", true],
   ["invoice.finalized", true],
   ["invoice.payment_failed", true],
@@ -139,7 +162,7 @@ it.each([
   },
 );
 
-it("keeps an applied invoice handled when its immediate disable claim fails", async () => {
+test("keeps an applied invoice handled when its immediate disable claim fails", async () => {
   const t = schedule([invoiceEvent("invoice.payment_failed")]);
   t.answers.apply_invoice = { outcome: "applied", disable_op_id: stop };
   const invoke = t.rpc.getMockImplementation();
@@ -172,7 +195,7 @@ it("keeps an applied invoice handled when its immediate disable claim fails", as
   });
 });
 
-it("settles a stored zero-due invoice with just the database budget", async () => {
+test("settles a stored zero-due invoice with just the database budget", async () => {
   const row = invoiceEvent("invoice.paid");
   const t = schedule([{ ...row, detail: { ...row.detail, zero_due: true } }]);
   t.retrieve.mockRejectedValue(new Error("unavailable"));
@@ -187,7 +210,7 @@ it("settles a stored zero-due invoice with just the database budget", async () =
   });
 });
 
-it("keeps a paid subscription invoice unclaimed until its evidence read and settlement fit", async () => {
+test("keeps a paid subscription invoice unclaimed until its evidence read and settlement fit", async () => {
   const t = schedule([invoiceEvent("invoice.paid")]);
   await runMoneySchedule({ ...t.deps, budgetMs: 18_000 });
   expect(t.calls("claim_provider_event")).toEqual([]);
@@ -203,7 +226,7 @@ it("keeps a paid subscription invoice unclaimed until its evidence read and sett
   ]);
 });
 
-it("records a retryable read failure without applying a paid subscription invoice", async () => {
+test("records a retryable read failure without applying a paid subscription invoice", async () => {
   const t = schedule([invoiceEvent("invoice.paid")]);
   t.retrieve.mockRejectedValue(new Error("Stripe unavailable"));
   await runMoneySchedule(t.deps);
@@ -221,13 +244,13 @@ it("records a retryable read failure without applying a paid subscription invoic
   ]);
 });
 
-it("aborts a stalled monthly scan and reports it while legacy work still completes", async () => {
+test("aborts a stalled monthly scan and reports it while legacy work still completes", async () => {
   vi.useFakeTimers();
   const t = schedule([], [{ kind: "unpaid", id }]);
 
   const rpc: MoneyScheduleRpc = (fn, args, options) =>
     fn === "recurring_due_work"
-      ? new Promise<never>(() => undefined)
+      ? Promise.withResolvers<never>().promise
       : t.rpc(fn, args, options);
 
   const tracked = vi.fn(rpc);
@@ -251,13 +274,13 @@ it("aborts a stalled monthly scan and reports it while legacy work still complet
   });
 });
 
-it("processes monthly events when the legacy scan times out", async () => {
+test("processes monthly events when the legacy scan times out", async () => {
   vi.useFakeTimers();
   const t = schedule([invoiceEvent("invoice.payment_failed")]);
 
   const rpc: MoneyScheduleRpc = (fn, args, options) =>
     fn === "money_due_work"
-      ? new Promise<never>(() => undefined)
+      ? Promise.withResolvers<never>().promise
       : t.rpc(fn, args, options);
 
   const pending = runMoneySchedule({ ...t.deps, rpc });
@@ -271,7 +294,7 @@ it("processes monthly events when the legacy scan times out", async () => {
   });
 });
 
-it("makes progress on both queues when each has enough slow operations to use the whole tick", async () => {
+test("makes progress on both queues when each has enough slow operations to use the whole tick", async () => {
   vi.useFakeTimers();
 
   const t = schedule(
@@ -282,17 +305,14 @@ it("makes progress on both queues when each has enough slow operations to use th
     [id, tenant, stop].map((key) => ({ kind: "operation", id: key })),
   );
 
-  const wait = () =>
-    new Promise<void>((resolve) => setTimeout(resolve, 15_000));
-
   t.disable.mockImplementation(async () => {
-    await wait();
+    await delay(15_000);
 
     return { result: "succeeded", providerObjectId: "in_1" };
   });
 
-  const runOperation = vi.fn(async () => {
-    await wait();
+  const runOperation = vi.fn(async (_request: { operationId: string }) => {
+    await delay(15_000);
 
     return {
       sent: false as const,
@@ -306,8 +326,16 @@ it("makes progress on both queues when each has enough slow operations to use th
   await vi.advanceTimersByTimeAsync(44_999);
   const { parts } = await pending;
 
-  expect(runOperation).toHaveBeenCalled();
-  expect(t.disable).toHaveBeenCalled();
+  expect(runOperation).toHaveBeenCalledWith(
+    expect.objectContaining({ operationId: id }),
+  );
+  expect(t.disable).toHaveBeenCalledWith(
+    expect.objectContaining({
+      account: "acct_A",
+      idempotencyKey: "inv:acct_A:false:in_1:disable_auto_advance",
+      params: expect.objectContaining({ invoice_id: "in_1" }),
+    }),
+  );
   expect(t.calls("apply_invoice")).toHaveLength(1);
   expect(t.calls("claim_recurring_op")).toHaveLength(
     t.disable.mock.calls.length,
@@ -328,7 +356,7 @@ it("makes progress on both queues when each has enough slow operations to use th
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("settles both event streams without competing for the same connected account lease", async () => {
+test("settles both event streams without competing for the same connected account lease", async () => {
   vi.useFakeTimers();
 
   const t = schedule(
@@ -351,7 +379,7 @@ it("settles both event streams without competing for the same connected account 
     }
 
     if (fn === "apply_invoice" || fn === "apply_payment_outcome") {
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await delay(100);
       busy = false;
     }
 
@@ -371,7 +399,7 @@ it("settles both event streams without competing for the same connected account 
   expect(t.calls("apply_invoice")).toHaveLength(1);
 });
 
-it("keeps legacy events moving after a failed renewal releases its account lease, even during a slow disable", async () => {
+test("keeps legacy events moving after a failed renewal releases its account lease, even during a slow disable", async () => {
   vi.useFakeTimers();
 
   const t = schedule(
@@ -381,14 +409,14 @@ it("keeps legacy events moving after a failed renewal releases its account lease
 
   t.answers.apply_invoice = { outcome: "applied", disable_op_id: stop };
   t.disable.mockImplementation(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 35_000));
+    await delay(35_000);
 
     return { result: "succeeded", providerObjectId: "in_1" };
   });
 
   const rpc: MoneyScheduleRpc = async (fn, args, options) => {
     if (fn === "money_due_work") {
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await delay(100);
     }
 
     return await t.rpc(fn, args, options);
@@ -408,7 +436,7 @@ it("keeps legacy events moving after a failed renewal releases its account lease
   });
 });
 
-it("settles an invoice or subscription event the monthly path does not claim as an ordinary payment event", async () => {
+test("settles an invoice or subscription event the monthly path does not claim as an ordinary payment event", async () => {
   const calls: string[] = [];
 
   const rpc = vi.fn(async (fn: string) => {

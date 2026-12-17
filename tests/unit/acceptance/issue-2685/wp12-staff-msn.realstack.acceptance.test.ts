@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
 import {
@@ -145,7 +145,7 @@ async function visibleDonor(db: pg.Client, side: Side, name: string) {
   return donor;
 }
 
-async function missionaryCaller(db: pg.Client, side: Side): Promise<Staff> {
+async function missionaryCaller(db: pg.Client, side: Side) {
   const p = await person(db, side, { link: true, worker: true });
 
   const assignment = (
@@ -155,10 +155,7 @@ async function missionaryCaller(db: pg.Client, side: Side): Promise<Staff> {
     )
   ).rows[0].id as string;
 
-  return Object.assign(
-    { user: p.user, assignment, tenant: side.tenant },
-    { worker: p.worker! },
-  );
+  return { user: p.user, assignment, tenant: side.tenant, worker: p.worker };
 }
 
 const readStaff = (
@@ -228,8 +225,9 @@ function stopOf(a: Attempt) {
     .parse(answerOf(a));
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
-  expect(ADMIN_URL).not.toBe(""),
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
 );
 
 describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
@@ -309,15 +307,15 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         older.group,
       ]);
       expect(next[1]).toMatchObject({ needs_proof: true, status: "active" });
-      expect(
-        await readStaff(
+      await expect(
+        readStaff(
           db,
           finance,
           staffCommitmentsArgs(A.tenant, {
             after: elsewhere.group,
           }),
         ),
-      ).toMatchObject({ ok: false, code: "P0002" });
+      ).resolves.toMatchObject({ ok: false, code: "P0002" });
     }));
 
   it("names verified donors only when visible and keeps a restricted worker's alias", () =>
@@ -457,23 +455,23 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         staged_gift_id: first.staged_gift_id,
       };
 
-      expect(
-        await adopt(second, [{ line_id: extra, amount_cents: 3000 }]),
-      ).toMatchObject({
+      await expect(
+        adopt(second, [{ line_id: extra, amount_cents: 3000 }]),
+      ).resolves.toMatchObject({
         ...ids,
         outcome: "allocation_conflict",
         recorded_lines: lines,
       });
-      expect(await adopt(admin, [...lines].reverse())).toMatchObject({
+      await expect(adopt(admin, [...lines].reverse())).resolves.toMatchObject({
         ...ids,
         outcome: "already_adopted",
       });
-      expect(
-        await adopt(second, [
+      await expect(
+        adopt(second, [
           { line_id: extra, amount_cents: 1800 },
           { line_id: gift.line, amount_cents: 1200 },
         ]),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         ...ids,
         outcome: "allocation_conflict",
         recorded_lines: lines,
@@ -533,7 +531,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
 
         const rows = rowsOf(await readStaff(db, finance));
 
-        expect(rows.map((r) => r.group_id).sort()).toEqual(
+        expect(rows.map((r) => z.string().parse(r.group_id)).sort()).toEqual(
           [failed.group, matched.group].sort(),
         );
         expect(rows.find((r) => r.group_id === failed.group)).toMatchObject({
@@ -587,7 +585,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
 
         const worker_ = await missionaryCaller(db, A);
 
-        expect(await readStaff(db, worker_)).toMatchObject({
+        await expect(readStaff(db, worker_)).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
@@ -676,7 +674,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
 
         const finance = await staff(db, A, "finance");
 
-        expect(await readSupport(db, finance)).toMatchObject({
+        await expect(readSupport(db, finance)).resolves.toMatchObject({
           ok: false,
           code: "42501",
         });
@@ -803,8 +801,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
 
         const stale = await commitment(db, A, { donor });
 
-        expect(
-          await cancelAsStaff(
+        await expect(
+          cancelAsStaff(
             db,
             finance,
             stale.group,
@@ -812,15 +810,15 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             2,
             randomUUID(),
           ),
-        ).toMatchObject({ ok: false, code: "40001" });
-        expect(
-          await cancelAsStaff(db, finance, stale.group, "no", 3, randomUUID()),
-        ).toMatchObject({ ok: false, code: "22023" });
+        ).resolves.toMatchObject({ ok: false, code: "40001" });
+        await expect(
+          cancelAsStaff(db, finance, stale.group, "no", 3, randomUUID()),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
 
         const lost = await commitment(db, A, { donor, ctrl: "control_lost" });
 
-        expect(
-          await cancelAsStaff(
+        await expect(
+          cancelAsStaff(
             db,
             finance,
             lost.group,
@@ -828,7 +826,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             3,
             randomUUID(),
           ),
-        ).toMatchObject({ ok: false, code: "55000" });
+        ).resolves.toMatchObject({ ok: false, code: "55000" });
 
         const ended = await commitment(db, A, { donor, status: "cancelled" });
 
@@ -851,8 +849,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
 
         const careOnly = await staff(db, A, "development");
 
-        expect(
-          await cancelAsStaff(
+        await expect(
+          cancelAsStaff(
             db,
             careOnly,
             stale.group,
@@ -860,7 +858,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             3,
             randomUUID(),
           ),
-        ).toMatchObject({ ok: false, code: "42501" });
+        ).resolves.toMatchObject({ ok: false, code: "42501" });
 
         const other = await staff(db, B, "finance");
 
@@ -870,8 +868,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           key: randomUUID(),
         });
 
-        expect(
-          await asCaller(
+        await expect(
+          asCaller(
             db,
             other,
             "SELECT public.cancel_recurring_staff($1,$2,$3,$4,$5) AS r",
@@ -883,7 +881,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
               elsewhere.p_key,
             ],
           ),
-        ).toMatchObject({ ok: false, code: "P0002" });
+        ).resolves.toMatchObject({ ok: false, code: "P0002" });
 
         await role(db, null);
         expect(
@@ -954,7 +952,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             status: "stop_pending",
             op_id: first.op_id,
           });
-          expect(await opState()).toEqual({
+          await expect(opState()).resolves.toEqual({
             status: "queued",
             attempts: 0,
             send_deadline: null,
@@ -970,15 +968,18 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           "UPDATE public.recurring_cohorts SET ctrl_state='control_lost' WHERE id=$1",
           [c.cohort],
         );
-        expect(await stopAgain()).toMatchObject({ ok: false, code: "55000" });
+        await expect(stopAgain()).resolves.toMatchObject({
+          ok: false,
+          code: "55000",
+        });
 
         const orphan = await commitment(db, A, {
           donor,
           status: "stop_pending",
         });
 
-        expect(
-          await cancelAsStaff(
+        await expect(
+          cancelAsStaff(
             db,
             finance,
             orphan.group,
@@ -986,7 +987,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
             3,
             randomUUID(),
           ),
-        ).toMatchObject({ ok: false, code: "55000" });
+        ).resolves.toMatchObject({ ok: false, code: "55000" });
       }),
     60_000,
   );

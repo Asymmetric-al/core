@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
@@ -19,12 +19,13 @@ import {
   world,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
-  expect(ADMIN_URL).not.toBe(""),
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
 );
 
 describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(async () => {
     await db.connect();
   });
@@ -88,15 +89,15 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
         );
 
       for (const date of ["2000-01-31", "2099-01-31"]) {
-        expect(await begin(workerA, 2000, date)).toMatchObject({
+        await expect(begin(workerA, 2000, date)).resolves.toMatchObject({
           code: "22023",
           message: "schedule_changed",
         });
       }
 
-      expect(
-        await begin(workerB, 2000, new Date().toISOString().slice(0, 10)),
-      ).toMatchObject({
+      await expect(
+        begin(workerB, 2000, new Date().toISOString().slice(0, 10)),
+      ).resolves.toMatchObject({
         code: "22023",
         message: "target_not_found",
       });
@@ -141,10 +142,10 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
           },
         ],
       });
-      expect(await begin(workerA, 2000, "2000-01-31")).toMatchObject({
+      await expect(begin(workerA, 2000, "2000-01-31")).resolves.toMatchObject({
         code: "23505",
       });
-      expect(await begin(workerA, 2100, today)).toMatchObject({
+      await expect(begin(workerA, 2100, today)).resolves.toMatchObject({
         code: "23505",
       });
 
@@ -217,11 +218,11 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       };
 
       const elsewhere = await linked(B);
-      expect(await begin(elsewhere)).toMatchObject({ code: "42501" });
+      await expect(begin(elsewhere)).resolves.toMatchObject({ code: "42501" });
       await donorAssignment(db, A.tenant, elsewhere.user);
-      expect(await begin(elsewhere)).toMatchObject({ code: "42501" });
+      await expect(begin(elsewhere)).resolves.toMatchObject({ code: "42501" });
       const unlinked = await giver(db, [A]);
-      expect(await begin(unlinked)).toMatchObject({
+      await expect(begin(unlinked)).resolves.toMatchObject({
         code: "42501",
         message: "donor_assignment_required",
       });
@@ -229,7 +230,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
         name: "Example Donor",
         email: unlinked.email,
       });
-      expect(await begin(unlinked)).toMatchObject({
+      await expect(begin(unlinked)).resolves.toMatchObject({
         code: "42501",
         message: "donor_assignment_required",
       });
@@ -245,14 +246,16 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       ).toEqual([{ gifts: 0, sends: 0, links: 0 }]);
 
       const who = await linked(A);
-      expect(await begin(who, "2000-01-31")).toMatchObject({
+      await expect(begin(who, "2000-01-31")).resolves.toMatchObject({
         code: "22023",
         message: "schedule_changed",
       });
       const first = await firstMonthlyCheckout(db, (date) => begin(who, date));
 
       expect(first.result).toMatchObject({ ok: true });
-      expect(await begin(who, first.anchor)).toMatchObject({ ok: true });
+      await expect(begin(who, first.anchor)).resolves.toMatchObject({
+        ok: true,
+      });
 
       const other = await linked(A);
 

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { createRecurringIntakeHandler } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import type { RecurringRpc } from "../../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import { digestGiftInputs } from "../../../../../apps/donor/app/(public)/(solid)/checkout/checkout-gift-key";
 
-it("never resumes a one-time confirmation for otherwise identical monthly terms", async () => {
+test("never resumes a one-time confirmation for otherwise identical monthly terms", async () => {
   const once = {
     lines: [{ fundId: randomUUID(), amountCents: 2500 }],
     coverFees: false,
@@ -18,9 +18,10 @@ it("never resumes a one-time confirmation for otherwise identical monthly terms"
 
   const monthly = { ...once, monthly: true };
 
-  expect(await digestGiftInputs(monthly)).not.toBe(
-    await digestGiftInputs(once),
-  );
+  const monthlyDigest = await digestGiftInputs(monthly);
+  const onceDigest = await digestGiftInputs(once);
+
+  expect(monthlyDigest).not.toBe(onceDigest);
 });
 
 function testCheckout() {
@@ -126,11 +127,11 @@ function testCheckout() {
   };
 }
 
-it("quotes the fee once for two lines and retrieves only the linked invoice on its connected account", async () => {
+test("quotes the fee once for two lines and retrieves only the linked invoice on its connected account", async () => {
   const t = testCheckout();
   const response = await t.submit({ actor: t.actor });
   expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({
+  await expect(response.json()).resolves.toEqual({
     intakeId: t.first.group_id,
     amountCents: 10_330,
     connectedAccountId: "acct_monthly",
@@ -157,7 +158,7 @@ it("quotes the fee once for two lines and retrieves only the linked invoice on i
   });
 });
 
-it("anchors signed-in intake and throttling to the same worker and verified session", async () => {
+test("anchors signed-in intake and throttling to the same worker and verified session", async () => {
   const t = testCheckout();
   const lines = [...t.body.lines].reverse();
 
@@ -184,7 +185,7 @@ it("anchors signed-in intake and throttling to the same worker and verified sess
   ]);
 });
 
-it.each(["fund", "worker"])(
+test.each(["fund", "worker"])(
   "refuses a signed-in monthly %s gift without a linked account before payment",
   async (destination) => {
     const t = testCheckout();
@@ -206,7 +207,7 @@ it.each(["fund", "worker"])(
     );
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error: "monthly_account_required",
     });
     expect(t.rpc.mock.calls.map(([name]) => name)).toEqual([
@@ -218,7 +219,7 @@ it.each(["fund", "worker"])(
   },
 );
 
-it("does not treat an unrelated monthly intake error as a missing donor account", async () => {
+test("does not treat an unrelated monthly intake error as a missing donor account", async () => {
   const t = testCheckout();
   t.rpc
     .mockReset()
@@ -234,12 +235,14 @@ it("does not treat an unrelated monthly intake error as a missing donor account"
   );
 
   expect(response.status).toBe(503);
-  expect(await response.json()).toEqual({ error: "giving_unavailable" });
+  await expect(response.json()).resolves.toEqual({
+    error: "giving_unavailable",
+  });
   expect(t.sendOperation).not.toHaveBeenCalled();
   expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
 });
 
-it("keeps a payment unconfirmed if the account check fails after dispatch", async () => {
+test("keeps a payment unconfirmed if the account check fails after dispatch", async () => {
   const t = testCheckout();
   t.rpc.mockResolvedValue({
     data: null,
@@ -252,12 +255,14 @@ it("keeps a payment unconfirmed if the account check fails after dispatch", asyn
   );
 
   expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({ error: "payment_unconfirmed" });
+  await expect(response.json()).resolves.toEqual({
+    error: "payment_unconfirmed",
+  });
   expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
   expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
 });
 
-it("returns the database's new UTC date for review without sending the stale checkout", async () => {
+test("returns the database's new UTC date for review without sending the stale checkout", async () => {
   const t = testCheckout();
   t.rpc
     .mockReset()
@@ -273,7 +278,7 @@ it("returns the database's new UTC date for review without sending the stale che
 
   const response = await t.submit({}, "give.example.org", true);
   expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({
+  await expect(response.json()).resolves.toEqual({
     error: "schedule_changed",
     anchorDate: "2027-02-01",
   });
@@ -281,7 +286,7 @@ it("returns the database's new UTC date for review without sending the stale che
   expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
 });
 
-it.each([true, false])(
+test.each([true, false])(
   "withholds confirmation for a conflicting schedule (changed before dispatch %s)",
   async (before) => {
     const t = testCheckout();
@@ -296,13 +301,15 @@ it.each([true, false])(
       .mockResolvedValue({ data: { ...t.linked, anchor_date }, error: null });
 
     const response = await t.submit();
-    expect(await response.json()).toEqual({ error: "payment_unconfirmed" });
+    await expect(response.json()).resolves.toEqual({
+      error: "payment_unconfirmed",
+    });
     expect(t.sendOperation).toHaveBeenCalledTimes(before ? 0 : 1);
     expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
   },
 );
 
-it("replays the exact stored date after midnight without sending a second subscription", async (context) => {
+test("replays the exact stored date after midnight without sending a second subscription", async (context) => {
   vi.useFakeTimers({ toFake: ["Date"] });
   context.onTestFinished(() => {
     vi.useRealTimers();
@@ -315,13 +322,13 @@ it("replays the exact stored date after midnight without sending a second subscr
     .mockResolvedValue({ data: t.linked, error: null });
   const response = await t.submit();
   expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({
+  await expect(response.json()).resolves.toMatchObject({
     anchorDate: t.body.anchorDate,
   });
   expect(t.sendOperation).not.toHaveBeenCalled();
 });
 
-it("closes a definitively refused gift on the first response and its replay without dispatching twice", async () => {
+test("closes a definitively refused gift on the first response and its replay without dispatching twice", async () => {
   const t = testCheckout();
   t.sendOperation.mockResolvedValueOnce({
     outcome: "refused",
@@ -332,16 +339,16 @@ it("closes a definitively refused gift on the first response and its replay with
 
   const first = await t.submit();
   expect(first.status).toBe(409);
-  expect(await first.json()).toEqual({ error: "gift_closed" });
+  await expect(first.json()).resolves.toEqual({ error: "gift_closed" });
   t.rpc.mockResolvedValueOnce({ data: { admitted: true }, error: null });
   const replay = await t.submit();
   expect(replay.status).toBe(409);
-  expect(await replay.json()).toEqual({ error: "gift_closed" });
+  await expect(replay.json()).resolves.toEqual({ error: "gift_closed" });
   expect(t.sendOperation).toHaveBeenCalledExactlyOnceWith(t.first.op_id);
   expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
 });
 
-it.each(["pending", "different operation", "different cohort", "paid"])(
+test.each(["pending", "different operation", "different cohort", "paid"])(
   "checks the persisted gift after a refused send (%s)",
   async (state) => {
     const t = testCheckout();
@@ -364,7 +371,7 @@ it.each(["pending", "different operation", "different cohort", "paid"])(
 
     const response = await t.submit();
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       error:
         state === "paid" ? "gift_already_completed" : "payment_unconfirmed",
     });
@@ -372,7 +379,7 @@ it.each(["pending", "different operation", "different cohort", "paid"])(
   },
 );
 
-it.each([
+test.each([
   ["stop_pending", false, "payment_unconfirmed"],
   ["cancelled", false, "payment_unconfirmed"],
   ["past_due", false, "payment_unconfirmed"],
@@ -394,13 +401,13 @@ it.each([
 
     const reply = await t.submit();
     expect(reply.status).toBe(409);
-    expect(await reply.json()).toEqual({ error: expected });
+    await expect(reply.json()).resolves.toEqual({ error: expected });
     expect(t.sendOperation).not.toHaveBeenCalled();
     expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
   },
 );
 
-it.each([true, false])(
+test.each([true, false])(
   "checks the payment and checkout identity after dispatch (same gift %s)",
   async (sameGift) => {
     const t = testCheckout();
@@ -415,7 +422,7 @@ it.each([true, false])(
     });
 
     const reply = await t.submit();
-    expect(await reply.json()).toEqual({
+    await expect(reply.json()).resolves.toEqual({
       error: sameGift ? "gift_already_completed" : "payment_unconfirmed",
     });
     expect(t.sendOperation).toHaveBeenCalledOnce();
@@ -423,14 +430,14 @@ it.each([true, false])(
   },
 );
 
-it("withholds confirmation after an uncertain send", async () => {
+test("withholds confirmation after an uncertain send", async () => {
   const t = testCheckout();
   t.sendOperation.mockRejectedValueOnce(new Error("timeout"));
   expect((await t.submit()).status).toBe(409);
   expect(t.retrieveInvoiceClientSecret).not.toHaveBeenCalled();
 });
 
-it("stops before intake on a refused attempt", async () => {
+test("stops before intake on a refused attempt", async () => {
   const t = testCheckout();
   t.rpc.mockReset().mockResolvedValueOnce({
     data: { admitted: false, bucket: "address", retry_after_seconds: 60 },
@@ -441,7 +448,7 @@ it("stops before intake on a refused attempt", async () => {
   expect(t.sendOperation).not.toHaveBeenCalled();
 });
 
-it.each([
+test.each([
   { cadence: "weekly" },
   { lines: [] },
   { lines: [{ amountCents: 2500 }] },
@@ -476,7 +483,7 @@ it.each([
   expect(t.rpc).not.toHaveBeenCalled();
 });
 
-it("keeps a monthly website request separate from the one-time body", async () => {
+test("keeps a monthly website request separate from the one-time body", async () => {
   const t = testCheckout();
 
   expect((await t.submit({}, "give.example.org", true)).status).toBe(200);

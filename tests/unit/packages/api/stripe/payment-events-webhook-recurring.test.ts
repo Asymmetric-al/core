@@ -553,7 +553,7 @@ describe("the inline monthly dispatch budget", () => {
 
       const rpc = vi.fn((fn: string, _args: z.infer<typeof requestArgs>) => {
         if (fn === stall) {
-          return new Promise<Response>(() => undefined);
+          return Promise.withResolvers<Response>().promise;
         }
 
         return Promise.resolve(Response.json(claim));
@@ -575,7 +575,9 @@ describe("the inline monthly dispatch budget", () => {
       vi.mocked(getAdminClient).mockReturnValue({ client, error: null });
 
       const disable = vi.fn(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 21_000));
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, 21_000);
+        });
 
         return Response.json({
           id: "in_alpha1",
@@ -646,6 +648,6 @@ describe("AL-2685 WP12: the default invoice reader", () => {
         invoiceId: "in_alpha1",
         timeoutMs: 5000,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("invoice_mismatch");
   });
 });

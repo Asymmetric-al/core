@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { migrationBody } from "../issue-2674/harness";
 import {
@@ -17,8 +17,9 @@ import {
 import { openMailReplay as openMigrationReplay } from "../issue-2681/wp8b-mail-migration-replay";
 import type { Side } from "../issue-2681/wp8a-rest1-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
-  expect(ADMIN_URL).not.toBe(""),
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
 );
 
 const providerId = (prefix: string) =>
@@ -28,7 +29,7 @@ describe.skipIf(!ADMIN_URL)(
   "monthly reducer rollback before invoice processing",
   () => {
     let replay: Awaited<ReturnType<typeof openMigrationReplay>>;
-    let db: pg.Client;
+    let db: Client;
 
     const down = migrationBody(
       "supabase/migrations/rollback_20270232010000_wp12_reducers.sql",
@@ -39,7 +40,7 @@ describe.skipIf(!ADMIN_URL)(
         ADMIN_URL,
         "20270233010000_wp12_donor.sql",
       );
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
     }, 120_000);
 
@@ -136,7 +137,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        expect(await work(db, event.id)).toMatchObject({
+        await expect(work(db, event.id)).resolves.toMatchObject({
           outcome: "handled_by_invoice",
           invoice_id: id,
         });
