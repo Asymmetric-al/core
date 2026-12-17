@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 
 import pg from "pg";
-import { afterAll, afterEach, beforeAll, expect } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, vi } from "vitest";
 
 import type {
   Claim,
@@ -205,6 +205,7 @@ export interface BatchRow {
   expected: Summary | null;
   actual: Summary | null;
   committed_at: Date | null;
+  apply_not_due: boolean;
 }
 
 export async function batchRow(
@@ -215,7 +216,11 @@ export async function batchRow(
 
   const row = (
     await db.query<BatchRow>(
-      "SELECT state, phase, cursor, problem, attempt, expected, actual, committed_at FROM private.import_batches WHERE id = $1",
+      `SELECT state, phase, cursor, problem, attempt, expected, actual, committed_at,
+              state = 'committing' AND phase = 'apply' AND problem IS NULL
+                AND lease_until IS NULL AND next_at IS NOT NULL
+                AND next_at > clock_timestamp() AS apply_not_due
+         FROM private.import_batches WHERE id = $1`,
       [batchId],
     )
   ).rows[0];
@@ -232,7 +237,15 @@ export async function claimFor(
   phase: ImportActivePhase,
   batchId: string,
 ): Promise<Claim> {
-  const claim = ok(await claimImportChunkRpc(db, { p_phase: phase }, batchId));
+  const claimOnce = () => claimImportChunkRpc(db, { p_phase: phase }, batchId);
+  const applyNotDue = async () => (await batchRow(db, batchId)).apply_not_due;
+  let claim = ok(await claimOnce());
+
+  if (claim === null && phase === "apply" && (await applyNotDue())) {
+    await vi.waitUntil(async () => !(await applyNotDue()), { timeout: 2000 });
+
+    claim = ok(await claimOnce());
+  }
 
   if (claim?.batch_id !== batchId || claim.phase !== phase) {
     const row = await batchRow(db, batchId);
