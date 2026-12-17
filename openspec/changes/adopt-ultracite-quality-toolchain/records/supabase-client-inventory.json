@@ -8628,7 +8628,7 @@
   {
     "file": "tests/unit/apps/admin/app/dashboard-stats-loader.test.ts",
     "scope": "test",
-    "line": 136,
+    "line": 138,
     "column": 27,
     "kind": "call",
     "name": "offlineSession",
@@ -8637,7 +8637,7 @@
   {
     "file": "tests/unit/apps/admin/app/dashboard-stats-loader.test.ts",
     "scope": "test",
-    "line": 169,
+    "line": 171,
     "column": 27,
     "kind": "call",
     "name": "offlineSession",
