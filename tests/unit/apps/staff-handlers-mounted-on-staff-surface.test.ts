@@ -46,16 +46,19 @@ const CROSS_SURFACE_MEDIA_ROUTES = new Set([
   "apps/missionary/app/api/media/[assetId]/route.ts",
 ]);
 
-function proxyClass(app: App): RoleClass {
-  const text = readFileSync(
-    nodePath.join(root, `apps/${app}/proxy.ts`),
-    "utf-8",
-  );
+const PROXY_OPTIONS: Record<App, string> = {
+  admin: "apps/admin/lib/proxy-pipeline.ts",
+  donor: "apps/donor/proxy.ts",
+  missionary: "apps/missionary/lib/proxy-pipeline.ts",
+};
 
+function proxyClass(app: App): RoleClass {
+  const file = PROXY_OPTIONS[app];
+  const text = readFileSync(nodePath.join(root, file), "utf-8");
   const role = /roleClass:\s*["'](staff|donor|missionary)["']/.exec(text)?.[1];
 
   if (role !== "staff" && role !== "donor" && role !== "missionary") {
-    throw new Error(`apps/${app}/proxy.ts names no role class`);
+    throw new Error(`${file} names no role class`);
   }
 
   return role;

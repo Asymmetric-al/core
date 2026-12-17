@@ -226,6 +226,7 @@ describe("staff idle limit selection", () => {
     "apps/admin/proxy.ts",
     "apps/donor/proxy.ts",
     "apps/missionary/proxy.ts",
+    "apps/missionary/lib/proxy-pipeline.ts",
     "packages/ui/components/staff-idle-limit.tsx",
     "packages/ui/components/staff-idle-limit-from-request.tsx",
     "packages/database/session-activity.ts",
@@ -279,6 +280,7 @@ describe("staff idle limit selection", () => {
   it("names its inputs explicitly", () => {
     expect(STAFF_IDLE_LIMIT_INPUTS).toContain("apps/admin/**");
     expect(STAFF_IDLE_LIMIT_INPUTS).toContain("apps/*/proxy.ts");
+    expect(STAFF_IDLE_LIMIT_INPUTS).toContain("apps/*/lib/proxy-pipeline.ts");
     expect(STAFF_IDLE_LIMIT_INPUTS).toContain("packages/**");
     expect(STAFF_IDLE_LIMIT_INPUTS).not.toContain("apps/donor/**");
   });
