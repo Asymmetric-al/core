@@ -4,6 +4,17 @@ export const tenantId = "5e694d2e-e4b0-4438-9fa9-5f6e2564561e";
 export const userId = "11111111-1111-1111-1111-111111111111";
 export const assignmentId = "00000000-0000-4000-8000-000000000152";
 
+const currentUserRead = new Request("http://127.0.0.1:54321/auth/v1/user", {
+  method: "GET",
+});
+
+export function isCurrentUserRead(request: Request) {
+  return (
+    request.method === currentUserRead.method &&
+    request.url === currentUserRead.url
+  );
+}
+
 export function callerHeaders(
   role: "staff" | "missionary" | "donor" = "staff",
 ) {
@@ -58,13 +69,13 @@ export function offlineCaller(
     expect(headers.get("authorization")).toBe("Bearer offline-user");
     expect(headers.get("apikey")).toBe("test-anon-key");
 
-    switch (url.pathname) {
-      case "/auth/v1/user": {
-        return authenticated
-          ? Response.json({ id: userId })
-          : Response.json({ message: "Signed out" }, { status: 401 });
-      }
+    if (isCurrentUserRead(request)) {
+      return authenticated
+        ? Response.json({ id: userId })
+        : Response.json({ message: "Signed out" }, { status: 401 });
+    }
 
+    switch (url.pathname) {
       case "/rest/v1/profiles": {
         expect(url.searchParams.get("user_id")).toBe(`eq.${userId}`);
 

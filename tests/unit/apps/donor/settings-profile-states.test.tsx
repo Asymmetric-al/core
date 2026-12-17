@@ -13,19 +13,59 @@ import {
 import { assert, beforeEach, afterEach, expect, test, vi } from "vitest";
 
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
-import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
+import type { DonorPortalSnapshot } from "@asym/database/hooks";
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import {
+  draftTestOwner,
+  renderWithDrafts as render,
+} from "../../fixtures/retained-drafts";
 
 function snapshot() {
+  const portal = getDemoDonorPortalSnapshot(draftTestOwner.tenantId);
+
   return {
+    ...portal,
     profile: {
+      ...portal.profile,
       displayName: "Fixture Donor",
+      firstName: "Fixture",
+      lastName: "Donor",
+      fullName: "Fixture Donor",
       email: "fixture@example.test",
       phone: null,
       avatarUrl: fixture.avatarUrl,
     },
-    donor: { doNotEmail: false, givingPreferences: {} },
-  };
+    donor: {
+      ...portal.donor,
+      name: null,
+      doNotEmail: false,
+      givingPreferences: {},
+    },
+  } satisfies DonorPortalSnapshot;
 }
+
+const transport = {
+  cache: z.literal("no-store"),
+  credentials: z.literal("same-origin"),
+};
+
+const portalRequest = z.discriminatedUnion("method", [
+  z.strictObject({
+    ...transport,
+    method: z.literal("GET"),
+    headers: z.strictObject({ accept: z.literal("application/json") }),
+    signal: z.instanceof(AbortSignal).refine((signal) => !signal.aborted),
+  }),
+  z.strictObject({
+    ...transport,
+    method: z.literal("PATCH"),
+    headers: z.strictObject({
+      accept: z.literal("application/json"),
+      "content-type": z.literal("application/json"),
+    }),
+    body: z.string(),
+  }),
+]);
 
 const profilePatch = z.strictObject({
   firstName: z.string().optional(),
@@ -90,27 +130,25 @@ function renderPage() {
 
   vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
     try {
-      if (path === "/api/donor/portal" && init.method === "GET") {
-        const response = await fixture.refetch();
+      z.literal("/api/donor/portal").parse(path);
 
-        if (response instanceof Response) {
-          return response;
-        }
-      }
+      const request = portalRequest.parse({
+        ...init,
+        headers: Object.fromEntries(new Headers(init.headers)),
+      });
 
-      if (path === "/api/donor/portal" && init.method === "PATCH") {
-        const body = profilePatch.parse(
-          JSON.parse(z.string().parse(init.body)),
-        );
+      const response =
+        request.method === "GET"
+          ? await fixture.refetch()
+          : await fixture.mutateAsync(
+              profilePatch.parse(JSON.parse(request.body)),
+            );
 
-        const response = await fixture.mutateAsync(body);
-
-        if (response instanceof Response) {
-          return response;
-        }
+      if (response instanceof Response) {
+        return response;
       }
     } catch (error) {
-      unexpected.push(String(error));
+      unexpected.push(`${init.method} ${path}: ${String(error)}`);
       throw error;
     }
 
@@ -194,8 +232,21 @@ test("ties a missing-name error to its field and moves focus there", async () =>
   expect(firstName.getAttribute("aria-invalid")).toBeNull();
   expect(screen.queryByText("First name is required.")).toBeNull();
 
+  const portal = snapshot();
   fixture.mutateAsync.mockResolvedValueOnce(
-    Response.json({ saved: true, portal: snapshot() }),
+    Response.json({
+      saved: true,
+      portal: {
+        ...portal,
+        profile: {
+          ...portal.profile,
+          firstName: "Ava",
+          lastName: null,
+          fullName: "Ava",
+          displayName: "Ava",
+        },
+      },
+    }),
   );
   fireEvent.change(lastName, { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -206,6 +257,14 @@ test("ties a missing-name error to its field and moves focus there", async () =>
       lastName: "",
     }),
   );
+  await waitFor(() =>
+    expect(within(profilePanel()).getByRole("status").textContent).toBe(
+      "Saved.",
+    ),
+  );
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
+  expect(textbox("First name").value).toBe("Ava");
+  expect(textbox("Last name").value).toBe("");
 });
 
 test("shows a read-only profile as read-only instead of discarding edits", async () => {
@@ -219,6 +278,8 @@ test("shows a read-only profile as read-only instead of discarding edits", async
   await waitFor(() =>
     expect(screen.getByText(/Your profile is read-only/)).toBeTruthy(),
   );
+
+  expect(fixture.mutateAsync.mock.calls).toStrictEqual([[{}]]);
 
   for (const name of ["First name", "Last name", "Phone"]) {
     expect(textbox(name).readOnly).toBe(true);
@@ -287,7 +348,7 @@ const profilePanel = () => screen.getByRole("tabpanel", { name: "Profile" });
 
 test("keeps focus on Try again while it retries, then in the tab once the settings load", async () => {
   const pending = deferred<Response>();
-  fixture.refetch.mockReturnValue(pending.promise);
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
   expect(fixture.refetch).toHaveBeenCalledOnce();
@@ -311,7 +372,7 @@ test("keeps focus on Try again while it retries, then in the tab once the settin
 
 test("shows Try again as busy while it retries over cached settings, and refetches once", async () => {
   const pending = deferred<Response>();
-  fixture.refetch.mockReturnValue(pending.promise);
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
 
@@ -333,7 +394,7 @@ test("shows Try again as busy while it retries over cached settings, and refetch
 
 test("shows the retry as busy in the other tab too, so switching tabs does not refetch twice", async () => {
   const pending = deferred<Response>();
-  fixture.refetch.mockReturnValue(pending.promise);
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
   view.rerender(page());
@@ -360,7 +421,7 @@ test("shows the retry as busy in the other tab too, so switching tabs does not r
 
 test("keeps focus in the email tab while its Try again runs, then in the tab once the settings load", async () => {
   const pending = deferred<Response>();
-  fixture.refetch.mockReturnValue(pending.promise);
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view } = failToLoad({ cached: true });
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
   const retry = within(emailPanel()).getByRole("button", { name: "Try again" });
@@ -388,7 +449,7 @@ test("keeps focus in the email tab while its Try again runs, then in the tab onc
 
 test("returns to Try again and says so again when the retry fails", async () => {
   const pending = deferred<Response>();
-  fixture.refetch.mockReturnValue(pending.promise);
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { retry } = failToLoad({ cached: true });
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
@@ -408,7 +469,7 @@ test("returns to Try again and says so again when the retry fails", async () => 
   expect(secondAlert).not.toBe(firstAlert);
   expect(secondAlert.textContent).toBe("We couldn’t load your settings.");
 
-  fixture.refetch.mockResolvedValue(Response.json({ portal: snapshot() }));
+  fixture.refetch.mockResolvedValueOnce(Response.json({ portal: snapshot() }));
   fireEvent.click(again);
   expect(fixture.refetch).toHaveBeenCalledTimes(2);
   fixture.error = null;
@@ -418,7 +479,7 @@ test("returns to Try again and says so again when the retry fails", async () => 
 
 test("moves focus into the tab once a tapped Try again loads the settings", async () => {
   const pending = deferred<Response>();
-  fixture.refetch.mockReturnValue(pending.promise);
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
   const focused = document.activeElement;
@@ -435,7 +496,7 @@ test("moves focus into the tab once a tapped Try again loads the settings", asyn
 
 test("leaves focus alone when the settings recover on their own after a retry that failed again", async () => {
   const pending = deferred<Response>();
-  fixture.refetch.mockReturnValue(pending.promise);
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view } = failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
   const focused = document.activeElement;
@@ -467,7 +528,7 @@ test("leaves focus alone when the settings recover on their own after a retry th
 
 test("keeps focus in the tab when the settings recover on their own while Try again has focus", async () => {
   const pending = deferred<Response>();
-  fixture.refetch.mockReturnValue(pending.promise);
+  fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
   fixture.error = new Error("Still offline");

@@ -28,7 +28,12 @@ const upsert = vi.fn<(input: unknown) => Promise<undefined>>();
 let client: QueryClient;
 
 const LOCATION = {
-  id: "loc-1",
+  id: "4f17e83b-42a8-4418-9ed2-d8a52d34b29c",
+  tenant_id: "0c73f4f4-3391-4759-ba5c-0af112b75097",
+  image_public_id: null,
+  sort_key: null,
+  created_at: "2026-01-01T00:00:00.000Z",
+  updated_at: "2026-01-01T00:00:00.000Z",
   title: "Amazon Medical Center",
   summary: "",
   type: "custom",
@@ -93,6 +98,7 @@ async function startSave() {
   await waitFor(() =>
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({
+        id: LOCATION.id,
         lat: LOCATION.lat,
         lng: LOCATION.lng,
       }),
