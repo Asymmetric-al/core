@@ -1,3 +1,5 @@
+import type { SessionRpc } from "../admin/staff-clients";
+import type { Database } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { requestScopeOf } from "@asym/auth/context";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
@@ -133,9 +135,13 @@ function req(
 }
 
 function observeStorage() {
-  const client = createServerClient("http://127.0.0.1:54321", "test-anon-key", {
-    cookies: { getAll: () => [] },
-  });
+  const client = createServerClient<Database>(
+    "http://127.0.0.1:54321",
+    "test-anon-key",
+    {
+      cookies: { getAll: () => [] },
+    },
+  );
 
   const prototype = Reflect.getPrototypeOf(client);
 
@@ -161,7 +167,7 @@ function observeStorage() {
   return {
     from: vi.spyOn(storagePrototype, "from"),
     upload: vi.spyOn(bucketPrototype, "uploadToSignedUrl"),
-    rpc: vi.spyOn(prototype, "rpc"),
+    rpc: vi.spyOn<SessionRpc, "rpc">(prototype, "rpc"),
   };
 }
 

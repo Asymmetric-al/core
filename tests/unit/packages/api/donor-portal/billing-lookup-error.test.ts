@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import { callerFetch } from "../admin/organization-funds-fixture";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -27,13 +28,13 @@ vi.mock("@supabase/supabase-js", async (importOriginal) => {
 
   return {
     ...sdk,
-    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+    createClient: (...args: Parameters<typeof sdk.createClient<Database>>) => {
       if (args[1] === "forbidden-billing-admin") {
         state.getAdminClient();
         throw new Error("Unexpected service-role client");
       }
 
-      return sdk.createClient(...args);
+      return sdk.createClient<Database>(...args);
     },
   };
 });

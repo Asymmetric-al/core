@@ -1,3 +1,4 @@
+import type { Database } from "@asym/database/types";
 import type { CookieMethodsServer } from "@supabase/ssr";
 import type { SupabaseClientOptions } from "@supabase/supabase-js";
 import { createAuthRequests } from "../../auth/next-auth-request";
@@ -66,7 +67,7 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
         cookies: (cookies ?? []).map(({ name, value }) => ({ name, value })),
       });
 
-      return sdk.createServerClient(url, key, options);
+      return sdk.createServerClient<Database>(url, key, options);
     },
   };
 });
