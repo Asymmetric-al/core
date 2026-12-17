@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { Client, DatabaseError } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import type { Parsed, Summary } from "@asym/database/types";
 
@@ -130,7 +138,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT count(*) FROM private.import_batches",
       );
 
-      expect(anonRead.ok).toBe(false);
+      assert.isFalse(anonRead.ok);
       expect(anonRead.code).toBe("42501");
 
       const authRead = await callAsActor(
@@ -139,7 +147,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT count(*) FROM private.import_batches",
       );
 
-      expect(authRead.ok).toBe(false);
+      assert.isFalse(authRead.ok);
       expect(authRead.code).toBe("42501");
 
       const directRead = await callAsService(
@@ -147,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT id FROM private.import_batches LIMIT 1",
       );
 
-      expect(directRead.ok).toBe(false);
+      assert.isFalse(directRead.ok);
       expect(directRead.code).toBe("42501");
 
       const serviceDiscovery = await callAsService(
@@ -162,7 +170,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT object_key FROM tenant_guard.import_batch_anchors LIMIT 1",
       );
 
-      expect(serviceSecretCol.ok).toBe(false);
+      assert.isFalse(serviceSecretCol.ok);
       expect(serviceSecretCol.code).toBe("42703");
 
       const serviceRows = await callAsService(
@@ -170,7 +178,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT count(*) FROM private.import_rows",
       );
 
-      expect(serviceRows.ok).toBe(false);
+      assert.isFalse(serviceRows.ok);
       expect(serviceRows.code).toBe("42501");
 
       const purgeClaim = await claimImportChunkRpc(db, { p_phase: "purge" });
