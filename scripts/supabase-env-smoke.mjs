@@ -8,11 +8,12 @@
  *
  * Run from repo root: `node scripts/supabase-env-smoke.mjs`
  */
-import { config } from "dotenv";
-import { createClient } from "@supabase/supabase-js";
-import path from "node:path";
+import { existsSync } from "node:fs";
+import { createDatabaseClient } from "./lib/database-client.mts";
 
-config({ path: path.resolve(process.cwd(), ".env.local") });
+if (existsSync(".env.local")) {
+  process.loadEnvFile(".env.local");
+}
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
 
@@ -53,13 +54,13 @@ if (!anon) {
   );
 }
 
-const anonClient = createClient(url, anon, {
+const anonClient = createDatabaseClient(url, anon, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
 // Database (PostgREST): `campaigns` exists in foundation schema; service role bypasses RLS.
 if (service) {
-  const admin = createClient(url, service, {
+  const admin = createDatabaseClient(url, service, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
