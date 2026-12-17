@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
 import { NextRequest } from "next/server";
 import { expect, test, vi } from "vitest";
 import {
@@ -89,7 +88,7 @@ test("requires each HTTP entry to the contribution action or batch engine to use
 
   for (const file of readdirSync("packages/api/src", { recursive: true })
     .map(String)
-    .filter((name) => name.endsWith("route.ts"))) {
+    .filter((name) => name.endsWith(".ts"))) {
     const source = readFileSync(path.join("packages/api/src", file), "utf-8");
 
     if (!/executeContributionAction|request_receipt_resends/.test(source)) {
@@ -101,36 +100,12 @@ test("requires each HTTP entry to the contribution action or batch engine to use
       continue;
     }
 
-    const tree = ts.createSourceFile(
-      file,
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-    );
-
-    for (const statement of tree.statements) {
-      if (
-        !ts.isVariableStatement(statement) ||
-        !statement.modifiers?.some(
-          (m) => m.kind === ts.SyntaxKind.ExportKeyword,
-        )
-      ) {
-        continue;
-      }
-
-      for (const decl of statement.declarationList.declarations) {
-        const body = decl.initializer?.getText(tree) ?? "";
-
-        if (!/\bexecuteContributionAction\s*\(/.test(body)) {
-          continue;
-        }
-
-        expect(body, `${file} ${decl.name.getText(tree)}`).toContain(
-          "requireRefundProof(",
-        );
-        checked.push(`${file} ${decl.name.getText(tree)}`);
-      }
+    if (!/\bexecuteContributionAction\s*\(/.test(source)) {
+      continue;
     }
+
+    expect(source, file).toContain("requireRefundProof(");
+    checked.push(file);
   }
 
   expect(

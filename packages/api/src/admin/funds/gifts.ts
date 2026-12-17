@@ -176,12 +176,14 @@ export const FUND_GIFTS_ACCESS = Object.freeze({
   capability: "admin.reports.view",
 } satisfies OperationOptions);
 
-export async function readFundGifts(
-  { auth, request, requestId, sessionClient }: OperationContext,
-  checkCapability: typeof requireCapability = requireCapability,
-) {
+export async function readFundGifts({
+  auth,
+  request,
+  requestId,
+  sessionClient,
+}: OperationContext) {
   try {
-    checkCapability(auth, "admin.gifts.manage");
+    requireCapability(auth, "admin.gifts.manage");
 
     const actor = requireCrmAccess(auth, {
       action: "crm.report.read",
@@ -210,7 +212,4 @@ export async function readFundGifts(
   }
 }
 
-export const GET = withOperation(
-  (context) => readFundGifts(context),
-  FUND_GIFTS_ACCESS,
-);
+export const GET = withOperation(readFundGifts, FUND_GIFTS_ACCESS);

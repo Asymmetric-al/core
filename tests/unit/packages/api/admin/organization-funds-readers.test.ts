@@ -79,10 +79,9 @@ const fundOperation: typeof withOperation = (handler, options) =>
 
 const getSummary = fundOperation(readFundSummary, FUND_SUMMARY_ACCESS);
 
-const getGifts = fundOperation(
-  (context) => readFundGifts(context, checkCapability),
-  FUND_GIFTS_ACCESS,
-);
+const getGifts = fundOperation(readFundGifts, FUND_GIFTS_ACCESS);
+
+const getGiftsWithoutWrapperCheck = fundOperation(readFundGifts);
 
 function summaryRequest(query = "") {
   return new NextRequest(
@@ -492,15 +491,27 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     expect(serviceClient).not.toHaveBeenCalled();
   });
 
-  it.each(["admin.reports.view", "admin.gifts.manage"])(
-    "refuses staff without %s with 403",
-    async (capability) => {
-      withheld.add(capability);
-      const client = asStaff();
-      const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
-      expect(response.status).toBe(403);
-      expect(client.rpcCalls).toEqual([]);
-      expect(client.fromCalls).toEqual([]);
-    },
-  );
+  it("refuses staff without admin.reports.view with 403", async () => {
+    withheld.add("admin.reports.view");
+    const client = asStaff();
+    const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
+    expect(response.status).toBe(403);
+    expect(client.rpcCalls).toEqual([]);
+    expect(client.fromCalls).toEqual([]);
+  });
+
+  it("refuses a caller without admin.gifts.manage with 403 in the handler's own check, before any read", async () => {
+    const client = funds.select("missionary");
+
+    const response = await getGiftsWithoutWrapperCheck(
+      giftsRequest(`?fundId=${ORG_GENERAL}`),
+    );
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Forbidden: requires admin.gifts.manage",
+    });
+    expect(client.rpcCalls).toEqual([]);
+    expect(client.fromCalls).toEqual([]);
+  });
 });
