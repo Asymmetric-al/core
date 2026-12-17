@@ -336,7 +336,10 @@ describe.skipIf(!ready)(
         p_request_id: request.id,
         p_dispatched: true,
         p_event_ids: ["evt-a"],
-      };
+      } satisfies Omit<
+        Database["public"]["Functions"][typeof COMMAND]["Args"],
+        "p_error_code" | "p_error_message" | "p_retry_backoff_seconds"
+      >;
 
       const model = new WorkflowLedgerTable().client();
 
