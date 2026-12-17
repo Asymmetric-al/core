@@ -64,35 +64,12 @@ interface DonationRow {
   updated_at: string | null;
 }
 
-interface StagedGiftRow {
-  id: string;
-  donation_id: string;
-  fund_id: string | null;
-  missionary_id: string | null;
-  receipt_status: string | null;
-  crm_post_status: string | null;
-  status: string | null;
-  twenty_record_id: string | null;
-  posted_at: string | null;
-  created_at: string | null;
-}
-
 interface DonationCrmLinkRow {
   id: string;
   donation_id: string | null;
   staged_gift_id: string | null;
   link_status: string | null;
   twenty_record_id: string | null;
-}
-
-interface DonorActivityRow {
-  id: string;
-  type: string | null;
-  title: string | null;
-  description: string | null;
-  amount: number | string | null;
-  date: string | null;
-  created_at: string | null;
 }
 
 interface PledgeRow {
@@ -427,7 +404,7 @@ export async function getAdminCrmDonorDetail(input: {
     .limit(GIFT_HISTORY_LIMIT + 1);
 
   assertNoError(donationsResult.error, "Failed to load donor gifts.");
-  const donationRows = (donationsResult.data ?? []) as DonationRow[];
+  const donationRows = donationsResult.data ?? [];
   const giftHistoryTruncated = donationRows.length > GIFT_HISTORY_LIMIT;
   const donations = donationRows.slice(0, GIFT_HISTORY_LIMIT);
 
@@ -486,8 +463,8 @@ export async function getAdminCrmDonorDetail(input: {
   assertNoError(activityResult.error, "Failed to load donor activities.");
   assertNoError(pledgeResult.error, "Failed to load donor commitments.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
-  const stagedGifts = (stagedGiftResult.data ?? []) as StagedGiftRow[];
-  const pledges = (pledgeResult.data ?? []) as PledgeRow[];
+  const stagedGifts = stagedGiftResult.data ?? [];
+  const pledges = pledgeResult.data ?? [];
 
   const stagedGiftIds = mergeUniqueIds(stagedGifts.map((gift) => gift.id));
 
@@ -521,7 +498,7 @@ export async function getAdminCrmDonorDetail(input: {
   ]);
 
   assertNoError(linkResult.error, "Failed to load donation CRM links.");
-  const links = (linkResult.data ?? []) as DonationCrmLinkRow[];
+  const links = linkResult.data ?? [];
 
   const {
     correctionsByDonationId,
@@ -646,7 +623,7 @@ export async function getAdminCrmDonorDetail(input: {
         visibility: "standard" as const,
       };
     }),
-    ...((activityResult.data ?? []) as DonorActivityRow[]).map((activity) => ({
+    ...(activityResult.data ?? []).map((activity) => ({
       amountCents: toCents(activity.amount) || null,
       currencyCode: null,
       paymentStatus: null,

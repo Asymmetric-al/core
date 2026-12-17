@@ -86,7 +86,7 @@ async function readAwaitingReview(
       .range(from, from + PAGE_SIZE - 1);
 
     assertRead(error, "Failed to load gifts awaiting review.");
-    const page = (data ?? []) as { id: string; currency: string | null }[];
+    const page = data ?? [];
 
     for (const gift of page) {
       currencyByGift.set(gift.id, gift.currency?.toLowerCase() ?? null);
@@ -114,11 +114,11 @@ async function readAwaitingReview(
 
       assertRead(error, "Failed to load allocations awaiting review.");
 
-      const page = (data ?? []) as {
+      const page: {
         staged_gift_id: string;
         fund_id: string | null;
         amount: number | string | null;
-      }[];
+      }[] = data ?? [];
 
       for (const allocation of page) {
         const cents = Number(allocation.amount ?? 0);

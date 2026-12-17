@@ -132,8 +132,7 @@ export async function claimInboundRun(
     throw new Error(`inbound_email_run_claim_failed: ${request.error.message}`);
   }
 
-  const key = (request.data as { idempotency_key?: string } | null)
-    ?.idempotency_key;
+  const key = request.data?.idempotency_key;
 
   if (
     !key ||
@@ -156,10 +155,7 @@ export async function claimInboundRun(
     throw new Error(`inbound_email_run_claim_failed: ${current.error.message}`);
   }
 
-  return (
-    (current.data as { initial_dispatch_request_id?: string | null } | null)
-      ?.initial_dispatch_request_id === input.dispatchRequestId
-  );
+  return current.data?.initial_dispatch_request_id === input.dispatchRequestId;
 }
 
 export async function loadInboundEmailForWorkflow(
