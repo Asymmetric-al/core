@@ -477,10 +477,7 @@ async function ownsInboundHandoff(
     throw new Error(`inbound_dispatch_link_failed: ${current.error.message}`);
   }
 
-  return (
-    (current.data as { initial_dispatch_request_id?: string | null } | null)
-      ?.initial_dispatch_request_id === request.id
-  );
+  return current.data?.initial_dispatch_request_id === request.id;
 }
 
 async function retireSupersededInbound(
