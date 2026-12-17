@@ -15,7 +15,12 @@ const key = (donorId: string) => ["donor", "recurring", donorId] as const;
 
 const pageSchema = z.object({
   commitments: z.array(z.unknown()),
-  nextCursor: z.uuid().nullable(),
+  nextCursor: z
+    .union([
+      z.uuid(),
+      z.templateLiteral([z.enum(["current", "history"]), ":", z.uuid()]),
+    ])
+    .nullable(),
 });
 
 type MonthlyPage = z.infer<typeof pageSchema>;
