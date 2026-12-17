@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import ts from "typescript";
+import { z } from "zod";
 
 import { formatSource } from "../lib/format-source.mts";
 
@@ -56,20 +57,85 @@ function workspaceOf(file: string) {
   return parts[0] ?? "root";
 }
 
-export function classifySpecifier(specifier: string | null): MockCategory {
+const rootManifestSchema = z.object({ workspaces: z.array(z.string()) });
+
+const workspaceManifestSchema = z.object({ name: z.string().optional() });
+
+export function workspacePackageNames(root: string): string[] {
+  const manifest = rootManifestSchema.safeParse(
+    JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8")),
+  );
+
+  if (!manifest.success) {
+    throw new Error(
+      "Expected the root package.json workspaces to be a list of paths",
+    );
+  }
+
+  const directories = manifest.data.workspaces.flatMap((pattern) => {
+    const parent = pattern.endsWith("/*") ? pattern.slice(0, -2) : null;
+
+    if (/[*?[\]{}!]/.test(parent ?? pattern)) {
+      throw new Error(`Unsupported workspace pattern ${pattern}`);
+    }
+
+    if (parent === null) {
+      return [pattern];
+    }
+
+    return readdirSync(path.join(root, parent), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => `${parent}/${entry.name}`);
+  });
+
+  const names = directories
+    .map((directory) => path.join(root, directory, "package.json"))
+    .filter((file) => existsSync(file))
+    .flatMap((file) => {
+      const { name } = workspaceManifestSchema.parse(
+        JSON.parse(readFileSync(file, "utf-8")),
+      );
+
+      return name === undefined ? [] : [name];
+    });
+
+  return [...new Set(names)].sort();
+}
+
+const corePackages = workspacePackageNames(repo);
+
+function isCorePackage(target: string, packages: readonly string[]) {
+  return (
+    target.startsWith("@asym/") ||
+    packages.some((name) => target === name || target.startsWith(`${name}/`))
+  );
+}
+
+export function classifySpecifier(
+  specifier: string | null,
+  packages: readonly string[] = corePackages,
+): MockCategory {
   if (specifier === null) {
     return "dynamic";
   }
 
-  if (/(?:^|\/)node_modules\//.test(specifier)) {
-    return "external-boundary";
+  const segments = specifier.split("/");
+  const lastNodeModules = segments.lastIndexOf("node_modules");
+
+  if (lastNodeModules !== -1) {
+    return isCorePackage(
+      segments.slice(lastNodeModules + 1).join("/"),
+      packages,
+    )
+      ? "core-internal"
+      : "external-boundary";
   }
 
   if (
     specifier.startsWith(".") ||
     specifier.startsWith("@/") ||
-    specifier.startsWith("@asym/") ||
-    specifier === "@payload-config"
+    specifier === "@payload-config" ||
+    isCorePackage(specifier, packages)
   ) {
     return "core-internal";
   }
@@ -338,11 +404,31 @@ export function checkModuleMockInventory(
   }
 }
 
+export function moduleMockPolicyOffenders(inventory: MockInventory) {
+  return inventory.entries.filter(
+    (entry) =>
+      entry.kind === "namespace-spy" || entry.category !== "external-boundary",
+  );
+}
+
+export function moduleMockPolicyFailure(offenders: MockEntry[]) {
+  return [
+    ...offenders.map(
+      (entry) =>
+        `${entry.file}:${entry.line}:${entry.column} ${entry.method} ${entry.specifier} ${entry.category}`,
+    ),
+    "Design L6 of openspec/changes/adopt-ultracite-quality-toolchain/design.md lets a test mock only a real external boundary, so repair each mock of a Core-owned module, each mock whose target cannot be read and each namespace spy listed above (section 4.5).",
+  ];
+}
+
 if (import.meta.main) {
   const mode = process.argv[2] ?? "--check";
 
-  if (!["--check", "--write"].includes(mode) || process.argv.length > 3) {
-    throw new Error("Expected --check or --write");
+  if (
+    !["--check", "--write", "--policy"].includes(mode) ||
+    process.argv.length > 3
+  ) {
+    throw new Error("Expected --check, --write or --policy");
   }
 
   const files = execFileSync(
@@ -357,16 +443,24 @@ if (import.meta.main) {
   const current = collectModuleMocks(repo, files);
   const target = path.join(repo, record);
 
+  const offenders =
+    mode === "--policy" ? moduleMockPolicyOffenders(current) : [];
+
   if (mode === "--write") {
     writeFileSync(
       target,
       await formatSource(target, JSON.stringify(current), "trusted"),
     );
-  } else {
+  } else if (mode === "--check") {
     checkModuleMockInventory(current, readFileSync(target, "utf-8"));
   }
 
-  console.log(
-    `Module mock inventory: ${current.summary.total} entries (${current.summary.moduleMocks} module mocks, ${current.summary.namespaceSpies} namespace spies; core-internal=${current.summary.byCategory["core-internal"]}, external-boundary=${current.summary.byCategory["external-boundary"]}, dynamic=${current.summary.byCategory.dynamic})`,
-  );
+  if (offenders.length > 0) {
+    console.error(moduleMockPolicyFailure(offenders).join("\n"));
+    process.exitCode = 1;
+  } else {
+    console.log(
+      `Module mock inventory: ${current.summary.total} entries (${current.summary.moduleMocks} module mocks, ${current.summary.namespaceSpies} namespace spies; core-internal=${current.summary.byCategory["core-internal"]}, external-boundary=${current.summary.byCategory["external-boundary"]}, dynamic=${current.summary.byCategory.dynamic})`,
+    );
+  }
 }
