@@ -4,7 +4,9 @@ import {
   postgrestRequestUrl,
 } from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { strictTableClient } from "../../../../../../packages/api/tests/fixtures/strict-table-client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { Json } from "@asym/database/types";
 
 import {
   inboundEmailEnvelopeSchema,
@@ -27,6 +29,13 @@ const VALID_ENVELOPE = {
   receivedAt: "2026-04-15T12:00:00.000Z",
 };
 
+const ROUTED_REPLY = {
+  outcome: "routed",
+  conversation_id: "conv-inbound-1",
+  message_id: "msg-inbound-1",
+  created: true,
+};
+
 describe("inboundEmailEnvelopeSchema", () => {
   it("accepts the documented envelope shape", () => {
     const result = inboundEmailEnvelopeSchema.safeParse(VALID_ENVELOPE);
@@ -45,6 +54,12 @@ describe("inboundEmailEnvelopeSchema", () => {
 
 describe("routeInboundToSupportHub", () => {
   const suspendedId = "tenant-suspended";
+
+  let rpcReply: Json;
+
+  beforeEach(() => {
+    rpcReply = ROUTED_REPLY;
+  });
 
   const tenants = strictTableClient({
     tenants: [
@@ -86,16 +101,21 @@ describe("routeInboundToSupportHub", () => {
       throw new Error(`Unexpected request ${pathname}`);
     }
 
-    return Response.json({
-      outcome: "routed",
-      conversation_id: "conv-inbound-1",
-      message_id: "msg-inbound-1",
-      created: true,
-    });
+    return Response.json(rpcReply);
   });
 
   const workerClient = createFakeSupabaseClient(transport);
   const rpcMock = vi.spyOn(workerClient, "rpc");
+
+  function routeValidEnvelope() {
+    return runWithInboundWorkerClient(
+      () => workerClient,
+      () =>
+        routeInboundToSupportHub(
+          inboundEmailEnvelopeSchema.parse(VALID_ENVELOPE),
+        ),
+    );
+  }
 
   afterEach(() => {
     for (const result of transport.mock.settledResults) {
@@ -166,4 +186,116 @@ describe("routeInboundToSupportHub", () => {
 
     expect(result.status).toBe("skipped");
   });
+
+  it.each([
+    {
+      reply: {
+        conversation_id: "conv-reply-7",
+        message_id: "msg-reply-7",
+        created: false,
+      },
+      fault: "has no outcome",
+      withheld: ["conv-reply-7", "msg-reply-7"],
+    },
+    {
+      reply: {
+        outcome: "routed",
+        conversation_id: "conv-reply-7",
+        message_id: null,
+        created: true,
+      },
+      fault: "is routed with no message id",
+      withheld: ["conv-reply-7"],
+    },
+    {
+      reply: {
+        outcome: "routed",
+        conversation_id: null,
+        message_id: "msg-reply-7",
+        created: true,
+      },
+      fault: "is routed with no conversation id",
+      withheld: ["msg-reply-7"],
+    },
+    {
+      reply: {
+        outcome: "queued",
+        conversation_id: "conv-reply-7",
+        message_id: "msg-reply-7",
+        created: false,
+      },
+      fault: "names an outcome the function never returns",
+      withheld: ["queued", "conv-reply-7", "msg-reply-7"],
+    },
+    { reply: null, fault: "is JSON null", withheld: [] },
+    {
+      reply: "msg-reply-7",
+      fault: "is a JSON string",
+      withheld: ["msg-reply-7"],
+    },
+    {
+      reply: {
+        outcome: "routed",
+        conversation_id: "conv-reply-7",
+        message_id: "msg-reply-7",
+        created: "yes",
+      },
+      fault: "carries created as text",
+      withheld: ["yes", "conv-reply-7", "msg-reply-7"],
+    },
+    {
+      reply: {
+        outcome: "routed",
+        conversation_id: 42,
+        message_id: "msg-reply-7",
+        created: true,
+      },
+      fault: "carries a numeric conversation id",
+      withheld: ["42", "msg-reply-7"],
+    },
+  ])(
+    "fails the step instead of reporting a routing reply that $fault as routed, without echoing the reply",
+    async ({ reply, withheld }) => {
+      rpcReply = reply;
+
+      const routing = routeValidEnvelope();
+
+      await expect(routing).rejects.toThrow(/^inbound_route_reply_invalid: /);
+      await Promise.all(
+        withheld.map((value) => expect(routing).rejects.not.toThrow(value)),
+      );
+      expect(rpcMock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    {
+      reply: {
+        outcome: "tenant_inactive",
+        conversation_id: null,
+        message_id: null,
+        created: false,
+      },
+      moment: "before any write",
+    },
+    {
+      reply: {
+        outcome: "tenant_inactive",
+        conversation_id: "conv-reply-7",
+        message_id: null,
+        created: true,
+      },
+      moment: "after creating a conversation",
+    },
+  ])(
+    "holds the email when the routing reply reports an inactive organization $moment",
+    async ({ reply }) => {
+      rpcReply = reply;
+
+      await expect(routeValidEnvelope()).rejects.toThrow(
+        /^inbound_tenant_inactive$/,
+      );
+      expect(rpcMock).toHaveBeenCalledOnce();
+    },
+  );
 });

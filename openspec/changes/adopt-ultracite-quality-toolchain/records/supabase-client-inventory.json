@@ -805,7 +805,7 @@
   {
     "file": "packages/api/src/admin/support-hub/inbound-router.ts",
     "scope": "production",
-    "line": 177,
+    "line": 192,
     "column": 18,
     "kind": "call",
     "name": "activeWorkerClient",
@@ -11237,7 +11237,7 @@
   {
     "file": "tests/unit/packages/api/admin/support-hub/inbound-router.test.ts",
     "scope": "test",
-    "line": 97,
+    "line": 107,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17082,6 +17082,15 @@
     "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
     "scope": "test",
     "line": 902,
+    "column": 18,
+    "kind": "call",
+    "name": "createInboundClientMock",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/inbound-email-workflow.test.ts",
+    "scope": "test",
+    "line": 938,
     "column": 18,
     "kind": "call",
     "name": "createInboundClientMock",

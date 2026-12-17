@@ -898,6 +898,42 @@ describe("inbound email workflow adapter (#294)", () => {
     ).rejects.toThrow(/inbound_bridge_persist_failed/);
   });
 
+  it("fails the step and writes no link when routing fails for a reason other than an inactive organization", async () => {
+    const mock = createInboundClientMock(
+      inboundRow({
+        body_retrieval_status: "available",
+        parsed_text: "Hello support",
+      }),
+    );
+
+    const route = vi
+      .fn()
+      .mockRejectedValue(
+        new Error("inbound_route_reply_invalid: outcome: Invalid input"),
+      );
+
+    const resolveDecision = vi.fn().mockResolvedValue({
+      kind: "inbox",
+      inboxId: "inbox-1",
+      source: "inbox_address",
+    });
+
+    await expect(
+      routeReadyInboundEmail(
+        mock.client,
+        { tenantId: TENANT_ID, inboundEmailRowId: ROW_ID },
+        route,
+        resolveDecision,
+      ),
+    ).rejects.toThrow(/^inbound_route_reply_invalid: /);
+    expect(route).toHaveBeenCalledOnce();
+    expect(mock.updates).toEqual([]);
+    expect(mock.rpc).not.toHaveBeenCalledWith(
+      "inbound_email_link_support_message",
+      expect.anything(),
+    );
+  });
+
   it("routes a ready inbound email and records the bridge ids", async () => {
     const mock = createInboundClientMock(
       inboundRow({
