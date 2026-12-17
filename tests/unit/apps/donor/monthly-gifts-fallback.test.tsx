@@ -388,6 +388,41 @@ it.each(["Stop failed", "Cancelled", "Access denied"])(
   },
 );
 
+it.each([
+  ["amount_change", /last confirmed/i, /amount change failed/i],
+  ["card_change", /card change is pending/i, /card change failed/i],
+] as const)(
+  "shows a refused %s without a reload and stops refreshing",
+  async (field, pending, failed) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+
+    for (const stateName of ["pending", "failed"]) {
+      state.fetch.mockResolvedValueOnce(
+        Response.json({
+          commitments: [{ ...gift, [field]: stateName }],
+          nextCursor: null,
+        }),
+      );
+    }
+
+    showFromApi();
+    expect(await screen.findByText(pending)).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(await screen.findByText(failed)).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: field === "amount_change" ? /Change amount/ : "Retry card change",
+      }),
+    ).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(state.fetch).toHaveBeenCalledTimes(2);
+  },
+);
+
 it("lets the donor confirm another stop request without promising the gift has stopped", async () => {
   state.query = { data: [failedStop] };
   show(false);
