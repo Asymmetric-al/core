@@ -1,7 +1,6 @@
 import { GoTrueClient } from "@supabase/supabase-js";
 import { isNumeric } from "../../../../../packages/auth/guards";
 import { SupabaseClient } from "../../../../../node_modules/@supabase/supabase-js/dist/index.cjs";
-import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { administrator, callerFetch } from "./organization-funds-fixture";
 import {
   createE2EAuthCookieValue,
@@ -166,29 +165,6 @@ const FIGURES = new Map([
   ],
 ]);
 
-function nonFiniteSummary(total: number) {
-  const client = createFakeSupabaseClient(
-    checkedFetch(async () => {
-      throw new Error("Unexpected request for a decoded summary row");
-    }),
-  );
-
-  const query = client.rpc("staff_contributions_summary");
-
-  const result = Promise.resolve({
-    success: true as const,
-    status: 200,
-    statusText: "OK",
-    count: null,
-    error: null,
-    data: [{ ...defined(FIGURES.get(TENANT_A)), total_received: total }],
-  });
-
-  vi.spyOn(query, "then").mockImplementation(result.then.bind(result));
-
-  return query;
-}
-
 const request = (role = "staff") =>
   new NextRequest("http://localhost:3030/api/admin/contributions/summary", {
     headers: {
@@ -290,15 +266,30 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
   ])(
     "rejects an invalid total %j (case %#) instead of reporting zero gifts",
     async (total) => {
-      const decoded =
-        isNumeric(total) && !Number.isFinite(total)
-          ? nonFiniteSummary(total)
-          : null;
-
       const { rpc, summary } = useCaller(TENANT_A);
 
-      if (decoded) {
-        rpc.mockReturnValueOnce(decoded);
+      if (isNumeric(total) && !Number.isFinite(total)) {
+        rpc.mockImplementationOnce(function decodedSummary(
+          this: SupabaseClient,
+          ...args
+        ) {
+          const query = this.schema("public").rpc(...args);
+
+          const result = Promise.resolve({
+            success: true as const,
+            status: 200,
+            statusText: "OK",
+            count: null,
+            error: null,
+            data: [
+              { ...defined(FIGURES.get(TENANT_A)), total_received: total },
+            ],
+          });
+
+          vi.spyOn(query, "then").mockImplementation(result.then.bind(result));
+
+          return query;
+        });
       } else {
         summary.mockReturnValueOnce(
           Response.json([

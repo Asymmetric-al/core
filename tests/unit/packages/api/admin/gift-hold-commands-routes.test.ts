@@ -1,4 +1,3 @@
-import type { SupabaseClient as CallerClient } from "@supabase/supabase-js";
 import { getCurrentScope } from "@sentry/nextjs";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
@@ -385,7 +384,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       const failedRpc = vi
         .spyOn(SupabaseClient.prototype, "rpc")
         .mockImplementationOnce(function rejectingRpc(
-          this: CallerClient,
+          this: SupabaseClient,
           ...args
         ) {
           const query = this.schema("public").rpc(...args);
