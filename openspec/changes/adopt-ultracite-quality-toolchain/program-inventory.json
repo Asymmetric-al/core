@@ -15,22 +15,22 @@
     "vendored": "Unpacked third-party distributions.",
     "fixture": "Base UI browser fixtures outside that program's fixed include list (L9 keeps the program as it is). workspace-main.tsx needs Missionary's @/, which conflicts with the directory's @/ for the UI package (E40)."
   },
-  "trackedFiles": 5970,
+  "trackedFiles": 6010,
   "counts": {
-    "compiled": 2801,
+    "compiled": 2806,
     "compiled-elsewhere": 31,
     "negative-fixture": 4,
     "evidence": 3,
-    "lint-context": 3024,
-    "none": 107
+    "lint-context": 3055,
+    "none": 111
   },
   "programs": [
     {
       "config": "apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/admin)",
-      "trackedMembers": 1847,
-      "importedOnly": 969,
+      "trackedMembers": 1853,
+      "importedOnly": 970,
       "reason": "Workspace program."
     },
     {
@@ -61,7 +61,7 @@
       "config": "packages/api/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/api)",
-      "trackedMembers": 870,
+      "trackedMembers": 871,
       "importedOnly": 137,
       "reason": "Workspace program."
     },
@@ -141,16 +141,16 @@
       "config": "tsconfig.root.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 51,
-      "importedOnly": 34,
+      "trackedMembers": 50,
+      "importedOnly": 33,
       "reason": "Root configuration, scripts or tooling program (L9)."
     },
     {
       "config": "scripts/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 30,
-      "importedOnly": 16,
+      "trackedMembers": 28,
+      "importedOnly": 15,
       "reason": "Root configuration, scripts or tooling program (L9)."
     },
     {
@@ -189,32 +189,32 @@
       "config": "tests/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 3795,
-      "importedOnly": 1618,
+      "trackedMembers": 3830,
+      "importedOnly": 1629,
       "reason": "Central tests that need no workspace alias (E40), with allowJs so imported scripts keep inferred types. Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
     {
       "config": "tests/unit/apps/admin/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 1661,
-      "importedOnly": 1259,
+      "trackedMembers": 1670,
+      "importedOnly": 1266,
       "reason": "Admin tests: Admin's options, @/ and @payload-config (E40, E45). Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
     {
       "config": "tests/unit/apps/donor/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 637,
-      "importedOnly": 567,
+      "trackedMembers": 639,
+      "importedOnly": 568,
       "reason": "Donor tests: Donor's options and @/ (E40). Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
     {
       "config": "tests/unit/apps/missionary/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 566,
-      "importedOnly": 472,
+      "trackedMembers": 572,
+      "importedOnly": 474,
       "reason": "Missionary tests: Missionary's options and @/ (E40). Lint context only (L9): typed lint checks it strictly; it is not compiled as a gate until #2732 (Central test compiler coverage)."
     },
     {
@@ -311,7 +311,7 @@
     },
     {
       "path": "apps/admin/**",
-      "files": 878,
+      "files": 883,
       "class": "compiled",
       "roots": "apps/admin/tsconfig.json",
       "kind": ""
@@ -353,7 +353,7 @@
     },
     {
       "path": "packages/api/**",
-      "files": 733,
+      "files": 734,
       "class": "compiled",
       "roots": "packages/api/tsconfig.json",
       "kind": ""
@@ -437,14 +437,14 @@
     },
     {
       "path": "scripts/**",
-      "files": 14,
+      "files": 13,
       "class": "compiled",
       "roots": "scripts/tsconfig.json",
       "kind": ""
     },
     {
       "path": "scripts/archon-factory/**",
-      "files": 13,
+      "files": 7,
       "class": "lint-context",
       "roots": "",
       "kind": ""
@@ -464,50 +464,57 @@
       "kind": "factory-release"
     },
     {
-      "path": "scripts/archon-factory/pack/deliver/scripts/after-adjudicate.ts",
-      "files": 1,
+      "path": "scripts/archon-factory/pack/deliver/**",
+      "files": 10,
       "class": "none",
       "roots": "",
       "kind": "factory-release"
     },
     {
-      "path": "scripts/archon-factory/pack/deliver/scripts/after-assess.ts",
+      "path": "scripts/archon-factory/pack/deliver/scripts/claim.ts",
       "files": 1,
-      "class": "none",
+      "class": "lint-context",
       "roots": "",
-      "kind": "factory-release"
+      "kind": ""
     },
     {
-      "path": "scripts/archon-factory/pack/deliver/scripts/after-define.ts",
+      "path": "scripts/archon-factory/pack/deliver/scripts/feedback-facts-operation.ts",
       "files": 1,
-      "class": "none",
+      "class": "lint-context",
       "roots": "",
-      "kind": "factory-release"
+      "kind": ""
     },
     {
-      "path": "scripts/archon-factory/pack/deliver/scripts/context.ts",
+      "path": "scripts/archon-factory/pack/deliver/scripts/freeze-operation.ts",
       "files": 1,
-      "class": "none",
+      "class": "lint-context",
       "roots": "",
-      "kind": "factory-release"
+      "kind": ""
     },
     {
-      "path": "scripts/archon-factory/pack/deliver/scripts/publish.ts",
+      "path": "scripts/archon-factory/pack/deliver/scripts/readiness-operation.ts",
       "files": 1,
-      "class": "none",
+      "class": "lint-context",
       "roots": "",
-      "kind": "factory-release"
+      "kind": ""
     },
     {
-      "path": "scripts/archon-factory/pack/deliver/scripts/seal.ts",
+      "path": "scripts/archon-factory/pack/deliver/scripts/record-operation.ts",
       "files": 1,
-      "class": "none",
+      "class": "lint-context",
       "roots": "",
-      "kind": "factory-release"
+      "kind": ""
+    },
+    {
+      "path": "scripts/archon-factory/pack/deliver/scripts/record.ts",
+      "files": 1,
+      "class": "lint-context",
+      "roots": "",
+      "kind": ""
     },
     {
       "path": "tests/**",
-      "files": 2164,
+      "files": 2188,
       "class": "lint-context",
       "roots": "tests/tsconfig.json",
       "kind": ""
@@ -829,21 +836,21 @@
     },
     {
       "path": "tests/unit/apps/admin/**",
-      "files": 402,
+      "files": 404,
       "class": "lint-context",
       "roots": "tests/unit/apps/admin/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/unit/apps/donor/**",
-      "files": 70,
+      "files": 71,
       "class": "lint-context",
       "roots": "tests/unit/apps/donor/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/unit/apps/missionary/**",
-      "files": 94,
+      "files": 98,
       "class": "lint-context",
       "roots": "tests/unit/apps/missionary/tsconfig.json",
       "kind": ""
