@@ -359,40 +359,45 @@ export const GET_NAMED_VIEWS = withOperation(
   },
 );
 
-export const POST_NAMED_VIEW = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    const actor = requireCrmAccess(auth, {
-      action: "crm.table_preferences.write",
-      resourceType: "record",
-    });
-
-    try {
-      const body = namedViewCreateSchema.parse(await ensureJsonBody(request));
-      requireProfileId(actor.profileId);
-
-      const view = await createCrmNamedView({
-        sessionClient,
-        tenantId: actor.tenantId,
-        tableId: body.tableId,
-        name: body.name,
-        isDefault: body.isDefault,
-        pinnedActionId: body.pinnedActionId ?? null,
-        settings: namedViewSettingsFromBody(body),
+export function createNamedViewPost(readAuth: typeof getAuthContext) {
+  return withOperation(
+    async ({ auth, request, requestId, sessionClient }) => {
+      const actor = requireCrmAccess(auth, {
+        action: "crm.table_preferences.write",
+        resourceType: "record",
       });
 
-      return NextResponse.json({ view, requestId });
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to save the named view.",
-        requestId,
-      );
-    }
-  },
-  {
-    capability: "admin.crm.manage",
-  },
-);
+      try {
+        const body = namedViewCreateSchema.parse(await ensureJsonBody(request));
+        requireProfileId(actor.profileId);
+
+        const view = await createCrmNamedView({
+          sessionClient,
+          tenantId: actor.tenantId,
+          tableId: body.tableId,
+          name: body.name,
+          isDefault: body.isDefault,
+          pinnedActionId: body.pinnedActionId ?? null,
+          settings: namedViewSettingsFromBody(body),
+        });
+
+        return NextResponse.json({ view, requestId });
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to save the named view.",
+          requestId,
+        );
+      }
+    },
+    {
+      capability: "admin.crm.manage",
+    },
+    { readAuth },
+  );
+}
+
+export const POST_NAMED_VIEW = createNamedViewPost(getAuthContext);
 
 export const PUT_NAMED_VIEW = withOperation(
   async ({ auth, request, requestId, routeContext, sessionClient }) => {

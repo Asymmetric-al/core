@@ -153,8 +153,9 @@ const feedPreferences: DonorPortalFeedPreferencesRow = {
 
 export function getDemoDonorPortalSnapshot(
   tenantId: string,
+  build = buildDonorPortalSnapshot,
 ): DonorPortalSnapshot {
-  return buildDonorPortalSnapshot({
+  return build({
     profile,
     donor: { ...donor, tenant_id: tenantId },
     donations,

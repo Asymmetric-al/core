@@ -7,6 +7,7 @@ import {
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import type { ImageUploadDependencies } from "./image";
 import { assertUploadSession, readForm, validateImageFile } from "./image";
 import { isEditorImagePurpose } from "../editor-images/key";
 import { commandClient } from "../posts/command-client";
@@ -18,16 +19,16 @@ import {
 } from "../storage/media-constants";
 import { finalizeMediaUpload, issueSignedUpload } from "../storage/media-store";
 
-export async function adminPOST(request: Request) {
+export async function uploadEditorImage(
+  request: Request,
+  dependencies: ImageUploadDependencies,
+) {
   try {
     assertUploadSession(request);
-    const ctx = await getAuthContext(request);
+    const ctx = await dependencies.readAuth(request);
     requireAuth(ctx);
 
-    const client = await createRequestSessionClient(
-      request,
-      requestScopeOf(ctx),
-    );
+    const client = await dependencies.openSession(request, requestScopeOf(ctx));
 
     const form = await readForm(request);
     const purpose = form.get("purpose");
@@ -72,7 +73,7 @@ export async function adminPOST(request: Request) {
     }
 
     const validAssetId = parsedAssetId.data;
-    const signed = await issueSignedUpload(ctx, { assetId: validAssetId });
+    const signed = await dependencies.issue(ctx, { assetId: validAssetId });
 
     const staged = await client.storage
       .from(MEDIA_BUCKET)
@@ -86,7 +87,7 @@ export async function adminPOST(request: Request) {
       throw new ApiHttpError(502, "Could not store the image.");
     }
 
-    await finalizeMediaUpload(ctx, {
+    await dependencies.finalize(ctx, {
       assetId: validAssetId,
       lane: "care",
       sessionClient,
@@ -98,4 +99,13 @@ export async function adminPOST(request: Request) {
   } catch (error) {
     return toErrorResponse(error);
   }
+}
+
+export function adminPOST(request: Request) {
+  return uploadEditorImage(request, {
+    readAuth: getAuthContext,
+    openSession: createRequestSessionClient,
+    issue: issueSignedUpload,
+    finalize: finalizeMediaUpload,
+  });
 }

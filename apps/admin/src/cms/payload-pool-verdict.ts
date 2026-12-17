@@ -8,7 +8,6 @@ import type {
   PayloadDatabaseSessionClient,
   PayloadSessionRoleIssueCode,
 } from "./payload-database-config";
-import type { BasePayload } from "payload";
 
 export type PayloadPoolVerdict =
   | "runtime"
@@ -48,7 +47,11 @@ function isPayloadSessionPool(value: unknown): value is PayloadSessionPool {
   );
 }
 
-function readDbPool(db: BasePayload["db"]): PayloadSessionPool | undefined {
+interface PoolClient {
+  readonly db: object;
+}
+
+function readDbPool(db: PoolClient["db"]): PayloadSessionPool | undefined {
   if (!isObjectValue(db) || !("pool" in db)) {
     return undefined;
   }
@@ -80,16 +83,27 @@ export async function readPayloadPoolVerdict(
   return "runtime";
 }
 
-export async function readAdminPayloadPoolVerdict(): Promise<PayloadPoolVerdict> {
-  let pool: PayloadSessionPool | undefined;
+export function createAdminPayloadPoolVerdict(
+  getPayloadClient: () => Promise<PoolClient>,
+) {
+  return async (): Promise<PayloadPoolVerdict> => {
+    let pool: PayloadSessionPool | undefined;
 
-  try {
-    const { getPayloadClient } = await import("./get-payload");
-    const payload = await getPayloadClient();
-    pool = readDbPool(payload.db);
-  } catch (error) {
-    return verdictOf(error, "unavailable");
-  }
+    try {
+      const payload = await getPayloadClient();
+      pool = readDbPool(payload.db);
+    } catch (error) {
+      return verdictOf(error, "unavailable");
+    }
 
-  return pool ? await readPayloadPoolVerdict(pool) : "unavailable";
+    return pool ? await readPayloadPoolVerdict(pool) : "unavailable";
+  };
 }
+
+export const readAdminPayloadPoolVerdict = createAdminPayloadPoolVerdict(
+  async () => {
+    const { getPayloadClient } = await import("./get-payload");
+
+    return await getPayloadClient();
+  },
+);

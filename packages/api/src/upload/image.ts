@@ -147,10 +147,26 @@ export function assertUploadSession(request: Request): void {
   }
 }
 
-export async function POST(request: Request) {
+export interface ImageUploadDependencies {
+  readAuth: typeof getAuthContext;
+  openSession: typeof createRequestSessionClient;
+  issue: (
+    ...args: Parameters<typeof issueSignedUpload>
+  ) => Promise<
+    Pick<Awaited<ReturnType<typeof issueSignedUpload>>, "stagingPath" | "token">
+  >;
+  finalize: (
+    ...args: Parameters<typeof finalizeMediaUpload>
+  ) => Promise<Pick<Awaited<ReturnType<typeof finalizeMediaUpload>>, "id">>;
+}
+
+export async function uploadImage(
+  request: Request,
+  dependencies: ImageUploadDependencies,
+) {
   try {
     assertUploadSession(request);
-    const ctx = await getAuthContext(request);
+    const ctx = await dependencies.readAuth(request);
     requireAuth(ctx);
 
     const form = await readForm(request);
@@ -177,10 +193,7 @@ export async function POST(request: Request) {
       throw new ApiHttpError(415, "Use a JPG, PNG, or WebP image.");
     }
 
-    const client = await createRequestSessionClient(
-      request,
-      requestScopeOf(ctx),
-    );
+    const client = await dependencies.openSession(request, requestScopeOf(ctx));
 
     const rpcClient = commandClient(client);
 
@@ -213,7 +226,7 @@ export async function POST(request: Request) {
 
     const assetId = parsedStart.data.asset_id;
 
-    const signed = await issueSignedUpload(ctx, { assetId });
+    const signed = await dependencies.issue(ctx, { assetId });
 
     const { error: stageError } = await client.storage
       .from(MEDIA_BUCKET)
@@ -241,7 +254,7 @@ export async function POST(request: Request) {
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
 
-    const asset = await finalizeMediaUpload(ctx, {
+    const asset = await dependencies.finalize(ctx, {
       assetId,
       lane: "donor_avatar",
       sessionClient: rpcClient,
@@ -257,4 +270,13 @@ export async function POST(request: Request) {
   } catch (error) {
     return toErrorResponse(error);
   }
+}
+
+export function POST(request: Request) {
+  return uploadImage(request, {
+    readAuth: getAuthContext,
+    openSession: createRequestSessionClient,
+    issue: issueSignedUpload,
+    finalize: finalizeMediaUpload,
+  });
 }

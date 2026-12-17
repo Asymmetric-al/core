@@ -20,6 +20,7 @@ import {
   logApiError,
   toErrorResponse,
 } from "../shared/http-errors";
+import type { OperationContext } from "../shared/with-operation";
 import { withOperation } from "../shared/with-operation";
 
 import type { NextRequest } from "next/server";
@@ -79,33 +80,46 @@ const getDonorPortal = withOperation(
   { roleClasses: ["donor"] },
 );
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
-  if (isE2EAuthBypassEnabled()) {
-    try {
-      const authContext = await getAuthContext(request);
+export function createDonorPortalGetHandler(
+  build?: Parameters<typeof getDemoDonorPortalSnapshot>[1],
+) {
+  return async function GET(request: NextRequest): Promise<NextResponse> {
+    if (isE2EAuthBypassEnabled()) {
+      try {
+        const authContext = await getAuthContext(request);
 
-      if (
-        authContext.isAuthenticated &&
-        authContext.userId !== null &&
-        authContext.userId.startsWith("e2e-") &&
-        authContext.tenantId
-      ) {
-        requireRoleClass(authContext, ["donor"]);
+        if (
+          authContext.isAuthenticated &&
+          authContext.userId !== null &&
+          authContext.userId.startsWith("e2e-") &&
+          authContext.tenantId
+        ) {
+          requireRoleClass(authContext, ["donor"]);
 
-        return NextResponse.json({
-          portal: getDemoDonorPortalSnapshot(authContext.tenantId),
-        });
+          return NextResponse.json({
+            portal: getDemoDonorPortalSnapshot(authContext.tenantId, build),
+          });
+        }
+      } catch (error) {
+        return toErrorResponse(error);
       }
-    } catch (error) {
-      return toErrorResponse(error);
     }
-  }
 
-  return await getDonorPortal(request);
+    return await getDonorPortal(request);
+  };
 }
 
-export const PATCH = withOperation(
-  async ({ sessionClient, auth, request }) => {
+export const GET = createDonorPortalGetHandler();
+
+export function donorPortalProfileWriter({
+  refresh = getDonorPortalSnapshot,
+  readHost = readOrganizationGivingHost,
+} = {}) {
+  return async ({
+    sessionClient,
+    auth,
+    request,
+  }: Pick<OperationContext, "auth" | "request" | "sessionClient">) => {
     const ctx = auth;
     const patch = donorPortalPatchSchema.parse(await ensureJsonBody(request));
 
@@ -304,13 +318,13 @@ export const PATCH = withOperation(
 
     try {
       const [portal, organizationWebsiteHost] = await Promise.all([
-        getDonorPortalSnapshot({
+        refresh({
           sessionClient,
           profileId: ctx.profileId,
           tenantId: ctx.tenantId,
           assignment: ctx.assignment,
         }),
-        readOrganizationGivingHost(request, ctx),
+        readHost(request, ctx),
       ]);
 
       return NextResponse.json({
@@ -326,6 +340,15 @@ export const PATCH = withOperation(
         refreshError: DONOR_PORTAL_REFRESH_ERROR,
       });
     }
-  },
-  { roleClasses: ["donor"] },
-);
+  };
+}
+
+export function createDonorPortalPatchHandler(
+  options?: Parameters<typeof donorPortalProfileWriter>[0],
+) {
+  return withOperation(donorPortalProfileWriter(options), {
+    roleClasses: ["donor"],
+  });
+}
+
+export const PATCH = createDonorPortalPatchHandler();

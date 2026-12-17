@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getBearerToken } from "@asym/auth/bearer";
 import {
   getAuthContext,
@@ -53,6 +54,24 @@ import {
   readPublicMediaVariant,
 } from "../storage/media-store";
 
+const defaultReads = Object.freeze({
+  readMediaVariant,
+  readPublicMediaVariant,
+});
+
+const readScope = new AsyncLocalStorage<typeof defaultReads>();
+
+export function runWithMediaReads<T>(
+  reads: typeof defaultReads,
+  run: () => T,
+): T {
+  return readScope.run(reads, run);
+}
+
+function mediaReads() {
+  return readScope.getStore() ?? defaultReads;
+}
+
 const errorStatusSchema = z.object({
   status: z.number().optional(),
 });
@@ -107,10 +126,11 @@ function emptyResponse(status: 401 | 404 | 503): NextResponse {
 }
 
 async function createMediaSessionClient(
+  openSession: typeof createRequestSessionClient,
   request: Request,
 ): Promise<RequestSessionClient> {
   try {
-    return await createRequestSessionClient(request, null);
+    return await openSession(request, null);
   } catch (error) {
     unstable_rethrow(error);
     const { url, key } = getSupabasePublicConfig();
@@ -198,6 +218,7 @@ function parseTenantRow(data: Json | undefined): {
 }
 
 async function serveVariant(
+  readVariant: typeof readMediaVariant,
   request: NextRequest,
   auth: AuthenticatedContext,
   sessionClient: RequestSessionClient,
@@ -205,7 +226,7 @@ async function serveVariant(
   variant: string | null,
 ): Promise<NextResponse> {
   try {
-    const result = await readMediaVariant(auth, {
+    const result = await readVariant(auth, {
       sessionClient: commandClient(sessionClient),
       assetId,
       variant,
@@ -250,6 +271,7 @@ async function serveVariant(
 }
 
 async function serveSignedIn(
+  { readAuth, openSession, readVariant }: MediaDependencies,
   request: NextRequest,
   sessionClient: RequestSessionClient,
   assetId: string,
@@ -291,7 +313,7 @@ async function serveSignedIn(
     authOptions.allowAbsentScopeGeneration = true;
   }
 
-  const authContext = await getAuthContext(request, authOptions).catch(
+  const authContext = await readAuth(request, authOptions).catch(
     respondToSessionOutage,
   );
 
@@ -309,7 +331,7 @@ async function serveSignedIn(
     return emptyResponse(404);
   }
 
-  const scopedClient = await createRequestSessionClient(request, scope);
+  const scopedClient = await openSession(request, scope);
 
   const { data: readable, error: accessError } = await scopedClient.rpc(
     "resolve_signed_in_media_access",
@@ -327,6 +349,7 @@ async function serveSignedIn(
   }
 
   return await serveVariant(
+    readVariant,
     request,
     authContext,
     scopedClient,
@@ -394,7 +417,7 @@ async function servePublic(
   }
 
   try {
-    const result = await readPublicMediaVariant(tenantId, {
+    const result = await mediaReads().readPublicMediaVariant(tenantId, {
       assetId,
       variant,
       ifNoneMatch: request.headers.get("if-none-match"),
@@ -433,9 +456,17 @@ export interface MediaRouteContext {
   params: Promise<{ assetId: string }>;
 }
 
-export async function GET(
+interface MediaDependencies {
+  checkCapability?: typeof requireCapability;
+  readVariant: typeof readMediaVariant;
+  readAuth: typeof getAuthContext;
+  openSession: typeof createRequestSessionClient;
+}
+
+export async function getMedia(
   request: NextRequest,
   routeContext: MediaRouteContext,
+  dependencies: MediaDependencies,
 ): Promise<NextResponse> {
   if (isOrganizationNameRequest(request)) {
     return await servePublic(request, routeContext);
@@ -447,7 +478,10 @@ export async function GET(
   let sessionClient: RequestSessionClient;
 
   try {
-    sessionClient = await createMediaSessionClient(request);
+    sessionClient = await createMediaSessionClient(
+      dependencies.openSession,
+      request,
+    );
   } catch (error) {
     unstable_rethrow(error);
     reportMediaFailure(error, "auth-service");
@@ -502,7 +536,13 @@ export async function GET(
   const access = parseMediaAccessRow(accessRows);
 
   if (!access) {
-    return await serveSignedIn(request, sessionClient, assetId, rawVariant);
+    return await serveSignedIn(
+      dependencies,
+      request,
+      sessionClient,
+      assetId,
+      rawVariant,
+    );
   }
 
   const staffAuthOptions: AuthContextOptions = {
@@ -515,16 +555,19 @@ export async function GET(
     staffAuthOptions.allowAbsentScopeGeneration = true;
   }
 
-  const authContext = await getAuthContext(request, staffAuthOptions).catch(
-    respondToSessionOutage,
-  );
+  const authContext = await dependencies
+    .readAuth(request, staffAuthOptions)
+    .catch(respondToSessionOutage);
 
   if (authContext instanceof Response) {
     return authContext;
   }
 
   try {
-    requireCapability(authContext, "web_studio.edit");
+    const check: typeof requireCapability =
+      dependencies.checkCapability ?? requireCapability;
+
+    check(authContext, "web_studio.edit");
   } catch {
     return emptyResponse(404);
   }
@@ -537,10 +580,22 @@ export async function GET(
   }
 
   return await serveVariant(
+    dependencies.readVariant,
     request,
     authContext,
     sessionClient,
     assetId,
     rawVariant,
   );
+}
+
+export function GET(
+  request: NextRequest,
+  routeContext: MediaRouteContext,
+): Promise<NextResponse> {
+  return getMedia(request, routeContext, {
+    readVariant: mediaReads().readMediaVariant,
+    readAuth: getAuthContext,
+    openSession: createRequestSessionClient,
+  });
 }

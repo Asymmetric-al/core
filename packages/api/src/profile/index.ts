@@ -24,6 +24,7 @@ import {
 } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { findWorkspaceRecord } from "../shared/queries";
+import type { OperationContext } from "../shared/with-operation";
 import { withOperation } from "../shared/with-operation";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -448,7 +449,14 @@ interface PatchProfileResponseBody {
   public_profile_notice?: string;
 }
 
-export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
+export async function patchProfile(
+  {
+    sessionClient,
+    auth,
+    request,
+  }: Pick<OperationContext, "sessionClient" | "auth" | "request">,
+  validateImage: typeof checkProfileImageUrl,
+) {
   const ctx = auth;
 
   const scope = hasContextRoleClass(ctx, "missionary")
@@ -542,7 +550,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   const writeAvatar =
     !scope &&
     !isDonor &&
-    checkProfileImageUrl(patch.avatarUrl, {
+    validateImage(patch.avatarUrl, {
       ...owner,
       purpose: "avatars",
       stored: [storedAvatar?.data?.avatar_url],
@@ -551,7 +559,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   const writeCover =
     !scope &&
     !isDonor &&
-    checkProfileImageUrl(patch.coverUrl, {
+    validateImage(patch.coverUrl, {
       ...owner,
       purpose: "covers",
       stored: [missionaryRow?.cover_url],
@@ -763,4 +771,8 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   return NextResponse.json(responseBody, {
     headers: { "Cache-Control": "private, no-store" },
   });
-});
+}
+
+export const PATCH = withOperation(
+  async (context) => await patchProfile(context, checkProfileImageUrl),
+);

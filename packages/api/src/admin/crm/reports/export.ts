@@ -1,4 +1,4 @@
-import { requestScopeOf } from "@asym/auth/context";
+import { getAuthContext, requestScopeOf } from "@asym/auth/context";
 import { isSameOriginDownload } from "@asym/auth/request-headers";
 import { NextResponse } from "next/server";
 
@@ -16,7 +16,12 @@ import { withOperation } from "../../../shared/with-operation";
 
 export function createAdminCrmReportExportHandler(deps?: {
   serialize?: typeof serializeAdminCrmReportCsv;
+  readGroups?: typeof buildAdminCrmExportGroups;
+  readPolicy?: typeof loadFieldPolicies;
+  readAuth?: typeof getAuthContext;
 }) {
+  const readPolicy = deps?.readPolicy ?? loadFieldPolicies;
+  const readGroups = deps?.readGroups ?? buildAdminCrmExportGroups;
   const serialize = deps?.serialize ?? serializeAdminCrmReportCsv;
 
   return withOperation(
@@ -60,13 +65,13 @@ export function createAdminCrmReportExportHandler(deps?: {
       }
 
       try {
-        const policies = await loadFieldPolicies({
+        const policies = await readPolicy({
           sessionClient,
           surface: "mission_control",
           recordType: reportRecordType,
         });
 
-        const report = await buildAdminCrmExportGroups({
+        const report = await readGroups({
           params,
           sessionClient,
           tenantId: actor.tenantId,
@@ -109,6 +114,7 @@ export function createAdminCrmReportExportHandler(deps?: {
       freshProof: true,
       capability: "admin.reports.view",
     },
+    { readAuth: deps?.readAuth ?? getAuthContext },
   );
 }
 

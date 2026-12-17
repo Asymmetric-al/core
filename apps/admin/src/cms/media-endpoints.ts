@@ -79,10 +79,10 @@ async function readBody<T>(
   }
 }
 
-export const webStudioMediaRegisterEndpoint: Endpoint = {
-  method: "post",
-  path: "/web-studio/media/register",
-  handler: async (req): Promise<Response> => {
+function registerHandler(
+  registerRecord: typeof registerMediaRecord,
+): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
     const actor = requireEditingActor(req);
     const body = await readBody(req, registerSchema);
 
@@ -116,7 +116,7 @@ export const webStudioMediaRegisterEndpoint: Endpoint = {
     }
 
     try {
-      const doc = await registerMediaRecord(req.payload, {
+      const doc = await registerRecord(req.payload, {
         id: custody.asset.id,
         tenantId: actor.tenantId,
         alt: body.value.alt,
@@ -135,13 +135,13 @@ export const webStudioMediaRegisterEndpoint: Endpoint = {
 
       throw error;
     }
-  },
-};
+  };
+}
 
-export const webStudioMediaRemoveEndpoint: Endpoint = {
-  method: "post",
-  path: "/web-studio/media/remove",
-  handler: async (req): Promise<Response> => {
+function removeHandler(
+  deleteRecord: typeof deleteMediaRecord,
+): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
     const actor = requireEditingActor(req);
     const body = await readBody(req, removeSchema);
 
@@ -161,7 +161,7 @@ export const webStudioMediaRemoveEndpoint: Endpoint = {
     }
 
     try {
-      await deleteMediaRecord(req.payload, body.value.assetId, actor.tenantId);
+      await deleteRecord(req.payload, body.value.assetId, actor.tenantId);
     } catch (error) {
       if (!isAnotherOrganizationRefusal(error)) {
         throw error;
@@ -169,5 +169,29 @@ export const webStudioMediaRemoveEndpoint: Endpoint = {
     }
 
     return json({ id: body.value.assetId });
-  },
-};
+  };
+}
+
+export function createMediaEndpoints(
+  registerRecord: typeof registerMediaRecord,
+  deleteRecord: typeof deleteMediaRecord,
+) {
+  const register: Endpoint = {
+    method: "post",
+    path: "/web-studio/media/register",
+    handler: registerHandler(registerRecord),
+  };
+
+  const remove: Endpoint = {
+    method: "post",
+    path: "/web-studio/media/remove",
+    handler: removeHandler(deleteRecord),
+  };
+
+  return { register, remove };
+}
+
+export const {
+  register: webStudioMediaRegisterEndpoint,
+  remove: webStudioMediaRemoveEndpoint,
+} = createMediaEndpoints(registerMediaRecord, deleteMediaRecord);

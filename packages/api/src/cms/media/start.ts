@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -44,47 +45,58 @@ function parseStartRpcPayload(data: Json): StartedMediaUpload {
   };
 }
 
-export const POST = withOperation(
-  async ({ auth, request, sessionClient }) => {
-    const rawBody = await ensureJsonBody(request);
-    const parsed = startMediaUploadBodySchema.parse(rawBody);
+export function createStartMediaPost(
+  readAuth: typeof getAuthContext,
+  sign: typeof issueSignedUpload,
+) {
+  return withOperation(
+    async ({ auth, request, sessionClient }) => {
+      const rawBody = await ensureJsonBody(request);
+      const parsed = startMediaUploadBodySchema.parse(rawBody);
 
-    const { data, error } = await sessionClient.rpc("start_media_upload", {
-      p_tenant_id: auth.tenantId,
-      p_byte_size: parsed.byteSize,
-      p_mime_type: parsed.mimeType,
-    });
+      const { data, error } = await sessionClient.rpc("start_media_upload", {
+        p_tenant_id: auth.tenantId,
+        p_byte_size: parsed.byteSize,
+        p_mime_type: parsed.mimeType,
+      });
 
-    if (error) {
-      if (error.code === "22023" || error.code === "22004") {
-        throw new ApiHttpError(400, error.message);
+      if (error) {
+        if (error.code === "22023" || error.code === "22004") {
+          throw new ApiHttpError(400, error.message);
+        }
+
+        if (error.code === "42501") {
+          throw new ApiHttpError(403, "Forbidden");
+        }
+
+        throw new ApiHttpError(500, "Failed to start media upload");
       }
 
-      if (error.code === "42501") {
-        throw new ApiHttpError(403, "Forbidden");
-      }
+      const started = parseStartRpcPayload(data);
 
-      throw new ApiHttpError(500, "Failed to start media upload");
-    }
+      const signed = await sign(auth, {
+        assetId: started.assetId,
+      });
 
-    const started = parseStartRpcPayload(data);
-    const signed = await issueSignedUpload(auth, { assetId: started.assetId });
+      return NextResponse.json(
+        {
+          assetId: signed.assetId,
+          stagingPath: signed.stagingPath,
+          token: signed.token,
+          signedUrl: signed.signedUrl,
+          status: "uploading",
+          declaredByteSize: started.declaredByteSize,
+          declaredMimeType: started.declaredMimeType,
+        },
+        { status: 201 },
+      );
+    },
+    {
+      capability: "web_studio.edit",
+      roleClasses: ["staff"],
+    },
+    { readAuth },
+  );
+}
 
-    return NextResponse.json(
-      {
-        assetId: signed.assetId,
-        stagingPath: signed.stagingPath,
-        token: signed.token,
-        signedUrl: signed.signedUrl,
-        status: "uploading",
-        declaredByteSize: started.declaredByteSize,
-        declaredMimeType: started.declaredMimeType,
-      },
-      { status: 201 },
-    );
-  },
-  {
-    capability: "web_studio.edit",
-    roleClasses: ["staff"],
-  },
-);
+export const POST = createStartMediaPost(getAuthContext, issueSignedUpload);

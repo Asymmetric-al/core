@@ -259,7 +259,11 @@ function serverNow(anchor: Anchor): number {
 export function StaffIdleLimit({
   deadlines,
   appName,
+  signOutOperation = signOutOnServer,
+  requestReload = requestDocumentReload,
 }: {
+  signOutOperation?: typeof signOutOnServer;
+  requestReload?: typeof requestDocumentReload;
   deadlines: StaffDeadlines;
   appName: string;
 }) {
@@ -467,7 +471,7 @@ export function StaffIdleLimit({
           if (hasCodeText(body) && body.code === "SESSION_EXPIRED") {
             transition("ended");
             runSessionEndCleanups();
-            requestDocumentReload("refused");
+            requestReload("refused");
           }
 
           return null;
@@ -487,7 +491,7 @@ export function StaffIdleLimit({
         return null;
       }
     },
-    [accept, transition],
+    [accept, requestReload, transition],
   );
 
   const pageNow = useCallback(
@@ -762,7 +766,7 @@ export function StaffIdleLimit({
     };
 
     const finish = async () => {
-      const result = await signOutOnServer();
+      const result = await signOutOperation();
 
       if (!mounted.current || session.current === "ended") {
         return;
@@ -770,7 +774,7 @@ export function StaffIdleLimit({
 
       if (result.ok) {
         transition("ended");
-        requestDocumentReload("refused");
+        requestReload("refused");
 
         return;
       }
@@ -783,7 +787,7 @@ export function StaffIdleLimit({
         failed(SIGN_OUT_FAILED);
       }
     });
-  }, [shown, transition]);
+  }, [requestReload, shown, signOutOperation, transition]);
 
   const keep = useCallback(() => {
     if (signingOut.current || !shown) {

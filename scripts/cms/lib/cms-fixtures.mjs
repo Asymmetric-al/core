@@ -51,7 +51,11 @@ async function ensurePage(payload, { site, tenantId, slug, data, publish }) {
   return { doc, status: "inserted" };
 }
 
-export async function seedCmsFixtures(payload, sites) {
+export async function seedCmsFixtures(
+  payload,
+  sites,
+  presentSite = ensureSitePresentation,
+) {
   const summary = {};
 
   const core = new Map(
@@ -64,7 +68,7 @@ export async function seedCmsFixtures(payload, sites) {
   const readSite = async (siteId) => core.get(uuidKey(siteId)) ?? null;
 
   for (const site of sites) {
-    await ensureSitePresentation(payload, { siteId: site.id, readSite });
+    await presentSite(payload, { siteId: site.id, readSite });
   }
 
   summary["site presentations"] = String(sites.length);
