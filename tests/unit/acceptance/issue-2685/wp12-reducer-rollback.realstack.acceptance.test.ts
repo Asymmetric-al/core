@@ -14,6 +14,7 @@ import {
   storeEvent,
   work,
 } from "../issue-2681/wp8a-rest1-harness";
+import { openMailReplay as openMigrationReplay } from "../issue-2681/wp8b-mail-migration-replay";
 import type { Side } from "../issue-2681/wp8a-rest1-harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
@@ -26,18 +27,28 @@ const providerId = (prefix: string) =>
 describe.skipIf(!ADMIN_URL)(
   "monthly reducer rollback before invoice processing",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    let replay: Awaited<ReturnType<typeof openMigrationReplay>>;
+    let db: pg.Client;
 
     const down = migrationBody(
       "supabase/migrations/rollback_20270232010000_wp12_reducers.sql",
     );
 
     beforeAll(async () => {
+      replay = await openMigrationReplay(
+        ADMIN_URL,
+        "20270233010000_wp12_donor.sql",
+      );
+      db = new pg.Client({ connectionString: replay.url });
       await db.connect();
-    });
+    }, 120_000);
 
     afterAll(async () => {
-      await db.end();
+      try {
+        await db?.end();
+      } finally {
+        await replay?.close();
+      }
     });
 
     function invoice(side: Side, paid: number, subscription: string | null) {
