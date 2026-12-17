@@ -489,8 +489,8 @@ Arbiter ruling of 2026-11-20 (E79). TS-3 inventories every authored TypeScript s
   message about pre-commit applying fixes, and keeps its rules: layout only, never blocking, bounded in time. It calls only installed binaries; it never installs or fetches. When Oxfmt or the lint launcher is not installed in
   the checkout, it runs the tool that is, names the missing one and the files it did not format or lint, and still
   exits 0; an error inside the hook itself still exits 0 quietly. This replaces the quiet exit that
-  `speed-up-local-gates` gives a checkout without its tools (its scenario "Dependencies are not installed" and the
-  last sentence of its hook design); that scenario is to be amended to match before that change is archived. #2726 registers the hook for Cursor twice over (Cursor also
+  `speed-up-local-gates` first gave a checkout without its tools; its scenario "Dependencies are not installed" and
+  the paragraph "What each harness shows the agent" of its design were amended to match. #2726 registers the hook for Cursor twice over (Cursor also
   runs the Claude registration), so observe Cursor in each context in use and keep exactly one registration that fires per edit.
 - **Editors.** `.vscode/extensions.json` recommends the Oxc extension; `.vscode/settings.json` makes it the default
   formatter, turns the ESLint and Prettier extensions off, applies no fix on save, and points the TypeScript SDK at
