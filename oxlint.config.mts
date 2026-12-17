@@ -1025,7 +1025,7 @@ const scoped: Reasoned[] = [
 
 const category = {
   reason:
-    "Design L2: the policy is the explicit rule lists of the presets and of Core's blocks, each in its own scope, and without this setting Oxlint's default correctness category would also run the React, Next and Vitest plugin rules as warnings in files outside those scopes.",
+    "Design 4.2: the policy is the rule list of the Ultracite presets and Core's blocks, each in its own scope, and without this setting Oxlint's default correctness category would also run every correctness rule of the root plugins, Vitest, Next and React among them, in every file and outside the scopes the presets give them.",
   categories: { correctness: "off" },
 } satisfies { reason: string; categories: RuleCategories };
 
