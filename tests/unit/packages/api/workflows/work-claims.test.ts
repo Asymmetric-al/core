@@ -1,3 +1,4 @@
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it, vi } from "vitest";
@@ -12,17 +13,18 @@ const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
 
 describe("product work claims (#289)", () => {
   it("acquires a claim for a tenant-scoped work item", async () => {
-    const rpc = vi.fn().mockResolvedValue({
-      data: {
+    const client = createFakeSupabaseClient(async () =>
+      Response.json({
         acquired: true,
         claim_id: CLAIM_ID,
         expires_at: "2026-06-11T00:05:00.000Z",
         tenant_id: TENANT_A,
-      },
-      error: null,
-    });
+      }),
+    );
 
-    const result = await acquireWorkClaim({ rpc } as never, {
+    const rpc = vi.spyOn(client, "rpc");
+
+    const result = await acquireWorkClaim(client, {
       tenantId: TENANT_A,
       subject: { type: "donation_saga_outbox", id: "outbox-1" },
       claimedBy: "dispatch-recovery-scan",
@@ -40,12 +42,11 @@ describe("product work claims (#289)", () => {
   });
 
   it("reports a duplicate attempt when an active claim already exists", async () => {
-    const rpc = vi.fn().mockResolvedValue({
-      data: { acquired: false, tenant_id: TENANT_A },
-      error: null,
-    });
+    const client = createFakeSupabaseClient(async () =>
+      Response.json({ acquired: false, tenant_id: TENANT_A }),
+    );
 
-    const result = await acquireWorkClaim({ rpc } as never, {
+    const result = await acquireWorkClaim(client, {
       tenantId: TENANT_A,
       subject: { type: "donation_saga_outbox", id: "outbox-1" },
       claimedBy: "manual-replay",
@@ -56,12 +57,13 @@ describe("product work claims (#289)", () => {
   });
 
   it("releases an acquired claim", async () => {
-    const rpc = vi.fn().mockResolvedValue({
-      data: { released: true, tenant_id: TENANT_A },
-      error: null,
-    });
+    const client = createFakeSupabaseClient(async () =>
+      Response.json({ released: true, tenant_id: TENANT_A }),
+    );
 
-    const released = await releaseWorkClaim({ rpc } as never, {
+    const rpc = vi.spyOn(client, "rpc");
+
+    const released = await releaseWorkClaim(client, {
       tenantId: TENANT_A,
       claimId: CLAIM_ID,
     });

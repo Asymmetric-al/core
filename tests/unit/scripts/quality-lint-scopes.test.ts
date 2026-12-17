@@ -22,6 +22,7 @@ import {
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
+import workspaceRules from "../../fixtures/quality/workspace-rule-examples.json" with { type: "json" };
 
 // Fixtures live at lint-scopes/<fail|clean>/<repository path>.txt so the root lint and typecheck never read them.
 const fixtures = path.join(root, "tests/fixtures/quality/lint-scopes");
@@ -880,8 +881,7 @@ describe("lint scopes through the real root config", () => {
           file: "packages/probe/prefer-reduce-type.ts",
           typed: true,
           fail: "export const counts = [1, 2].reduce((acc, n) => {\n  acc.push(n);\n\n  return acc;\n}, [] as number[]);\n",
-          clean:
-            "export const counts = [1, 2].reduce<number[]>((acc, n) => {\n  acc.push(n);\n\n  return acc;\n}, []);\n",
+          clean: "export const counts = [1, 2];\n",
         },
         {
           rule: "unicorn/catch-error-name",
@@ -1810,9 +1810,9 @@ describe("lint scopes through the real root config", () => {
         {
           rule: "import/first",
           file: "packages/api/tests/unit/import-first.ts",
-          fail: 'const folder = "unit";\nimport { join } from "node:path";\n\nexport const root = join("tests", folder);\n',
+          fail: 'const folder = "unit";\nimport path from "node:path";\n\nexport const root = path.join("tests", folder);\n',
           clean:
-            'import { join } from "node:path";\n\nconst folder = "unit";\n\nexport const root = join("tests", folder);\n',
+            'import path from "node:path";\n\nconst folder = "unit";\n\nexport const root = path.join("tests", folder);\n',
         },
         {
           rule: "typescript/no-unsafe-call",
@@ -1941,7 +1941,7 @@ describe("lint scopes through the real root config", () => {
           file: "apps/admin/anti-slop-no-chained-type-assertions.ts",
           fail: "export function price(amount: number) { return amount as unknown as string; }\n",
           clean:
-            "export function price(amount: number) { return String(amount); }\n",
+            "export function price(amount: number) { return amount.toString(); }\n",
         },
         {
           rule: "anti-slop/no-runtime-typeof",
@@ -1999,7 +1999,7 @@ describe("lint scopes through the real root config", () => {
           typed: true,
           fail: "export function read(text: string) { const result = JSON.parse(text); return result; }\n",
           clean:
-            "export function read(text: string) { const result: number = Number(text);\n\n  return result; }\n",
+            "export function read(text: string) { const result = Number(text);\n\n  return result; }\n",
         },
         {
           rule: "typescript/no-unsafe-member-access",
@@ -2212,6 +2212,183 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
+    "enforces all 81 rules restored outside the root test tree (VR-4)",
+    () => {
+      expect(new Set(workspaceRules.map(({ rule }) => rule)).size).toBe(81);
+      expect(seedMisses(workspaceRules)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
+    "checks API input, ordering and test policies at their source and test paths (VR-4)",
+    () => {
+      const seeds: readonly Seed[] = [
+        {
+          rule: "unicorn/no-useless-switch-case",
+          file: "packages/api/describe-status.ts",
+          fail: 'export function describeStatus(status: string) {\n  switch (status) {\n    case "done": {\n      return "Done";\n    }\n\n    case "queued":\n    default: {\n      return "Pending";\n    }\n  }\n}\n',
+          clean:
+            'export function describeStatus(status: string) {\n  switch (status) {\n    case "done": {\n      return "Done";\n    }\n\n    default: {\n      return "Pending";\n    }\n  }\n}\n',
+        },
+        {
+          rule: "anti-slop/no-chained-type-assertions",
+          file: "packages/api/label-conversion.ts",
+          fail: "export function label(amount: number) { return amount as unknown as string; }\n",
+          clean:
+            "export function label(amount: number) { return amount.toString(); }\n",
+        },
+        {
+          rule: "anti-slop/no-conditional-empty-object-spread",
+          file: "packages/api/selection.ts",
+          fail: "export function select(active: boolean) { return { ...(active ? { active } : {}) }; }\n",
+          clean:
+            "export function select(active: boolean) { return active ? { active } : {}; }\n",
+        },
+        {
+          rule: "anti-slop/no-known-value-widening",
+          file: "packages/api/response.ts",
+          fail: "export const reply: unknown = { ok: true };\n",
+          clean: "export const reply = { ok: true };\n",
+        },
+        {
+          rule: "anti-slop/no-module-mocking",
+          file: "packages/api/tests/unit/adapter.test.ts",
+          fail: "import { vi } from 'vitest';\n\nvi.mock('./adapter');\n",
+          clean:
+            "import { expect, test } from 'vitest';\n\ntest('normalizes a code', () => { expect('yes'.toUpperCase()).toBe('YES'); });\n",
+        },
+        {
+          rule: "anti-slop/no-runtime-typeof",
+          file: "packages/api/label-type.ts",
+          fail: "export function label(active: boolean) { return typeof active; }\n",
+          clean:
+            "export function label(active: boolean) { return active ? 'Active' : 'Inactive'; }\n",
+        },
+        {
+          rule: "anti-slop/no-shape-in-symbol-names",
+          file: "packages/api/receipt.ts",
+          fail: "export const receiptShape = 4;\n",
+          clean: "export const receiptCount = 4;\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-parameters",
+          file: "packages/api/label-input.ts",
+          fail: "export function label(text: unknown) { return String(text); }\n",
+          clean:
+            "export function label(text: string) { return text.trim(); }\n",
+        },
+        {
+          rule: "anti-slop/no-unknown-returns",
+          file: "packages/api/fiscal-year.ts",
+          fail: "export function fiscalYear(): unknown { return 2026; }\n",
+          clean: "export function fiscalYear(): number { return 2026; }\n",
+        },
+        {
+          rule: "anti-slop/no-unsafe-dictionary-type",
+          file: "packages/api/labels.ts",
+          fail: "export type Labels = Record<string, unknown>;\n",
+          clean: "export type Labels = Record<string, string>;\n",
+        },
+        {
+          rule: "eslint/no-eq-null",
+          file: "packages/api/missing.ts",
+          fail: "export function missing(value: string | null) { return value == null; }\n",
+          clean:
+            "export function missing(value: string | null) { return value === null; }\n",
+        },
+        {
+          rule: "eslint/no-nested-ternary",
+          file: "packages/api/priority.ts",
+          fail: "export function priority(a: boolean, b: boolean) { return a ? 1 : b ? 2 : 3; }\n",
+          clean:
+            "export function priority(a: boolean, b: boolean) {\n  if (a) { return 1; }\n\n  return b ? 2 : 3;\n}\n",
+        },
+        {
+          rule: "eslint/no-shadow",
+          file: "packages/api/level.ts",
+          fail: "const level = 2; export function adjust(level: number) { return level + 1; } export { level };\n",
+          clean:
+            "export const level = 2;\n\nexport function adjust(input: number) { return input + level; }\n",
+        },
+        {
+          rule: "eslint/no-use-before-define",
+          file: "packages/api/order.ts",
+          fail: "export const first = last;\nexport const last = 2;\n",
+          clean: "export const last = 2;\nexport const first = last;\n",
+        },
+        {
+          rule: "import/no-cycle",
+          file: "packages/api/cycle-a.ts",
+          fail: "export { right } from './cycle-b';\n\nexport const left = 1;\n",
+          clean: "export const left = 1;\n",
+        },
+        {
+          rule: "import/no-cycle",
+          file: "packages/api/cycle-b.ts",
+          fail: "export { left } from './cycle-a';\n\nexport const right = 2;\n",
+          clean:
+            "export { left } from './cycle-a';\n\nexport const right = 2;\n",
+        },
+        {
+          rule: "typescript/method-signature-style",
+          file: "packages/api/save.ts",
+          fail: "export interface Store { save(): void; }\n",
+          clean: "export interface Store { save: () => void; }\n",
+        },
+        {
+          rule: "typescript/no-non-null-assertion",
+          file: "packages/api/first.ts",
+          fail: "export function first(text: string | null) { return text!.trim(); }\n",
+          clean:
+            "export function first(text: string | null) { return text?.trim(); }\n",
+        },
+        {
+          rule: "typescript/no-unnecessary-type-assertion",
+          file: "packages/api/count.ts",
+          fail: "export function count(value: number) { return value as number; }\n",
+          clean: "export function count(value: number) { return value; }\n",
+          typed: true,
+        },
+        {
+          rule: "typescript/no-unsafe-type-assertion",
+          file: "packages/api/title.ts",
+          fail: "export function title(text: string | null) { return text as string; }\n",
+          clean:
+            "export function title(text: string | null) { return text ?? ''; }\n",
+          typed: true,
+        },
+        {
+          rule: "typescript/return-await",
+          file: "packages/api/fetch-status.ts",
+          fail: "export async function status(value: Promise<string>) { return value; }\n",
+          clean:
+            "export async function status(value: Promise<string>) { return await value; }\n",
+          typed: true,
+        },
+        {
+          rule: "typescript/strict-boolean-expressions",
+          file: "packages/api/exists.ts",
+          fail: "export function supplied(value: number | null) { return value ? 1 : 0; }\n",
+          clean:
+            "export function supplied(value: number | null) { return value !== null && value !== 0 && !Number.isNaN(value) ? 1 : 0; }\n",
+          typed: true,
+        },
+        {
+          rule: "unicorn/prefer-spread",
+          file: "packages/api/names.ts",
+          fail: "export function names(values: string[]) { return values.concat('last'); }\n",
+          clean:
+            "export function names(values: string[]) { return [...values, 'last']; }\n",
+        },
+      ];
+
+      expect(seedMisses(seeds)).toEqual([]);
+    },
+    2 * timeout,
+  );
+
+  it(
     "checks each retired API policy in its workspace (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
@@ -2369,7 +2546,7 @@ describe("lint scopes through the real root config", () => {
           typed: true,
           fail: "export function read(text: string): number { return JSON.parse(text); }\n",
           clean:
-            "export function read(text: string): number { return Number(text); }\n",
+            "export function read(text: string): number { return Number.parseFloat(text); }\n",
         },
         {
           rule: "typescript/strict-boolean-expressions",

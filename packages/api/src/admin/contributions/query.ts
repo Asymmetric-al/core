@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { ApiHttpError } from "../../shared/api-http-error";
 
 const DEFAULT_LIMIT = 50;
@@ -68,15 +70,15 @@ function isReceiptStatus(value: string): value is ContributionReceiptStatus {
 }
 
 function getNormalizedValues(searchParams: URLSearchParams, key: string) {
-  return Array.from(
-    new Set(
+  return [
+    ...new Set(
       searchParams
         .getAll(key)
         .flatMap((value) => value.split(","))
         .map((value) => value.trim())
         .filter(Boolean),
     ),
-  );
+  ];
 }
 
 function parseLimit(value: string | null) {
@@ -136,7 +138,7 @@ function encodeBase64Url(value: string) {
     .toString("base64")
     .replaceAll("+", "-")
     .replaceAll("/", "_")
-    .replaceAll(/=+$/g, "");
+    .replaceAll(/[=]+$/g, "");
 }
 
 export function encodeContributionCursor(cursor: ContributionCursor) {
@@ -176,40 +178,25 @@ function isCalendarDay(value: string, pattern: RegExp) {
   );
 }
 
-function isCursorValue(
-  field: ContributionSortField,
-  value: unknown,
-): value is ContributionCursor["value"] {
-  switch (field) {
-    case "amount": {
-      return (
-        typeof value === "number" &&
-        Number.isSafeInteger(value) &&
-        value >= 0 &&
-        !Object.is(value, -0)
-      );
-    }
-
-    case "giftDate": {
-      return typeof value === "string" && isCalendarDay(value, DATE_PATTERN);
-    }
-
-    case "createdAt": {
-      return (
-        value === null ||
-        (typeof value === "string" && isCalendarDay(value, TIMESTAMP_PATTERN))
-      );
-    }
-
-    case "status":
-    case "paymentMethod":
-    case "source": {
-      return (
-        value === null || (typeof value === "string" && isStoredText(value))
-      );
-    }
-  }
-}
+const cursorValueSchemaByField: Record<
+  ContributionSortField,
+  z.ZodType<ContributionCursor["value"]>
+> = {
+  amount: z
+    .number()
+    .refine(
+      (value) =>
+        Number.isSafeInteger(value) && value >= 0 && !Object.is(value, -0),
+    ),
+  giftDate: z.string().refine((value) => isCalendarDay(value, DATE_PATTERN)),
+  createdAt: z
+    .string()
+    .refine((value) => isCalendarDay(value, TIMESTAMP_PATTERN))
+    .nullable(),
+  status: z.string().refine(isStoredText).nullable(),
+  paymentMethod: z.string().refine(isStoredText).nullable(),
+  source: z.string().refine(isStoredText).nullable(),
+};
 
 export function decodeContributionCursor(
   value: string,
@@ -227,35 +214,20 @@ export function decodeContributionCursor(
     return null;
   }
 
-  if (
-    typeof parsed !== "object" ||
-    parsed === null ||
-    !("id" in parsed) ||
-    !("field" in parsed) ||
-    !("direction" in parsed) ||
-    !("value" in parsed)
-  ) {
+  const cursorSchema = z.object({
+    id: z.string().regex(UUID_PATTERN),
+    field: z.literal(sort.field),
+    direction: z.literal(sort.direction),
+    value: cursorValueSchemaByField[sort.field],
+  });
+
+  const decoded = cursorSchema.safeParse(parsed);
+
+  if (!decoded.success) {
     return null;
   }
 
-  const { id, field, direction, value: cursorValue } = parsed;
-
-  if (
-    typeof id !== "string" ||
-    !UUID_PATTERN.test(id) ||
-    field !== sort.field ||
-    direction !== sort.direction ||
-    !isCursorValue(sort.field, cursorValue)
-  ) {
-    return null;
-  }
-
-  return {
-    id,
-    field: sort.field,
-    direction: sort.direction,
-    value: cursorValue,
-  };
+  return decoded.data;
 }
 
 function parseCursor(

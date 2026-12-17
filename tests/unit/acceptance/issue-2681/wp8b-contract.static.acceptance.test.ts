@@ -374,7 +374,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
 
     const reviewCalls = [
       ...postingCommands.matchAll(
-        /\bsession\.rpc\(\s*["']review_staged_gift_allocations["']/g,
+        /\bsessionClient\.rpc\(\s*["']review_staged_gift_allocations["']/g,
       ),
     ];
 

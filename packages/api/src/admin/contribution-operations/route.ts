@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { executeContributionAction } from "./actions";
 import type { ContributionActionAnswer } from "./answers";
-import { parseContributionCommand } from "./command";
+import { contributionPayloadSchema, parseContributionCommand } from "./command";
 import { createContributionActionDependencies } from "./dependencies";
 import { loadCorrectionApprovalPolicy } from "./operations";
 import {
@@ -34,7 +34,7 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
-import { isRecord } from "../../shared/json-coerce";
+import { isRecord, isText } from "../../shared/json-coerce";
 import {
   createRequestSessionClient,
   requestCarriesSupabaseSession,
@@ -67,37 +67,51 @@ const receiptEvidenceSchema = z
   })
   .strict();
 
-function isValidCurrentReceiptEmailSelection(value: unknown): boolean {
+const currentReceiptEmailSelection = z.object({
+  adjustmentId: z.guid(),
+  choice: z.literal("email"),
+});
+
+const actionRequestFields = z.object({
+  contributionId: z.guid(),
+  stagedGiftId: z.guid().nullable().optional(),
+  actionType: actionTypeSchema,
+  sourceSurface: sourceSurfaceSchema.default("api"),
+  reason: z.string().max(1000).nullable().optional(),
+  confirmationToken: z.string().max(200).nullable().optional(),
+  expectedRevision: z.string().max(200).nullable().optional(),
+  expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
+  idempotencyKey: z.string().max(200).nullable().optional(),
+  payload: contributionPayloadSchema.default({}),
+  receiptEvidence: receiptEvidenceSchema.optional(),
+});
+
+type ActionRequest = z.infer<typeof actionRequestFields>;
+
+function hasReceiptLink(body: ActionRequest): body is ActionRequest & {
+  receiptEvidence: z.infer<typeof receiptEvidenceSchema>;
+  stagedGiftId: string;
+  idempotencyKey: string;
+  payload: { resendOf: string };
+} {
   return (
-    isRecord(value) &&
-    z.guid().safeParse(value.adjustmentId).success &&
-    value.choice === "email"
+    body.receiptEvidence !== undefined &&
+    body.actionType === "resend_receipt" &&
+    isText(body.stagedGiftId) &&
+    body.stagedGiftId.length > 0 &&
+    z.guid().safeParse(body.idempotencyKey).success &&
+    z.guid().safeParse(body.payload.resendOf).success
   );
 }
 
-export const actionRequestSchema = z
-  .object({
-    contributionId: z.guid(),
-    stagedGiftId: z.guid().nullable().optional(),
-    actionType: actionTypeSchema,
-    sourceSurface: sourceSurfaceSchema.default("api"),
-    reason: z.string().max(1000).nullable().optional(),
-    confirmationToken: z.string().max(200).nullable().optional(),
-    expectedRevision: z.string().max(200).nullable().optional(),
-    expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
-    idempotencyKey: z.string().max(200).nullable().optional(),
-    payload: z.record(z.string(), z.unknown()).default({}),
-    receiptEvidence: receiptEvidenceSchema.optional(),
-  })
+export const actionRequestSchema = actionRequestFields
   .superRefine((body, ctx) => {
     if (
       body.receiptEvidence &&
-      (body.actionType !== "resend_receipt" ||
-        !body.stagedGiftId ||
-        !z.guid().safeParse(body.idempotencyKey).success ||
-        !z.guid().safeParse(body.payload.resendOf).success ||
+      (!hasReceiptLink(body) ||
         (body.payload.currentReceipt !== undefined &&
-          !isValidCurrentReceiptEmailSelection(body.payload.currentReceipt)))
+          !currentReceiptEmailSelection.safeParse(body.payload.currentReceipt)
+            .success))
     ) {
       ctx.addIssue({
         code: "custom",
@@ -106,8 +120,7 @@ export const actionRequestSchema = z
     }
   })
   .transform((body) =>
-    body.actionType === "resend_receipt" &&
-    typeof body.payload.resendOf === "string"
+    body.actionType === "resend_receipt" && isText(body.payload.resendOf)
       ? {
           ...body,
           payload: {
@@ -165,11 +178,8 @@ async function resolveCallerSessionForAction(input: {
   return { ok: true, sessionClient };
 }
 
-function receiptAuthorizationError(code: string, hint?: unknown) {
-  const refusal = staffRefusalError({
-    code,
-    hint: typeof hint === "string" ? hint : undefined,
-  });
+function receiptAuthorizationError(code: string, hint?: string) {
+  const refusal = staffRefusalError({ code, hint });
 
   if (refusal) {
     return refusal;
@@ -225,7 +235,7 @@ export const receiptResendPOST = withPlatformOperation(
         body.payload.currentReceipt !== undefined;
 
       const linkedEvidenceResend =
-        Boolean(body.receiptEvidence) && !retiredCurrentReceipt;
+        !retiredCurrentReceipt && hasReceiptLink(body);
 
       evidenceCommand = linkedEvidenceResend;
       const refusal = await requireRefundProof(body.actionType, request, auth);
@@ -257,7 +267,8 @@ export const receiptResendPOST = withPlatformOperation(
       let expectedRevision = body.expectedRevision ?? null;
 
       if (linkedEvidenceResend) {
-        const evidence = body.receiptEvidence!;
+        const evidence = body.receiptEvidence;
+        const { stagedGiftId } = body;
         const session = callerSession.sessionClient;
 
         if (
@@ -270,8 +281,8 @@ export const receiptResendPOST = withPlatformOperation(
           );
         }
 
-        const requestKey = body.idempotencyKey!;
-        const parentId = String(body.payload.resendOf).trim().toLowerCase();
+        const requestKey = body.idempotencyKey;
+        const parentId = body.payload.resendOf;
 
         if (
           expectedRevision &&
@@ -279,7 +290,7 @@ export const receiptResendPOST = withPlatformOperation(
             await readGiftReceiptAttempt(
               supabaseAdmin,
               auth.tenantId,
-              body.stagedGiftId!,
+              stagedGiftId,
             ),
             parentId,
             requestKey,
@@ -288,7 +299,7 @@ export const receiptResendPOST = withPlatformOperation(
           expectedRevision = null;
         }
 
-        const appendAudit = dependencies.appendAuditEvent!;
+        const appendAudit = dependencies.appendAuditEvent;
         dependencies.appendAuditEvent = async (event) => {
           if (replayed) {
             const previous = await supabaseAdmin
@@ -296,7 +307,7 @@ export const receiptResendPOST = withPlatformOperation(
               .select("id")
               .eq("tenant_id", auth.tenantId)
               .eq("donation_id", body.contributionId)
-              .eq("staged_gift_id", body.stagedGiftId!)
+              .eq("staged_gift_id", stagedGiftId)
               .eq("operation", "resend_receipt")
               .eq("downstream_effects->>linkedReceiptRequestKey", requestKey)
               .eq("downstream_effects->>reviewedDeliveryId", parentId)
@@ -331,12 +342,12 @@ export const receiptResendPOST = withPlatformOperation(
           onReplay: () => {
             replayed = true;
           },
-          async authorize(tenantId, parentId) {
+          async authorize(tenantId, deliveryId) {
             const { data, error } = await session.rpc(
               "authorize_receipt_resend",
               {
                 p_tenant_id: tenantId,
-                p_delivery_id: parentId,
+                p_delivery_id: deliveryId,
                 p_identifier: evidence.identifier,
                 p_kind: evidence.kind,
                 p_reference: evidence.reference,
@@ -347,7 +358,7 @@ export const receiptResendPOST = withPlatformOperation(
               throw receiptAuthorizationError(error.code, error.hint);
             }
 
-            if (data !== true) {
+            if (!z.literal(true).safeParse(data).success) {
               throw new ApiHttpError(
                 409,
                 "The resend was not authorized. Reload the gift.",
@@ -400,12 +411,15 @@ export const receiptResendPOST = withPlatformOperation(
       if (
         evidenceCommand &&
         isRecord(error) &&
-        typeof error.code === "string" &&
+        isText(error.code) &&
         ["40001", "42501", "P0002", "22023"].includes(error.code) &&
         !(error instanceof ApiHttpError)
       ) {
         return toErrorResponse(
-          receiptAuthorizationError(error.code, error.hint),
+          receiptAuthorizationError(
+            error.code,
+            isText(error.hint) ? error.hint : undefined,
+          ),
           "Receipt resend refused.",
           requestId,
         );

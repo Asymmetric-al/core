@@ -14,7 +14,11 @@ const currentReceiptSelection = z.object({
   choice: z.enum(["email", "pdf"]),
 });
 
-export type ContributionCommandExtras = Record<string, unknown>;
+export const contributionPayloadSchema = z.record(z.string(), z.unknown());
+
+export type ContributionCommandExtras = z.infer<
+  typeof contributionPayloadSchema
+>;
 
 interface ContributionCommandBase {
   extras: ContributionCommandExtras;
@@ -45,7 +49,7 @@ export interface DonorRelinkCommand extends ContributionCommandBase {
 export interface AmountCorrectionCommand extends ContributionCommandBase {
   type: "amount_correction";
   amount?: number;
-  receiptDelivery?: Record<string, unknown>;
+  receiptDelivery?: ContributionCommandExtras;
 }
 
 export interface FundOrDesignationCorrectionCommand extends ContributionCommandBase {
@@ -116,19 +120,6 @@ function createNullPrototypeBag() {
   return bag;
 }
 
-function assignOwnProperty(
-  target: ContributionCommandExtras,
-  key: string,
-  value: unknown,
-): void {
-  Object.defineProperty(target, key, {
-    configurable: true,
-    enumerable: true,
-    writable: true,
-    value,
-  });
-}
-
 function extrasFromPayload(
   payload: ContributionCommandExtras,
   represented: ReadonlySet<string>,
@@ -137,7 +128,7 @@ function extrasFromPayload(
 
   for (const [key, value] of Object.entries(payload)) {
     if (!represented.has(key)) {
-      assignOwnProperty(extras, key, value);
+      extras[key] = value;
     }
   }
 
@@ -336,12 +327,12 @@ function overlayDefined(
   const payload = createNullPrototypeBag();
 
   for (const [key, value] of Object.entries(extras)) {
-    assignOwnProperty(payload, key, value);
+    payload[key] = value;
   }
 
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) {
-      assignOwnProperty(payload, key, value);
+      payload[key] = value;
     }
   }
 

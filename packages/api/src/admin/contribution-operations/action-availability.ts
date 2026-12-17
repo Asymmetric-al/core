@@ -6,6 +6,7 @@ import {
   isCompletedContributionPaymentStatus,
 } from "./catalog";
 import { getContributionActionRiskLevel } from "./policy";
+import { isObjectValue } from "../../shared/json-coerce";
 
 import type { ContributionActionType, ContributionRiskLevel } from "./types";
 
@@ -109,12 +110,12 @@ export const LINE_BASED_REFUND_APPROVAL_BLOCKED_DONE_REASON =
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP =
   "Reconcile the refund attempt before posting; the gift remains received and not counted.";
 
-function entry(
-  actionType: ContributionActionType,
+function entry<TAction extends ContributionActionType>(
+  actionType: TAction,
   result:
     | { available: true }
     | { available: false; blockedReason: string; nextStep: string },
-): ContributionActionAvailability {
+) {
   return {
     actionType,
     available: result.available,
@@ -157,15 +158,14 @@ function approveAvailability(
     stagedGift.status === "needs_review"
   ) {
     if (
-      lineBasedRefundApprovalBlock &&
+      Boolean(lineBasedRefundApprovalBlock) &&
       lineBasedRefundApprovalBlock !== "refunded"
     ) {
       return entry("approve_staged_gift", {
         available: false,
-        blockedReason:
-          typeof lineBasedRefundApprovalBlock === "object"
-            ? lineBasedRefundApprovalBlock.recoveryReason
-            : LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON,
+        blockedReason: isObjectValue(lineBasedRefundApprovalBlock)
+          ? lineBasedRefundApprovalBlock.recoveryReason
+          : LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON,
         nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
       });
     }
@@ -211,10 +211,12 @@ function receiptAvailability(
   return entry("resend_receipt", { available: true });
 }
 
-export function legacyCorrectionAvailability(
-  actionType: LegacyCorrectionActionType,
+export function legacyCorrectionAvailability<
+  TAction extends LegacyCorrectionActionType,
+>(
+  actionType: TAction,
   options?: { isLineBasedGift?: boolean; isPostedLineBasedGift?: boolean },
-): ContributionActionAvailability {
+) {
   if (options?.isPostedLineBasedGift === true) {
     return entry(actionType, {
       available: false,

@@ -7,6 +7,11 @@
  * every applied adjustment in chronological order.
  */
 
+import { z } from "zod";
+
+import { ApiHttpError } from "../../shared/api-http-error";
+import { isObjectValue, isText } from "../../shared/json-coerce";
+
 import type { DesignationAllocationInput } from "./designation-set";
 import type { LineBasedGiftLine } from "../../shared/line-based-gifts";
 
@@ -70,31 +75,63 @@ export function effectiveDesignationAllocations(
   }));
 }
 
+export interface ContributionAdjustmentRowInput {
+  id?: unknown;
+  donation_id?: unknown;
+  adjustment_type?: unknown;
+  status?: unknown;
+  effective_values?: unknown;
+  reason?: unknown;
+  actor_profile_id?: unknown;
+  source_surface?: unknown;
+  created_at?: unknown;
+}
+
+const adjustmentDesignationLineSchema = z.looseObject({
+  id: z.string(),
+  amountCents: z.number(),
+  fundId: z.string().nullable().default(null),
+  missionaryId: z.string().nullable().default(null),
+  memo: z.string().nullable().default(null),
+});
+
+const adjustmentEffectiveValuesSchema = z.looseObject({
+  amountCents: z.number().optional(),
+  fundId: z.string().nullable().optional(),
+  missionaryId: z.string().nullable().optional(),
+  paymentStatus: z.string().optional(),
+  designationLines: z.array(adjustmentDesignationLineSchema).optional(),
+});
+
 /** Maps a `contribution_adjustments` database row to an adjustment record. */
 export function mapContributionAdjustmentRow(
-  row: Record<string, unknown>,
+  row: ContributionAdjustmentRowInput,
 ): ContributionAdjustmentRecord {
+  const values = adjustmentEffectiveValuesSchema.safeParse(
+    row.effective_values,
+  );
+
+  if (
+    !values.success &&
+    row.status === "applied" &&
+    isObjectValue(row.effective_values)
+  ) {
+    throw new ApiHttpError(500, "Invalid contribution adjustment.");
+  }
+
   return {
-    id: typeof row.id === "string" ? row.id : "",
-    adjustmentType:
-      typeof row.adjustment_type === "string" ? row.adjustment_type : "unknown",
-    // Fail closed: only an explicit "applied" status affects effective values. The DB
-    // CHECK constrains status to ('applied','reversed'); treating any unexpected value as
-    // not-applied means an unapproved/unknown row can never change displayed financial truth.
+    id: isText(row.id) ? row.id : "",
+    adjustmentType: isText(row.adjustment_type)
+      ? row.adjustment_type
+      : "unknown",
     status: row.status === "applied" ? "applied" : "reversed",
-    effectiveValues:
-      typeof row.effective_values === "object" && row.effective_values !== null
-        ? (row.effective_values as ContributionAdjustmentEffectiveValues)
-        : {},
-    reason: typeof row.reason === "string" ? row.reason : "",
-    actorProfileId:
-      typeof row.actor_profile_id === "string" ? row.actor_profile_id : null,
-    sourceSurface:
-      typeof row.source_surface === "string" ? row.source_surface : "api",
-    createdAt:
-      typeof row.created_at === "string"
-        ? row.created_at
-        : new Date(0).toISOString(),
+    effectiveValues: values.success ? values.data : {},
+    reason: isText(row.reason) ? row.reason : "",
+    actorProfileId: isText(row.actor_profile_id) ? row.actor_profile_id : null,
+    sourceSurface: isText(row.source_surface) ? row.source_surface : "api",
+    createdAt: isText(row.created_at)
+      ? row.created_at
+      : new Date(0).toISOString(),
   };
 }
 
@@ -109,6 +146,10 @@ function creationTime(createdAt: string) {
   return { wholeSecond, fraction: Number(fraction) };
 }
 
+function compareAdjustmentIds(leftId: string, rightId: string): number {
+  return Number(leftId > rightId) - Number(leftId < rightId);
+}
+
 export function orderContributionAdjustments(
   adjustments: ContributionAdjustmentRecord[],
 ): ContributionAdjustmentRecord[] {
@@ -121,11 +162,7 @@ export function orderContributionAdjustments(
       (left, right) =>
         left.time.wholeSecond - right.time.wholeSecond ||
         left.time.fraction - right.time.fraction ||
-        (left.adjustment.id < right.adjustment.id
-          ? -1
-          : left.adjustment.id > right.adjustment.id
-            ? 1
-            : 0),
+        compareAdjustmentIds(left.adjustment.id, right.adjustment.id),
     )
     .map(({ adjustment }) => adjustment);
 }
@@ -253,9 +290,16 @@ export function deriveEffectiveContribution(input: {
     });
   }
 
-  const changedFields: string[] = (
-    Object.keys(input.original) as (keyof OriginalContributionValues)[]
-  ).filter((field) => effective[field] !== comparison[field]);
+  const originalFields: readonly (keyof OriginalContributionValues)[] = [
+    "amountCents",
+    "fundId",
+    "missionaryId",
+    "paymentStatus",
+  ];
+
+  const changedFields: string[] = originalFields.filter(
+    (field) => effective[field] !== comparison[field],
+  );
 
   if (designationsChanged) {
     changedFields.push("designationLines");

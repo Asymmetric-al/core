@@ -5,12 +5,13 @@ import {
 } from "./store";
 import { sendStagedGiftReceipt } from "../../giving/receipts";
 
+import type { ContributionDetail } from "./detail-read-model";
 import type { ContributionActionDependencies } from "./types";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 export function createContributionActionDependencies(
   supabaseAdmin: AdminSupabaseClient,
-): ContributionActionDependencies {
+) {
   return {
     sendReceipt: ({ stagedGiftId, tenantId, resendOf }) =>
       sendStagedGiftReceipt({
@@ -29,5 +30,5 @@ export function createContributionActionDependencies(
         tenantId,
         contributionId,
       }),
-  };
+  } satisfies ContributionActionDependencies<ContributionDetail>;
 }

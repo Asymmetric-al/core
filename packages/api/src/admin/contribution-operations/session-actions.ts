@@ -14,7 +14,7 @@ import {
   describePostingCommandRefusal,
 } from "./catalog";
 import type { PostingCommandRefusalDescriptor } from "./catalog";
-import { parseContributionCommand } from "./command";
+import { contributionPayloadSchema, parseContributionCommand } from "./command";
 import type { ContributionDetail } from "./detail-read-model";
 import { loadCorrectionApprovalPolicy } from "./operations";
 import { resolveContributionCapabilities } from "./permissions";
@@ -39,7 +39,7 @@ import {
   ensureJsonBody,
   toErrorResponse,
 } from "../../shared/http-errors";
-import { asString, isRecord } from "../../shared/json-coerce";
+import { asString, isRecord, isText } from "../../shared/json-coerce";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import { withOperation } from "../../shared/with-operation";
 
@@ -60,7 +60,7 @@ export const sessionActionRequestSchema = z
     expectedRevision: z.string().max(200).nullable().optional(),
     expectedStagedGiftUpdatedAt: z.string().max(100).nullable().optional(),
     idempotencyKey: z.string().max(200).nullable().optional(),
-    payload: z.record(z.string(), z.unknown()).default({}),
+    payload: contributionPayloadSchema.default({}),
     receiptEvidence: z.unknown().optional(),
   })
   .superRefine((body, ctx) => {
@@ -99,7 +99,7 @@ function refusalError(
   return (
     staffRefusalError({
       code: error.code,
-      hint: typeof error.hint === "string" ? error.hint : undefined,
+      hint: isText(error.hint) ? error.hint : undefined,
     }) ?? new ApiHttpError(described.status, described.message)
   );
 }

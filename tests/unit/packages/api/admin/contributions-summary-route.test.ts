@@ -216,4 +216,111 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
 
     expect(response.status).toBe(500);
   });
+
+  it.each([
+    "garbled",
+    "",
+    "   ",
+    true,
+    { cents: 123 },
+    "1e999",
+    "0x10",
+    "12c",
+    null,
+    [12],
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+  ])(
+    "rejects an invalid total %j (case %#) instead of reporting zero gifts",
+    async (total) => {
+      routeMocks.getAuthContext.mockResolvedValue(staff(TENANT_A));
+      routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
+      routeMocks.createRequestSessionClient.mockResolvedValue({
+        rpc: vi.fn(async () => ({
+          data: [
+            {
+              total_received: total,
+              successful_count: 3,
+              pending_amount: 80,
+              pending_count: 2,
+              average_gift: 50.83,
+              recurring_count: 1,
+            },
+          ],
+          error: null,
+        })),
+      });
+
+      const response = await summaryGET(request());
+
+      expect(response.status).toBe(500);
+    },
+  );
+
+  it.each([
+    { data: [null] },
+    { data: [{ total_received: 1200 }] },
+    { data: [{ ...FIGURES[TENANT_A], recurring_count: false }] },
+  ])("rejects an incomplete or invalid summary row %j", async ({ data }) => {
+    routeMocks.getAuthContext.mockResolvedValue(staff(TENANT_A));
+    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
+    routeMocks.createRequestSessionClient.mockResolvedValue({
+      rpc: vi.fn(async () => ({ data, error: null })),
+    });
+
+    const response = await summaryGET(request());
+
+    expect(response.status).toBe(500);
+  });
+
+  it("preserves zero, negative, fractional, stringified numeric/bigint figures, and empty summary rows", async () => {
+    routeMocks.getAuthContext.mockResolvedValue(staff(TENANT_A));
+    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
+    routeMocks.createRequestSessionClient.mockResolvedValue({
+      rpc: vi.fn(async () => ({
+        data: [
+          {
+            total_received: "15250",
+            successful_count: "0",
+            pending_amount: "-250",
+            pending_count: 0,
+            average_gift: "50.83",
+            recurring_count: "3",
+          },
+        ],
+        error: null,
+      })),
+    });
+
+    const stringifiedResponse = await summaryGET(request());
+
+    expect(stringifiedResponse.status).toBe(200);
+    await expect(stringifiedResponse.json()).resolves.toEqual({
+      totalReceived: 15_250,
+      successfulCount: 0,
+      pendingAmount: -250,
+      pendingCount: 0,
+      averageGift: 50.83,
+      recurringCount: 3,
+    });
+
+    routeMocks.createRequestSessionClient.mockResolvedValue({
+      rpc: vi.fn(async () => ({
+        data: [],
+        error: null,
+      })),
+    });
+
+    const emptyResponse = await summaryGET(request());
+
+    expect(emptyResponse.status).toBe(200);
+    await expect(emptyResponse.json()).resolves.toEqual({
+      totalReceived: 0,
+      successfulCount: 0,
+      pendingAmount: 0,
+      pendingCount: 0,
+      averageGift: 0,
+      recurringCount: 0,
+    });
+  });
 });

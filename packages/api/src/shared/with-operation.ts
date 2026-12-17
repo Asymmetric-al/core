@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getBearerToken } from "@asym/auth/bearer";
 import {
   getAuthContext,
@@ -15,8 +16,8 @@ import type {
 import { mutationMediaType, requestOrigin } from "@asym/auth/request-headers";
 import { markRouteRefusal } from "@asym/database/request-scope-headers";
 import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
-import { getAdminClient } from "@asym/database/supabase/admin";
-import { createAuditLogger } from "@asym/lib/audit/logger";
+import { getAdminClient as defaultAdminClient } from "@asym/database/supabase/admin";
+import { createAuditLogger as defaultAuditLogger } from "@asym/lib/audit/logger";
 import { NextResponse } from "next/server";
 
 import {
@@ -37,6 +38,34 @@ import type { RequestSessionClient } from "./request-session-client";
 import { requireFreshProof } from "../identity/require-fresh-proof";
 
 import type { NextRequest } from "next/server";
+
+interface OperationResources {
+  readonly createAuditLogger: typeof defaultAuditLogger;
+  readonly getAdminClient: typeof defaultAdminClient;
+}
+
+function operationResources(defaults: OperationResources) {
+  const scope = new AsyncLocalStorage<OperationResources>();
+  const current = () => scope.getStore() ?? defaults;
+
+  return {
+    runWithOperationResources: <T>(
+      resources: OperationResources,
+      run: () => T,
+    ) => scope.run(resources, run),
+    createAuditLogger: (...args: Parameters<typeof defaultAuditLogger>) =>
+      current().createAuditLogger(...args),
+    getAdminClient: () => current().getAdminClient(),
+  };
+}
+
+const { createAuditLogger, getAdminClient, runWithOperationResources } =
+  operationResources({
+    createAuditLogger: defaultAuditLogger,
+    getAdminClient: defaultAdminClient,
+  });
+
+export { runWithOperationResources };
 
 type AdminSupabaseClient = Exclude<
   ReturnType<typeof getAdminClient>["client"],
@@ -201,6 +230,13 @@ function requireMutationAdmission(request: NextRequest): void {
   }
 }
 
+interface OperationPorts {
+  readonly readAuth: typeof getAuthContext;
+  readonly captureError?: typeof import("@asym/lib/monitoring/sentry").captureError;
+}
+
+const defaultOperationPorts: OperationPorts = { readAuth: getAuthContext };
+
 function authenticatedOperation<
   RouteContext extends OperationRouteContext = OperationRouteContext,
 >(
@@ -209,6 +245,7 @@ function authenticatedOperation<
     routeContext?: RouteContext,
   ) => Promise<NextResponse>,
   options?: OperationOptions,
+  ports: OperationPorts = defaultOperationPorts,
 ): (
   request: NextRequest,
   routeContext?: RouteContext,
@@ -226,7 +263,8 @@ function authenticatedOperation<
       // + Cache Components docs: request headers/url stop prerendering).
       void request.headers.get("cookie");
 
-      const authContext = await getAuthContext(request);
+      const { readAuth } = ports;
+      const authContext = await readAuth(request);
       requireAuth(authContext);
       requireMutationAdmission(request);
 
@@ -290,6 +328,7 @@ function authenticatedOperation<
           error,
           requestId,
           normalized.status,
+          ports.captureError,
         );
       }
 
@@ -310,44 +349,52 @@ export function withOperation<
 >(
   handler: OperationHandler<OperationContext, RouteContext>,
   options?: OperationOptions,
+  ports?: OperationPorts,
 ) {
-  return authenticatedOperation<RouteContext>(async (context, routeContext) => {
-    const scope = requestScopeOf(context.auth);
+  return authenticatedOperation<RouteContext>(
+    async (context, routeContext) => {
+      const scope = requestScopeOf(context.auth);
 
-    // Defense in depth: requireAuth above already requires the active assignment.
-    if (!scope) {
-      return NextResponse.json(
-        { error: "Active assignment required" },
-        { status: 403, headers: SESSION_CACHE_HEADERS },
-      );
-    }
-
-    if (!requestCarriesSupabaseSession(context.request)) {
-      return NextResponse.json(
-        { error: "A Supabase session is required.", code: "SESSION_REQUIRED" },
-        { status: 401, headers: SESSION_CACHE_HEADERS },
-      );
-    }
-
-    const sessionClient = await createRequestSessionClient(
-      context.request,
-      scope,
-    );
-
-    if (options?.freshProof) {
-      const refusal = await requireFreshProof(
-        context.request,
-        context.auth,
-        sessionClient,
-      );
-
-      if (refusal) {
-        return refusal;
+      // Defense in depth: requireAuth above already requires the active assignment.
+      if (!scope) {
+        return NextResponse.json(
+          { error: "Active assignment required" },
+          { status: 403, headers: SESSION_CACHE_HEADERS },
+        );
       }
-    }
 
-    return await handler({ ...context, sessionClient }, routeContext);
-  }, options);
+      if (!requestCarriesSupabaseSession(context.request)) {
+        return NextResponse.json(
+          {
+            error: "A Supabase session is required.",
+            code: "SESSION_REQUIRED",
+          },
+          { status: 401, headers: SESSION_CACHE_HEADERS },
+        );
+      }
+
+      const sessionClient = await createRequestSessionClient(
+        context.request,
+        scope,
+      );
+
+      if (options?.freshProof) {
+        const refusal = await requireFreshProof(
+          context.request,
+          context.auth,
+          sessionClient,
+        );
+
+        if (refusal) {
+          return refusal;
+        }
+      }
+
+      return await handler({ ...context, sessionClient }, routeContext);
+    },
+    options,
+    ports,
+  );
 }
 
 export function withPlatformOperation<
@@ -355,14 +402,19 @@ export function withPlatformOperation<
 >(
   handler: OperationHandler<PlatformOperationContext, RouteContext>,
   options?: OperationOptions,
+  ports?: OperationPorts,
 ) {
-  return authenticatedOperation<RouteContext>(async (context, routeContext) => {
-    const { client: supabaseAdmin, error } = getAdminClient();
+  return authenticatedOperation<RouteContext>(
+    async (context, routeContext) => {
+      const { client: supabaseAdmin, error } = getAdminClient();
 
-    if (!supabaseAdmin) {
-      return NextResponse.json({ error }, { status: 503 });
-    }
+      if (!supabaseAdmin) {
+        return NextResponse.json({ error }, { status: 503 });
+      }
 
-    return await handler({ ...context, supabaseAdmin }, routeContext);
-  }, options);
+      return await handler({ ...context, supabaseAdmin }, routeContext);
+    },
+    options,
+    ports,
+  );
 }

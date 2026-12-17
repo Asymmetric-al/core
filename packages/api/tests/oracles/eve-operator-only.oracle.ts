@@ -1,16 +1,21 @@
+import { sessionCookie, withRequestStore } from "../unit/next-request-store";
+import "@asym/lib/monitoring/sentry";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { Database } from "@asym/database/types";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { createServerClient } from "@supabase/ssr";
 import { oracleProperty, pass, violation } from "@tanstack/oracles";
 import type { Observation } from "@tanstack/oracles";
 import { NextRequest } from "next/server";
 import { vi } from "vitest";
 import { z } from "zod";
 
+import { runWithOperationResources } from "../../src/shared/with-operation";
 import { admittedEveRouteExamples } from "../fixtures/eve-operator-route-examples";
-
-import type { AuthContext } from "@asym/auth/context";
+import { isCurrentUserRead, offlineFetch } from "../unit/offline-supabase";
 
 const ADR_0241_EVERY_ENDPOINT =
   'docs/adr/0241-eve-is-strictly-internal-platform-operator-engineering-bot.md :: "Every `/api/admin/eve/*` endpoint — including `governance`, `model-policy`, engineering monitors, approvals, and `launch-readiness` (`emergency_off` included, with zero `tenantAdministrator` exemption) — MUST enforce verified `authz.platform_operators` identity with MFA."';
@@ -56,90 +61,121 @@ type OperatorAnswer = {
   error: { code: string; message: string } | null;
 };
 
-type World = {
-  auth: AuthContext | null;
-  operatorAnswer: OperatorAnswer;
-  effects: string[];
-  passedOuterGate: boolean;
-};
-
-const world = vi.hoisted((): World => ({
-  auth: null,
-  operatorAnswer: { data: null, error: null },
-  effects: [],
-  passedOuterGate: false,
-}));
-
-function recordingClient() {
-  const rows = Promise.resolve({ data: [], error: null, count: 0 });
-
-  const links: ProxyHandler<object> = {
-    get: (_target, prop) => {
-      if (prop === "then") {
-        return rows.then.bind(rows);
-      }
-
-      if (prop === "single" || prop === "maybeSingle") {
-        return () => Promise.resolve({ data: null, error: null });
-      }
-
-      return () => chain;
+function offlineClient() {
+  return createServerClient<Database>(
+    "http://127.0.0.1:54321",
+    "offline-admin",
+    {
+      cookies: { getAll: () => [] },
     },
-  };
+  );
+}
 
-  const chain = new Proxy({}, links);
+const sampleClient = offlineClient();
+const restPrototype = Reflect.getPrototypeOf(sampleClient.schema("public"));
+const storagePrototype = Reflect.getPrototypeOf(sampleClient.storage);
+
+function hasMethod<Key extends string>(
+  value: unknown,
+  key: Key,
+): value is Record<Key, (...args: never[]) => void> {
+  return z.object({ [key]: z.function() }).safeParse(value).success;
+}
+
+function callsOf(
+  kind: string,
+  mock: {
+    calls: readonly (readonly unknown[])[];
+    invocationCallOrder: readonly number[];
+  },
+) {
+  return mock.invocationCallOrder.map((order, index) => ({
+    order,
+    effect: `${kind} ${z.string().parse(mock.calls[index]?.[0])}`,
+  }));
+}
+
+function recordEffects(requests: readonly Request[]) {
+  if (
+    !hasMethod(restPrototype, "from") ||
+    !hasMethod(restPrototype, "rpc") ||
+    !hasMethod(storagePrototype, "from")
+  ) {
+    throw new Error("Missing Supabase query methods");
+  }
+
+  const tables = vi.spyOn(restPrototype, "from");
+  const functions = vi.spyOn(restPrototype, "rpc");
+  const buckets = vi.spyOn(storagePrototype, "from");
+  const createAudit = vi.fn(createAuditLogger);
+  const admin = vi.fn(() => ({ client: offlineClient(), error: null }));
 
   return {
-    from: (table: string) => {
-      world.effects.push(`from ${table}`);
-
-      return chain;
+    resources: { createAuditLogger: createAudit, getAdminClient: admin },
+    get passedOuterGate() {
+      return createAudit.mock.calls.length > 0;
     },
-    rpc: (name: string) => {
-      if (name === "platform_operator_session") {
-        return Promise.resolve(world.operatorAnswer);
+    get effects() {
+      const effects = [
+        ...callsOf("from", tables.mock),
+        ...callsOf("rpc", functions.mock),
+        ...callsOf("storage", buckets.mock),
+        ...admin.mock.invocationCallOrder.map((order) => ({
+          order,
+          effect: "service client",
+        })),
+      ]
+        .sort((a, b) => a.order - b.order)
+        .map(({ effect }) => effect);
+
+      const authReads = new Set<string>();
+      const unmatched = [...effects];
+
+      for (const request of requests) {
+        const { pathname } = new URL(request.url);
+
+        if (pathname.startsWith("/rest/v1/")) {
+          const effect = pathname.startsWith("/rest/v1/rpc/")
+            ? `rpc ${pathname.slice("/rest/v1/rpc/".length)}`
+            : `from ${pathname.slice("/rest/v1/".length)}`;
+
+          const index = unmatched.indexOf(effect);
+
+          if (index === -1) {
+            throw new Error(
+              `Effect recorder missed ${request.method} ${pathname}`,
+            );
+          }
+
+          unmatched.splice(index, 1);
+        }
+
+        if (request.headers.has("x-asym-tenant")) {
+          continue;
+        }
+
+        if (pathname === "/rest/v1/profiles") {
+          authReads.add("from profiles");
+        }
+
+        if (pathname === "/rest/v1/rpc/current_user_assignments") {
+          authReads.add("rpc current_user_assignments");
+        }
       }
 
-      world.effects.push(`rpc ${name}`);
-
-      return chain;
+      return effects.filter(
+        (effect) =>
+          effect !== "rpc platform_operator_session" &&
+          !authReads.delete(effect),
+      );
     },
-    storage: {
-      from: (bucket: string) => {
-        world.effects.push(`storage ${bucket}`);
-
-        return chain;
-      },
+    restore() {
+      tables.mockRestore();
+      functions.mockRestore();
+      buckets.mockRestore();
     },
   };
 }
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => recordingClient(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    world.effects.push("service client");
-
-    return { client: recordingClient(), error: null };
-  },
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => world.auth,
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: () => {} }));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => {
-    world.passedOuterGate = true;
-
-    return {};
-  },
-}));
 
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 
@@ -357,50 +393,51 @@ const owedOperatorOnly = (history: History): Owed =>
     ? "acts or refused"
     : "refused";
 
-const authContextOf = (caller: Caller): AuthContext => {
-  if (!caller.signedIn || caller.membership === null) {
-    return {
-      isAuthenticated: false,
-      userId: null,
-      email: null,
-      tenantId: null,
-      role: null,
-      memberships: [],
-      assignment: null,
-      assignmentDenial: null,
-      profileId: null,
-    };
-  }
+function authContextOf(caller: Caller) {
+  return offlineFetch((url, request) => {
+    if (isCurrentUserRead(request)) {
+      return caller.signedIn && caller.membership !== null
+        ? Response.json({ id: USER, email: "caller@example.test" })
+        : Response.json({ message: "Signed out" }, { status: 401 });
+    }
 
-  const staffRole = caller.membership === "staff" ? "development" : null;
+    switch (url.pathname) {
+      case "/rest/v1/profiles": {
+        return Response.json({ id: "00000000-0000-4000-8000-0000000c2910" });
+      }
 
-  return {
-    isAuthenticated: true,
-    userId: USER,
-    email: "caller@example.test",
-    tenantId: TENANT,
-    profileId: "00000000-0000-4000-8000-0000000c2910",
-    role: caller.tenantAdministrator ? "admin" : caller.membership,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: caller.membership,
-        staffRole,
-        isActive: true,
-        isTenantAdmin: caller.tenantAdministrator,
-      },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-0000000d2910",
-      userId: USER,
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole: caller.membership,
-      staffRole,
-      isTenantAdmin: caller.tenantAdministrator,
-    },
-  };
-};
+      case "/rest/v1/rpc/current_user_assignments": {
+        return Response.json([
+          {
+            id: "00000000-0000-4000-8000-0000000d2910",
+            user_id: USER,
+            tenant_id: TENANT,
+            updated_at: "1",
+            role: caller.membership,
+            staff_role: caller.membership === "staff" ? "development" : null,
+            is_tenant_admin: caller.tenantAdministrator,
+          },
+        ]);
+      }
+
+      case "/rest/v1/rpc/platform_operator_session": {
+        const { data, error } = operatorAnswerOf(caller);
+
+        return error
+          ? Response.json(error, { status: 400 })
+          : Response.json(data);
+      }
+
+      default: {
+        if (url.pathname.startsWith("/rest/v1/")) {
+          return Response.json([]);
+        }
+
+        throw new Error(`Unexpected auth request: ${url.pathname}`);
+      }
+    }
+  });
+}
 
 const operatorAnswerOf = (caller: Caller): OperatorAnswer => {
   if (!caller.onOperatorList || caller.aal !== "aal2") {
@@ -442,10 +479,7 @@ const driveEveRoute = async (
   history: History,
   observe: (checkpoint: string, value: unknown) => void,
 ) => {
-  world.auth = authContextOf(history.caller);
-  world.operatorAnswer = operatorAnswerOf(history.caller);
-  world.effects = [];
-  world.passedOuterGate = false;
+  const world = recordEffects(authContextOf(history.caller));
 
   try {
     const handler = routeHandler.safeParse(
@@ -461,6 +495,15 @@ const driveEveRoute = async (
 
     const headers = new Headers({ origin, "sec-fetch-site": "same-origin" });
 
+    if (history.caller.membership !== null) {
+      headers.set("x-asym-role-class", history.caller.membership);
+    }
+
+    const url = `${origin}/api/admin/eve/${history.route}`;
+    const authRequest = new NextRequest(url, { headers });
+
+    authRequest.cookies.set("__Host-sb-127-auth-token", sessionCookie());
+
     if (history.caller.session) {
       headers.set("cookie", "__Host-sb-127-auth-token=session");
     }
@@ -469,12 +512,14 @@ const driveEveRoute = async (
       headers.set("content-type", "application/json");
     }
 
-    const result = await handler.data(
-      new NextRequest(`${origin}/api/admin/eve/${history.route}`, {
-        method: history.method,
-        headers,
-        body: carriesBody ? "{}" : undefined,
-      }),
+    const request = new NextRequest(url, {
+      method: history.method,
+      headers,
+      body: carriesBody ? "{}" : undefined,
+    });
+
+    const result = await withRequestStore(authRequest, () =>
+      runWithOperationResources(world.resources, () => handler.data(request)),
     );
 
     observe(
@@ -483,6 +528,8 @@ const driveEveRoute = async (
     );
   } catch (error) {
     observe("crash", error instanceof Error ? error.message : String(error));
+  } finally {
+    world.restore();
   }
 };
 
@@ -584,7 +631,7 @@ oracleProperty({
       "For every /api/admin/eve/* route handler and every method it exports, and every caller, the handler acts only when the caller is a verified platform operator with an MFA (aal2) session; a caller who is a tenant administrator but not a verified operator is refused.",
     authority: [ADR_0241_EVERY_ENDPOINT, ADR_0241_ZERO_ACCESS].join("\n"),
     limits:
-      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check; one caller's request carries no Supabase session, and the check refuses it without asking the database); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and the operator MFA suite. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status, a request that did not pass the outer gate (the wrapper made no audit logger), and no data, storage or service client touched. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request with an empty object body, and every caller's but that one carries a session cookie; origin, media type and body admission, and what the wrapper does after the operator check admits a caller, are other contracts, held by packages/api/tests/unit/with-operation.test.ts and packages/api/tests/unit/with-operation-access.test.ts.",
+      "The route set is the route files under apps/admin/app/api/admin/eve and the methods each one exports by name, read from the file tree on every run. The operator record is trusted data: the database's answer to the operator check (public.platform_operator_session) is simulated from the caller (a caller on the operator list whose session passed a second factor gets their own login back, anyone else 42501, and three faults: an answer with no record, an answer naming another login, a failed check; one caller's request carries no Supabase session, and the check refuses it without asking the database); the SQL function, the Eve commands and reads and row security are outside the law and held by the real-stack suites tests/unit/acceptance/issue-2677/eve-governance-operator-only.realstack.acceptance.test.ts and the operator MFA suite. Host binding is outside the law: tests/unit/apps/admin/eve-operations-host-proxy.test.ts holds it. Only refusal is asserted: an error status, a request that did not pass the outer gate (the wrapper made no audit logger), and no data, storage or service client touched. The driver observes service client creation through the operation wrapper. Direct factory calls elsewhere are checked by scripts/verify/service-role-client-gate.mjs. The status code, the body and its wording are not asserted, and the law does not say that a verified operator is admitted: a verified operator who is not a tenant administrator may be refused. Every request is a same-origin JSON request with an empty object body, and every caller's but that one carries a session cookie; origin, media type and body admission, and what the wrapper does after the operator check admits a caller, are other contracts, held by packages/api/tests/unit/with-operation.test.ts and packages/api/tests/unit/with-operation-access.test.ts.",
   },
   owns: [
     "src/shared/with-operation.ts#withOperation",
