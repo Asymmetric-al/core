@@ -1,23 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const admin = vi.hoisted(() => ({
-  calls: [] as [string, Record<string, unknown>][],
-  answer: null as unknown,
-  error: null as unknown,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      rpc: async (name: string, args: Record<string, unknown>) => {
-        admin.calls.push([name, args]);
-
-        return { data: admin.answer, error: admin.error };
-      },
-    },
-  }),
-}));
-
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import {
   admitLinkRecipient,
   confirmProtectedLanding,
@@ -41,6 +30,73 @@ import {
   takeLinkIssuanceLease,
 } from "../../../packages/api/src/identity/protected-links";
 
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://links.example.test");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "links-fixture");
+});
+
+interface RpcFixture {
+  calls: [string, unknown][];
+  answer: object | string | number | boolean | null;
+  error: { message: string } | null;
+}
+
+const admin: RpcFixture = { calls: [], answer: null, error: null };
+const unexpected: string[] = [];
+
+const procedures = new Set([
+  "redeem_protected_link",
+  "seal_protected_landing",
+  "read_protected_landing",
+  "open_protected_landing",
+  "confirm_protected_landing",
+  "consume_protected_landing",
+  "sole_recovery_membership",
+  "protected_link_origin",
+  "take_link_issuance_lease",
+  "release_link_issuance_lease",
+  "press_protected_link",
+  "stash_protected_landing_session",
+  "admit_membership_link_recipient",
+  "admit_site_link_recipient",
+  "admit_invitation_link_recipient",
+  "extend_link_issuance_lease",
+  "issue_invitation_link",
+  "issue_address_change",
+  "login_link_epoch",
+  "record_address_change",
+  "finish_address_change",
+]);
+
+async function transport(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+  if (
+    request.method !== "POST" ||
+    !procedures.has(name) ||
+    request.url !== `https://links.example.test/rest/v1/rpc/${name}` ||
+    request.headers.get("apikey") !== "links-fixture" ||
+    request.headers.get("authorization") !== "Bearer links-fixture"
+  ) {
+    unexpected.push(`${request.method} ${request.url}`);
+    throw new Error("Unexpected protected link request");
+  }
+
+  const args: unknown = await request.json();
+  admin.calls.push([name, args]);
+
+  return admin.error
+    ? Response.json(admin.error, { status: 400 })
+    : Response.json(admin.answer);
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
+});
+
 const SELECTOR = "s".repeat(43);
 const LANDING = Buffer.alloc(32, 7);
 const FRESH = Buffer.alloc(32, 9);
@@ -61,6 +117,7 @@ const LANDING_ARGS = {
 };
 
 beforeEach(() => {
+  vi.stubGlobal("fetch", transport);
   admin.calls = [];
   admin.answer = null;
   admin.error = null;
@@ -469,24 +526,29 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
       host: "a.example.test",
       expires_at: "2026-12-01T00:00:00Z",
     };
-    await expect(
-      issueInvitationLink({
-        nameGeneration: 7,
-        surface: "staff",
-        invitationSelector: "i".repeat(43),
-        recipientUserId: null,
-        recipientEmail: "a@example.test",
-        selector: SELECTOR,
-        verifierDigest: FRESH,
-        sealedCredential: Buffer.from("sealed"),
-        lifetimeSeconds: 86_400,
-      }),
-    ).resolves.toEqual({
+
+    const invitation = {
+      nameGeneration: 7,
+      surface: "staff" as const,
+      invitationSelector: "i".repeat(43),
+      recipientUserId: null,
+      recipientEmail: "a@example.test",
+      selector: SELECTOR,
+      verifierDigest: FRESH,
+      sealedCredential: Buffer.from("sealed"),
+      lifetimeSeconds: 86_400,
+    };
+
+    await expect(issueInvitationLink(invitation)).resolves.toEqual({
       host: "a.example.test",
       expiresAt: "2026-12-01T00:00:00Z",
     });
-    expect(admin.calls[0]![0]).toBe("issue_invitation_link");
-    expect(admin.calls[0]![1]).toMatchObject({
+    const call = admin.calls[0];
+    assert.isDefined(call);
+    expect(call[0]).toBe("issue_invitation_link");
+    const call1 = admin.calls[0];
+    assert.isDefined(call1);
+    expect(call1[1]).toMatchObject({
       p_invitation_selector: "i".repeat(43),
       p_recipient_user_id: null,
       p_lifetime_seconds: 86_400,
@@ -522,7 +584,7 @@ describe("AL-2671 N4 2b (invariant 12): the invitation's calls", () => {
 
 describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
   const side = (fill: number) => ({
-    selector: String.fromCharCode(97 + fill).repeat(43),
+    selector: String.fromCodePoint(97 + fill).repeat(43),
     verifierDigest: Buffer.alloc(32, fill),
     sealed: Buffer.from(`sealed-${fill}`),
   });
@@ -579,7 +641,9 @@ describe("AL-2671 N4 2c (ruling D3): the change of address's calls", () => {
       deliver_new: false,
     };
     await expect(change(false)).resolves.toMatchObject({ deliverNew: false });
-    expect(admin.calls[1]![1]).toMatchObject({ p_deliver_new: false });
+    const call2 = admin.calls[1];
+    assert.isDefined(call2);
+    expect(call2[1]).toMatchObject({ p_deliver_new: false });
     admin.answer = {
       issued: true,
       host: "a.example.test",

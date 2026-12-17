@@ -1,5 +1,5 @@
-/** @vitest-environment jsdom */
-import { ownApiFetch } from "@asym/database/own-api";
+// @vitest-environment jsdom
+import { DocumentScopeProvider } from "@asym/database/document-scope";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
@@ -9,24 +9,29 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
 import { ParkedWorkQueue } from "../../../../../apps/admin/app/(app)/contributions/parked-work-queue";
 
-vi.mock("@asym/database/own-api", () => ({ ownApiFetch: vi.fn() }));
+const request = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
-vi.mock("@asym/database/document-scope", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/document-scope")>()),
-  useDocumentScope: () => ({
-    tenantId: "tenant",
-    userId: "staff",
-    assignmentId: "assignment",
-  }),
-}));
+const scope = {
+  tenantId: "tenant",
+  userId: "staff",
+  assignmentId: "assignment",
+  addressPrefix: "/tenant",
+};
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/tenant/contributions");
+  vi.stubGlobal("fetch", request);
+});
 
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/");
 });
 
 const operation = {
@@ -44,12 +49,14 @@ const operation = {
 function show() {
   return render(
     <QueryProvider>
-      <ParkedWorkQueue />
+      <DocumentScopeProvider scope={scope}>
+        <ParkedWorkQueue />
+      </DocumentScopeProvider>
     </QueryProvider>,
   );
 }
 
-it("offers adoption on the owning operation and independent case only", async () => {
+test("offers adoption on the owning operation and independent case only", async () => {
   const linked = {
     ...operation,
     id: "linked",
@@ -65,26 +72,36 @@ it("offers adoption on the owning operation and independent case only", async ()
     decisionOperationId: undefined,
   };
 
-  vi.mocked(ownApiFetch).mockImplementation(async () =>
+  request.mockImplementation(async () =>
     Response.json({ items: [operation, linked, independent], next: null }),
   );
 
   const ui = show();
   const rows = await ui.findAllByRole("listitem");
 
+  const row = rows[0];
+  assert.isDefined(row);
   expect(
-    within(rows[0]!).getByRole("button", { name: "Adopt collection" }),
+    within(row).getByRole("button", { name: "Adopt collection" }),
   ).toBeTruthy();
+  const row1 = rows[1];
+  assert.isDefined(row1);
   expect(
-    within(rows[1]!).queryByRole("button", { name: "Adopt collection" }),
+    within(row1).queryByRole("button", { name: "Adopt collection" }),
   ).toBeNull();
-  expect(within(rows[1]!).getByText(/linked.*operation/i)).toBeTruthy();
+  const row2 = rows[1];
+  assert.isDefined(row2);
+  expect(within(row2).getByText(/linked.*operation/i)).toBeTruthy();
+  const row3 = rows[2];
+  assert.isDefined(row3);
   expect(
-    within(rows[2]!).getByRole("button", { name: "Adopt collection" }),
+    within(row3).getByRole("button", { name: "Adopt collection" }),
   ).toBeTruthy();
 });
 
-it("shows only eligible directory options for this parked collection", async () => {
+test("shows only eligible directory options for this parked collection", async () => {
+  const candidates: Record<string, string>[] = [];
+
   const held = {
     ...operation,
     requiresLines: true,
@@ -92,8 +109,8 @@ it("shows only eligible directory options for this parked collection", async () 
     collectedAmount: 7800,
   };
 
-  vi.mocked(ownApiFetch).mockImplementation(async (url) => {
-    const path = new URL(String(url), "http://localhost");
+  request.mockImplementation(async (url) => {
+    const path = new URL(url, "http://localhost");
 
     if (path.pathname === "/api/admin/funds") {
       return Response.json({
@@ -105,14 +122,7 @@ it("shows only eligible directory options for this parked collection", async () 
     }
 
     if (path.searchParams.has("target")) {
-      expect(Object.fromEntries(path.searchParams)).toMatchObject({
-        id: held.id,
-        kind: "operation",
-        generation: "1",
-        event: held.evidenceEventId,
-        target: "fund",
-        candidates: "ok,closed",
-      });
+      candidates.push(Object.fromEntries(path.searchParams));
 
       return Response.json(["ok"]);
     }
@@ -124,9 +134,21 @@ it("shows only eligible directory options for this parked collection", async () 
   fireEvent.click(await ui.findByRole("combobox", { name: "Fund" }));
   await ui.findByRole("option", { name: "Field education" });
   expect(ui.queryByRole("option", { name: "Closed fund" })).toBeNull();
+  expect(candidates.length).toBeGreaterThan(0);
+
+  for (const candidate of candidates) {
+    expect(candidate).toMatchObject({
+      id: held.id,
+      kind: "operation",
+      generation: "1",
+      event: held.evidenceEventId,
+      target: "fund",
+      candidates: "ok,closed",
+    });
+  }
 });
 
-it.each(["generation drift", "already decided", "evidence refusal"])(
+test.each(["generation drift", "already decided", "evidence refusal"])(
   "refreshes a stale form and preserves an editable evidence refusal (%s)",
   async (scenario) => {
     const stale = scenario !== "evidence refusal";
@@ -134,7 +156,7 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
     let generation = 1;
     let reads = 0;
 
-    vi.mocked(ownApiFetch).mockImplementation(async (_url, opts) => {
+    request.mockImplementation(async (_url, opts) => {
       if (opts?.method === "POST") {
         if (stale) {
           generation = 2;
@@ -173,37 +195,34 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
     );
     fireEvent.click(ui.getByRole("button", { name: "Save decision" }));
 
-    if (stale) {
-      await waitFor(() => expect(reads).toBe(2));
+    await waitFor(() => expect(reads).toBe(stale ? 2 : 1));
 
-      if (scenario === "already decided") {
-        await ui.findByText("No parked payments.");
-        expect(ui.queryByLabelText("Decision reason")).toBeNull();
+    const latest =
+      scenario === "already decided" ? "No parked payments." : /Attempt 2/;
 
-        return;
-      }
+    await (stale ? ui.findByText(latest) : ui.findByRole("alert"));
 
-      await ui.findByText(/Attempt 2/);
-      expect(ui.queryByLabelText("Decision reason")).toBeNull();
+    expect(ui.queryByLabelText("Decision reason") === null).toBe(stale);
+
+    if (scenario === "generation drift") {
       fireEvent.click(ui.getByRole("button", { name: "Adopt collection" }));
-      expect(
-        ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value,
-      ).toBe("");
-      expect(
-        ui.getByRole<HTMLButtonElement>("button", { name: "Save decision" })
-          .disabled,
-      ).toBe(true);
-    } else {
-      await ui.findByRole("alert");
-      expect(
-        ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value,
-      ).toBe("Reviewed evidence");
-      expect(reads).toBe(1);
     }
+
+    const reason = ui.queryByLabelText("Decision reason");
+    const expectedReason = stale ? "" : "Reviewed evidence";
+    const decided = scenario === "already decided";
+    expect(
+      reason instanceof HTMLTextAreaElement ? reason.value : undefined,
+    ).toBe(decided ? undefined : expectedReason);
+    const save = ui.queryByRole("button", { name: "Save decision" });
+    expect(save instanceof HTMLButtonElement ? save.disabled : undefined).toBe(
+      decided ? undefined : stale,
+    );
+    expect(reads).toBe(stale ? 2 : 1);
   },
 );
 
-it.each([
+test.each([
   ["checking", "Asking the provider", false],
   ["retry", "We could not check with the provider. We’ll try again.", false],
   [
@@ -225,7 +244,7 @@ it.each([
 ] as const)(
   "shows the refund check and allowed decision for %s",
   async (refundCheck, text, canAbandon) => {
-    vi.mocked(ownApiFetch).mockResolvedValue(
+    request.mockResolvedValue(
       Response.json({
         items: [
           {
@@ -250,7 +269,7 @@ it.each([
   },
 );
 
-it("clears a withdrawn abandon action so the form does not auto-open when absence proof returns", async () => {
+test("clears a withdrawn abandon action so the form does not auto-open when absence proof returns", async () => {
   const absentItem = {
     ...operation,
     id: "refund-op",
@@ -268,7 +287,7 @@ it("clears a withdrawn abandon action so the form does not auto-open when absenc
   };
 
   let phase = 0;
-  vi.mocked(ownApiFetch).mockImplementation(async () => {
+  request.mockImplementation(async () => {
     phase += 1;
     const item = phase === 3 ? expiredItem : absentItem;
 
@@ -284,7 +303,8 @@ it("clears a withdrawn abandon action so the form does not auto-open when absenc
     queryKey: ["parked-provider-work"],
   });
   await waitFor(() => expect(phase).toBe(2));
-  expect(ui.getByLabelText<HTMLTextAreaElement>("Decision reason").value).toBe(
+  expect(ui.getByLabelText("Decision reason")).toHaveProperty(
+    "value",
     "Verified absent",
   );
 
@@ -303,7 +323,7 @@ it("clears a withdrawn abandon action so the form does not auto-open when absenc
   expect(ui.queryByLabelText("Decision reason")).toBeNull();
 });
 
-it.each(["adopted", "failed"] as const)(
+test.each(["adopted", "failed"] as const)(
   "keeps polling linked pending refunds and stops once the check reaches %s",
   async (terminalCheck) => {
     vi.useFakeTimers({
@@ -318,7 +338,7 @@ it.each(["adopted", "failed"] as const)(
 
     try {
       let reads = 0;
-      vi.mocked(ownApiFetch).mockImplementation(async () => {
+      request.mockImplementation(async () => {
         reads += 1;
 
         return Response.json({
@@ -343,7 +363,9 @@ it.each(["adopted", "failed"] as const)(
           step < 50 && getQueryClient().isFetching() > 0;
           step += 1
         ) {
-          await new Promise((resolve) => setImmediate(resolve));
+          await new Promise((resolve) => {
+            setImmediate(resolve);
+          });
         }
 
         await act(async () => {

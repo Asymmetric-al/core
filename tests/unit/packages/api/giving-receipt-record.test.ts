@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   GIFT_RECEIPT_SNAPSHOT_VERSION,
@@ -129,7 +135,7 @@ describe("buildGiftReceiptSnapshot", () => {
     // The frozen snapshot rejects in-place rewrites of receipt truth.
     expect(() => {
       (snap.identity as { donorName: string }).donorName = "hacked";
-    }).toThrow();
+    }).toThrow(TypeError);
   });
 
   it("normalizes a missing donor email to null without throwing", () => {
@@ -162,60 +168,61 @@ describe("renderGiftReceiptText", () => {
 
 interface InsertCall {
   table: string;
-  values: Record<string, unknown>;
+  values: unknown;
 }
 
-function createSupabaseMock(options: { insertError?: { code: string } }) {
+const insertedRow = z.looseObject({
+  tenant_id: z.string(),
+  donation_id: z.string(),
+  status: z.string(),
+  snapshot_version: z.number(),
+  snapshot: z.looseObject({
+    identity: z.looseObject({ donorName: z.string() }),
+  }),
+});
+
+function createSupabaseMock(options: {
+  insertError?: { code: string; message?: string };
+}) {
   const inserts: InsertCall[] = [];
   let existingLookup = false;
 
-  const client = {
-    from(table: string) {
-      return {
-        insert(values: Record<string, unknown>) {
-          inserts.push({ table, values });
+  const client = createFakeSupabaseClient(async (request, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(request);
+    const table = pathname.replace("/rest/v1/", "");
 
-          return {
-            select() {
-              return {
-                async single() {
-                  if (options.insertError) {
-                    return { data: null, error: options.insertError };
-                  }
+    if (table !== "gift_receipt_records") {
+      throw new Error(`Unexpected receipt table ${table}`);
+    }
 
-                  return { data: { id: "receipt-row-1" }, error: null };
-                },
-              };
-            },
-          };
-        },
-        select() {
-          return {
-            eq() {
-              return {
-                eq() {
-                  return {
-                    async maybeSingle() {
-                      existingLookup = true;
+    if (init?.method === "POST" && searchParams.get("select") === "id") {
+      const values = await parsePostgrestJsonBody(init, insertedRow);
+      inserts.push({ table, values });
 
-                      return {
-                        data: {
-                          id: "receipt-row-existing",
-                          receipt_number: "RCPT-20260704-11112222",
-                          status: "paid",
-                        },
-                        error: null,
-                      };
-                    },
-                  };
-                },
-              };
-            },
-          };
-        },
-      };
-    },
-  };
+      return options.insertError
+        ? Response.json(options.insertError, { status: 409 })
+        : Response.json({ id: "receipt-row-1" }, { status: 201 });
+    }
+
+    if (
+      init?.method !== "GET" ||
+      searchParams.get("tenant_id") !== `eq.${baseInput.tenantId}` ||
+      searchParams.get("donation_id") !== `eq.${baseInput.donationId}` ||
+      searchParams.get("select") !== "id,receipt_number,status"
+    ) {
+      throw new Error("Expected a lookup by organization and donation");
+    }
+
+    existingLookup = true;
+
+    return Response.json([
+      {
+        id: "receipt-row-existing",
+        receipt_number: "RCPT-20260704-11112222",
+        status: "paid",
+      },
+    ]);
+  });
 
   return {
     client,
@@ -229,8 +236,7 @@ describe("recordGiftReceipt", () => {
     const mock = createSupabaseMock({});
 
     const result = await recordGiftReceipt({
-      // oxlint-disable-next-line typescript/no-explicit-any -- test-double Supabase client cast (AL-2728)
-      supabaseAdmin: mock.client as any,
+      supabaseAdmin: mock.client,
       ...baseInput,
     });
 
@@ -238,19 +244,18 @@ describe("recordGiftReceipt", () => {
     expect(result.id).toBe("receipt-row-1");
     expect(result.status).toBe("paid");
     expect(mock.inserts).toHaveLength(1);
-    const inserted = mock.inserts[0]!;
+    const inserted = mock.inserts[0];
+    assert.isDefined(inserted);
     expect(inserted.table).toBe("gift_receipt_records");
-    expect(inserted.values.tenant_id).toBe("tenant-1");
-    expect(inserted.values.donation_id).toBe(baseInput.donationId);
-    expect(inserted.values.status).toBe("paid");
-    expect(inserted.values.snapshot_version).toBe(
-      GIFT_RECEIPT_SNAPSHOT_VERSION,
-    );
+
+    const values = insertedRow.parse(inserted.values);
+    expect(values.tenant_id).toBe("tenant-1");
+    expect(values.donation_id).toBe(baseInput.donationId);
+    expect(values.status).toBe("paid");
+    expect(values.snapshot_version).toBe(GIFT_RECEIPT_SNAPSHOT_VERSION);
 
     // The frozen identity snapshot is persisted in the row.
-    const snapshot = inserted.values.snapshot as {
-      identity: { donorName: string };
-    };
+    const { snapshot } = values;
 
     expect(snapshot.identity.donorName).toBe("Ada Lovelace");
   });
@@ -259,8 +264,7 @@ describe("recordGiftReceipt", () => {
     const mock = createSupabaseMock({ insertError: { code: "23505" } });
 
     const result = await recordGiftReceipt({
-      // oxlint-disable-next-line typescript/no-explicit-any -- test-double Supabase client cast (AL-2728)
-      supabaseAdmin: mock.client as any,
+      supabaseAdmin: mock.client,
       ...baseInput,
     });
 
@@ -270,13 +274,19 @@ describe("recordGiftReceipt", () => {
   });
 
   it("throws on a non-idempotency insert error", async () => {
-    const mock = createSupabaseMock({ insertError: { code: "23503" } });
+    const mock = createSupabaseMock({
+      insertError: {
+        code: "23503",
+        message:
+          'insert or update on table "gift_receipt_records" violates foreign key constraint',
+      },
+    });
+
     await expect(
       recordGiftReceipt({
-        // oxlint-disable-next-line typescript/no-explicit-any -- test-double Supabase client cast (AL-2728)
-        supabaseAdmin: mock.client as any,
+        supabaseAdmin: mock.client,
         ...baseInput,
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow("violates foreign key constraint");
   });
 });

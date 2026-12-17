@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -35,6 +35,15 @@ import {
   reviewKey,
   reviewLater,
 } from "../issue-2680/later-gate-data";
+import { readRow, readText, readRows } from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const BUILD_TIMEOUT = 900_000;
 
@@ -63,6 +72,28 @@ type Answer = { code: string | null; message?: string; detail?: string };
 const readJson = (file: string) =>
   JSON.parse(readFileSync(file, "utf-8")) as unknown;
 
+function describeRefusal(error: unknown) {
+  const { code, message } = readRow(error);
+
+  return `${String(code)} ${String(message)}`;
+}
+
+function catalogSnapshot(catalog: unknown) {
+  const catalogRows = readRow(catalog).rows;
+
+  if (!Array.isArray(catalogRows)) {
+    throw new TypeError("Expected PostgreSQL catalog rows");
+  }
+
+  const firstRow: unknown = catalogRows[0];
+
+  if (!Array.isArray(firstRow)) {
+    throw new TypeError("Expected a PostgreSQL catalog row");
+  }
+
+  return readRow(JSON.parse(readText(firstRow[0])));
+}
+
 const migrationText = () => readFileSync(MIGRATION, "utf-8");
 
 const forwardBody = () => {
@@ -72,7 +103,7 @@ const forwardBody = () => {
     throw new Error(`${MIGRATION} has no BEGIN; ... COMMIT; body`);
   }
 
-  return m[1]!;
+  return must(m[1]);
 };
 
 const downStatements = () => {
@@ -104,7 +135,7 @@ const GUARD_SQL = `SELECT p.oid::regprocedure::text AS function
         ~* '(\\mlock\\s+(table\\s+)?(only\\s+)?[a-z0-9_."]+\\s*\\*?\\s*(,|;|\\min\\M|\\mnowait\\M|$)|\\mvacuum\\M|\\manalyze\\M|\\mcluster\\M|\\mreindex\\M|refresh\\s+materialized\\s+view)'
   ORDER BY 1`;
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -122,7 +153,7 @@ describe("AL-2681 WP8a part 2, issue 2841: the migration's text (fix round)", ()
     expect(locks.map((m) => m[1])).toEqual(WRITERS_ORDER);
     const triggers = [...body.matchAll(/^CREATE TRIGGER (\w+)_no_truncate$/gm)];
     expect(triggers.map((m) => m[1])).toEqual(WRITERS_ORDER);
-    expect(locks.at(-1)!.index!).toBeLessThan(
+    expect(must(locks.at(-1)).index).toBeLessThan(
       body.indexOf("REVOKE TRUNCATE, REFERENCES, TRIGGER"),
     );
   });
@@ -132,13 +163,13 @@ describe("AL-2681 WP8a part 2, issue 2841: the migration's text (fix round)", ()
     const lock = /LOCK TABLE ([\w.,\s]+) IN ACCESS EXCLUSIVE MODE;/.exec(down);
     expect(lock).not.toBeNull();
     expect(
-      lock![1]!
+      must(must(lock)[1])
         .split(",")
         .map((t) => t.trim())
         .sort(),
     ).toEqual(SEALED.map((t) => `public.${t}`).sort());
     const check = down.indexOf("DO $$");
-    expect(lock!.index).toBeLessThan(check);
+    expect(must(lock).index).toBeLessThan(check);
     const guard = down.slice(check, down.indexOf("$$;", check));
 
     for (const table of SEALED) {
@@ -153,11 +184,11 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2, issue 2841: service_role loses TRUNCATE, REFERENCES, TRIGGER, MAINTAIN in public and CREATE on authz, and the five sealed tables refuse TRUNCATE (a replay with the hosted defaults; each table holds a committed line-based row)",
   () => {
     let replay: Replay;
-    let db: pg.Client;
+    let db: Client;
     let fx: Fixture;
 
     const rows = async (sql: string, params: unknown[] = []) =>
-      (await db.query(sql, params)).rows as Record<string, unknown>[];
+      readRows((await db.query(sql, params)).rows);
 
     const answer = async (
       who: "service_role" | null,
@@ -176,12 +207,12 @@ describe.skipIf(!ADMIN_URL)(
 
         return { code: null };
       } catch (error) {
-        const e = error as { code?: string; message?: string; detail?: string };
+        const e = readRow(error);
 
         return {
-          code: e.code ?? "error",
-          message: e.message,
-          detail: e.detail,
+          code: readText(e.code ?? "error"),
+          message: e.message === undefined ? undefined : readText(e.message),
+          detail: e.detail === undefined ? undefined : readText(e.detail),
         };
       } finally {
         await db.query("ROLLBACK");
@@ -189,20 +220,22 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const lineRows = async () =>
-      (
-        await rows(
-          `SELECT (SELECT count(*) FROM public.staged_gifts WHERE tenant_id = $1 AND intake_format = 'line_based')::int AS staged_gifts,
+      readRow(
+        (
+          await rows(
+            `SELECT (SELECT count(*) FROM public.staged_gifts WHERE tenant_id = $1 AND intake_format = 'line_based')::int AS staged_gifts,
                   (SELECT count(*) FROM public.staged_gift_allocations WHERE tenant_id = $1 AND intake_format = 'line_based')::int AS staged_gift_allocations,
                   (SELECT count(*) FROM public.donations WHERE tenant_id = $1 AND intake_format = 'line_based')::int AS donations,
                   (SELECT count(*) FROM public.donation_intake_lines WHERE tenant_id = $1)::int AS donation_intake_lines,
                   (SELECT count(*) FROM public.payment_observations WHERE tenant_id = $1)::int AS payment_observations`,
-          [fx.A.tenant],
-        )
-      )[0];
+            [fx.A.tenant],
+          )
+        )[0],
+      );
 
     beforeAll(async () => {
       replay = await new Replay(ADMIN_URL, true).build();
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       await db.query("set lock_timeout = '10s'; set statement_timeout = '60s'");
       await db.query("BEGIN");
@@ -453,11 +486,11 @@ describe.skipIf(!ADMIN_URL)(
            GRANT CREATE ON SCHEMA platform TO service_role;`,
         );
 
-        const snapshot = JSON.parse(
-          String(
-            (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
-          ),
-        );
+        const catalog: unknown = await queryTenantRlsCatalog(db, {
+          rowMode: "array",
+        });
+
+        const snapshot = catalogSnapshot(catalog);
 
         const evaluated = evaluateTenantRlsCatalog(
           snapshot,
@@ -502,11 +535,11 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query(plant);
 
-        const snapshot = JSON.parse(
-          String(
-            (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
-          ),
-        );
+        const catalog: unknown = await queryTenantRlsCatalog(db, {
+          rowMode: "array",
+        });
+
+        const snapshot = catalogSnapshot(catalog);
 
         const evaluated = evaluateTenantRlsCatalog(
           snapshot,
@@ -534,11 +567,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const refused = await db
           .query(postAssert(MIGRATION, POST_ASSERT_TAG))
-          .then(
-            () => null,
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
-          );
+          .then(() => null)
+          .catch(describeRefusal);
 
         await db.query("ROLLBACK TO SAVEPOINT acc2841_assert");
         expect(refused).toBe(
@@ -559,11 +589,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const refused = await db
           .query(postAssert(MIGRATION, POST_ASSERT_TAG))
-          .then(
-            () => null,
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
-          );
+          .then(() => null)
+          .catch(describeRefusal);
 
         expect(refused).toBe(
           "P0001 AL-2681: service_role still holds CREATE on schema: authz",
@@ -581,7 +608,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
 
       try {
-        const bodies: Record<string, string> = {
+        const bodies = {
           acc2841_bare: "LOCK TABLE public.acc2841_t2;",
           acc2841_only: "LOCK TABLE ONLY public.acc2841_t2 IN SHARE MODE;",
           acc2841_two: "LOCK public.funds, public.acc2841_t2 IN SHARE MODE;",
@@ -617,11 +644,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
 
       try {
-        const refused = await db.query(downStatements()).then(
-          () => null,
-          (error: { code?: string; message?: string }) =>
-            `${error.code} ${error.message}`,
-        );
+        const refused = await db
+          .query(downStatements())
+          .then(() => null)
+          .catch(describeRefusal);
 
         expect(refused).toBe(
           "55000 Down of 20261126190000 refused: a line-based row exists",
@@ -684,10 +710,10 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2, issue 2841, F0: the migration on a replay with the hosted defaults whose postgres also holds default privileges in another schema (as on the platform's storage) and for every schema (D-18, AL-2681 fix round F8: the replay ends before this migration, since 20261127030000 now refuses to run until it is applied)",
   () => {
     let replay: Replay;
-    let db: pg.Client;
+    let db: Client;
 
     const rows = async (sql: string, params: unknown[] = []) =>
-      (await db.query(sql, params)).rows as Record<string, unknown>[];
+      readRows((await db.query(sql, params)).rows);
 
     let applied: string | null = "not run";
 
@@ -695,7 +721,7 @@ describe.skipIf(!ADMIN_URL)(
       replay = await new Replay(ADMIN_URL, true).build(
         (file) => file >= MIGRATION.slice(MIGRATION.lastIndexOf("/") + 1),
       );
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       await db.query(
         `CREATE SCHEMA acc2841_platform;
@@ -703,11 +729,10 @@ describe.skipIf(!ADMIN_URL)(
          ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT TRUNCATE, TRIGGER ON TABLES TO service_role;`,
       );
 
-      const failure = await db.query(migrationText()).then(
-        () => null,
-        (error: { code?: string; message?: string }) =>
-          `${error.code} ${error.message}`,
-      );
+      const failure = await db
+        .query(migrationText())
+        .then(() => null)
+        .catch(describeRefusal);
 
       if (failure !== null) {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -928,7 +953,7 @@ describe.skipIf(!ADMIN_URL)(
           (f.detail ?? "").startsWith('policy "field_policies_read"'));
 
       expect(
-        gate.failures
+        readRows(gate.failures)
           .filter((f) => f.code === "NO_POLICY_UNLISTED")
           .map((f) => f.table),
       ).toEqual([
@@ -972,13 +997,14 @@ describe.skipIf(!ADMIN_URL)(
           detail: 'policy "planted" differs',
         }),
       ).toBe(false);
-      expect(
-        gate.failures
-          .filter((f) => reviewLater(f))
-          .map(reviewKey)
-          .sort(),
-      ).toEqual(REVIEW_LATER);
-      const remaining = gate.failures.filter((f) => !later(f));
+      expect(gate.failures.filter(reviewLater).map(reviewKey).sort()).toEqual(
+        REVIEW_LATER,
+      );
+
+      const remaining = gate.failures.filter(
+        (f: Parameters<typeof later>[0]) => !later(f),
+      );
+
       expect(remaining).toEqual([]);
       expect(gate.failures.filter(redeemReviewedLater)).toHaveLength(2);
       expect(gate.ok).toBe(gate.failures.length === 0);

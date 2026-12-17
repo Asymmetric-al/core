@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -16,27 +17,37 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * /no-access, unable to change account.
  */
 
-const session = vi.hoisted(() => ({ signOutClientSession: vi.fn() }));
+const signOut = vi.fn<typeof fetch>();
 
-vi.mock("@asym/auth/client-session", () => session);
+function replyToSignOut(response: Response) {
+  signOut.mockImplementationOnce(async (input, init) => {
+    if (input !== "/api/auth/signout" || init?.method !== "POST") {
+      throw new Error("Unexpected sign-out request");
+    }
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/no-access",
-  useRouter: () => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    prefetch: vi.fn(),
-    refresh: vi.fn(),
-    back: vi.fn(),
-    forward: vi.fn(),
-  }),
-}));
+    return response;
+  });
+}
+
+function renderPage(Page: React.ComponentType) {
+  render(
+    <PathnameContext.Provider value="/no-access">
+      <Page />
+    </PathnameContext.Provider>,
+  );
+}
 
 beforeEach(() => {
-  session.signOutClientSession.mockReset();
+  signOut
+    .mockReset()
+    .mockRejectedValue(new Error("Unexpected request after sign-out"));
+  vi.stubGlobal("fetch", signOut);
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe.each([
   [
@@ -50,38 +61,47 @@ describe.each([
   ["the donor app", () => import("../../../apps/donor/app/no-access/page")],
 ])("%s's no-access page", (_app, load) => {
   it("switches account by signing out first, not through a link to sign-in", async () => {
-    session.signOutClientSession.mockResolvedValue({
-      ok: true,
-      redirected: true,
-    });
+    replyToSignOut(Response.json({ ok: true }));
     const { default: NoAccessPage } = await load();
-    render(<NoAccessPage />);
+    renderPage(NoAccessPage);
 
     expect(screen.queryByRole("link", { name: "Switch account" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
 
     await waitFor(() =>
-      expect(session.signOutClientSession).toHaveBeenCalledOnce(),
+      expect(signOut).toHaveBeenCalledExactlyOnceWith(
+        "/api/auth/signout",
+        expect.objectContaining({ method: "POST" }),
+      ),
     );
   });
 
   it("says why when signing out fails, and lets the person try again", async () => {
-    session.signOutClientSession.mockImplementation(
-      async ({ notify }: { notify: (message: string) => void }) => {
-        notify("We could not sign you out. Try again.");
-
-        return { ok: false, message: "failed", redirected: false };
-      },
+    replyToSignOut(
+      Response.json(
+        { error: "We could not sign you out. Try again." },
+        { status: 500 },
+      ),
     );
     const { default: NoAccessPage } = await load();
-    render(<NoAccessPage />);
+    renderPage(NoAccessPage);
 
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("We could not sign you out. Try again.");
-    const button = screen.getByRole("button", { name: "Switch account" });
-    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+
+    const button = await waitFor(() => {
+      const retry = screen.getByRole("button", { name: "Switch account" });
+      expect(retry.hasAttribute("disabled")).toBe(false);
+
+      return retry;
+    });
+
     expect(button.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(signOut).toHaveBeenCalledExactlyOnceWith(
+      "/api/auth/signout",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });

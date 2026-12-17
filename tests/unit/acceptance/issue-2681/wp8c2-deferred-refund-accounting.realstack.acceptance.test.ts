@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -20,12 +20,13 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
+import { readRow } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const db = new pg.Client({ connectionString: ADMIN_URL });
+const db = new Client({ connectionString: ADMIN_URL });
 
 const {
   service,
@@ -181,11 +182,13 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         )
       ).rows;
 
+      const summary: unknown = expect.stringMatching(
+        /automatic checks ended.*confirmed refund/i,
+      );
+
       expect(row).toEqual([
         {
-          summary: expect.stringMatching(
-            /automatic checks ended.*confirmed refund/i,
-          ),
+          summary,
         },
       ]);
     }));
@@ -328,9 +331,11 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         await expect(fields(failure)).resolves.toMatchObject({
           outcome: "applied",
         });
+        const confirmation: unknown = expect.stringMatching(/confirm.*7000/i);
+
         await expect(fields(success)).resolves.toMatchObject({
           outcome: first === "success" ? "awaiting_staff_posting" : "applied",
-          description: expect.stringMatching(/confirm.*7000/i),
+          description: confirmation,
         });
         await expect(openTasks(A)).resolves.toHaveLength(1);
         await expect(due(ids)).resolves.toEqual([]);
@@ -548,9 +553,11 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         posted: null,
         entries: [],
       });
+      const reinstatement: unknown = expect.stringMatching(/reinstat.*4000/i);
+
       await expect(fields(failure)).resolves.toMatchObject({
         issue_type: "payment_event_deferred",
-        description: expect.stringMatching(/reinstat.*4000/i),
+        description: reinstatement,
       });
       await expect(post(stage)).resolves.toMatchObject({
         waiting_on: "deferred_event",
@@ -567,12 +574,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       expect((await drain(e)).outcome).toBe("awaiting_staff_posting");
       expect((await fields(e)).description).toMatch(/confirm.*4000/i);
 
-      const stage = (
-        await db.query(
-          "select id,updated_at::text revision from public.staged_gifts where donation_id=$1",
-          [gift.donationId],
-        )
-      ).rows[0];
+      const stage = readRow(
+        (
+          await db.query(
+            "select id,updated_at::text revision from public.staged_gifts where donation_id=$1",
+            [gift.donationId],
+          )
+        ).rows[0],
+      );
 
       const posted = await asCaller(
         db,

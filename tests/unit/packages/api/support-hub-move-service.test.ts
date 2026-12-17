@@ -1,3 +1,9 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -13,82 +19,51 @@ const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
 const BATCH_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 
 interface MoveTables {
-  conversations?: Record<string, Record<string, unknown> | null>;
-  destination?: Record<string, unknown> | null;
-  agent?: Record<string, unknown> | null;
+  conversations?: Record<string, ReturnType<typeof conversationRow> | null>;
+  destination?: { id: string; tenant_id: string } | null;
+  agent?: { id: string; is_active: boolean } | null;
   agentError?: { code: string };
-  batch?: Record<string, unknown> | null;
+  batch?: {
+    id: string;
+    tenant_id: string;
+    destination_inbox_id: string;
+    reason: string;
+    items: { conversationId: string; status: string; code?: string }[];
+  } | null;
   acquire?: { acquired: boolean; claim_id?: string }[];
 }
 
 function createMoveClientMock(tables: MoveTables) {
   const writes: { table: string; op: string; values?: unknown }[] = [];
-  let conversationLookupId: string | null = null;
 
-  function chainFor(table: string) {
-    const filters: Record<string, unknown> = {};
-    const builder: Record<string, unknown> = {};
+  function read(table: string, params: URLSearchParams) {
+    switch (table) {
+      case "support_conversations": {
+        const id = z
+          .string()
+          .startsWith("eq.")
+          .parse(params.get("id"))
+          .slice(3);
 
-    const handler = {
-      get(_t: unknown, prop: string) {
-        if (prop === "then") {
-          return (resolve: (value: unknown) => unknown) =>
-            resolve({ data: null, error: null });
-        }
+        return tables.conversations?.[id] ?? null;
+      }
 
-        if (prop === "maybeSingle") {
-          return () => {
-            if (table === "support_conversations") {
-              const row =
-                tables.conversations?.[
-                  String(filters.id ?? conversationLookupId)
-                ] ?? null;
+      case "support_inboxes": {
+        return tables.destination ?? null;
+      }
 
-              return Promise.resolve({ data: row, error: null });
-            }
+      case "support_agents": {
+        return tables.agent ?? null;
+      }
 
-            if (table === "support_inboxes") {
-              return Promise.resolve({
-                data: tables.destination ?? null,
-                error: null,
-              });
-            }
+      case "support_bulk_move_operations": {
+        return tables.batch ?? null;
+      }
 
-            if (table === "support_agents") {
-              return Promise.resolve({
-                data: tables.agent ?? null,
-                error: tables.agentError ?? null,
-              });
-            }
-
-            if (table === "support_bulk_move_operations") {
-              return Promise.resolve({
-                data: tables.batch ?? null,
-                error: null,
-              });
-            }
-
-            return Promise.resolve({ data: null, error: null });
-          };
-        }
-
-        return (...args: unknown[]) => {
-          if (prop === "eq" && typeof args[0] === "string") {
-            filters[args[0] as string] = args[1];
-
-            if (args[0] === "id" && table === "support_conversations") {
-              conversationLookupId = String(args[1]);
-            }
-          }
-
-          return proxy;
-        };
-      },
-    };
-
-    const proxy = new Proxy(builder, handler as ProxyHandler<object>);
-
-    return proxy;
+      default: {
+        return null;
+      }
+    }
   }
 
   // Guarded RPCs echo the tenant they ran for (#2250).
@@ -107,39 +82,77 @@ function createMoveClientMock(tables: MoveTables) {
     return Promise.resolve({ data: { released: true, ...echo }, error: null });
   });
 
-  const from = vi.fn((table: string) => ({
-    select: () => chainFor(table),
-    update: (values: unknown) => {
+  const client = createFakeSupabaseClient(async (request, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(request);
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.looseObject({ p_tenant_id: z.string() }),
+      );
+
+      const answer = await rpc(pathname.slice("/rest/v1/rpc/".length), args);
+
+      return Response.json(answer.data);
+    }
+
+    const table = pathname.replace("/rest/v1/", "");
+
+    if (init?.method === "GET") {
+      if (table === "support_agents" && tables.agentError) {
+        return Response.json(tables.agentError, { status: 400 });
+      }
+
+      const row = read(table, searchParams);
+
+      return Response.json(row === null ? [] : [row]);
+    }
+
+    const values = await parsePostgrestJsonBody(init, z.json());
+
+    if (init?.method === "PATCH") {
       writes.push({ table, op: "update", values });
+    } else if (init?.method === "POST") {
+      const upsert = new Headers(init.headers)
+        .get("prefer")
+        ?.includes("resolution=merge-duplicates");
 
-      return chainFor(table);
-    },
-    insert: (values: unknown) => {
-      writes.push({ table, op: "insert", values });
+      writes.push({ table, op: upsert ? "upsert" : "insert", values });
+    } else {
+      throw new Error(`Unexpected Support Hub request ${pathname}`);
+    }
 
-      return Promise.resolve({ data: null, error: null });
-    },
-    upsert: (values: unknown) => {
-      writes.push({ table, op: "upsert", values });
+    return new Response(null, { status: 204 });
+  });
 
-      return Promise.resolve({ data: null, error: null });
-    },
-  }));
-
-  return { client: { from, rpc } as never, writes, rpc };
+  return { client, writes, rpc };
 }
+
+const auditRow = z.looseObject({
+  verb: z.string(),
+  metadata: z.looseObject({}),
+});
 
 function auditRowsFrom(
   writes: { table: string; op: string; values?: unknown }[],
-): { verb: string; metadata: Record<string, unknown> }[] {
+) {
   return writes
     .filter((write) => write.table === "support_audit_log")
     .flatMap((write) =>
-      Array.isArray(write.values) ? write.values : [write.values],
-    ) as { verb: string; metadata: Record<string, unknown> }[];
+      z
+        .array(auditRow)
+        .parse(Array.isArray(write.values) ? write.values : [write.values]),
+    );
 }
 
-function conversationRow(overrides: Record<string, unknown> = {}) {
+function conversationRow(
+  overrides: {
+    id?: string;
+    inbox_id?: string;
+    status?: string;
+    assignee_agent_id?: string | null;
+  } = {},
+) {
   return {
     id: "conv-1",
     tenant_id: TENANT_ID,
@@ -206,13 +219,13 @@ describe("audited support conversation move (#296)", () => {
 
     expect(audits).toHaveLength(1);
 
-    const markerRows = audits[0]?.values as {
-      verb: string;
-      conversation_id: string;
-      metadata: Record<string, unknown>;
-    }[];
+    const markers = audits[0]?.values;
+    expect(Array.isArray(markers)).toBe(true);
 
-    expect(Array.isArray(markerRows)).toBe(true);
+    const markerRows = z
+      .array(auditRow.extend({ conversation_id: z.string() }))
+      .parse(markers);
+
     expect(markerRows).toHaveLength(2);
 
     const movedFrom = markerRows.find(
@@ -225,19 +238,21 @@ describe("audited support conversation move (#296)", () => {
 
     expect(movedFrom).toBeTruthy();
     expect(movedTo).toBeTruthy();
-    expect(movedFrom).toMatchObject({
-      conversation_id: "conv-1",
-      metadata: expect.objectContaining({
-        sourceInboxId: "inbox-src",
-        destinationInboxId: "inbox-dst",
-        reason: baseInput.reason,
-        marker: "moved_from",
-        retained: expect.objectContaining({
-          priority: "high",
-          status: "open",
-        }),
-      }),
+
+    const retained: unknown = expect.objectContaining({
+      priority: "high",
+      status: "open",
     });
+
+    const metadata: unknown = expect.objectContaining({
+      sourceInboxId: "inbox-src",
+      destinationInboxId: "inbox-dst",
+      reason: baseInput.reason,
+      marker: "moved_from",
+      retained,
+    });
+
+    expect(movedFrom).toMatchObject({ conversation_id: "conv-1", metadata });
   });
 
   it("rejects moves to inboxes the tenant does not own", async () => {
@@ -365,21 +380,21 @@ describe("bulk support move and retry failed (#297)", () => {
       (row) => row.verb === "conversation_moved",
     );
 
-    expect(audit).toMatchObject({
-      metadata: expect.objectContaining({
-        reason: "Routing cleanup after inbox restructure",
-        batchOperationId: result.batchOperationId,
-        isRetry: false,
-      }),
+    const metadata: unknown = expect.objectContaining({
+      reason: "Routing cleanup after inbox restructure",
+      batchOperationId: result.batchOperationId,
+      isRetry: false,
     });
+
+    expect(audit).toMatchObject({ metadata });
 
     const batchUpsert = mock.writes.find(
       (write) => write.table === "support_bulk_move_operations",
     );
 
-    expect(batchUpsert?.values).toMatchObject({
-      id: result.batchOperationId,
-      status: "partial",
+    expect(batchUpsert).toMatchObject({
+      op: "upsert",
+      values: { id: result.batchOperationId, status: "partial" },
     });
   });
 
@@ -441,13 +456,13 @@ describe("bulk support move and retry failed (#297)", () => {
       (row) => row.verb === "conversation_moved",
     );
 
-    expect(retryAudit).toMatchObject({
-      metadata: expect.objectContaining({
-        reason: "Original shared batch reason",
-        batchOperationId: BATCH_ID,
-        isRetry: true,
-      }),
+    const metadata: unknown = expect.objectContaining({
+      reason: "Original shared batch reason",
+      batchOperationId: BATCH_ID,
+      isRetry: true,
     });
+
+    expect(retryAudit).toMatchObject({ metadata });
   });
 
   it("retry treats an already-moved conversation as success", async () => {

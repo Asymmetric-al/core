@@ -1,6 +1,15 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { createProviderSession } from "../shared/provider-session";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -18,15 +27,31 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Staff } from "./wp8a-rest2a-harness";
+import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
+function refusal(error: unknown): Refusal {
+  if (!isRecord(error)) {
+    throw error;
+  }
+
+  return {
+    ok: false,
+    rows: [],
+    code: error.code === undefined ? undefined : readText(error.code),
+    message: error.message === undefined ? undefined : readText(error.message),
+    hint: error.hint === undefined ? undefined : readText(error.hint),
+    detail: error.detail === undefined ? undefined : readText(error.detail),
+  };
+}
+
 type Refusal = {
   ok: boolean;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
   code?: string;
   message?: string;
   hint?: string;
@@ -36,7 +61,7 @@ type Refusal = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 2: Web Studio binds and publishes only open, shown funds, and shows an organization fund's public note (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -51,20 +76,12 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           ok: true,
-          rows: result.rows as Record<string, unknown>[],
+          rows: readRows(result.rows),
         };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8d_2_studio");
-        const e = error as Refusal;
 
-        return {
-          ok: false,
-          rows: [],
-          code: e.code,
-          message: e.message,
-          hint: e.hint,
-          detail: e.detail,
-        };
+        return refusal(error);
       }
     }
 
@@ -76,14 +93,16 @@ describe.skipIf(!ADMIN_URL)(
       visibility: "listed" | "direct_link_only" | "hidden",
       note: string | null,
     ) {
-      return outcomeOf(
-        await asCaller(
-          db,
-          admin,
-          "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', $4, $5) AS r",
-          [tenant, entity, name, visibility, note],
-        ),
-      ).id as string;
+      return readText(
+        outcomeOf(
+          await asCaller(
+            db,
+            admin,
+            "SELECT public.create_organization_fund($1, $2, $3, 'unrestricted', $4, $5) AS r",
+            [tenant, entity, name, visibility, note],
+          ),
+        ).id,
+      );
     }
 
     async function world() {
@@ -143,13 +162,15 @@ describe.skipIf(!ADMIN_URL)(
       );
       const workerA = await worker(db, fx.A, "standard");
 
-      const missionFund = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, description, missionary_id)
+      const missionFund = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, description, missionary_id)
            VALUES ($1, $2, 'Field Project', 'Field project story', $3) RETURNING id`,
-          [fx.A.tenant, fx.A.entity, workerA],
-        )
-      ).rows[0].id as string;
+            [fx.A.tenant, fx.A.entity, workerA],
+          )
+        ).rows[0],
+      );
 
       return {
         fx,
@@ -200,11 +221,12 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const [noNote] = await subject(adminA, fx.A.tenant, direct);
+        assert.isDefined(noNote);
         expect(noNote).toMatchObject({
           id: direct,
           public_name: "Direct Fund",
         });
-        expect(noNote!.public_description).toBeNull();
+        expect(noNote.public_description).toBeNull();
       }));
 
     it("web_studio_fund_subject finds no closed, hidden or fee-cover fund to bind, nor another organization's", () =>
@@ -282,28 +304,21 @@ describe.skipIf(!ADMIN_URL)(
       hide: "SELECT public.set_organization_fund_visibility($1, $2, 'hidden', 'Hidden while a page was being published') AS r",
     } as const;
 
-    function send(
-      client: pg.Client,
+    async function send(
+      client: Client,
       sql: string,
       params: unknown[],
     ): Promise<Refusal> {
-      return client.query(sql, params).then(
-        (res) => ({
-          ok: true,
-          rows: res.rows as Record<string, unknown>[],
-        }),
-        (error: Refusal) => ({
-          ok: false,
-          rows: [],
-          code: error.code,
-          message: error.message,
-          hint: error.hint,
-          detail: error.detail,
-        }),
-      );
+      try {
+        const result = await client.query(sql, params);
+
+        return { ok: true, rows: readRows(result.rows) };
+      } catch (error) {
+        return refusal(error);
+      }
     }
 
-    async function beginAs(client: pg.Client, who: Staff | null) {
+    async function beginAs(client: Client, who: Staff | null) {
       await client.query("BEGIN");
 
       if (!who) {
@@ -358,19 +373,21 @@ describe.skipIf(!ADMIN_URL)(
     async function fundState(fund: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT is_active, public_visibility FROM public.funds WHERE id = $1",
-          [fund],
-        )
-      ).rows[0];
+      return readRow(
+        (
+          await db.query(
+            "SELECT is_active, public_visibility FROM public.funds WHERE id = $1",
+            [fund],
+          )
+        ).rows[0],
+      );
     }
 
     describe.each(["close", "hide"] as const)("%s", (change) => {
       it(`a ${change} that holds the fund first makes a publish wait, and once it commits the publish is refused with fund_closed_or_hidden (two sessions, committed)`, async () => {
         const { fx, adminA, fund } = await committedOpenFund();
-        const blocker = new pg.Client({ connectionString: ADMIN_URL });
-        const waiter = new pg.Client({ connectionString: ADMIN_URL });
+        const blocker = new Client({ connectionString: ADMIN_URL });
+        const waiter = new Client({ connectionString: ADMIN_URL });
         await Promise.all([blocker.connect(), waiter.connect()]);
 
         try {
@@ -408,8 +425,8 @@ describe.skipIf(!ADMIN_URL)(
 
       it(`a publish that holds the fund first makes a ${change} wait until the publish commits, and the ${change} then commits (two sessions, committed)`, async () => {
         const { fx, adminA, fund } = await committedOpenFund();
-        const blocker = new pg.Client({ connectionString: ADMIN_URL });
-        const waiter = new pg.Client({ connectionString: ADMIN_URL });
+        const blocker = new Client({ connectionString: ADMIN_URL });
+        const waiter = new Client({ connectionString: ADMIN_URL });
         await Promise.all([blocker.connect(), waiter.connect()]);
 
         try {

@@ -20,7 +20,7 @@ function makeConversation(
   id: string,
   assigneeId: string | null,
   status: SupportConversation["status"] = "open",
-  inboxId: string = "inbox-main",
+  inboxId = "inbox-main",
 ): SupportConversation {
   return {
     id,

@@ -1,4 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  afterEach,
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { captureError } from "@asym/lib/monitoring/sentry";
 import { GET } from "../../../../packages/api/src/admin/crm/reports/export";
@@ -14,9 +24,68 @@ const { auditRpc, read, session, policy } = vi.hoisted(() => ({
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  createAdminClient: () => ({ rpc: auditRpc }),
-}));
+const auditUrl = vi.hoisted(() => {
+  const url = "https://crm-export.example.test";
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "crm-export-audit-fixture");
+
+  return url;
+});
+
+const unexpected: unknown[] = [];
+let auditAvailable = false;
+
+beforeEach(() => {
+  auditAvailable = false;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+
+        if (
+          !auditAvailable ||
+          request.method !== "POST" ||
+          request.url !== `${auditUrl}/rest/v1/rpc/record_export_audit` ||
+          request.headers.get("apikey") !== "crm-export-audit-fixture" ||
+          request.headers.get("authorization") !==
+            "Bearer crm-export-audit-fixture"
+        ) {
+          throw new Error("Unexpected CRM export transport");
+        }
+
+        auditAvailable = false;
+        const body: unknown = await request.json();
+
+        const result = z
+          .object({ error: z.object({ message: z.string() }).nullable() })
+          .parse(await auditRpc("record_export_audit", body));
+
+        return result.error
+          ? Response.json(result.error, { status: 400 })
+          : Response.json(null);
+      } catch (error) {
+        unexpected.push(error);
+        throw error;
+      }
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new AggregateError(
+      unexpected.splice(0),
+      "Unexpected CRM export transport",
+    );
+  }
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
@@ -35,18 +104,26 @@ vi.mock("../../../../packages/api/src/admin/crm/reports/service", () => ({
   buildAdminCrmExportGroups: read,
 }));
 
-vi.mock("../../../../packages/api/src/crm/auth/access", () => ({
-  requireCrmAccess: () => ({ tenantId: "tenant-1", userId: "user-1" }),
-}));
-
 const caller = { kind: "caller" };
 
 function run(
   query: string,
-  headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
+  headers?: Record<string, string>,
   staffRole: "finance" | "development" = "finance",
 ) {
-  const auth = {
+  const auth: AuthenticatedContext = {
+    email: null,
+    profileId: "user-1",
+    role: "staff",
+    memberships: [
+      {
+        tenantId: "tenant-1",
+        role: "staff",
+        staffRole,
+        isTenantAdmin: false,
+        isActive: true,
+      },
+    ],
     isAuthenticated: true,
     tenantId: "tenant-1",
     userId: "user-1",
@@ -62,13 +139,15 @@ function run(
   };
 
   const request = new Request(`http://localhost/api/crm/export?${query}`, {
-    headers,
+    headers: headers ?? { "sec-fetch-site": "same-origin" },
   });
+
+  auditAvailable = true;
 
   return GET({
     auth,
     request,
-    audit: createAuditLogger(auth as never),
+    audit: createAuditLogger(auth),
     requestId: "request-1",
     sessionClient: caller,
   } as never);
@@ -217,9 +296,9 @@ describe("governed CRM report export", () => {
       const csv = await response.text();
       expect(csv.includes("Quiet Giver")).toBe(named);
 
-      const stored = auditRpc.mock.calls.at(-1)?.[1] as {
-        p_details: Record<string, unknown>;
-      };
+      const stored = z
+        .looseObject({ p_details: z.looseObject({}) })
+        .parse(auditRpc.mock.calls.at(-1)?.[1]);
 
       expect(JSON.stringify(stored)).not.toContain("donor-withheld-7f3c");
       expect(stored.p_details).toMatchObject({

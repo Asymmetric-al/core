@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
 
@@ -15,17 +15,20 @@ const CONTEXT = {
 };
 
 describe("AL-2671 N4 2b (ruling D4): the registration landing step", () => {
-  it("is a producer of the doorway that asks, after the press, for the password the person will sign in with", () => {
+  it("is a producer of the doorway that asks, after the press, for the password the person will sign in with", async () => {
     const producer = doorwayProducer("registration");
     expect(producer?.kind).toBe("registration");
-    const view = producer!.landing(CONTEXT);
+    assert.isDefined(producer);
+    const view = await producer.landing(CONTEXT);
     expect(view.title).toBe("Finish creating your account");
     expect(view.form).toMatchObject({
       step: "password",
       button: "Create account",
       password: { label: "Password" },
     });
-    expect(doorwayProducer("recovery")!.landing(CONTEXT).form).toMatchObject({
+    const recovery = doorwayProducer("recovery");
+    assert.isDefined(recovery);
+    expect((await recovery.landing(CONTEXT)).form).toMatchObject({
       password: { label: "New password" },
     });
   });

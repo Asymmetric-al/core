@@ -1,5 +1,29 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  DELETE_TEMPLATE,
+  GET,
+  GET_TEMPLATE,
+  GET_VERSIONS,
+  PATCH_TEMPLATE,
+  POST,
+  POST_DUPLICATE,
+  POST_EXPORT,
+  POST_RESTORE,
+} from "../../../../../packages/api/src/email/templates";
 
 const {
   getAuthContextMock,
@@ -13,9 +37,7 @@ const {
   duplicateEmailTemplateMock,
   listEmailTemplateVersionsMock,
   restoreEmailTemplateVersionMock,
-  sessionClient,
 } = vi.hoisted(() => ({
-  sessionClient: { kind: "session" },
   getAuthContextMock: vi.fn(),
   requireRoleMock: vi.fn(),
   createEmailTemplateMock: vi.fn(),
@@ -29,9 +51,42 @@ const {
   restoreEmailTemplateVersionMock: vi.fn(),
 }));
 
-vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
-  requireFreshProof: async () => null,
-}));
+const proof = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+
+  if (new URL(request.url).origin !== FAKE_SUPABASE_URL) {
+    throw new Error("Unexpected database destination");
+  }
+
+  const body: unknown = await request.json();
+
+  if (
+    request.method !== "POST" ||
+    new URL(request.url).pathname !== "/rest/v1/rpc/check_staff_session" ||
+    !isRecord(body) ||
+    body.p_tenant_id !== "tenant_1" ||
+    body.p_touch !== false
+  ) {
+    throw new Error("Unexpected proof request");
+  }
+
+  return Response.json({
+    state: "active",
+    user_id: "user_1",
+    session_id: "session_1",
+    proof: "password",
+  });
+});
+
+const sessionClient = createFakeSupabaseClient(proof);
+
+afterEach(() => {
+  for (const result of proof.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected template request", { cause: result.value });
+    }
+  }
+});
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: getAuthContextMock,
@@ -66,18 +121,6 @@ vi.mock("../../../../../packages/api/src/email/template-store", () => ({
   listEmailTemplateVersions: listEmailTemplateVersionsMock,
   restoreEmailTemplateVersion: restoreEmailTemplateVersionMock,
 }));
-
-import {
-  DELETE_TEMPLATE,
-  GET,
-  GET_TEMPLATE,
-  GET_VERSIONS,
-  PATCH_TEMPLATE,
-  POST,
-  POST_DUPLICATE,
-  POST_EXPORT,
-  POST_RESTORE,
-} from "../../../../../packages/api/src/email/templates";
 
 function createJsonRequest(body: unknown, method = "POST"): NextRequest {
   return new NextRequest("https://example.com/api/email/templates", {
@@ -118,6 +161,7 @@ describe("api/email/templates", () => {
     getAuthContextMock.mockResolvedValue({
       tenantId: "tenant_1",
       profileId: "profile_1",
+      userId: "user_1",
       role: "admin",
     });
     requireRoleMock.mockReturnValue(undefined);
@@ -148,19 +192,29 @@ describe("api/email/templates", () => {
       }),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.success).toBe(true);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: {
+        id: "template_1",
+        name: "May Update",
+        builder: "react_email",
+        version: 1,
+      },
+      version: { id: "version_1", version: 1 },
+    });
+    const submitted: unknown = createEmailTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.template).toMatchObject({
+      builder: "react_email",
+      designJson: { type: "doc", content: [] },
+      htmlContent: "<p>Hello {{first_name}}</p>",
+      textContent: "Hello {{first_name}}",
+    });
     expect(createEmailTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
-      template: expect.objectContaining({
-        builder: "react_email",
-        designJson: { type: "doc", content: [] },
-        htmlContent: "<p>Hello {{first_name}}</p>",
-        textContent: "Hello {{first_name}}",
-      }),
+      template: submitted.template,
     });
   });
 
@@ -173,10 +227,13 @@ describe("api/email/templates", () => {
       sessionRequest("https://example.com/api/email/templates"),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.templates).toHaveLength(1);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      templates: [
+        { id: "template_1", tenant_id: "tenant_1", builder: "react_email" },
+      ],
+    });
     expect(listEmailTemplatesMock).toHaveBeenCalledWith(
       sessionClient,
       "tenant_1",
@@ -194,10 +251,11 @@ describe("api/email/templates", () => {
       }),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(400);
-    expect(body.error).toContain("Unknown merge tag: made_up_tag");
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringContaining("Unknown merge tag: made_up_tag"),
+    );
     expect(createEmailTemplateMock).not.toHaveBeenCalled();
   });
 
@@ -213,10 +271,15 @@ describe("api/email/templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.template.id).toBe("template_1");
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: {
+        id: "template_1",
+        tenant_id: "tenant_1",
+        builder: "react_email",
+      },
+    });
     expect(readEmailTemplateMock).toHaveBeenCalledWith(
       sessionClient,
       "tenant_1",
@@ -232,10 +295,10 @@ describe("api/email/templates", () => {
       templateContext("template_404"),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(404);
-    expect(body.error).toBe("Email template not found");
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Email template not found",
+    });
   });
 
   it("patches templates and creates a new version through the store (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
@@ -269,15 +332,20 @@ describe("api/email/templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.template.version).toBe(2);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: { id: "template_1", name: "Updated", version: 2 },
+      version: { id: "version_2", version: 2 },
+    });
+    const submitted: unknown = updateEmailTemplateMock.mock.calls[0]?.[0];
+    assert(isRecord(submitted));
+    expect(submitted.patch).toMatchObject({ name: "Updated" });
     expect(updateEmailTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
       templateId: "template_1",
-      patch: expect.objectContaining({ name: "Updated" }),
+      patch: submitted.patch,
     });
   });
 
@@ -302,10 +370,11 @@ describe("api/email/templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(400);
-    expect(body.error).toContain("Missing required merge tag");
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringContaining("Missing required merge tag"),
+    );
     expect(updateEmailTemplateMock).not.toHaveBeenCalled();
   });
 
@@ -343,10 +412,12 @@ describe("api/email/templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(201);
-    expect(body.template.id).toBe("template_copy");
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: { id: "template_copy", name: "May Update Copy", version: 1 },
+      version: { id: "version_copy", version: 1 },
+    });
     expect(duplicateEmailTemplateMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
@@ -377,14 +448,19 @@ describe("api/email/templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.export).toMatchObject({
-      builder: "react_email",
-      html: "<p>Hello</p>",
-      text: "Hello",
-      version: 3,
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      export: {
+        builder: "react_email",
+        builderVersion: "1.3.8",
+        design: { type: "doc", content: [] },
+        html: "<p>Hello</p>",
+        text: "Hello",
+        subject: "May update",
+        preheader: "A note",
+        version: 3,
+      },
     });
   });
 
@@ -405,10 +481,11 @@ describe("api/email/templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(409);
-    expect(body.error).toContain("Template must be exported");
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringContaining("Template must be exported"),
+    );
   });
 
   it("lists template versions after confirming the template belongs to tenant (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
@@ -424,10 +501,11 @@ describe("api/email/templates", () => {
       templateContext(),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.versions).toHaveLength(1);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      versions: [{ id: "version_2", template_id: "template_1", version: 2 }],
+    });
     expect(requireEmailTemplateMock).toHaveBeenCalledWith(
       sessionClient,
       "tenant_1",
@@ -454,10 +532,12 @@ describe("api/email/templates", () => {
       restoreContext("template_1", "2"),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(200);
-    expect(body.template.version).toBe(3);
+    await expect(response.json()).resolves.toEqual({
+      success: true,
+      template: { id: "template_1", version: 3 },
+      version: { id: "version_3", version: 3 },
+    });
     expect(restoreEmailTemplateVersionMock).toHaveBeenCalledWith({
       client: sessionClient,
       tenantId: "tenant_1",
@@ -475,10 +555,10 @@ describe("api/email/templates", () => {
       restoreContext("template_1", "nope"),
     );
 
-    const body = await response.json();
-
     expect(response.status).toBe(400);
-    expect(body.error).toBe("Template version must be a positive integer");
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Template version must be a positive integer",
+    });
     expect(restoreEmailTemplateVersionMock).not.toHaveBeenCalled();
   });
 });

@@ -18,7 +18,7 @@ import {
 } from "./guard-harness";
 
 /** §1.1 R2's named triggers plus one other unmodelled event (`release`). */
-const BANNED: Record<string, string> = {
+const BANNED = {
   pull_request_target: "",
   workflow_run: "\n    workflows: [CI]\n    types: [completed]",
   issue_comment: "\n    types: [created]",
@@ -30,39 +30,49 @@ const BANNED: Record<string, string> = {
   release: "\n    types: [published]",
 };
 
-const block = (t: string) => `\n  ${t}:${BANNED[t]}`;
+const block = (t: string, details: string) => `\n  ${t}:${details}`;
 const reachable = (on: string) => workflow(on, runsOnJob(PROXMOX));
 
 const caller = (on: string) =>
   workflow(on, "    uses: ./.github/workflows/runner-probe.yml", "call");
 
 describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () => {
-  describe.each(Object.keys(BANNED))("%s", (trigger) => {
+  describe.each(Object.entries(BANNED))("%s", (trigger, details) => {
     it.each(["ci.yml", "ci-integration.yml"])(
       "added to %s with reintroduced local reach",
       async (file) => {
         const g = await guard();
-        const tree = mutated(file, "\non:", `\non:${block(trigger)}`);
-        tree[file] = tree[file]!.replace(
+        const tree = mutated(file, "\non:", `\non:${block(trigger, details)}`);
+        const source = tree[file];
+
+        if (source === undefined) {
+          throw new Error(`Missing workflow: ${file}`);
+        }
+
+        tree[file] = source.replace(
           "\njobs:\n",
           `\njobs:\n  probe:\n${runsOnJob(PROXMOX)}\n`,
         );
         const problems = g.selfHostedRunnerProblems(tree);
-        expectProblem(problems, file, 2, "on", trigger);
+        expect(matching(problems, file, 2, "on")).toContainEqual(
+          expect.stringContaining(trigger),
+        );
       },
     );
 
     it("added to a new reachable workflow (not tied to file names)", async () => {
       const g = await guard();
-      const on = `\n  pull_request:${block(trigger)}`;
+      const on = `\n  pull_request:${block(trigger, details)}`;
       const tree = treeWith("runner-probe.yml", reachable(on));
       const problems = g.selfHostedRunnerProblems(tree);
-      expectProblem(problems, "runner-probe.yml", 2, "on", trigger);
+      expect(matching(problems, "runner-probe.yml", 2, "on")).toContainEqual(
+        expect.stringContaining(trigger),
+      );
     });
 
     it("added to a hosted caller of a locally reachable fixture", async () => {
       const g = await guard();
-      const on = `\n  pull_request:${block(trigger)}`;
+      const on = `\n  pull_request:${block(trigger, details)}`;
 
       const tree = {
         ...treeWith("caller.yml", caller(on)),
@@ -70,7 +80,9 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
       };
 
       const problems = g.selfHostedRunnerProblems(tree);
-      expectProblem(problems, "caller.yml", 2, "on", trigger);
+      expect(matching(problems, "caller.yml", 2, "on")).toContainEqual(
+        expect.stringContaining(trigger),
+      );
     });
   });
 
@@ -78,7 +90,9 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
     const g = await guard();
     const tree = treeWith("runner-probe.yml", reachable("pull_request_target"));
     const problems = g.selfHostedRunnerProblems(tree);
-    expectProblem(problems, "runner-probe.yml", 2, "on", "pull_request_target");
+    expect(matching(problems, "runner-probe.yml", 2, "on")).toContainEqual(
+      expect.stringContaining("pull_request_target"),
+    );
   });
 
   it("list form `on: [push, issue_comment]` on a reachable workflow", async () => {
@@ -90,7 +104,9 @@ describe("#2180 criterion 4: R2 rejects unmodelled triggers, naming them", () =>
     );
 
     const problems = g.selfHostedRunnerProblems(tree);
-    expectProblem(problems, "runner-probe.yml", 2, "on", "issue_comment");
+    expect(matching(problems, "runner-probe.yml", 2, "on")).toContainEqual(
+      expect.stringContaining("issue_comment"),
+    );
   });
 
   it("control: modelled triggers on a reachable workflow raise no R2", async () => {

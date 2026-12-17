@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import { fixture } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
@@ -47,13 +47,18 @@ describe("exact qualified context and scope", () => {
     ],
     [
       "foreign source",
-      (x: ProjectionInput) => ({
-        ...x,
-        scope: {
-          ...x.scope!,
-          binding: { ...x.scope!.binding, sourceRef: "source-b" },
-        },
-      }),
+      (x: ProjectionInput) => {
+        const { scope } = x;
+        assert.exists(scope);
+
+        return {
+          ...x,
+          scope: {
+            ...scope,
+            binding: { ...scope.binding, sourceRef: "source-b" },
+          },
+        };
+      },
     ],
     [
       "wrong owner",
@@ -85,7 +90,7 @@ describe("exact qualified context and scope", () => {
         ...x,
         row: { id: "record-a", tenant_id: "tenant-a", display_name: "Ada" },
         scope: {
-          ...x.scope!,
+          ...x.scope,
           legalEntity: { kind: "not_applicable" },
           ownership: { kind: "not_applicable" },
         },
@@ -104,7 +109,7 @@ describe("exact qualified context and scope", () => {
   );
 });
 
-it("unrelated hats, roles, mutable defaults and dormant overrides cannot widen the chosen assignment", () => {
+test("unrelated hats, roles, mutable defaults and dormant overrides cannot widen the chosen assignment", () => {
   const x = fixture();
 
   const added = poison(x, {
@@ -123,7 +128,7 @@ it("unrelated hats, roles, mutable defaults and dormant overrides cannot widen t
   });
 });
 
-it("supports an explicit current two-entity set but still checks exact row entity", () => {
+test("supports an explicit current two-entity set but still checks exact row entity", () => {
   const x = fixture();
   expect(
     resolveProjection({
@@ -151,7 +156,7 @@ it("supports an explicit current two-entity set but still checks exact row entit
   });
 });
 
-it.each([
+test.each([
   "contextRef",
   "principalId",
   "tenantId",
@@ -175,7 +180,7 @@ it.each([
   ).toEqual({ kind: "refused" });
 });
 
-it("a stale Legal Entity revision refuses even when record ID and entity match", () => {
+test("a stale Legal Entity revision refuses even when record ID and entity match", () => {
   const x = fixture();
   expect(
     resolveProjection({

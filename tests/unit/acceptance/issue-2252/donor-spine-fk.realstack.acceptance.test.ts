@@ -7,10 +7,12 @@
  *
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
+import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   CATALOG_SQL,
@@ -37,12 +39,10 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
-
-type PgErr = { code?: string; constraint?: string; message?: string };
 
 describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
@@ -54,7 +54,13 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
 
   /** One case = one transaction with the spec §4 fixture, always rolled back. */
   async function tx(fn: () => Promise<void>) {
-    [TA, TB, DA, DB, XA] = [1, 2, 3, 4, 5].map(() => randomUUID());
+    [TA, TB, DA, DB, XA] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
     await db.query("begin");
 
     try {
@@ -87,7 +93,14 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       return null;
     } catch (error) {
       await db.query("rollback to savepoint a");
-      const { code, constraint, message } = error as PgErr;
+
+      const { code, constraint, message } = z
+        .object({
+          code: z.string().optional(),
+          constraint: z.string().optional(),
+          message: z.string().optional(),
+        })
+        .parse(error);
 
       return { code, constraint, message };
     }
@@ -102,7 +115,20 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
   async function rows(): Promise<FkRow[]> {
     const r = await db.query(CATALOG_SQL, [SPINE.map(([, n]) => n)]);
 
-    return r.rows as FkRow[];
+    return z
+      .array(
+        z.object({
+          name: z.string(),
+          table: z.string(),
+          validated: z.boolean(),
+          cols: z.array(z.string()),
+          refTable: z.string(),
+          refCols: z.array(z.string()),
+          tenantNotNull: z.boolean(),
+          checks: z.array(z.string()),
+        }),
+      )
+      .parse(r.rows);
   }
 
   const donationFks = async () =>
@@ -118,7 +144,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       )
     ).rowCount === 1;
 
-  async function expectCriterion3Shape() {
+  async function expectCriterion3Constraints() {
     const fk = await db.query(
       `select contype, convalidated, confmatchtype, confupdtype, confdeltype,
          confrelid = 'public.donors'::regclass as to_donors,
@@ -210,20 +236,22 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
 
   it("C3 + 12.2: catalog shape of the new FK and CHECK; exactly one donations -> donors FK", () =>
     tx(async () => {
-      await expectCriterion3Shape();
+      expect.hasAssertions();
+      await expectCriterion3Constraints();
       await expectOneDonationFk(NEW_FK);
     }));
 
   /** OQ6: NO ACTION on update, so a referenced donor can't change tenant or be deleted. */
-  for (const [what, sql, args] of [
+  it.each([
     [
       "moving",
       "update public.donors set tenant_id = $2 where id = $1",
       () => [DA, TB],
     ],
     ["deleting", "delete from public.donors where id = $1", () => [DA]],
-  ] as const) {
-    it(`OQ6: ${what} a donor that donations reference is refused at statement time (23503, the composite FK)`, () =>
+  ] as const)(
+    "OQ6: %s a donor that donations reference is refused at statement time (23503, the composite FK)",
+    (_what, sql, args) =>
       tx(async () => {
         await expect(attempt(sql, args())).resolves.toMatchObject({
           code: "23503",
@@ -238,19 +266,29 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         expect(d.rows).toEqual([
           { tenant_id: TA, donor_id: DA, donor_tenant: TA },
         ]);
-      }));
-  }
+      }),
+  );
 
   /** C3 + §2 In 1: NO ACTION / NO ACTION; the migration declares no DEFERRABLE. */
   const SPEC_ACTIONS = { upd: "a", del: "a", deferrable: false };
 
   const actions = async () =>
-    (
-      await db.query(
-        "select confupdtype upd, confdeltype del, condeferrable deferrable from pg_constraint where conrelid = 'public.donations'::regclass and conname = $1",
-        [NEW_FK],
+    z
+      .array(
+        z.looseObject({
+          upd: z.string(),
+          del: z.string(),
+          deferrable: z.boolean(),
+        }),
       )
-    ).rows;
+      .parse(
+        (
+          await db.query(
+            "select confupdtype upd, confdeltype del, condeferrable deferrable from pg_constraint where conrelid = 'public.donations'::regclass and conname = $1",
+            [NEW_FK],
+          )
+        ).rows,
+      );
 
   it("C3 actions: NO ACTION on update and delete, not deferrable; CASCADE / SET NULL / RESTRICT / DEFERRABLE rebuilds are each red", () =>
     tx(async () => {
@@ -280,8 +318,9 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       expect((await db.query(PREFLIGHT_QUERY)).rows).toEqual([]);
     }));
 
-  for (const kind of ["cross", "null"] as const) {
-    it(`C4: the forward body refuses a pre-existing ${kind}-tenant row with counts only and rewrites nothing (D-18, AL-2681 PR 2a, W8-R16: the row is written with tenant_id nullable again, as before the NOT NULL rule)`, () =>
+  it.each(["cross", "null"] as const)(
+    "C4: the forward body refuses a pre-existing %s-tenant row with counts only and rewrites nothing (D-18, AL-2681 PR 2a, W8-R16: the row is written with tenant_id nullable again, as before the NOT NULL rule)",
+    (kind) =>
       tx(async () => {
         await db.query(body(ROLLBACK));
         await db.query(
@@ -295,14 +334,24 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         );
         await db.query("savepoint pre");
 
-        const err = await db.query(body(MIGRATION)).then(
-          () => null,
-          (error: PgErr) => error,
-        );
+        const applying = db.query(body(MIGRATION));
+        let err: unknown;
+
+        try {
+          await applying;
+        } catch (error) {
+          err = error;
+        }
 
         await db.query("rollback to savepoint pre");
-        expect(err?.code).toBe("23503");
-        expect(err?.message).toContain(PREFLIGHT_PHRASE);
+
+        const failure = z
+          .object({ code: z.string(), message: z.string() })
+          .nullish()
+          .parse(err);
+
+        expect(failure?.code).toBe("23503");
+        expect(failure?.message).toContain(PREFLIGHT_PHRASE);
 
         for (const id of [cx, tenant, donor].filter(Boolean)) {
           expect(JSON.stringify(err), "no ids in the error").not.toContain(id);
@@ -321,13 +370,13 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         ]).toEqual([true, false, false]);
         const q = await db.query(PREFLIGHT_QUERY);
         expect(
-          q.rows.map((r: Record<string, unknown>) => [
-            r.donation_id,
-            r.problem,
-          ]),
+          z
+            .array(z.object({ donation_id: z.string(), problem: z.string() }))
+            .parse(q.rows)
+            .map((r) => [r.donation_id, r.problem]),
         ).toEqual([[cx, kind === "cross" ? "cross_tenant" : "null_tenant"]]);
-      }));
-  }
+      }),
+  );
 
   it(`C5/C6: the evaluator passes: 7 spine FKs, 29 FKs into donors = 7 spine + 8 follow-ups + 14 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2, AL-2681 WP8b PR 1's staged_gifts and donation_saga_outbox 2, AL-2678 Media Purge PR 2a's donor_avatar_uploads, media_uses, and donor_avatar_clears 3, AL-2671's contribution audit event and follower request 2); ${AL2678_D18}; ${AL2681_WP8B}; ${AL2678_MEDIA_PURGE_2A}; ${AL2671_BATCH_KEYS}`, () =>
     tx(async () => {
@@ -345,7 +394,8 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       expect(into).toHaveLength(29);
 
       for (const n of OTHER_COMPOSITE) {
-        const x = r.find((y) => y.name === n)!;
+        const x = r.find((y) => y.name === n);
+        assert.ok(x, n);
         expect([x.cols, x.refCols, x.validated], n).toEqual([
           n === "media_uses_donor_avatar_fkey"
             ? ["tenant_id", "donor_avatar_donor_id"]
@@ -377,7 +427,8 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       for (const [t, n] of SPINE) {
         const fk = (await rows()).find((r) => r.name === n);
         expect(fk, `${n} exists before mutating`).toBeDefined();
-        const col = fk!.cols[1]!;
+        assert.ok(fk);
+        const col = fk.cols[1];
         const drop = `alter table public.${t} drop constraint ${n};`;
         await mutant(drop, `${n}: missing`);
         await mutant(
@@ -398,6 +449,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
 
   it("C6 mutations: a new single-column donor FK, and a listed follow-up turned composite, turn the ratchet red", () =>
     tx(async () => {
+      expect.hasAssertions();
       await mutant(
         "alter table public.donor_activities add constraint t2252_probe foreign key (donor_id) references public.donors(id)",
         "t2252_probe: new single-column donor reference",
@@ -453,7 +505,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       await db.query(back);
       await expectOneDonationFk(OLD_FK);
       await db.query(fwd);
-      await expectCriterion3Shape();
+      await expectCriterion3Constraints();
       await expectOneDonationFk(NEW_FK);
       expect(evaluate(await rows())).toEqual([]);
     }));

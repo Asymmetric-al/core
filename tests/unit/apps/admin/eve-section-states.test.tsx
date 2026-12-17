@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -7,7 +7,7 @@ import {
   renderHook,
   screen,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import {
   EveSectionEmpty,
@@ -20,7 +20,7 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-it("announces a successful empty result in the shared Empty composition", () => {
+test("announces a successful empty result in the shared Empty composition", () => {
   render(
     <EveSectionEmpty
       title="No records."
@@ -30,17 +30,18 @@ it("announces a successful empty result in the shared Empty composition", () => 
   expect(screen.getByRole("status").textContent).toContain("No records.");
 });
 
-it("resolves the requested hash again once its data is ready", () => {
+test("resolves the requested hash again once its data is ready", () => {
   window.history.replaceState(null, "", "/settings/eve#eve-audit");
   const target = document.createElement("section");
   target.id = "eve-audit";
+  const scroll = vi.fn();
   Object.defineProperty(target, "scrollIntoView", {
     configurable: true,
     writable: true,
-    value: vi.fn(),
+    value: scroll,
   });
   document.body.append(target);
-  const frame = vi.fn();
+  const frame = vi.fn<typeof requestAnimationFrame>();
   vi.stubGlobal("requestAnimationFrame", frame);
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
 
@@ -55,7 +56,11 @@ it("resolves the requested hash again once its data is ready", () => {
 
   expect(frame).not.toHaveBeenCalled();
   rerender({ ready: true });
-  act(() => frame.mock.calls[0]![0]());
-  expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+  const pending = frame.mock.calls[0];
+  assert.isDefined(pending);
+  act(() => {
+    pending[0](performance.now());
+  });
+  expect(scroll).toHaveBeenCalledWith({ block: "start" });
   target.remove();
 });

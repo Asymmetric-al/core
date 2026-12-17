@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   classifyEveDynamicWorkflowFailure,
@@ -117,7 +117,9 @@ describe("Eve dynamic workflow plan validation", () => {
 
   it("rejects cycles, out-of-scope paths, and ineligible specialists", () => {
     const cyclic = plan();
-    cyclic.steps[0]!.dependsOn = ["tests"];
+    const step1 = cyclic.steps[0];
+    assert.isDefined(step1);
+    step1.dependsOn = ["tests"];
     expect(() =>
       validateEveDynamicWorkflowPlan({
         plan: cyclic,
@@ -126,7 +128,9 @@ describe("Eve dynamic workflow plan validation", () => {
     ).toThrow("contain a cycle");
 
     const outOfScope = plan();
-    outOfScope.steps[0]!.targetPaths = ["apps/donor"];
+    const step2 = outOfScope.steps[0];
+    assert.isDefined(step2);
+    step2.targetPaths = ["apps/donor"];
     expect(() =>
       validateEveDynamicWorkflowPlan({
         plan: outOfScope,
@@ -135,7 +139,9 @@ describe("Eve dynamic workflow plan validation", () => {
     ).toThrow("out-of-scope");
 
     const ineligible = plan();
-    ineligible.steps[0]!.specialistId = "memory-curation";
+    const step3 = ineligible.steps[0];
+    assert.isDefined(step3);
+    step3.specialistId = "memory-curation";
     expect(() =>
       validateEveDynamicWorkflowPlan({
         plan: ineligible,
@@ -152,8 +158,12 @@ describe("Eve dynamic workflow plan validation", () => {
       },
     });
 
-    protectedPlan.steps[0]!.targetPaths = ["packages/eve-runtime/agent"];
-    protectedPlan.steps[1]!.targetPaths = ["packages/eve-runtime/evals"];
+    const step4 = protectedPlan.steps[0];
+    assert.isDefined(step4);
+    step4.targetPaths = ["packages/eve-runtime/agent"];
+    const step5 = protectedPlan.steps[1];
+    assert.isDefined(step5);
+    step5.targetPaths = ["packages/eve-runtime/evals"];
     expect(
       validateEveDynamicWorkflowPlan({
         plan: protectedPlan,
@@ -168,8 +178,12 @@ describe("Eve dynamic workflow plan validation", () => {
       },
     });
 
-    sensitive.steps[0]!.targetPaths = [".env.production"];
-    sensitive.steps[1]!.targetPaths = [".env.production"];
+    const step6 = sensitive.steps[0];
+    assert.isDefined(step6);
+    step6.targetPaths = [".env.production"];
+    const step7 = sensitive.steps[1];
+    assert.isDefined(step7);
+    step7.targetPaths = [".env.production"];
     expect(() =>
       validateEveDynamicWorkflowPlan({
         plan: sensitive,
@@ -180,7 +194,9 @@ describe("Eve dynamic workflow plan validation", () => {
 
   it("rejects attempts reserved beyond the declared call and retry caps", () => {
     const overBudget = plan();
-    overBudget.steps[0]!.maxAttempts = 2;
+    const step8 = overBudget.steps[0];
+    assert.isDefined(step8);
+    step8.maxAttempts = 2;
     expect(() =>
       validateEveDynamicWorkflowPlan({
         plan: overBudget,
@@ -204,7 +220,8 @@ describe("Eve dynamic workflow runtime state", () => {
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
 
-    const step = validated.plan.steps[0]!;
+    const step = validated.plan.steps[0];
+    assert.isDefined(step);
     expect(
       authorizeEveDynamicWorkflowSubagentRequest({
         state,

@@ -1,7 +1,17 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -19,8 +29,16 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -28,7 +46,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2a: what the money schedule reads and reconciles (record 1012, issue 2776; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -38,27 +56,32 @@ describe.skipIf(!ADMIN_URL)(
     describe("the reconciliation reads each mapped account (record 1012, issue 2776)", () => {
       async function reconcile(
         accountRow: string,
-        snapshot: Record<string, unknown>,
-      ) {
+        snapshot: JsonObject,
+      ): Promise<Outcome> {
         await role(db, "service_role");
         await db.query("SAVEPOINT rest2a_reconcile");
 
         try {
-          const r = (
-            await db.query(
-              "SELECT public.reconcile_payment_account($1, $2::jsonb) AS r",
-              [accountRow, JSON.stringify(snapshot)],
-            )
-          ).rows[0].r as Outcome;
+          const r = readCommand(
+            (
+              await db.query(
+                "SELECT public.reconcile_payment_account($1, $2::jsonb) AS r",
+                [accountRow, JSON.stringify(snapshot)],
+              )
+            ).rows[0],
+          );
 
           await db.query("RELEASE SAVEPOINT rest2a_reconcile");
 
           return r;
         } catch (error) {
           await db.query("ROLLBACK TO SAVEPOINT rest2a_reconcile");
-          const err = error as { code?: string; message?: string };
 
-          return { refusal: `${err.code} ${err.message}` } as Outcome;
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return { refusal: `${String(error.code)} ${String(error.message)}` };
         } finally {
           await role(db, null);
         }
@@ -69,12 +92,14 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           await role(db, null);
 
-          const accountRow = (
-            await db.query(
-              "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows[0].id as string;
+          const accountRow = readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          );
 
           const reading = {
             id: w.A.account,
@@ -109,12 +134,14 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const binding = (
-            await db.query(
-              "SELECT status FROM public.payment_account_bindings WHERE id = $1",
-              [w.A.binding],
-            )
-          ).rows[0].status;
+          const binding = readRow(
+            (
+              await db.query(
+                "SELECT status FROM public.payment_account_bindings WHERE id = $1",
+                [w.A.binding],
+              )
+            ).rows[0],
+          ).status;
 
           expect(binding).toBe("active");
 
@@ -141,12 +168,14 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           await role(db, null);
 
-          const accountRow = (
-            await db.query(
-              "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows[0].id as string;
+          const accountRow = readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          );
 
           await expect(
             reconcile(accountRow, {
@@ -168,12 +197,14 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const rows = (
-            await db.query(
-              `SELECT r, has_function_privilege(r, 'public.reconcile_payment_account(uuid,jsonb)', 'EXECUTE') AS can
+          const rows = readRows(
+            (
+              await db.query(
+                `SELECT r, has_function_privilege(r, 'public.reconcile_payment_account(uuid,jsonb)', 'EXECUTE') AS can
                  FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
-            )
-          ).rows;
+              )
+            ).rows,
+          );
 
           expect(rows.map((r) => r.can)).toEqual([false, false, true]);
         }));
@@ -181,12 +212,18 @@ describe.skipIf(!ADMIN_URL)(
       async function accountsDue(limit: number) {
         await role(db, "service_role");
 
-        const rows = (
-          await db.query(
-            "SELECT id, detail FROM public.money_due_work($1) WHERE kind = 'account'",
-            [limit],
-          )
-        ).rows as { id: string; detail: string }[];
+        const rows = readRows(
+          (
+            await db.query(
+              "SELECT id, detail FROM public.money_due_work($1) WHERE kind = 'account'",
+              [limit],
+            )
+          ).rows,
+        ).map((row) => ({
+          ...row,
+          id: readRowId(row),
+          detail: readText(row.detail),
+        }));
 
         await role(db, null);
 
@@ -196,16 +233,21 @@ describe.skipIf(!ADMIN_URL)(
       async function eligibleAccounts() {
         await role(db, null);
 
-        return (
-          await db.query(
-            `SELECT a.id, a.reconciled_at
+        return readRows(
+          (
+            await db.query(
+              `SELECT a.id, a.reconciled_at
                FROM public.payment_provider_accounts AS a
                JOIN public.payment_account_bindings AS b
                  ON b.tenant_id = a.tenant_id AND b.legal_entity_id = a.legal_entity_id
                 AND b.provider_account_ref = a.provider_account_id AND b.livemode = a.livemode
               WHERE a.livemode = false AND b.status IN ('pending', 'active', 'restricted')`,
-          )
-        ).rows as { id: string; reconciled_at: string | null }[];
+            )
+          ).rows,
+        ).map((row) => ({
+          id: readRowId(row),
+          reconciled_at: row.reconciled_at,
+        }));
       }
 
       it("F5: every connected test account whose binding is pending, active or restricted is listed within ceil(N / limit) ticks (the budget may defer a listed account, which keeps its place: ADR 0009 rule 55, WP8c item 28): N accounts, a limit of N - 1, two ticks; a pending binding is listed", () =>
@@ -242,12 +284,14 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
 
           const rowOf = async (tenant: string) =>
-            (
-              await db.query(
-                "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
-                [tenant],
-              )
-            ).rows[0].id as string;
+            readRowId(
+              (
+                await db.query(
+                  "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
+                  [tenant],
+                )
+              ).rows[0],
+            );
 
           const failedRow = await rowOf(w.A.tenant);
           const freshRow = await rowOf(w.B.tenant);
@@ -263,18 +307,22 @@ describe.skipIf(!ADMIN_URL)(
           });
           await role(db, null);
 
-          const drift = (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.mission_control_tasks WHERE tenant_id = $1 AND issue_type = 'payment_account_drift'",
-              [w.A.tenant],
-            )
-          ).rows[0].n;
+          const drift = readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.mission_control_tasks WHERE tenant_id = $1 AND issue_type = 'payment_account_drift'",
+                  [w.A.tenant],
+                )
+              ).rows[0],
+            ).n,
+          );
 
           expect(drift).toBe(0);
           const accounts = await eligibleAccounts();
           const failedAccount = accounts.find((a) => a.id === failedRow);
-          expect(failedAccount).toBeDefined();
-          expect(failedAccount!.reconciled_at).toBeInstanceOf(Date);
+          assert.isDefined(failedAccount);
+          expect(failedAccount.reconciled_at).toBeInstanceOf(Date);
           const neverRead = accounts.filter((a) => a.reconciled_at === null);
           expect(neverRead.map((a) => a.id)).toContain(freshRow);
           const due = (await accountsDue(neverRead.length)).map((r) => r.id);
@@ -292,12 +340,18 @@ describe.skipIf(!ADMIN_URL)(
       async function due(limit = 50) {
         await role(db, "service_role");
 
-        const rows = (
-          await db.query(
-            "SELECT kind, id, detail FROM public.money_due_work($1) ORDER BY kind, id",
-            [limit],
-          )
-        ).rows as { kind: string; id: string; detail: string | null }[];
+        const rows = readRows(
+          (
+            await db.query(
+              "SELECT kind, id, detail FROM public.money_due_work($1) ORDER BY kind, id",
+              [limit],
+            )
+          ).rows,
+        ).map((row) => ({
+          ...row,
+          id: readRowId(row),
+          kind: readText(row.kind),
+        }));
 
         await role(db, null);
 
@@ -322,19 +376,21 @@ describe.skipIf(!ADMIN_URL)(
       }) {
         await role(db, null);
 
-        return (
-          await db.query(
-            `INSERT INTO public.stripe_connect_events
+        return readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.stripe_connect_events
                (tenant_id, stripe_event_id, event_type, livemode, provider_account_id, event_created_at, payload_sha256, raw_payload)
              VALUES ($1, $2, 'v2.core.account.updated', false, $3, now(), repeat('a', 64), '{}'::jsonb)
              RETURNING id`,
-            [
-              side.tenant,
-              `evt_${randomUUID().replaceAll("-", "")}`,
-              side.account,
-            ],
-          )
-        ).rows[0].id as string;
+              [
+                side.tenant,
+                `evt_${randomUUID().replaceAll("-", "")}`,
+                side.account,
+              ],
+            )
+          ).rows[0],
+        );
       }
 
       it("names a request due again, a request whose lease ran out, an intake unpaid for seven days, events no one finished and each mapped account; nothing the route is still doing", () =>
@@ -368,14 +424,16 @@ describe.skipIf(!ADMIN_URL)(
           await backdate("stripe_connect_events", "received_at", accountEvent);
           await role(db, null);
 
-          const mapped = (
-            await db.query(
-              "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
-              [w.A.tenant],
-            )
-          ).rows[0].id as string;
+          const mapped = readRowId(
+            (
+              await db.query(
+                "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
+                [w.A.tenant],
+              )
+            ).rows[0],
+          );
 
-          const watched = [
+          const watched = new Set([
             fresh.operation_id,
             queued.operation_id,
             leased.operation_id,
@@ -386,16 +444,18 @@ describe.skipIf(!ADMIN_URL)(
             stale.id,
             accountEvent,
             mapped,
-          ];
+          ]);
 
-          const {
-            rows: [accounts],
-          } = await db.query(
-            "SELECT count(*)::integer AS count FROM public.payment_provider_accounts",
+          const accounts = readRow(
+            (
+              await db.query(
+                "SELECT count(*)::integer AS count FROM public.payment_provider_accounts",
+              )
+            ).rows[0],
           );
 
-          const limit = Math.max(50, accounts.count);
-          const mine = (await due(limit)).filter((r) => watched.includes(r.id));
+          const limit = Math.max(50, readInteger(accounts.count));
+          const mine = (await due(limit)).filter((r) => watched.has(r.id));
 
           const expected = [
             { kind: "account", id: mapped, detail: w.A.account },
@@ -472,12 +532,14 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           await role(db, null);
 
-          const rows = (
-            await db.query(
-              `SELECT r, has_function_privilege(r, 'public.money_due_work(integer)', 'EXECUTE') AS can
+          const rows = readRows(
+            (
+              await db.query(
+                `SELECT r, has_function_privilege(r, 'public.money_due_work(integer)', 'EXECUTE') AS can
                  FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS r ORDER BY r`,
-            )
-          ).rows;
+              )
+            ).rows,
+          );
 
           expect(rows.map((r) => r.can)).toEqual([false, false, true]);
         }));

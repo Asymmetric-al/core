@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({ data: [], isLoading: false }),
-}));
+import { getDemoDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/demo-snapshot";
+import type {
+  DonorPortalDonation,
+  DonorHistoryTransaction,
+} from "@asym/database/hooks";
+import { assert, describe, expect, it } from "vitest";
 
 const { givenThisYear, lastSupported, supportedMissionaries } =
   await import("../../../../apps/donor/features/donor/components/overview/overview-model");
@@ -13,7 +14,10 @@ const { monthlyGivingSeries, unsettledNote, yearSummary } =
 const NOW = new Date(2026, 10, 11, 12);
 const jordan = { id: "m-jordan", name: "Jordan Hale", avatarUrl: null };
 
-const gift = (status: string, overrides: Record<string, unknown> = {}) => ({
+const gift = (
+  status: DonorPortalDonation["status"],
+  overrides: Partial<DonorPortalDonation> = {},
+): DonorPortalDonation => ({
   id: `d-${status}`,
   date: "2026-11-05T15:00:00.000Z",
   amountCents: 5000,
@@ -34,13 +38,19 @@ const gift = (status: string, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const snapshot = (donations: unknown[]) =>
-  ({
+function snapshot(donations: DonorPortalDonation[]) {
+  const portal = getDemoDonorPortalSnapshot(
+    "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a",
+  );
+
+  return {
+    ...portal,
     donations,
     recurringGifts: [],
     donationsComplete: true,
-    summary: { statementYears: [] },
-  }) as never;
+    summary: { ...portal.summary, statementYears: [] },
+  };
+}
 
 describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settled) gifts count in totals; Received (awaiting review) and failed gifts count nowhere", () => {
   it("the overview excludes a Received (awaiting review) gift and counts only Paid gifts", () => {
@@ -70,23 +80,40 @@ describe("AL-2681 WP8b PR 2b Contradiction 2: only Paid (posted or legacy settle
   });
 
   it("the history excludes Received (awaiting review) gifts from the month's giving and the year's sentence", () => {
-    const transactions = [
+    const transactions: Parameters<typeof monthlyGivingSeries>[0] = [
       { date: "2026-11-05T15:00:00.000Z", amount: 50, status: "Received" },
       { date: "2026-11-06T15:00:00.000Z", amount: 20, status: "Failed" },
       { date: "2026-11-07T15:00:00.000Z", amount: 30, status: "Paid" },
     ];
 
-    expect(monthlyGivingSeries(transactions, "2026")[10]!.amount).toBe(30);
-    expect(
-      yearSummary(
-        [
-          { recipient: "Jordan Hale", amount: 50, status: "Received" },
-          { recipient: "Field Team 1", amount: 20, status: "Failed" },
-        ] as never,
-        "2026",
-        "2026",
-      ),
-    ).toBe("No paid gifts in 2026.");
+    const entry = monthlyGivingSeries(transactions, "2026")[10];
+    assert.isDefined(entry);
+    expect(entry.amount).toBe(30);
+
+    const unpaid: DonorHistoryTransaction[] = [
+      {
+        id: "d-received",
+        date: "2026-11-05T15:00:00.000Z",
+        recipient: "Jordan Hale",
+        amount: 50,
+        status: "Received",
+        fund: null,
+        type: "One-Time",
+        method: "Card",
+      },
+      {
+        id: "d-failed",
+        date: "2026-11-06T15:00:00.000Z",
+        recipient: "Field Team 1",
+        amount: 20,
+        status: "Failed",
+        fund: null,
+        type: "One-Time",
+        method: "Card",
+      },
+    ];
+
+    expect(yearSummary(unpaid, "2026", "2026")).toBe("No paid gifts in 2026.");
   });
 });
 

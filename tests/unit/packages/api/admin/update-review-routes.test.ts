@@ -1,5 +1,18 @@
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
+import { callerHeaders, callerFetch } from "./organization-funds-fixture";
+import type { Caller } from "./organization-funds-fixture";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import {
   GET as GET_POLICIES,
@@ -8,198 +21,171 @@ import {
 import { POST as REVIEW } from "../../../../../packages/api/src/admin/posts/review";
 import { POST as WITHDRAW_OWN } from "../../../../../packages/api/src/posts/withdraw";
 
-import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const POST_ID = "00000000-0000-4000-8000-00000000e0e1";
 const WORKER = "00000000-0000-4000-8000-00000000c0c1";
 
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
+const h = {
   session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
+  serviceKeyUsed: vi.fn(() => {
+    throw new Error("Unexpected service-key client");
   }),
-}));
+};
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof SessionModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: h.serviceKeyUsed },
+    run,
+  );
+});
 
 type Who = "admin" | "staff" | "missionary" | "donor";
 
-function makeAuth(who: Who): AuthContext {
-  const membershipRole = who === "admin" || who === "staff" ? "staff" : who;
-  const isTenantAdmin = who === "admin";
-  const staffRole = membershipRole === "staff" ? "member_care" : null;
+let caller: Caller;
 
-  return {
+function useActor(who: Who) {
+  const role = who === "admin" ? "staff" : who;
+  caller = {
     userId: "00000000-0000-4000-9000-000000000001",
     email: "member@example.org",
     tenantId: TENANT,
-    role: isTenantAdmin ? "admin" : membershipRole,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: membershipRole,
-        staffRole,
-        isActive: true,
-        isTenantAdmin,
-      },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-00000000a0a1",
-      userId: "00000000-0000-4000-9000-000000000001",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole,
-      staffRole,
-      isTenantAdmin,
-    },
-    assignmentDenial: null,
+    role,
+    staffRole: role === "staff" ? "member_care" : null,
+    isTenantAdmin: who === "admin",
+    assignmentId: "00000000-0000-4000-8000-00000000a0a1",
     profileId: "00000000-0000-4000-8000-000000000001",
-    isAuthenticated: true,
-  } as AuthContext;
+    revision: "1",
+  };
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(
+      callerFetch(
+        caller,
+        async (url, request) => {
+          h.session(url.pathname);
+
+          return await sessionRequest(url, request);
+        },
+        "review-fixture",
+      ),
+    ),
+  );
 }
 
-type Answer = { data?: unknown; error?: { code: string; message: string } };
+type Answer = { data?: unknown; error?: { code?: string; message: string } };
+
+let sessionRequest: (url: URL, request: Request) => Promise<Response>;
 
 function stubSession(answers: Record<string, Answer>) {
   const reads: [string, ...unknown[]][] = [];
 
-  const rpc = vi.fn((fn: string) => {
-    let bounds: [number, number] | null = null;
+  const rpc =
+    vi.fn<
+      (name: string, args: import("@asym/database/types").JsonObject) => void
+    >();
 
-    const resolveAnswer = async () => {
-      const answer = answers[fn];
+  sessionRequest = async ({ pathname, searchParams }, request) => {
+    const isRpc = pathname.startsWith("/rest/v1/rpc/");
+    const name = pathname.slice(isRpc ? 13 : 9);
+    const answer = answers[isRpc ? name : `from:${name}`];
 
-      if (!answer) {
-        throw new Error(`unexpected rpc ${fn}`);
+    if (
+      !answer ||
+      !pathname.startsWith("/rest/v1/") ||
+      request.method !== (isRpc ? "POST" : "GET")
+    ) {
+      throw new Error(`Unexpected review request ${pathname}`);
+    }
+
+    const offset = Number(searchParams.get("offset") ?? 0);
+    const limit = searchParams.get("limit");
+
+    if (isRpc) {
+      rpc(name, z.record(z.string(), z.json()).parse(await request.json()));
+    } else {
+      reads.push(["from", name], ["select", searchParams.get("select")]);
+
+      for (const [key, value] of searchParams) {
+        if (value.startsWith("eq.")) {
+          reads.push(["eq", key, value.slice(3)]);
+        } else if (!["select", "order", "offset", "limit"].includes(key)) {
+          throw new Error(`Unexpected review filter ${key}`);
+        }
       }
 
-      const data =
-        bounds && Array.isArray(answer.data)
-          ? answer.data.slice(bounds[0], bounds[1] + 1)
-          : (answer.data ?? null);
+      if (limit !== null) {
+        reads.push(["range", offset, offset + Number(limit) - 1]);
+      }
+    }
 
-      return { data, error: answer.error ?? null };
-    };
+    const data =
+      isRpc && Array.isArray(answer.data) && limit !== null
+        ? answer.data.slice(offset, offset + Number(limit))
+        : (answer.data ?? null);
 
-    const query = {
-      order: () => query,
-      range: (from: number, to: number) => {
-        bounds = [from, to];
-
-        return query;
-      },
-      then: (
-        onFulfilled: (value: unknown) => unknown,
-        onRejected?: (reason: unknown) => unknown,
-      ) => resolveAnswer().then(onFulfilled, onRejected),
-    };
-
-    return query;
-  });
-
-  const from = (table: string) => {
-    reads.push(["from", table]);
-
-    const query = {
-      select: (columns: string) => {
-        reads.push(["select", columns]);
-
-        return query;
-      },
-      eq: (column: string, value: unknown) => {
-        reads.push(["eq", column, value]);
-
-        return query;
-      },
-      range: (from: number, to: number) => {
-        reads.push(["range", from, to]);
-
-        return query;
-      },
-      order: () => query,
-      then: (resolve: (value: unknown) => unknown) =>
-        resolve({
-          data: answers[`from:${table}`]?.data ?? [],
-          error: answers[`from:${table}`]?.error ?? null,
-        }),
-    };
-
-    return query;
+    return Response.json(answer.error ?? data, {
+      status: answer.error ? 400 : 200,
+    });
   };
-
-  h.session.mockResolvedValue({ rpc, from });
 
   return Object.assign(rpc, { reads });
 }
 
-function send(path: string, method: string, body?: unknown) {
+function send(path: string, method: string, payload?: unknown) {
   return new NextRequest(`https://core.example.test${path}`, {
     method,
     headers: {
       "content-type": "application/json",
-      authorization: "Bearer review-fixture",
+      ...callerHeaders(caller, "review-fixture"),
     },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    body: JSON.stringify(payload),
   });
 }
 
 const routeParams = { params: Promise.resolve({ postId: POST_ID }) };
 
 async function body(response: Response) {
-  const { requestId: _requestId, ...rest } = (await response.json()) as Record<
-    string,
-    unknown
-  >;
+  const { requestId: _requestId, ...rest } = z
+    .looseObject({ requestId: z.string().optional() })
+    .parse(await response.json());
 
   return rest;
 }
 
 beforeEach(() => {
-  h.auth.mockReset();
+  sessionRequest = async () => {
+    throw new Error("Unexpected data request");
+  };
+
   h.session.mockReset();
   h.serviceKeyUsed.mockReset();
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
 describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw another person's update (AL-2680, invariant 3)", () => {
   it("approves through approve_ministry_update on the reviewer's own token, naming the version the reviewer read, never the service key (fix round S4)", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
     const rpc = stubSession({ approve_ministry_update: {} });
 
     const response = await REVIEW(
@@ -220,7 +206,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
   });
 
   it("refuses an approval or a rejection that names no version the reviewer read, before any command (fix round S4)", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
     const rpc = stubSession({});
 
     for (const payload of [
@@ -241,7 +227,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
   });
 
   it("rejects and withdraws only with a reason that is not blank once normalised, and sends the reason to the command", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
 
     const rpc = stubSession({
       reject_ministry_update: {},
@@ -254,7 +240,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
           send(`/api/admin/posts/${POST_ID}/review`, "POST", {
             decision,
             version: 2,
-            ...(reason === undefined ? {} : { reason }),
+            reason,
           }),
           routeParams,
         );
@@ -301,7 +287,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
   });
 
   it("refuses a caller without updates.review before any command, and answers the command's refusals: 403 for its authority, 409 with its words for the update's state", async () => {
-    h.auth.mockResolvedValue(makeAuth("donor"));
+    useActor("donor");
     const rpc = stubSession({});
 
     const forbidden = await REVIEW(
@@ -315,7 +301,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
     expect(forbidden.status).toBe(403);
     expect(rpc).not.toHaveBeenCalled();
 
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
     stubSession({
       approve_ministry_update: {
         error: {
@@ -363,7 +349,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
   });
 
   it("answers a decision whose outcome it cannot know as unconfirmed, never 'Nothing was changed.', and keeps the answer to an error the database gave with its code (WP7 1c, item 22)", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
     stubSession({
       reject_ministry_update: {
         error: { code: "", message: "TypeError: fetch failed" },
@@ -411,7 +397,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
   });
 
   it("says 'Nothing was changed' only for a code that proves the command rolled back; a connection ended or lost after the command may have committed is unconfirmed (WP7 1c fix round, F1)", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
 
     const decide = async (code: string) => {
       stubSession({
@@ -461,7 +447,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
 
 describe("/api/admin/publication-policies: one policy per missionary path, set with safety.restrict_publication and a reason (AL-2680, invariant 2 and 3)", () => {
   it("sets a path's mode through set_publication_policy on the administrator's own token", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    useActor("admin");
     const rpc = stubSession({ set_publication_policy: {} });
 
     const response = await PUT_POLICY(
@@ -485,7 +471,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
   });
 
   it("refuses staff without the capability, and a blank reason, before any command", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
     const rpc = stubSession({});
 
     const forbidden = await PUT_POLICY(
@@ -498,7 +484,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
     );
 
     expect(forbidden.status).toBe(403);
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    useActor("admin");
 
     const blank = await PUT_POLICY(
       send("/api/admin/publication-policies", "PUT", {
@@ -515,7 +501,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
   });
 
   it("answers a change whose outcome it cannot know as unconfirmed, never 'Nothing was changed.' (WP7 1c, item 22)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    useActor("admin");
     stubSession({
       set_publication_policy: {
         error: { code: "", message: "TypeError: fetch failed" },
@@ -540,7 +526,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
   });
 
   it("says 'Nothing was changed' only for a code that proves the command rolled back; a connection ended or lost after it may have committed is unconfirmed (WP7 1c fix round, F1)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    useActor("admin");
 
     const change = async (code: string) => {
       stubSession({
@@ -581,7 +567,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
   });
 
   it("lists the organization's policies to a reviewer on their own token", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
 
     const rows = [
       {
@@ -608,7 +594,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
 
 describe("POST /api/posts/[postId]/withdraw: a missionary withdraws their own update without a reason (AL-2680, invariant 1)", () => {
   it("withdraws through withdraw_own_ministry_update on the missionary's own token", async () => {
-    h.auth.mockResolvedValue(makeAuth("missionary"));
+    useActor("missionary");
     const rpc = stubSession({ withdraw_own_ministry_update: {} });
 
     const response = await WITHDRAW_OWN(
@@ -624,7 +610,7 @@ describe("POST /api/posts/[postId]/withdraw: a missionary withdraws their own up
   });
 
   it("answers 404 when the update is not the caller's own, and 403 to anyone who is not a missionary", async () => {
-    h.auth.mockResolvedValue(makeAuth("missionary"));
+    useActor("missionary");
     stubSession({
       withdraw_own_ministry_update: {
         error: {
@@ -642,7 +628,7 @@ describe("POST /api/posts/[postId]/withdraw: a missionary withdraws their own up
     expect(other.status).toBe(404);
     await expect(body(other)).resolves.toEqual({ error: "Update not found" });
 
-    h.auth.mockResolvedValue(makeAuth("donor"));
+    useActor("donor");
     const rpc = stubSession({});
 
     const donor = await WITHDRAW_OWN(
@@ -655,7 +641,7 @@ describe("POST /api/posts/[postId]/withdraw: a missionary withdraws their own up
   });
 
   it("answers 409 with the command's words when the update is no longer submitted or approved (fix round C2)", async () => {
-    h.auth.mockResolvedValue(makeAuth("missionary"));
+    useActor("missionary");
     stubSession({
       withdraw_own_ministry_update: {
         error: {
@@ -685,7 +671,7 @@ describe("profile revision review", () => {
 
   it("reads the requested page on the reviewer's assignment and disables caching", async () => {
     const { GET } = await routes();
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
 
     const rpc = stubSession({
       "from:ministry_profile_revisions": { data: [] },
@@ -705,7 +691,7 @@ describe("profile revision review", () => {
 
   it("attaches Mission Control worker identity from worker_records on the reviewer session without service-role reads (R3)", async () => {
     const { GET } = await routes();
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
     const PARTY = "00000000-0000-4000-8000-00000000d0d1";
 
     const rpc = stubSession({
@@ -773,7 +759,7 @@ describe("profile revision review", () => {
     "reviews an immutable revision by id for %s",
     async (decision) => {
       const { POST } = await routes();
-      h.auth.mockResolvedValue(makeAuth("staff"));
+      useActor("staff");
       const rpc = stubSession({ review_profile_revision: {} });
 
       const reason =
@@ -797,10 +783,10 @@ describe("profile revision review", () => {
   it("refuses a nonreviewer and distinguishes an unconfirmed decision", async () => {
     const { POST } = await routes();
     const payload = { revisionId: POST_ID, decision: "approve" };
-    h.auth.mockResolvedValue(makeAuth("donor"));
+    useActor("donor");
     expect((await POST(send(path, "POST", payload))).status).toBe(403);
     expect(h.session).not.toHaveBeenCalled();
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
 
     const rpc = stubSession({
       review_profile_revision: {
@@ -825,7 +811,7 @@ describe("profile revision review", () => {
 
   it("maps a plain worker_records 42501 RpcError to 403 and fails closed with 500 on generic or malformed worker reads", async () => {
     const { GET } = await routes();
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    useActor("staff");
 
     const revisionRow = {
       id: POST_ID,

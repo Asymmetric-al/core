@@ -1,5 +1,28 @@
+import { z } from "zod";
+import {
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  approvePOST,
+  autoPostingPATCH,
+  relinkPOST,
+  reviewPOST,
+} from "../../../../../packages/api/src/admin/contributions/posting-commands";
+import { PATCH as taxIdPATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-id";
+
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
@@ -11,19 +34,8 @@ const IDEM = "00000000-0000-4000-8000-00000000a999";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
-  auditLog: vi.fn(),
-}));
 
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
+  serviceKeyUsed: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -31,9 +43,16 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "posting-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Posting commands must use the caller token. The SDK trap records service-client property access even if a handler catches the refusal.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () =>
+    new Proxy(
       {},
       {
         get: (_target, key) => {
@@ -42,37 +61,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
         },
       },
     ),
-    error: null,
-  }),
 }));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: h.auditLog })),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
-
-import {
-  approvePOST,
-  autoPostingPATCH,
-  relinkPOST,
-  reviewPOST,
-} from "../../../../../packages/api/src/admin/contributions/posting-commands";
-import { PATCH as taxIdPATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-id";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 function makeAuth(
   staffRole: "finance" | "development",
@@ -120,21 +109,96 @@ function makeReq(method: "POST" | "PATCH", path: string, body: unknown) {
 }
 
 describe("WP8b PR 2a caller-token posting command routes", () => {
-  const rpc = vi.fn();
+  const rpc =
+    vi.fn<
+      (
+        name: string,
+        args: unknown,
+      ) => Promise<{ data: unknown; error: unknown }>
+    >();
+
+  const transportErrors: unknown[] = [];
 
   beforeEach(() => {
-    vi.stubGlobal("fetch", () => {
-      throw new Error("Unexpected external fetch in route unit test");
-    });
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        try {
+          const url = postgrestRequestUrl(input);
+          const token = new Headers(init?.headers).get("authorization");
+
+          if (
+            url.origin !== "http://127.0.0.1:54321" ||
+            init?.method !== "POST" ||
+            !url.pathname.startsWith("/rest/v1/rpc/") ||
+            token !== "Bearer caller-token"
+          ) {
+            throw new Error("Unexpected external fetch in route unit test");
+          }
+
+          const name = url.pathname.slice("/rest/v1/rpc/".length);
+
+          const args = await parsePostgrestJsonBody(
+            init,
+            z.record(z.string(), z.json()),
+          );
+
+          if (name === "check_staff_session") {
+            if (args.p_tenant_id !== TENANT) {
+              throw new Error("Unexpected session tenant");
+            }
+
+            return Response.json({
+              state: "active",
+              user_id: "00000000-0000-4000-9000-000000000001",
+              session_id: "session",
+              proof: "password",
+            });
+          }
+
+          if (
+            ![
+              "review_staged_gift_allocations",
+              "relink_staged_gift_donor",
+              "approve_and_post_staged_gift",
+              "set_auto_posting_enabled",
+              "set_legal_entity_tax_id",
+            ].includes(name) ||
+            args.p_tenant_id !== TENANT
+          ) {
+            throw new Error(`Unexpected posting RPC or tenant: ${name}`);
+          }
+
+          const result = await rpc(name, args);
+
+          return result.error === null
+            ? Response.json(result.data)
+            : Response.json(result.error, { status: 400 });
+        } catch (error) {
+          transportErrors.push(error);
+          throw error;
+        }
+      },
+    );
     rpc.mockReset();
     h.auth.mockReset();
-    h.session.mockReset();
+
     h.serviceKeyUsed.mockReset();
-    h.session.mockReturnValue({ rpc });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+
+    if (h.serviceKeyUsed.mock.calls.length > 0) {
+      throw new Error("Posting touched the service-key client");
+    }
+
+    if (transportErrors.length > 0) {
+      throw new AggregateError(
+        transportErrors.splice(0),
+        "Unexpected posting transport",
+      );
+    }
   });
 
   it("PATCH /api/admin/payment-accounts/tax-id enforces payments.manage_account, uses auth.tenantId, and calls set_legal_entity_tax_id on caller token", async () => {

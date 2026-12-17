@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * Ministry Update engagement module tests.
@@ -32,7 +32,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { toast } from "sonner";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import { isCallable } from "../../../../packages/ui/lib/guards";
 
 import {
   createEngineState,
@@ -43,17 +44,13 @@ import {
 } from "../../../../packages/ui/components/ministry-update/engagement-engine";
 
 import type {
+  EngagementSnapshot,
   EngagementTransport,
   ReactionKind,
 } from "@asym/ui/components/ministry-update";
 
-vi.mock("sonner", () => ({
-  toast: { error: vi.fn(), success: vi.fn() },
-  Toaster: () => null,
-}));
-
 beforeAll(() => {
-  if (typeof window.matchMedia !== "function") {
+  if (!isCallable(window.matchMedia)) {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       value: (query: string) => ({
@@ -95,11 +92,9 @@ function gateSetReaction(inner: EngagementTransport) {
     setReaction(updateId, kind, active, signal) {
       started += 1;
 
-      return new Promise((resolve, reject) => {
+      return new Promise((resolve) => {
         queued.push(() => {
-          inner
-            .setReaction(updateId, kind, active, signal)
-            .then(resolve, reject);
+          resolve(inner.setReaction(updateId, kind, active, signal));
         });
       });
     },
@@ -461,8 +456,8 @@ describe("useEngagement", () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
     transport.failNext();
-    const onError = vi.fn();
-    vi.mocked(toast.error).mockClear();
+    const onError = vi.fn<() => void>();
+    const beforeToggle = toast.getHistory().length;
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 2 }, { transport, onError }),
@@ -480,14 +475,16 @@ describe("useEngagement", () => {
       { updateId: id, kind: "love" },
     );
     // Custom onError replaces the default toast.
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.getHistory().slice(beforeToggle)).not.toContainEqual(
+      expect.objectContaining({ type: "error" }),
+    );
   });
 
   it("shows one sonner toast by default when a toggle fails (I7)", async () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
     transport.failNext();
-    vi.mocked(toast.error).mockClear();
+    const beforeToggle = toast.getHistory().length;
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 1 }, { transport }),
@@ -499,7 +496,12 @@ describe("useEngagement", () => {
     await waitFor(() => expect(result.current.isPending("love")).toBe(false));
 
     expect(result.current.snapshot.love).toEqual({ count: 1, mine: false });
-    expect(toast.error).toHaveBeenCalledOnce();
+    expect(
+      toast
+        .getHistory()
+        .slice(beforeToggle)
+        .filter((item) => "type" in item && item.type === "error"),
+    ).toHaveLength(1);
   });
 
   it("coalesces rapid toggles: one op in flight, <=1 follow-up (I2)", async () => {
@@ -659,7 +661,7 @@ describe("useEngagement", () => {
   it("notifies onChange with the new snapshot", async () => {
     const id = nextUpdateId();
     const transport = createMemoryEngagementTransport();
-    const onChange = vi.fn();
+    const onChange = vi.fn<(snapshot: EngagementSnapshot) => void>();
 
     const { result } = renderHook(() =>
       useEngagement({ id, like_count: 0 }, { transport, onChange }),
@@ -676,6 +678,7 @@ describe("useEngagement", () => {
       }),
     );
     const lastSnapshot = onChange.mock.calls.at(-1)?.[0];
+    assert.isDefined(lastSnapshot);
     expect(lastSnapshot.prayer).toEqual({ count: 1, mine: true });
   });
 });
@@ -766,10 +769,7 @@ describe("ReactionBar interactive", () => {
     for (const kind of kinds) {
       expect(
         screen.getByRole("button", {
-          name: new RegExp(
-            kind === "love" ? "love" : kind === "prayer" ? "pray" : "fire",
-            "i",
-          ),
+          name: new RegExp(kind === "prayer" ? "pray" : kind, "i"),
         }),
       ).toBeTruthy();
     }
@@ -792,7 +792,7 @@ describe("ReactionBar interactive", () => {
 
   it("delegates the comment affordance to the caller with {onOpen}", () => {
     const id = nextUpdateId();
-    const onOpen = vi.fn();
+    const onOpen = vi.fn<() => void>();
 
     render(
       <ReactionBar

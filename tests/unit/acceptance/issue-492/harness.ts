@@ -10,10 +10,14 @@
  * `tenant_admin`, and approving a widening has no holder until Phase 12.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import path from "node:path";
 
 import ts from "typescript";
 import { expect } from "vitest";
+import { z } from "zod";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { isString } from "../../helpers/workflow-values";
 
 export const CAP_DIR = "packages/auth/capabilities";
 export const DOC = "docs/security/capability-spine/registry.md";
@@ -40,9 +44,9 @@ export const STAFF = words(
   "admin.dashboard.access admin.crm.manage admin.gifts.manage admin.reports.view",
 );
 
-export const [VIEW, PROPOSE, APPROVE] = words(
-  "permissions.view permissions.propose_widening permissions.approve_widening",
-) as [string, string, string];
+export const VIEW = "permissions.view";
+export const PROPOSE = "permissions.propose_widening";
+export const APPROVE = "permissions.approve_widening";
 
 export const PERMS = [VIEW, PROPOSE, APPROVE];
 
@@ -66,13 +70,19 @@ export const ALL = [
   ...HELD_BY_NO_BUNDLE,
 ];
 
-export const SUBROLES = words("finance mobilizer development hr member_care");
+export const SUBROLES = [
+  "finance",
+  "mobilizer",
+  "development",
+  "hr",
+  "member_care",
+] as const;
 
 export const CODES = words(`missing_context foreign_tenant inactive_source
   multiple_assignments unknown_subject tenant_overrides_dormant`);
 
 /** Spec In 2 bundles (tiers 3 / 5 / 8 / 10 since AL-2681) and the default-subject table. */
-export const BUNDLES: Record<string, string[]> = {
+export const BUNDLES = {
   staff_base: STAFF,
   donor_care: CONTRIB.slice(0, 3),
   finance_staff: CONTRIB.slice(0, 5),
@@ -94,11 +104,14 @@ export const BUNDLES: Record<string, string[]> = {
   missionary_partners: MISSIONARY,
 };
 
-export const DEFAULTS: Record<string, string[]> = {
+export const DEFAULTS = {
   "member:donor": [],
   "member:missionary": ["missionary_partners"],
   ...Object.fromEntries(
-    SUBROLES.map((s) => [`staff:${s}`, ["staff_base", `staff_${s}`]]),
+    SUBROLES.map((s): [string, string[]] => [
+      `staff:${s}`,
+      ["staff_base", `staff_${s}`],
+    ]),
   ),
   tenant_admin: [
     "staff_base",
@@ -110,14 +123,33 @@ export const DEFAULTS: Record<string, string[]> = {
 
 export const SUBJECTS = Object.keys(DEFAULTS);
 
+export function members(
+  groups: Readonly<Partial<Record<string, readonly string[]>>>,
+  name: string,
+) {
+  const group = groups[name];
+
+  if (!group) {
+    throw new TypeError(`Missing group ${name}`);
+  }
+
+  return group;
+}
+
 export const expected = (subject: string) =>
-  [...new Set(DEFAULTS[subject]!.flatMap((b) => BUNDLES[b]!))].sort();
+  [
+    ...new Set(members(DEFAULTS, subject).flatMap((b) => members(BUNDLES, b))),
+  ].sort();
 
 /** Fixture ids are distinctive so the non-disclosure scan can find them. */
 export const T = "tnt-7f3a91";
 export const T2 = "tnt-c40e22";
 
-export const assignment = (role: string, staffRole: string | null, o = {}) => ({
+export const assignment = (
+  role: string | undefined,
+  staffRole: string | null | undefined,
+  o = {},
+) => ({
   kind: "assignment",
   assignmentId: `asg-${role}-${staffRole ?? "none"}-5d1`,
   tenantId: T,
@@ -140,11 +172,11 @@ export const sourceFor = (subject: string) => {
   const [head, tail] = subject.split(":");
 
   if (head === "member") {
-    return assignment(tail!, null);
+    return assignment(tail, null);
   }
 
   if (head === "staff") {
-    return assignment("staff", tail!);
+    return assignment("staff", tail);
   }
 
   return named(subject);
@@ -152,42 +184,90 @@ export const sourceFor = (subject: string) => {
 
 export const ctx = (...sources: object[]) => ({ tenantId: T, sources });
 
-// oxlint-disable-next-line typescript/no-explicit-any -- lazily imported while modules may be missing (AL-492)
-type Mod = Record<string, any>;
-
-export async function load(name: string): Promise<Mod> {
+function moduleFile(name: string) {
   const file = `${CAP_DIR}/${name}.ts`;
   expect(existsSync(file), `${file} must exist (spec In 1-5)`).toBe(true);
 
-  return (await import(/* @vite-ignore */ resolve(file))) as Mod;
+  return file;
 }
 
-/** Resolves one subject's default source untyped (Reflect.apply, no casts). */
+export async function load(name: string) {
+  const file = moduleFile(name);
+  const loaded: unknown = await import(/* @vite-ignore */ path.resolve(file));
+
+  if (!isRecord(loaded)) {
+    throw new TypeError(`Missing module exports for ${name}`);
+  }
+
+  return loaded;
+}
+
+export function loadRegistry() {
+  moduleFile("registry");
+
+  return import("../../../../packages/auth/capabilities/registry");
+}
+
+export function loadBundles() {
+  moduleFile("bundles");
+
+  return import("../../../../packages/auth/capabilities/bundles");
+}
+
+export function loadRows() {
+  moduleFile("rows");
+
+  return import("../../../../packages/auth/capabilities/rows");
+}
+
+export function loadFreeze() {
+  moduleFile("freeze");
+
+  return import("../../../../packages/auth/capabilities/freeze");
+}
+
+export async function loadResolver() {
+  const { resolveEffectiveCapabilities } = await load("effective-capabilities");
+
+  return z
+    .function({ input: z.array(z.unknown()) })
+    .parse(resolveEffectiveCapabilities);
+}
+
 export async function resolveFor(subject: string, ...rest: unknown[]) {
-  const { resolveEffectiveCapabilities: fn } = await load(
-    "effective-capabilities",
-  );
+  const resolve = await loadResolver();
+  const result = resolve(ctx(sourceFor(subject)), ...rest);
 
-  const args = [ctx(sourceFor(subject)), ...rest];
+  if (!Array.isArray(result) || !result.every(isString)) {
+    throw new TypeError("Expected a capabilities array");
+  }
 
-  return Reflect.apply(fn, undefined, args) as string[];
+  return result;
 }
 
-/** Calls the resolver untyped (Reflect.apply, no casts) and returns the thrown error. */
 export async function thrown(...args: unknown[]) {
-  const { resolveEffectiveCapabilities: fn } = await load(
-    "effective-capabilities",
-  );
+  const resolve = await loadResolver();
+  moduleFile("errors");
 
-  const { CapabilityResolutionError } = await load("errors");
+  const { CapabilityResolutionError } =
+    await import("../../../../packages/auth/capabilities/errors");
+
   let result: unknown;
 
   try {
-    result = Reflect.apply(fn, undefined, args);
+    result = resolve(...args);
   } catch (error) {
     expect(error).toBeInstanceOf(CapabilityResolutionError);
 
-    return error as Error & { code: string };
+    if (
+      !(error instanceof Error) ||
+      !("code" in error) ||
+      !isString(error.code)
+    ) {
+      throw error;
+    }
+
+    return error;
   }
 
   throw new Error(`expected a throw, got ${JSON.stringify(result)}`);
@@ -201,12 +281,14 @@ export function typecheck(
   virtual: Record<string, string>,
   rewrite: Record<string, (src: string) => string> = {},
 ) {
-  const cfg = ts.readConfigFile("packages/auth/tsconfig.json", ts.sys.readFile);
+  const cfg = ts.readConfigFile("packages/auth/tsconfig.json", (file) =>
+    ts.sys.readFile(file),
+  );
 
   const { options: base } = ts.parseJsonConfigFileContent(
     cfg.config,
     ts.sys,
-    resolve("packages/auth"),
+    path.resolve("packages/auth"),
   );
 
   const off = { noUnusedLocals: false, noUnusedParameters: false };
@@ -214,16 +296,18 @@ export function typecheck(
   const files = new Map<string, string>();
 
   for (const [f, src] of Object.entries(virtual)) {
-    files.set(resolve(CAP_DIR, f), src);
+    files.set(path.resolve(CAP_DIR, f), src);
   }
 
   for (const [f, edit] of Object.entries(rewrite)) {
-    files.set(resolve(f), edit(read(f)));
+    files.set(path.resolve(f), edit(read(f)));
   }
 
-  const get = (f: string) => files.get(resolve(f));
+  const get = (f: string) => files.get(path.resolve(f));
   const host = ts.createCompilerHost(options);
-  const { getSourceFile, fileExists, readFile } = host;
+  const getSourceFile = host.getSourceFile.bind(host);
+  const fileExists = host.fileExists.bind(host);
+  const readFile = host.readFile.bind(host);
   host.fileExists = (f) => get(f) !== undefined || fileExists(f);
   host.readFile = (f) => get(f) ?? readFile(f);
   host.getSourceFile = (f, lang, ...rest) => {
@@ -236,18 +320,19 @@ export function typecheck(
     return ts.createSourceFile(f, text, lang);
   };
 
-  const roots = MODULES.map((m) => resolve(CAP_DIR, `${m}.ts`));
+  const roots = MODULES.map((m) => path.resolve(CAP_DIR, `${m}.ts`));
   const all = [...roots.filter(existsSync), ...files.keys()];
   const program = ts.createProgram(all, options, host);
 
   return ts.getPreEmitDiagnostics(program).map((d) => ({
-    file: relative(".", d.file?.fileName ?? "."),
+    file: path.relative(".", d.file?.fileName ?? "."),
     line: 1 + (d.file?.getLineAndCharacterOfPosition(d.start ?? 0).line ?? -1),
     code: d.code,
   }));
 }
 
-export const inCapDir = (d: { file: string }) => dirname(d.file) === CAP_DIR;
+export const inCapDir = (d: { file: string }) =>
+  path.dirname(d.file) === CAP_DIR;
 
 /** Capability-file diagnostics after an in-memory edit of `file` (baseline must be clean). */
 export function errorsAfter(file: string, edit: (src: string) => string) {

@@ -6,6 +6,8 @@ import { buildContributionDetail } from "../../../../../packages/api/src/admin/c
 import { isContributionOperationActionType } from "../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability";
 import { projectContributionDetailForViewer } from "../../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 
+import type { ContributionDetailDonationInput } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
+
 const REQUEST_CAPABLE_STAFF = [
   "contributions.view_detail",
   "contributions.request_corrections",
@@ -17,7 +19,9 @@ const NO_APPROVAL_POLICY = resolveCorrectionApprovalPolicy({
   stronger_approval_categories: [],
 });
 
-function makeDetail(donationOverrides: Record<string, unknown> = {}) {
+function makeDetail(
+  donationOverrides: Partial<ContributionDetailDonationInput> = {},
+) {
   const detail = buildContributionDetail({
     donation: {
       id: "donation_1",

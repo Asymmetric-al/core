@@ -19,6 +19,7 @@ import type {
   TestError,
 } from "@playwright/test/reporter";
 import { afterAll, it } from "vitest";
+import { z } from "zod";
 
 export const ROOT = process.cwd();
 export const WRAPPER = path.join(ROOT, "scripts/verify-e2e.mjs");
@@ -137,7 +138,7 @@ export function run(
 
     const lines = fs.readFileSync(f, "utf-8").trim().split("\n");
 
-    return lines.map((l) => JSON.parse(l) as string[]);
+    return lines.map((l) => z.array(z.string()).parse(JSON.parse(l)));
   };
 
   return {
@@ -170,9 +171,16 @@ export function result(
     p ? [{ name, path: p, contentType }] : [];
 
   return {
-    ...{ workerIndex: 0, parallelIndex: 0, status, duration: 5, error, retry },
+    workerIndex: 0,
+    parallelIndex: 0,
+    status,
+    duration: 5,
+    error,
+    retry,
     errors: o.message ? [{ message: o.message }] : [],
-    ...{ stdout: [], stderr: [], startTime: "2026-10-23T16:00:00.000Z" },
+    stdout: [],
+    stderr: [],
+    startTime: "2026-10-23T16:00:00.000Z",
     attachments: [
       ...attach("trace", o.trace, "application/zip"),
       ...attach("video", o.video, "video/webm"),
@@ -219,16 +227,21 @@ type Stats = Partial<Omit<JSONReport["stats"], "startTime" | "duration">>;
 export function report(
   specs: JSONReportSpec[],
   o: { errors?: TestError[]; stats?: Stats } = {},
-): JSONReport {
+): Omit<JSONReport, "config"> & {
+  config: Pick<JSONReport["config"], "projects">;
+} {
   const all = specs.flatMap((s) => s.tests);
 
   const count = (s: JSONReportTest["status"]) =>
     all.filter((t) => t.status === s).length;
 
   const stats = {
-    ...{ startTime: "2026-10-23T16:00:00.000Z", duration: 10 },
-    ...{ expected: count("expected"), unexpected: count("unexpected") },
-    ...{ flaky: count("flaky"), skipped: count("skipped") },
+    startTime: "2026-10-23T16:00:00.000Z",
+    duration: 10,
+    expected: count("expected"),
+    unexpected: count("unexpected"),
+    flaky: count("flaky"),
+    skipped: count("skipped"),
     ...o.stats,
   };
 
@@ -242,7 +255,7 @@ export function report(
     specs: [],
   };
 
-  const config = { projects: [] } as unknown as JSONReport["config"];
+  const config = { projects: [] };
 
   return {
     config,

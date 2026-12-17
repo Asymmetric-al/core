@@ -4,14 +4,17 @@ import {
   readGiftReceiptAttempt,
   readStaffGiftReceiptAttempt,
 } from "../../../../../packages/api/src/giving/receipt-attempt";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictReadFetch } from "./organization-funds-fixture";
+
+import type { Tables } from "@asym/database/types";
 
 const STAGED = "30000000-0000-4000-8000-000000000001";
 
 const delivery = (
   id: string,
-  overrides: Record<string, unknown> = {},
-): Record<string, unknown> => ({
+  overrides: Partial<Tables<"email_send_logs">> = {},
+) => ({
   id,
   tenant_id: "tenant-1",
   staged_gift_id: STAGED,
@@ -27,25 +30,16 @@ const delivery = (
   ...overrides,
 });
 
-function sessionOver(rows: Record<string, unknown>[]) {
-  const strict = strictTableClient({ email_send_logs: rows });
+function sessionOver(rows: ReturnType<typeof delivery>[]) {
   const selects: string[] = [];
 
-  return {
-    selects,
-    from(table: string) {
-      const query = strict.from(table);
-      const select = query.select.bind(query);
+  const client = createFakeSupabaseClient(
+    strictReadFetch({ email_send_logs: rows }, (_table, columns) => {
+      selects.push(columns);
+    }),
+  );
 
-      query.select = ((columns: string) => {
-        selects.push(columns);
-
-        return select(columns);
-      }) as typeof query.select;
-
-      return query;
-    },
-  };
+  return Object.assign(client, { selects });
 }
 
 const CHAIN = [
@@ -98,7 +92,7 @@ describe("readStaffGiftReceiptAttempt", () => {
     );
 
     const admin = await readGiftReceiptAttempt(
-      strictTableClient({ email_send_logs: CHAIN }) as never,
+      sessionOver(CHAIN),
       "tenant-1",
       STAGED,
     );
@@ -141,7 +135,7 @@ describe("readStaffGiftReceiptAttempt", () => {
     );
 
     const admin = await readGiftReceiptAttempt(
-      strictTableClient({ email_send_logs: twoRoots }) as never,
+      sessionOver(twoRoots),
       "tenant-1",
       STAGED,
     );

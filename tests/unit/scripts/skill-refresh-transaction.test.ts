@@ -16,7 +16,8 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const roots: string[] = [];
@@ -180,7 +181,7 @@ async function createGithubFixture() {
 
 // Inject filesystem faults at the public CLI's I/O boundary. Every test asserts
 // its named fault was reached, so an earlier compatibility error cannot pass.
-async function injectFault(root: string, fault: string) {
+async function instrumentFilesystem(root: string) {
   const file = path.join(root, "scripts/refresh-upstream-skills.mjs");
   let source = await readFile(file, "utf-8");
 
@@ -245,39 +246,52 @@ async function writeFile(target, content, ...options) {
 }
 `;
 
-  if (["rollback", "rollback-cleanup"].includes(fault)) {
-    const needle =
-      "async function updateEmilCloneSkillLockHashes(preparedRefreshes) {\n";
+  return { file, source };
+}
 
-    expect(source).toContain(needle);
-    source = source.replace(
-      needle,
-      `${
-        needle
-      }  console.error("REACHED_POST_SWAP_FAILURE");\n  globalThis.fixtureSwapFailed = true;\n  throw new Error("post-swap failure");\n`,
-    );
-    const restore = "async function rollbackSwappedRefresh(swappedRefresh) {\n";
-    expect(source).toContain(restore);
-    source = source.replace(
-      restore,
-      `${
-        restore
-      }  if (swappedRefresh.skillName === "supabase-postgres-best-practices") { console.error("REACHED_ONE_RESTORE_FAILURE"); throw new Error("restore failure"); }\n`,
-    );
-  }
-
-  if (fault === "companion-rollback-clone-cleanup") {
-    const groupEntry = "async function refreshGithubGroup(group, lockfile) {\n";
-    expect(source).toContain(groupEntry);
-    source = source.replace(
-      groupEntry,
-      `${
-        groupEntry
-      }  if (group.source !== "cursor/plugins") { if (globalThis.fixtureCursorGroupReached) console.error("REACHED_LATER_GITHUB_GROUP"); return 0; }\n  globalThis.fixtureCursorGroupReached = true;\n`,
-    );
-  }
-
+async function injectFault(root: string) {
+  const { file, source } = await instrumentFilesystem(root);
   await writeFile(file, source);
+}
+
+async function injectFailedRestore(root: string) {
+  const fixture = await instrumentFilesystem(root);
+  let { source } = fixture;
+
+  const needle =
+    "async function updateEmilCloneSkillLockHashes(preparedRefreshes) {\n";
+
+  expect(source).toContain(needle);
+  source = source.replace(
+    needle,
+    `${
+      needle
+    }  console.error("REACHED_POST_SWAP_FAILURE");\n  globalThis.fixtureSwapFailed = true;\n  throw new Error("post-swap failure");\n`,
+  );
+  const restore = "async function rollbackSwappedRefresh(swappedRefresh) {\n";
+  expect(source).toContain(restore);
+  source = source.replace(
+    restore,
+    `${
+      restore
+    }  if (swappedRefresh.skillName === "supabase-postgres-best-practices") { console.error("REACHED_ONE_RESTORE_FAILURE"); throw new Error("restore failure"); }\n`,
+  );
+  await writeFile(fixture.file, source);
+}
+
+async function injectCloneCleanupFailure(root: string) {
+  const fixture = await instrumentFilesystem(root);
+  let { source } = fixture;
+
+  const groupEntry = "async function refreshGithubGroup(group, lockfile) {\n";
+  expect(source).toContain(groupEntry);
+  source = source.replace(
+    groupEntry,
+    `${
+      groupEntry
+    }  if (group.source !== "cursor/plugins") { if (globalThis.fixtureCursorGroupReached) console.error("REACHED_LATER_GITHUB_GROUP"); return 0; }\n  globalThis.fixtureCursorGroupReached = true;\n`,
+  );
+  await writeFile(fixture.file, source);
 }
 
 function run(
@@ -286,6 +300,21 @@ function run(
   group = "supabase/agent-skills",
   focused = true,
 ) {
+  const env: NodeJS.ProcessEnv = {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
+    ),
+    HOME: root,
+    TMPDIR: root,
+    TEMP: root,
+    TMP: root,
+    TEST_FAULT: fault,
+  };
+
+  if (["partial-backup", "mode-exdev"].includes(fault)) {
+    env.CORE_SKILLS_SIMULATE_RENAME_EXDEV = "1";
+  }
+
   const result = spawnSync(
     process.execPath,
     [
@@ -295,21 +324,7 @@ function run(
     {
       cwd: root,
       encoding: "utf-8",
-      env: {
-        ...Object.fromEntries(
-          Object.entries(process.env).filter(
-            ([key]) => !key.startsWith("GIT_"),
-          ),
-        ),
-        HOME: root,
-        TMPDIR: root,
-        TEMP: root,
-        TMP: root,
-        TEST_FAULT: fault,
-        ...(["partial-backup", "mode-exdev"].includes(fault)
-          ? { CORE_SKILLS_SIMULATE_RENAME_EXDEV: "1" }
-          : {}),
-      },
+      env,
       timeout: 20_000,
     },
   );
@@ -389,92 +404,107 @@ describe("skill refresh transaction", () => {
     },
   );
 
-  it.skipIf(process.platform === "win32").each(["mode-exdev", "partial-lock"])(
-    "preserves source executable modes through refresh publication and rollback (%s)",
-    async (fault) => {
-      const root = await createGithubFixture();
-      const upstream = path.join(root, "upstream");
+  async function refreshExecutableModes(fault: "mode-exdev" | "partial-lock") {
+    const root = await createGithubFixture();
+    const upstream = path.join(root, "upstream");
 
-      const source = path.join(
-        upstream,
-        "cursor-team-kit/skills/weekly-review",
-      );
+    const source = path.join(upstream, "cursor-team-kit/skills/weekly-review");
 
-      await writeFile(
-        path.join(source, "launcher.sh"),
-        "#!/bin/sh\n# Refreshed executable\n",
-      );
-      await chmod(path.join(source, "launcher.sh"), 0o755);
-      await writeFile(
-        path.join(source, "ordinary.sh"),
-        "#!/bin/sh\n# Ordinary asset\n",
-      );
-      await chmod(path.join(source, "ordinary.sh"), 0o644);
-      expect(fixtureGit(upstream, ["add", "."]).status).toBe(0);
+    await writeFile(
+      path.join(source, "launcher.sh"),
+      "#!/bin/sh\n# Refreshed executable\n",
+    );
+    await chmod(path.join(source, "launcher.sh"), 0o755);
+    await writeFile(
+      path.join(source, "ordinary.sh"),
+      "#!/bin/sh\n# Ordinary asset\n",
+    );
+    await chmod(path.join(source, "ordinary.sh"), 0o644);
+    expect(fixtureGit(upstream, ["add", "."]).status).toBe(0);
 
-      const saved = fixtureGit(upstream, [
-        "commit",
-        "-m",
-        "Source executable modes",
-      ]);
+    const saved = fixtureGit(upstream, [
+      "commit",
+      "-m",
+      "Source executable modes",
+    ]);
 
-      expect(saved.status, saved.stderr).toBe(0);
-      const canonical = path.join(root, "docs/ai/skills/weekly-review");
-      await writeFile(
-        path.join(canonical, "launcher.sh"),
-        "#!/bin/sh\n# Original executable\n",
-      );
-      await chmod(path.join(canonical, "launcher.sh"), 0o751);
-      // Git records owner execution, while checkout applies the current umask.
-      // Observe the actual cloned source instead of assuming 0755/0644 modes.
-      const scriptPath = path.join(root, "scripts/refresh-upstream-skills.mjs");
-      const script = await readFile(scriptPath, "utf-8");
+    expect(saved.status, saved.stderr).toBe(0);
+    const canonical = path.join(root, "docs/ai/skills/weekly-review");
+    await writeFile(
+      path.join(canonical, "launcher.sh"),
+      "#!/bin/sh\n# Original executable\n",
+    );
+    await chmod(path.join(canonical, "launcher.sh"), 0o751);
+    // Git records owner execution, while checkout applies the current umask.
+    // Observe the actual cloned source instead of assuming 0755/0644 modes.
+    const scriptPath = path.join(root, "scripts/refresh-upstream-skills.mjs");
+    const script = await readFile(scriptPath, "utf-8");
 
-      const copy =
-        "    await cp(upstreamSkillDir, staging, { recursive: true });";
+    const copy =
+      "    await cp(upstreamSkillDir, staging, { recursive: true });";
 
-      expect(script).toContain(copy);
-      await writeFile(
-        scriptPath,
-        script.replace(
-          copy,
-          `    await writeFile(path.join(repoRoot, "observed-source-modes.json"), JSON.stringify({
+    expect(script).toContain(copy);
+    await writeFile(
+      scriptPath,
+      script.replace(
+        copy,
+        `    await writeFile(path.join(repoRoot, "observed-source-modes.json"), JSON.stringify({
       "launcher.sh": (await lstat(path.join(upstreamSkillDir, "launcher.sh"))).mode & 0o777,
       "ordinary.sh": (await lstat(path.join(upstreamSkillDir, "ordinary.sh"))).mode & 0o777,
     }));
 ${copy}`,
+      ),
+    );
+
+    if (fault === "partial-lock") {
+      await injectFault(root);
+    }
+
+    const result = run(root, fault, "cursor/plugins");
+    expect(result.status, result.output).toBe(fault === "partial-lock" ? 1 : 0);
+
+    const clonedModes = z
+      .looseObject({ "launcher.sh": z.number(), "ordinary.sh": z.number() })
+      .parse(
+        JSON.parse(
+          await readFile(
+            path.join(root, "observed-source-modes.json"),
+            "utf-8",
+          ),
         ),
       );
 
-      if (fault === "partial-lock") {
-        await injectFault(root, fault);
-      }
+    expect(clonedModes["launcher.sh"] & 0o100).toBe(0o100);
+    expect(clonedModes["ordinary.sh"] & 0o111).toBe(0);
+    expect((await stat(path.join(canonical, "launcher.sh"))).mode & 0o777).toBe(
+      fault === "partial-lock" ? 0o751 : clonedModes["launcher.sh"],
+    );
 
-      const result = run(root, fault, "cursor/plugins");
-      expect(result.status, result.output).toBe(
-        fault === "partial-lock" ? 1 : 0,
-      );
+    return { canonical, result, clonedModes };
+  }
 
-      const clonedModes: Record<string, number> = JSON.parse(
-        await readFile(path.join(root, "observed-source-modes.json"), "utf-8"),
-      );
+  it.skipIf(process.platform === "win32")(
+    "preserves source executable modes through refresh publication and rollback (mode-exdev)",
+    async () => {
+      const { canonical, clonedModes } =
+        await refreshExecutableModes("mode-exdev");
 
-      expect(clonedModes["launcher.sh"] & 0o100).toBe(0o100);
-      expect(clonedModes["ordinary.sh"] & 0o111).toBe(0);
       expect(
-        (await stat(path.join(canonical, "launcher.sh"))).mode & 0o777,
-      ).toBe(fault === "partial-lock" ? 0o751 : clonedModes["launcher.sh"]);
+        (await stat(path.join(canonical, "ordinary.sh"))).mode & 0o777,
+      ).toBe(clonedModes["ordinary.sh"]);
+    },
+  );
 
-      if (fault === "partial-lock") {
-        expect(result.output).toContain("REACHED_PARTIAL_LOCK_WRITE");
-        await expect(
-          readFile(path.join(canonical, "launcher.sh"), "utf-8"),
-        ).resolves.toBe("#!/bin/sh\n# Original executable\n");
-      } else {
-        expect(
-          (await stat(path.join(canonical, "ordinary.sh"))).mode & 0o777,
-        ).toBe(clonedModes["ordinary.sh"]);
-      }
+  it.skipIf(process.platform === "win32")(
+    "preserves source executable modes through refresh publication and rollback (partial-lock)",
+    async () => {
+      const { canonical, result } =
+        await refreshExecutableModes("partial-lock");
+
+      expect(result.output).toContain("REACHED_PARTIAL_LOCK_WRITE");
+      await expect(
+        readFile(path.join(canonical, "launcher.sh"), "utf-8"),
+      ).resolves.toBe("#!/bin/sh\n# Original executable\n");
     },
   );
 
@@ -563,48 +593,60 @@ ${copy}`,
     });
   });
 
-  it.each(["missing formatter", "malformed source"])(
-    "preserves the skill, companions and lock on %s",
-    async (failure) => {
-      const root = await createGithubFixture();
+  async function formatterFixture() {
+    const root = await createGithubFixture();
 
-      const outputs = [
-        "docs/ai/skills/weekly-review/SKILL.md",
-        ".cursor/agents/ci-watcher.md",
-        ".cursor/agents/thermo-nuclear-code-quality-review.md",
-        "skills-lock.json",
-      ].map((file) => path.join(root, file));
+    const outputs = [
+      "docs/ai/skills/weekly-review/SKILL.md",
+      ".cursor/agents/ci-watcher.md",
+      ".cursor/agents/thermo-nuclear-code-quality-review.md",
+      "skills-lock.json",
+    ].map((file) => path.join(root, file));
 
-      const before = await Promise.all(outputs.map((file) => readFile(file)));
+    const before = await Promise.all(outputs.map((file) => readFile(file)));
 
-      if (failure === "missing formatter") {
-        const shadow = path.join(root, "node_modules/oxfmt");
-        await mkdir(shadow, { recursive: true });
-        await writeFile(
-          path.join(shadow, "package.json"),
-          '{"exports":"./unavailable.js"}',
-        );
-      } else {
-        const upstream = path.join(root, "upstream");
-        await writeFile(
-          path.join(upstream, "cursor-team-kit/skills/weekly-review/broken.ts"),
-          "export const =",
-        );
-        expect(fixtureGit(upstream, ["add", "."]).status).toBe(0);
-        expect(
-          fixtureGit(upstream, ["commit", "-m", "Malformed input fixture"])
-            .status,
-        ).toBe(0);
-      }
+    return { root, outputs, before };
+  }
 
-      const result = run(root, "", "cursor/plugins");
-      expect(result.status).not.toBe(0);
-      expect(result.output).toMatch(/Oxfmt failed/u);
-      await expect(
-        Promise.all(outputs.map((file) => readFile(file))),
-      ).resolves.toEqual(before);
-    },
-  );
+  it("preserves the skill, companions and lock on missing formatter", async () => {
+    const fixture = await formatterFixture();
+    const { root } = fixture;
+    const shadow = path.join(root, "node_modules/oxfmt");
+    await mkdir(shadow, { recursive: true });
+    await writeFile(
+      path.join(shadow, "package.json"),
+      '{"exports":"./unavailable.js"}',
+    );
+
+    const result = run(root, "", "cursor/plugins");
+    expect(result.status).not.toBe(0);
+    expect(result.output).toMatch(/Oxfmt failed/u);
+    await expect(
+      Promise.all(fixture.outputs.map((file) => readFile(file))),
+    ).resolves.toEqual(fixture.before);
+  });
+
+  it("preserves the skill, companions and lock on malformed source", async () => {
+    const fixture = await formatterFixture();
+    const { root } = fixture;
+
+    const upstream = path.join(root, "upstream");
+    await writeFile(
+      path.join(upstream, "cursor-team-kit/skills/weekly-review/broken.ts"),
+      "export const =",
+    );
+    expect(fixtureGit(upstream, ["add", "."]).status).toBe(0);
+    expect(
+      fixtureGit(upstream, ["commit", "-m", "Malformed input fixture"]).status,
+    ).toBe(0);
+
+    const result = run(root, "", "cursor/plugins");
+    expect(result.status).not.toBe(0);
+    expect(result.output).toMatch(/Oxfmt failed/u);
+    await expect(
+      Promise.all(fixture.outputs.map((file) => readFile(file))),
+    ).resolves.toEqual(fixture.before);
+  });
 
   it("formats staged source with trusted options without executing vendor configuration, plugins or lifecycle hooks", async () => {
     const root = await createGithubFixture();
@@ -664,7 +706,7 @@ ${copy}`,
 
   it("restores the original skill after source removal fails during an EXDEV backup", async () => {
     const root = await createFixture();
-    await injectFault(root, "partial-backup");
+    await injectFault(root);
     const result = run(root, "partial-backup");
     expect(result.output).toContain("REACHED_PARTIAL_CANONICAL_REMOVAL");
     expect(result.status).not.toBe(0);
@@ -675,7 +717,7 @@ ${copy}`,
 
   it("keeps an occupied destination and recoverable backup when an EXDEV move collides", async () => {
     const root = await createFixture();
-    await injectFault(root, "occupied");
+    await injectFault(root);
     const result = run(root, "occupied");
     expect(result.output).toContain("REACHED_OCCUPIED_DESTINATION");
     expect(result.status).not.toBe(0);
@@ -704,7 +746,7 @@ ${copy}`,
     "continues all restores and fails when rollback is incomplete (focused=%s)",
     async (focused) => {
       const root = await createFixture();
-      await injectFault(root, "rollback");
+      await injectFailedRestore(root);
       const result = run(root, "rollback", "supabase/agent-skills", focused);
       expect(result.output).toContain("REACHED_POST_SWAP_FAILURE");
       expect(result.output).toContain("REACHED_ONE_RESTORE_FAILURE");
@@ -736,7 +778,7 @@ ${copy}`,
       ),
     );
 
-    await injectFault(root, "partial-lock");
+    await injectFault(root);
     const result = run(root, "partial-lock", "emilkowalski/skills");
     expect(result.output).toContain("REACHED_PARTIAL_LOCK_WRITE");
     expect(result.status).not.toBe(0);
@@ -773,7 +815,7 @@ ${copy}`,
       const root = await createGithubFixture();
       const lockPath = path.join(root, "skills-lock.json");
       const originalLock = await readFile(lockPath, "utf-8");
-      await injectFault(root, fault);
+      await injectFault(root);
       const result = run(root, fault, "cursor/plugins");
       expect(result.output).toContain(
         fault === "partial-lock"
@@ -802,7 +844,7 @@ ${copy}`,
 
   it("retains exact companion recovery data when the file rollback itself fails", async () => {
     const root = await createGithubFixture();
-    await injectFault(root, "companion-rollback");
+    await injectFault(root);
     const result = run(root, "companion-rollback", "cursor/plugins");
     expect(result.output).toContain("REACHED_PARTIAL_COMPANION_WRITE");
     expect(result.output).toContain("REACHED_COMPANION_RESTORE_FAILURE");
@@ -836,7 +878,7 @@ ${copy}`,
         "utf-8",
       );
 
-      await injectFault(root, "companion-rollback-clone-cleanup");
+      await injectCloneCleanupFailure(root);
 
       const result = run(
         root,
@@ -849,10 +891,13 @@ ${copy}`,
       expect(result.output).toContain("REACHED_COMPANION_RESTORE_FAILURE");
       expect(result.output).toContain("REACHED_GITHUB_CLONE_CLEANUP_FAILURE");
       expect(result.status, result.output).not.toBe(0);
-      expect(result.output).toContain("Skill refresh rollback failed");
 
-      if (focused) {
-        expect(result.output).toContain("rollback was incomplete");
+      const messages = focused
+        ? ["Skill refresh rollback failed", "rollback was incomplete"]
+        : ["Skill refresh rollback failed"];
+
+      for (const message of messages) {
+        expect(result.output).toContain(message);
       }
 
       expect(result.output).not.toContain("REACHED_LATER_GITHUB_GROUP");
@@ -870,8 +915,10 @@ ${copy}`,
         );
 
         expect(backups, name).toHaveLength(1);
+        const backup = backups[0];
+        assert.isDefined(backup);
         await expect(
-          readFile(path.join(folder, backups[0]!), "utf-8"),
+          readFile(path.join(folder, backup), "utf-8"),
         ).resolves.toBe(`old ${name}\n`);
       }
 
@@ -900,7 +947,7 @@ ${copy}`,
 
   it("does not let staging cleanup mask an incomplete rollback in a broad refresh", async () => {
     const root = await createFixture();
-    await injectFault(root, "rollback-cleanup");
+    await injectFailedRestore(root);
 
     const result = run(
       root,
@@ -918,7 +965,7 @@ ${copy}`,
 
   it("finishes a consistent GitHub refresh when cleanup fails after a file rename", async () => {
     const root = await createGithubFixture();
-    await injectFault(root, "file-cleanup");
+    await injectFault(root);
     const result = run(root, "file-cleanup", "cursor/plugins");
     expect(result.output).toContain("REACHED_FILE_STAGING_CLEANUP_FAILURE");
     expect(result.status, result.output).toBe(0);
@@ -938,9 +985,17 @@ ${copy}`,
       ).resolves.toBe(`new ${name}\n`);
     }
 
-    const lock = JSON.parse(
-      await readFile(path.join(root, "skills-lock.json"), "utf-8"),
-    );
+    const lock = z
+      .looseObject({
+        skills: z.looseObject({
+          "weekly-review": z.looseObject({ computedHash: z.string() }),
+        }),
+      })
+      .parse(
+        JSON.parse(
+          await readFile(path.join(root, "skills-lock.json"), "utf-8"),
+        ),
+      );
 
     expect(lock.skills["weekly-review"].computedHash).not.toBe("old");
   });
@@ -949,7 +1004,7 @@ ${copy}`,
     const root = await createGithubFixture();
     const lockPath = path.join(root, "skills-lock.json");
     const oldLock = await readFile(lockPath, "utf-8");
-    await injectFault(root, "partial-lock-cleanup");
+    await injectFault(root);
     const result = run(root, "partial-lock-cleanup", "cursor/plugins");
     expect(result.output).toContain("REACHED_PARTIAL_LOCK_WRITE");
     expect(result.output).toContain("REACHED_FILE_STAGING_CLEANUP_FAILURE");
@@ -976,7 +1031,7 @@ ${copy}`,
   });
 });
 
-it("rejects a GitHub canonical symlink before reading its overlay", async () => {
+test("rejects a GitHub canonical symlink before reading its overlay", async () => {
   const root = await createGithubFixture();
   const target = path.join(root, "docs/ai/skills/weekly-review");
   const linked = path.join(root, "unexpected-source");

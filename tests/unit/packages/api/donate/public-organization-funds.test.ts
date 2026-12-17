@@ -59,9 +59,9 @@ describe("AL-2681 WP8d PR 1: host-resolved public organization-level funds reade
     const emojiNote501 = `${"b".repeat(495)}${"🙏".repeat(6)}`;
     const emojiName161 = `${"M".repeat(155)}${"🙏".repeat(6)}`;
 
-    expect([...emojiNote495]).toHaveLength(495);
+    expect(emojiNote495.match(/./gsu)).toHaveLength(495);
     expect(emojiNote495).toHaveLength(501);
-    expect([...emojiName160]).toHaveLength(160);
+    expect(emojiName160.match(/./gsu)).toHaveLength(160);
     expect(emojiName160).toHaveLength(166);
 
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () => ({

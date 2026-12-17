@@ -4,16 +4,30 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   extractDefinedFunctionNames,
-  findDestructiveStatements,
+  findDestructiveStatements as scanDestructiveStatements,
   hasExpandOnlyAnnotation,
   verifyMigrationExpandOnly,
 } from "../../../scripts/verify/migration-expand-only.mjs";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import type { WorkflowStep } from "../helpers/workflow-yaml";
+
+const destructiveFindings = z.array(
+  z.looseObject({
+    kind: z.string(),
+    line: z.number().int(),
+  }),
+);
+
+function findDestructiveStatements(
+  ...args: Parameters<typeof scanDestructiveStatements>
+) {
+  return destructiveFindings.parse(scanDestructiveStatements(...args));
+}
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const tempDirs: string[] = [];
@@ -108,9 +122,11 @@ describe("migration-expand-only guard", () => {
     expect(findings).toEqual([
       expect.objectContaining({
         kind: "REVOKE_FUNCTION_EXECUTE",
-        detail: expect.stringContaining("service_role"),
       }),
     ]);
+    expect(findings[0]?.detail).toEqual(
+      expect.stringContaining("service_role"),
+    );
   });
 
   it("recognizes valid CONTRACT-MIGRATION and EXPAND-EXCEPTION header annotations and rejects incomplete ones", () => {
@@ -174,7 +190,9 @@ describe("migration-expand-only guard", () => {
 
     const result = verifyMigrationExpandOnly({
       base: "refs/heads/definitely-does-not-exist-b1-guard",
-      log: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
     });
 
     expect(result.ok).toBe(true);
@@ -186,7 +204,9 @@ describe("migration-expand-only guard", () => {
     const strictResult = verifyMigrationExpandOnly({
       base: "refs/heads/definitely-does-not-exist-b1-guard",
       requireBase: true,
-      error: (line: string) => errors.push(line),
+      error: (line: string) => {
+        errors.push(line);
+      },
     });
 
     expect(strictResult.ok).toBe(false);
@@ -300,9 +320,11 @@ describe("migration-expand-only guard", () => {
     expect(findings).toEqual([
       expect.objectContaining({
         kind: "REVOKE_FUNCTION_EXECUTE",
-        detail: expect.stringContaining("public.lookup_donor(uuid)"),
       }),
     ]);
+    expect(findings[0]?.detail).toEqual(
+      expect.stringContaining("public.lookup_donor(uuid)"),
+    );
   });
 
   it("finalizes pending revokes at COMMIT and END boundaries so a later transaction cannot cancel an already-committed revoke", () => {
@@ -450,7 +472,9 @@ describe("objects and privileges used by the running release", () => {
       repoRoot: root,
       files: [file],
       log: () => {},
-      error: (message: string) => errors.push(message),
+      error: (message: string) => {
+        errors.push(message);
+      },
     });
 
     return { ...result, errors: errors.join("\n") };
@@ -462,9 +486,10 @@ describe("objects and privileges used by the running release", () => {
       const sql = `-- a migration\n\n${action};`;
       const failed = checkFile(sql);
       expect(failed.ok).toBe(false);
-      expect(failed.violations).toMatchObject([
-        { kind, line: 3, detail: expect.stringContaining(name) },
-      ]);
+      expect(failed.violations).toMatchObject([{ kind, line: 3 }]);
+      expect(failed.violations[0]?.detail).toEqual(
+        expect.stringContaining(name),
+      );
       expect(failed.errors).toContain(`.sql:3 [${kind}]`);
       expect(failed.errors).toContain("CONTRACT-MIGRATION:");
       expect(failed.errors).toContain("EXPAND-EXCEPTION:");
@@ -542,13 +567,12 @@ describe("objects and privileges used by the running release", () => {
     "cms_runtime",
     "postgres",
   ])("protects table access exercised by %s", (role) => {
-    expect(
-      findDestructiveStatements(
-        `REVOKE UPDATE ON public.gifts FROM PUBLIC, "${role}" CASCADE;`,
-      ),
-    ).toMatchObject([
-      { kind: "REVOKE_TABLE", detail: expect.stringContaining(role) },
-    ]);
+    const findings = findDestructiveStatements(
+      `REVOKE UPDATE ON public.gifts FROM PUBLIC, "${role}" CASCADE;`,
+    );
+
+    expect(findings).toMatchObject([{ kind: "REVOKE_TABLE" }]);
+    expect(findings[0]?.detail).toEqual(expect.stringContaining(role));
   });
 
   it("ignores PUBLIC alone, migration-only roles and other kinds of grant", () => {
@@ -646,18 +670,20 @@ describe("objects and privileges used by the running release", () => {
       "GRANT SELECT (id) ON public.gifts TO tenant_guard;",
     ].join("\n");
 
-    expect(findDestructiveStatements(sql)).toMatchObject([
+    const findings = findDestructiveStatements(sql);
+
+    expect(findings).toMatchObject([
       {
         kind: "REVOKE_TABLE",
         line: 2,
-        detail: expect.stringMatching(/UPDATE.*public\.a.*authenticated/),
       },
       {
         kind: "REVOKE_TABLE",
         line: 8,
-        detail: expect.stringMatching(/amount.*public\.gifts.*tenant_guard/),
       },
     ]);
+    expect(findings[0]?.detail).toMatch(/UPDATE.*public\.a.*authenticated/);
+    expect(findings[1]?.detail).toMatch(/amount.*public\.gifts.*tenant_guard/);
   });
 
   it("distinguishes schema-wide grants, ALL privileges and names containing delimiters", () => {
@@ -704,15 +730,18 @@ describe("objects and privileges used by the running release", () => {
       "CREATE VIEW public.gifts AS SELECT 1;",
     ].join("\n");
 
-    expect(findDestructiveStatements(sql)).toMatchObject([
-      { kind: "DROP_TYPE", line: 1, detail: expect.stringContaining('"a,b"') },
+    const findings = findDestructiveStatements(sql);
+
+    expect(findings).toMatchObject([
+      { kind: "DROP_TYPE", line: 1 },
       {
         kind: "DROP_INDEX",
         line: 3,
-        detail: expect.stringContaining("app.city"),
       },
       { kind: "DROP_MATERIALIZED_VIEW", line: 6 },
     ]);
+    expect(findings[0]?.detail).toEqual(expect.stringContaining('"a,b"'));
+    expect(findings[1]?.detail).toEqual(expect.stringContaining("app.city"));
   });
 
   it("rejects uncertain creation, lost proof and a second drop of a restored object", () => {
@@ -818,24 +847,26 @@ describe("objects and privileges used by the running release", () => {
       "GRANT SELECT ON public.t TO authenticated;",
     ].join("\n");
 
-    expect(checkFile(sql).violations).toMatchObject([
+    const findings = checkFile(sql).violations;
+
+    expect(findings).toMatchObject([
       {
         kind: "DROP_SCHEMA",
         line: 1,
-        detail: expect.stringContaining("CASCADE"),
       },
       {
         kind: "DROP_VIEW",
         line: 2,
-        detail: expect.stringContaining("public.a"),
       },
       {
         kind: "DROP_VIEW",
         line: 2,
-        detail: expect.stringContaining("public.b"),
       },
       { kind: "REVOKE_TABLE", line: 4 },
     ]);
+    expect(findings[0]?.detail).toEqual(expect.stringContaining("CASCADE"));
+    expect(findings[1]?.detail).toEqual(expect.stringContaining("public.a"));
+    expect(findings[2]?.detail).toEqual(expect.stringContaining("public.b"));
     expect(
       checkFile(
         `-- EXPAND-EXCEPTION: retire dependencies issue=AL-2671\n${sql}`,
@@ -870,12 +901,16 @@ describe("objects and privileges used by the running release", () => {
         `BEGIN; ${rebuild} COMMIT; ${grant}`,
         rebuild + grant + rebuild,
       ]) {
-        expect(checkFile(sql, earlier).violations, sql).toMatchObject([
+        const { violations } = checkFile(sql, earlier);
+
+        expect(violations, sql).toMatchObject([
           {
             kind: `DROP_${kind.replace(" ", "_")}`,
-            detail: expect.stringContaining("tenant_guard.anchors"),
           },
         ]);
+        expect(violations[0]?.detail, sql).toEqual(
+          expect.stringContaining("tenant_guard.anchors"),
+        );
       }
 
       expect(checkFile(rebuild + grant, earlier).ok).toBe(true);
@@ -926,9 +961,7 @@ describe("objects and privileges used by the running release", () => {
   it("honors each earlier column and grant option independently on a replacement", () => {
     const create = "CREATE VIEW app.v AS SELECT 1 AS id, 2 AS n;";
 
-    const prior = `${
-      create
-    }GRANT SELECT (id, n) ON app.v TO authenticated WITH GRANT OPTION;`;
+    const prior = `${create}GRANT SELECT (id, n) ON app.v TO authenticated WITH GRANT OPTION;`;
 
     const sql = `DROP VIEW app.v;${
       create
@@ -1278,7 +1311,9 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       requireBase: true,
       env: { MIGRATION_EXPAND_ONLY_PUSHED_FROM: before },
       log: () => {},
-      error: (line: string) => errors.push(line),
+      error: (line: string) => {
+        errors.push(line);
+      },
     });
 
     expect(result.ok).toBe(false);
@@ -1306,7 +1341,9 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
         repoRoot: dir,
         env: { MIGRATION_EXPAND_ONLY_PUSHED_FROM: pushedFrom },
         log: () => {},
-        error: (line: string) => errors.push(line),
+        error: (line: string) => {
+          errors.push(line);
+        },
       });
 
       expect(result.ok, pushedFrom).toBe(false);
@@ -1323,10 +1360,14 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
       );
 
     expect(steps).toHaveLength(1);
-    expect(steps[0]!.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
-      "${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}",
+    const step1 = steps[0];
+    assert.isDefined(step1);
+    expect(step1.env?.MIGRATION_EXPAND_ONLY_PUSHED_FROM).toBe(
+      `\${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && (github.event.before || 'missing-before') || '' }}`,
     );
-    expect(steps[0]!.run).toBe(
+    const step2 = steps[0];
+    assert.isDefined(step2);
+    expect(step2.run).toBe(
       "bun run verify:migration-expand-only -- --require-base",
     );
   });

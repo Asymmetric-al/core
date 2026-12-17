@@ -1,9 +1,18 @@
+import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
 
 import { GET as mediaGet } from "@asym/api/media/route";
 import { NextRequest } from "next/server";
 import sharp from "sharp";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   buildMediaMasterKey,
@@ -15,7 +24,7 @@ import {
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 const state = vi.hoisted(() => ({
-  row: null as Record<string, unknown> | null,
+  row: null as ReturnType<typeof makeContainedRow> | null,
   streamDownloads: [] as string[],
   objects: {} as Record<string, Uint8Array>,
   sessionGetUser: vi.fn(),
@@ -24,15 +33,19 @@ const state = vi.hoisted(() => ({
   requestScopeOf: vi.fn(),
   requireCapability: vi.fn(),
   createRequestSessionClient: vi.fn(),
-  anonymousRpc: vi.fn(),
+  anonymousRpc: vi.fn<
+    () => {
+      abortSignal: () => Promise<{
+        data: { tenant_id: string }[];
+        error: null;
+      }>;
+    }
+  >(),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
-vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/supabase/server")>()),
-  createAnonymousClient: () => ({ rpc: state.anonymousRpc }),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-media");
+});
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof import("@asym/auth/context")>();
@@ -60,50 +73,89 @@ vi.mock(
   },
 );
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    error: null,
-    client: {
-      from: () => {
-        const builder = {
-          select: () => builder,
-          eq: () => builder,
-          maybeSingle: () =>
-            Promise.resolve({
-              data: state.row ? structuredClone(state.row) : null,
-              error: null,
-            }),
-        };
+const transport = vi.fn<typeof fetch>();
 
-        return builder;
-      },
-      storage: {
-        from: () => ({
-          download: (key: string) => ({
-            asStream: async () => {
-              state.streamDownloads.push(key);
-              const bytes = state.objects[key];
+beforeEach(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-media");
+  transport.mockImplementation(async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+    const { pathname, searchParams } = url;
+    const auth = call.headers.get("authorization");
 
-              if (!bytes) {
-                return { data: null, error: { message: "must not download" } };
-              }
+    if (url.origin !== "http://127.0.0.1:54321") {
+      throw new Error(`Unexpected media destination ${url}`);
+    }
 
-              return {
-                data: new ReadableStream<Uint8Array>({
-                  start(controller) {
-                    controller.enqueue(bytes);
-                    controller.close();
-                  },
-                }),
-                error: null,
-              };
+    if (
+      call.method === "POST" &&
+      pathname === "/rest/v1/rpc/admit_public_media" &&
+      auth === "Bearer test-anon-key" &&
+      !url.search
+    ) {
+      const args = z
+        .strictObject({
+          p_asset_id: z.guid(),
+          p_host: z.literal("hope.example.org"),
+        })
+        .parse(await call.json());
+
+      if (args.p_asset_id !== state.row?.id) {
+        throw new Error("Wrong asset");
+      }
+
+      const { data } = await state.anonymousRpc().abortSignal();
+
+      return Response.json(data);
+    }
+
+    if (call.method === "GET" && auth === "Bearer fixture-media") {
+      if (
+        pathname === "/rest/v1/media_assets" &&
+        searchParams.get("select") === "*" &&
+        searchParams.get("id") === `eq.${state.row?.id}` &&
+        searchParams.get("tenant_id") === `eq.${state.row?.tenant_id}`
+      ) {
+        return Response.json(state.row ? [structuredClone(state.row)] : []);
+      }
+
+      const prefix = "/storage/v1/object/cms-media/";
+
+      if (pathname.startsWith(prefix) && !url.search) {
+        const key = pathname.slice(prefix.length);
+        state.streamDownloads.push(key);
+        const bytes = state.objects[key];
+
+        if (!bytes) {
+          throw new Error("must not download");
+        }
+
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(bytes);
+              controller.close();
             },
           }),
-        }),
-      },
-    },
-  }),
-}));
+        );
+      }
+    }
+
+    throw new Error(`Unexpected media request ${call.method} ${url}`);
+  });
+  vi.stubGlobal("fetch", transport);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
+});
 
 function makeStaffAuth(
   tenantId: string,
@@ -259,10 +311,6 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     });
   });
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it("answers 404 no-store with zero bytes and no download for an admitted asset whose custody is contained, and never reads a session", async () => {
     state.row = makeContainedRow(tenantA, assetId);
 
@@ -320,9 +368,11 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
 
     delete variants.w960;
     delete variants.w1600;
-    variants.w320!.width = 320;
-    variants.w320!.byte_size = bytes.length;
-    state.objects[variants.w320!.key] = bytes;
+    const { w320 } = variants;
+    assert.isDefined(w320);
+    w320.width = 320;
+    w320.byte_size = bytes.length;
+    state.objects[w320.key] = bytes;
 
     return { ...row, status: "ready", width: 700, height: 525 };
   };
@@ -365,8 +415,10 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
       .jpeg()
       .toBuffer();
 
-    row.variants.w960!.byte_size = bytes.length;
-    state.objects[row.variants.w960!.key] = bytes;
+    const { w960 } = row.variants;
+    assert.isDefined(w960);
+    w960.byte_size = bytes.length;
+    state.objects[w960.key] = bytes;
     state.row = { ...row, status: "ready", width: 1100 };
     const response = await orgGet("?variant=w1600");
     expect(response.status).toBe(200);
@@ -395,6 +447,12 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     const row = await narrowReadyRow();
     state.row = row;
     const etag = `"${row.content_hash}-w320"`;
+
+    const revalidationHeaders: Record<string, string>[] = [
+      {},
+      { "if-none-match": etag },
+    ];
+
     const served = await orgGet("?variant=w320");
     expect(served.status).toBe(200);
     expect(served.headers.get("cache-control")).toBe("private, no-cache");
@@ -403,7 +461,7 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
       abortSignal: () => Promise.resolve({ data: [], error: null }),
     });
 
-    for (const headers of [{}, { "if-none-match": etag }]) {
+    for (const headers of revalidationHeaders) {
       const withdrawn = await orgGet("?variant=w320", headers);
       expect(withdrawn.status).toBe(404);
       expect(withdrawn.headers.get("cache-control")).toBe("no-store");
@@ -420,7 +478,7 @@ describe("AL-2680 WP7 4f part 1: GET /api/media/[assetId] on an organization's n
     });
     state.row = { ...row, status: "contained" };
 
-    for (const headers of [{}, { "if-none-match": etag }]) {
+    for (const headers of revalidationHeaders) {
       const contained = await orgGet("?variant=w320", headers);
       expect(contained.status).toBe(404);
       expect(contained.headers.get("cache-control")).toBe("no-store");

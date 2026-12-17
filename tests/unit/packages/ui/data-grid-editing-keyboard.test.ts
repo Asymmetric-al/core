@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleDataGridKeyboardCommand } from "../../../../packages/ui/components/shadcn/data-grid/data-grid-keyboard";
 

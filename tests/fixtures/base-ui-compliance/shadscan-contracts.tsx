@@ -41,13 +41,13 @@ const transport: EngagementTransport = {
   listComments: async () => [],
   setReaction: async () => ({ applied: true }),
   addComment: () =>
-    new Promise((resolve) =>
+    new Promise((resolve) => {
       document.addEventListener(
         "fixture-comment-accept",
         () => resolve({ persisted: false }),
         { once: true },
-      ),
-    ),
+      );
+    }),
 };
 
 export function ShadscanContracts() {

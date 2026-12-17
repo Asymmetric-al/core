@@ -13,23 +13,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { parseAttemptCount } from "../../../scripts/verify-e2e-loop.mjs";
 import { summarizeRun } from "../../../scripts/verify-e2e.mjs";
 
 import type {
   JSONReport,
-  JSONReportSpec,
-  JSONReportSuite,
   JSONReportTest,
   JSONReportTestResult,
 } from "@playwright/test/reporter";
-
-type ReportEntry =
-  | JSONReportSuite
-  | JSONReportSpec
-  | JSONReportTest
-  | JSONReportTestResult;
 
 type ReportCorruption = {
   status?: string | undefined;
@@ -50,29 +43,28 @@ const CASE = "a.spec.ts > case";
 const PR = "playwright-report";
 
 // The PATH-shim subprocess cases are POSIX-only, like bun-version.test.ts.
-const itPosix = process.platform === "win32" ? it.skip : it;
+const isWindows = process.platform === "win32";
 
 const attempt = (
   status: JSONReportTestResult["status"],
   message?: string,
   trace?: string,
-) =>
-  ({
-    status,
-    error: message ? { message } : undefined,
-    attachments: trace
-      ? [{ name: "trace", path: trace, contentType: "application/zip" }]
-      : [],
-  }) as JSONReportTestResult;
+) => ({
+  status,
+  error: message ? { message } : undefined,
+  attachments: trace
+    ? [{ name: "trace", path: trace, contentType: "application/zip" }]
+    : [],
+});
 
 const testCase = (
   status: JSONReportTest["status"],
-  results: JSONReportTestResult[],
+  results: ReturnType<typeof attempt>[],
   expectedStatus: JSONReportTest["expectedStatus"] = "passed",
-) => ({ status, expectedStatus, results }) as JSONReportTest;
+) => ({ status, expectedStatus, results });
 
-function report(
-  tests: JSONReportTest[],
+function buildReport(
+  tests: ReturnType<typeof testCase>[],
   extra: { errors?: JSONReport["errors"]; unexpected?: number } = {},
 ) {
   const count = (s: JSONReportTest["status"]) =>
@@ -80,7 +72,7 @@ function report(
 
   const specs = [{ title: "case", file: "a.spec.ts", line: 4, tests }];
 
-  return JSON.stringify({
+  return {
     suites: [{ title: "a.spec.ts", specs }],
     errors: extra.errors ?? [],
     stats: {
@@ -89,18 +81,36 @@ function report(
       flaky: count("flaky"),
       skipped: count("skipped"),
     },
-  });
+  };
 }
 
-const PASSED = testCase("expected", [attempt("passed")]);
-const PASS = report([PASSED]);
+type Fixture = ReturnType<typeof buildReport>;
 
-const FAILED = report([
+type Suite = Fixture["suites"][number];
+
+type Spec = Suite["specs"][number];
+
+type ReportEntry =
+  | Suite
+  | Spec
+  | ReturnType<typeof testCase>
+  | ReturnType<typeof attempt>;
+
+const report = (...args: Parameters<typeof buildReport>) =>
+  JSON.stringify(buildReport(...args));
+
+const PASSED = testCase("expected", [attempt("passed")]);
+const passing = buildReport([PASSED]);
+const PASS = JSON.stringify(passing);
+
+const failingReport = buildReport([
   testCase("unexpected", [
     attempt("failed", "first", "/t/1.zip"),
     attempt("timedOut", "last", "/t/2.zip"),
   ]),
 ]);
+
+const FAILED = JSON.stringify(failingReport);
 
 const EXPECTED_FAILURE = report([
   testCase("expected", [attempt("failed", "known")], "failed"),
@@ -110,17 +120,33 @@ const UNEXPECTED_PASS = report([
   testCase("unexpected", [attempt("passed")], "failed"),
 ]);
 
-const FLAKY = report([
+const flakyReport = buildReport([
   testCase("flaky", [attempt("failed", "x"), attempt("passed")]),
 ]);
+
+const FLAKY = JSON.stringify(flakyReport);
 
 const RUNNER_ERROR = report([], { errors: [{ message: "setup broke" }] });
 const ALL_SKIPPED = report([testCase("skipped", [], "skipped")]);
 const NO_RESULTS = report([PASSED, testCase("expected", [])]);
 const STATS_MISMATCH = report([PASSED], { unexpected: 1 });
 
+const verdict = z.looseObject({
+  exit: z.number(),
+  summary: z.looseObject({
+    ok: z.boolean(),
+    failed: z.array(
+      z.looseObject({
+        test: z.string(),
+        message: z.string(),
+        tracePath: z.string().optional(),
+      }),
+    ),
+  }),
+});
+
 const run = (exitCode: number, reportText: string | null) =>
-  summarizeRun({ exitCode, reportText, reportPath: REPORT });
+  verdict.parse(summarizeRun({ exitCode, reportText, reportPath: REPORT }));
 
 describe("summarizeRun", () => {
   it.each([
@@ -183,18 +209,15 @@ describe("summarizeRun", () => {
   });
 
   // #2239: a self-contradicting report must never produce ok:true.
-  const withStats = (text: string, stats: Record<string, unknown>) => {
-    const parsed = JSON.parse(text);
-
-    return JSON.stringify({ ...parsed, stats: { ...parsed.stats, ...stats } });
-  };
+  const withStats = (fixture: Fixture, stats: Partial<Fixture["stats"]>) =>
+    JSON.stringify({ ...fixture, stats: { ...fixture.stats, ...stats } });
 
   const mutate = (
-    text: string,
-    pick: (r: JSONReport) => ReportEntry | undefined,
+    fixture: Fixture,
+    pick: (r: Fixture) => ReportEntry | undefined,
     corruption: ReportCorruption,
   ) => {
-    const parsed: JSONReport = JSON.parse(text);
+    const parsed = structuredClone(fixture);
     const entry = pick(parsed);
 
     if (entry === undefined) {
@@ -217,32 +240,32 @@ describe("summarizeRun", () => {
     [
       "suites: [] with stats.expected=1",
       0,
-      withStats(report([]), { expected: 1 }),
+      withStats(buildReport([]), { expected: 1 }),
       "expected",
     ],
     [
       "stats.expected above listed",
       0,
-      withStats(PASS, { expected: 2 }),
+      withStats(passing, { expected: 2 }),
       "expected",
     ],
-    ["stats.flaky above listed", 0, withStats(PASS, { flaky: 1 }), "flaky"],
+    ["stats.flaky above listed", 0, withStats(passing, { flaky: 1 }), "flaky"],
     [
       "stats.skipped above listed",
       0,
-      withStats(PASS, { skipped: 1 }),
+      withStats(passing, { skipped: 1 }),
       "skipped",
     ],
     [
       "stats.flaky below listed",
       0,
-      withStats(FLAKY, { flaky: 0, expected: 1 }),
+      withStats(flakyReport, { flaky: 0, expected: 1 }),
       "flaky",
     ],
     [
       "stats.unexpected below listed",
       1,
-      withStats(FAILED, { unexpected: 0, expected: 1 }),
+      withStats(failingReport, { unexpected: 0, expected: 1 }),
       "unexpected",
     ],
   ] as const)(
@@ -260,7 +283,7 @@ describe("summarizeRun", () => {
   it.each(["expected", "unexpected", "flaky", "skipped"])(
     "#2239 item 2: negative stats.%s is rejected",
     (key) => {
-      const text = withStats(report([PASSED, PASSED]), { [key]: -1 });
+      const text = withStats(buildReport([PASSED, PASSED]), { [key]: -1 });
       expect(reportMessages(0, text)).toEqual([
         `Invalid Playwright JSON report: stats.${key}`,
       ]);
@@ -268,7 +291,7 @@ describe("summarizeRun", () => {
   );
 
   it("#2239 item 2: a non-integer stats counter is rejected", () => {
-    expect(reportMessages(0, withStats(PASS, { expected: 1.5 }))).toEqual([
+    expect(reportMessages(0, withStats(passing, { expected: 1.5 }))).toEqual([
       "Invalid Playwright JSON report: stats.expected",
     ]);
   });
@@ -276,7 +299,7 @@ describe("summarizeRun", () => {
   it.each(["interrupted", "passed", "failed", "timedOut", undefined])(
     "#2239 item 2: aggregate test status %s is rejected",
     (status) => {
-      const text = mutate(PASS, (r) => r.suites[0]?.specs[0]?.tests[0], {
+      const text = mutate(passing, (r) => r.suites[0]?.specs[0]?.tests[0], {
         status,
       });
 
@@ -289,31 +312,33 @@ describe("summarizeRun", () => {
   it.each([
     [
       "specs: {}",
-      () => mutate(PASS, (r) => r.suites[0], { specs: {} }),
+      () => mutate(passing, (r) => r.suites[0], { specs: {} }),
       "suites[0].specs",
     ],
     [
       "nested suites: {}",
-      () => mutate(PASS, (r) => r.suites[0], { suites: {} }),
+      () => mutate(passing, (r) => r.suites[0], { suites: {} }),
       "suites[0].suites",
     ],
     [
       "nested specs: {}",
       () =>
-        mutate(PASS, (r) => r.suites[0], {
+        mutate(passing, (r) => r.suites[0], {
           suites: [{ title: "d", specs: {} }],
         }),
       "suites[0].suites[0].specs",
     ],
     [
       "tests: {}",
-      () => mutate(PASS, (r) => r.suites[0]?.specs[0], { tests: {} }),
+      () => mutate(passing, (r) => r.suites[0]?.specs[0], { tests: {} }),
       "suites[0].specs[0].tests",
     ],
     [
       "results: {}",
       () =>
-        mutate(PASS, (r) => r.suites[0]?.specs[0]?.tests[0], { results: {} }),
+        mutate(passing, (r) => r.suites[0]?.specs[0]?.tests[0], {
+          results: {},
+        }),
       "suites[0].specs[0].tests[0].results",
     ],
   ] as const)("#2239 item 3: %s fails cleanly", (_l, corrupted, field) => {
@@ -326,9 +351,13 @@ describe("summarizeRun", () => {
   it.each([null, "x", 1, []])(
     "#2239 item 3: unexpected test result entry %j fails cleanly",
     (entry) => {
-      const text = mutate(FAILED, (r) => r.suites[0]?.specs[0]?.tests[0], {
-        results: [entry],
-      });
+      const text = mutate(
+        failingReport,
+        (r) => r.suites[0]?.specs[0]?.tests[0],
+        {
+          results: [entry],
+        },
+      );
 
       expect(reportMessages(1, text)).toEqual([
         "Invalid Playwright JSON report: suites[0].specs[0].tests[0].results[0]",
@@ -338,7 +367,7 @@ describe("summarizeRun", () => {
 
   it("#2239 item 3: a non-object attachment entry does not crash", () => {
     const text = mutate(
-      FAILED,
+      failingReport,
       (r) => r.suites[0]?.specs[0]?.tests[0]?.results[1],
       { attachments: [null] },
     );
@@ -353,7 +382,7 @@ describe("summarizeRun", () => {
 
   it("#2239 item 3: a non-string attachment name or path does not crash", () => {
     const text = mutate(
-      FAILED,
+      failingReport,
       (r) => r.suites[0]?.specs[0]?.tests[0]?.results[1],
       { attachments: [{ name: 1, path: 2 }] },
     );
@@ -397,7 +426,9 @@ describe("parseAttemptCount", () => {
   );
 });
 
-describe("verify:e2e scripts as subprocesses (fake bun on PATH)", () => {
+const subprocessSuite = "verify:e2e scripts as subprocesses (fake bun on PATH)";
+
+describe.skipIf(isWindows)(subprocessSuite, () => {
   const roots: string[] = [];
   afterEach(() => {
     for (const r of roots.splice(0)) {
@@ -464,43 +495,51 @@ process.exitCode = step.exit;
 
     const log = path.join(cwd, "calls.jsonl");
     const lines = existsSync(log) ? readFileSync(log, "utf-8").trim() : "";
-    const calls = lines ? lines.split("\n").map((l) => JSON.parse(l)) : [];
+
+    const calls =
+      lines === ""
+        ? []
+        : lines
+            .split("\n")
+            .map((line) => z.array(z.string()).parse(JSON.parse(line)));
 
     return { ...result, cwd, calls };
   }
 
-  itPosix(
-    "a failing run exits 1 with one JSON line and the default argv",
-    () => {
-      const r = runScript(wrapperPath, [{ exit: 1, report: FAILED }]);
-      expect(r.status).toBe(1);
-      expect(r.stdout.split("\n")).toHaveLength(2);
-      expect(JSON.parse(r.stdout)).toMatchObject({ ok: false });
-      const projects = ["chromium", "mobile-chrome", "chromium-donor"];
-      expect(r.calls).toEqual([
-        [
-          "run",
-          "test:e2e",
-          ...[...projects, "chromium-admin"].map((p) => `--project=${p}`),
-        ],
-      ]);
-    },
-  );
+  it("a failing run exits 1 with one JSON line and the default argv", () => {
+    const r = runScript(wrapperPath, [{ exit: 1, report: FAILED }]);
+    expect(r.status).toBe(1);
+    expect(r.stdout.split("\n")).toHaveLength(2);
+    expect(JSON.parse(r.stdout)).toMatchObject({ ok: false });
+    const projects = ["chromium", "mobile-chrome", "chromium-donor"];
+    expect(r.calls).toEqual([
+      [
+        "run",
+        "test:e2e",
+        ...[...projects, "chromium-admin"].map((p) => `--project=${p}`),
+      ],
+    ]);
+  });
 
-  itPosix("a stale report in PLAYWRIGHT_REPORT_DIR is never read", () => {
+  it("a stale report in PLAYWRIGHT_REPORT_DIR is never read", () => {
     const env = { PLAYWRIGHT_REPORT_DIR: "custom" };
-    const first = runScript(wrapperPath, [{ exit: 0, report: PASS }], { env });
+
+    const first = runScript(wrapperPath, [{ exit: 0, report: PASS }], {
+      env,
+    });
+
     expect(first.status).toBe(0);
     const cwd = first.cwd;
     const rerun = runScript(wrapperPath, [{ exit: 0 }], { env, cwd });
     expect(rerun.status).toBe(1);
-    expect(JSON.parse(rerun.stdout).failed[0]).toMatchObject({
+    const summary = verdict.shape.summary.parse(JSON.parse(rerun.stdout));
+    expect(summary.failed[0]).toMatchObject({
       test: PR,
       file: path.join(cwd, "custom", "results.json"),
     });
   });
 
-  itPosix("the loop rejects an invalid count before spawning bun", () => {
+  it("the loop rejects an invalid count before spawning bun", () => {
     const r = runScript(loopPath, [{ exit: 0, stdout: '{"ok":true}' }], {
       args: ["0"],
     });
@@ -512,7 +551,7 @@ process.exitCode = step.exit;
     expect(r.calls).toEqual([]);
   });
 
-  itPosix.each([
+  it.each([
     ["wrapper", "relative"],
     ["wrapper", "symlink"],
     ["loop", "relative"],
@@ -525,7 +564,7 @@ process.exitCode = step.exit;
     expect(JSON.parse(r.stdout)).toMatchObject({ ok: true });
   });
 
-  itPosix.each(["[]", '[{"ok":true}]'])(
+  it.each(["[]", '[{"ok":true}]'])(
     "the loop exits 1 on array stdout %s without retrying",
     (stdout) => {
       const ok = { exit: 0, stdout: '{"ok":true}' };
@@ -534,7 +573,7 @@ process.exitCode = step.exit;
     },
   );
 
-  itPosix("the loop retries exit 1 with ok:true and reports the retry", () => {
+  it("the loop retries exit 1 with ok:true and reports the retry", () => {
     const ok = '{"ok":true,"failed":[]}';
 
     const r = runScript(loopPath, [

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FACTORY_MARKER,
@@ -75,7 +75,25 @@ type IssueComment = {
   updated_at?: string;
 };
 
-type Rule = { type: string; parameters?: Record<string, unknown> };
+type Rule = {
+  type: string;
+  parameters?: {
+    required_status_checks?: {
+      context: string;
+      integration_id?: number | null;
+    }[];
+    strict_required_status_checks_policy?: boolean;
+    required_approving_review_count?: number;
+    require_code_owner_review?: boolean;
+    check_response_timeout_minutes?: number;
+    grouping_strategy?: string;
+    max_entries_to_build?: number;
+    max_entries_to_merge?: number;
+    merge_method?: string;
+    min_entries_to_merge?: number;
+    min_entries_to_merge_wait_minutes?: number;
+  };
+};
 
 type Protection = {
   required_status_checks?: {
@@ -123,7 +141,18 @@ type ReadinessInput = {
   statuses: { sha: string; statuses: { context: string; state: string }[] };
   reviews: Review[];
   threads: Thread[];
-  dispositions: Record<string, unknown>;
+  dispositions: Record<
+    string,
+    {
+      action: string;
+      reason?: string;
+      head?: string;
+      lastComment?: string;
+      acceptanceRevision?: string;
+      status?: string;
+      updatedAt?: string;
+    }
+  >;
   topLevelFeedback: { id: string; url?: string; updatedAt?: string | null }[];
   factory: { mode: string; mergeHold: boolean } | undefined;
   scope?: {
@@ -949,11 +978,15 @@ describe("evaluateReadiness REPAIR", () => {
   it("waits for the resolution of a thread fixed by a later head", () => {
     expect(
       decide((input) => {
-        Object.assign(input.workItem.final!, { taskStatus: "DONE" });
+        const { final, reviews, acceptance } = input.workItem;
+        assert.isNotNull(final);
+        assert.isNotNull(reviews);
+        assert.isNotNull(acceptance);
+        Object.assign(final, { taskStatus: "DONE" });
 
-        for (const review of Object.values(input.workItem.reviews!)) {
-          Object.assign(review, {
-            acceptance: input.workItem.acceptance!.revision,
+        for (const report of Object.values(reviews)) {
+          Object.assign(report, {
+            acceptance: acceptance.revision,
           });
         }
 
@@ -1980,7 +2013,7 @@ describe("evaluateReadiness provider coverage by check run and first-head review
         input.reviewProviders = [byCheck];
         input.checkRuns = [
           ...(input.checkRuns ?? []),
-          appRun("coderabbitai", { conclusion } as Partial<CheckRun>),
+          appRun("coderabbitai", { conclusion }),
         ];
       });
 
@@ -2000,7 +2033,7 @@ describe("evaluateReadiness provider coverage by check run and first-head review
       input.reviews = [review(CURSOR, "COMMENTED", STALE_HEAD)];
       input.checkRuns = [
         ...(input.checkRuns ?? []),
-        appRun("cursor", { conclusion: "skipped" } as Partial<CheckRun>),
+        appRun("cursor", { conclusion: "skipped" }),
       ];
     });
 
@@ -2166,7 +2199,7 @@ describe("feedback identity", () => {
     isResolved: false,
     isOutdated: false,
     comments: { nodes },
-    ...(recent ? { recent: { nodes: recent } } : {}),
+    ...(recent && { recent: { nodes: recent } }),
   });
 
   it("names a thread's last comment, skipping the factory's own replies", () => {

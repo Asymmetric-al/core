@@ -1,16 +1,32 @@
 import { existsSync } from "node:fs";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthenticatedContext } from "../../../packages/auth/context";
+import { NextRequest } from "next/server";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { DELETE as deleteComment } from "../../../packages/api/src/admin/comments/comment";
+import { createGuestIntakeHandler } from "../../../packages/api/src/donate/guest/intake-handler";
+import { DELETE as deletePost } from "../../../packages/api/src/posts/post";
+import { createAuditLogger } from "../../../packages/lib/audit/logger";
 
 const mocks = vi.hoisted(() => ({
-  rpc: vi.fn(),
+  rpc: vi.fn<
+    (name: string, args: unknown) => Promise<{ data: boolean; error: null }>
+  >(),
   insert: vi.fn(),
   getAuthContext: vi.fn(),
   single: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown>>();
+  const actual = await importOriginal<typeof import("@asym/auth/context")>();
 
   return {
     ...actual,
@@ -43,24 +59,10 @@ vi.mock("@asym/database/supabase/admin", () => ({
   }),
 }));
 
-vi.mock(
-  "../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    createRequestSessionClient: async () => ({
-      rpc: mocks.rpc,
-    }),
-  }),
-);
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Deleting the missionary post revalidates its tag after the command, but the direct handler has no Next incremental cache.
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
 }));
-
-import { DELETE as deleteComment } from "../../../packages/api/src/admin/comments/comment";
-import { createGuestIntakeHandler } from "../../../packages/api/src/donate/guest/intake-handler";
-import { DELETE as deletePost } from "../../../packages/api/src/posts/post";
-import { createAuditLogger } from "../../../packages/lib/audit/logger";
 
 const STAFF_AUTH = {
   isAuthenticated: true,
@@ -79,7 +81,7 @@ const STAFF_AUTH = {
     staffRole: null,
     isTenantAdmin: true,
   },
-};
+} satisfies AuthenticatedContext;
 
 const MISSIONARY_AUTH = {
   ...STAFF_AUTH,
@@ -91,8 +93,42 @@ const MISSIONARY_AUTH = {
   },
 };
 
+const unexpected: string[] = [];
+
+async function send(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+
+  if (
+    request.method === "POST" &&
+    request.headers.get("apikey") === "fixture-public-key" &&
+    request.headers.get("authorization") === "Bearer fixture" &&
+    request.headers.get("x-asym-tenant") === STAFF_AUTH.tenantId &&
+    request.headers.get("x-asym-assignment") ===
+      STAFF_AUTH.assignment.assignmentId
+  ) {
+    for (const name of [
+      "delete_admin_post_comment_thread",
+      "delete_own_ministry_update",
+    ]) {
+      if (request.url === `https://caller.example.test/rest/v1/rpc/${name}`) {
+        const args: unknown = await request.json();
+        const result = await mocks.rpc(name, args);
+
+        return Response.json(result.data);
+      }
+    }
+  }
+
+  unexpected.push(request.url);
+  throw new Error("Unexpected visitor address request");
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://caller.example.test");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "fixture-public-key");
+  vi.stubGlobal("fetch", send);
   mocks.rpc.mockResolvedValue({ data: true, error: null });
   mocks.insert.mockResolvedValue({ error: null });
   mocks.single.mockResolvedValue({
@@ -119,7 +155,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 part 3e)", () => {
@@ -127,7 +165,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
-    const req = new Request(
+    const req = new NextRequest(
       "https://admin.example.test/api/admin/comments/c1",
       {
         method: "DELETE",
@@ -139,7 +177,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       },
     );
 
-    const res = await deleteComment(req as never, {
+    const res = await deleteComment(req, {
       params: Promise.resolve({ commentId: "c1" }),
     });
 
@@ -153,7 +191,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
-    const rawReq = new Request(
+    const rawReq = new NextRequest(
       "https://admin.example.test/api/admin/comments/c1",
       {
         method: "DELETE",
@@ -164,7 +202,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       },
     );
 
-    await deleteComment(rawReq as never, {
+    await deleteComment(rawReq, {
       params: Promise.resolve({ commentId: "c1" }),
     });
     expect(mocks.rpc).toHaveBeenCalledWith(
@@ -179,7 +217,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     const postId = "11111111-1111-4111-8111-111111111111";
 
-    const req = new Request(
+    const req = new NextRequest(
       `https://missionary.example.test/api/posts/${postId}`,
       {
         method: "DELETE",
@@ -191,7 +229,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       },
     );
 
-    const res = await deletePost(req as never, {
+    const res = await deletePost(req, {
       params: Promise.resolve({ postId }),
     });
 
@@ -205,7 +243,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
-    const rawReq = new Request(
+    const rawReq = new NextRequest(
       `https://missionary.example.test/api/posts/${postId}`,
       {
         method: "DELETE",
@@ -216,7 +254,7 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
       },
     );
 
-    await deletePost(rawReq as never, {
+    await deletePost(rawReq, {
       params: Promise.resolve({ postId }),
     });
     expect(mocks.rpc).toHaveBeenCalledWith(
@@ -290,30 +328,29 @@ describe("unified trusted visitor IP reader across all five callers (AL-2671 N6 
 
         return { ok: true as const };
       },
-      rpc: () =>
-        (async (fn: string) => {
-          if (fn === "take_intake_attempt") {
-            return {
-              data: { admitted: true, retry_after_seconds: null },
-              error: null,
-            };
-          }
-
+      rpc: () => async (fn: string) => {
+        if (fn === "take_intake_attempt") {
           return {
-            data: {
-              outcome: "created",
-              donation_id: "33333333-3333-4333-8333-333333333333",
-              operation_id: "44444444-4444-4444-8444-444444444444",
-              tenant_id: "55555555-5555-4555-8555-555555555555",
-              amount: 1000,
-              currency: "usd",
-              provider_account: "acct_1",
-              payment_intent: null,
-              gift_state: "open",
-            },
+            data: { admitted: true, retry_after_seconds: null },
             error: null,
           };
-        }) as never,
+        }
+
+        return {
+          data: {
+            outcome: "created",
+            donation_id: "33333333-3333-4333-8333-333333333333",
+            operation_id: "44444444-4444-4444-8444-444444444444",
+            tenant_id: "55555555-5555-4555-8555-555555555555",
+            amount: 1000,
+            currency: "usd",
+            provider_account: "acct_1",
+            payment_intent: null,
+            gift_state: "open",
+          },
+          error: null,
+        };
+      },
       sendFirst: async () => ({ paymentIntentId: "pi_1" }),
       clientSecret: async () => "pi_1_secret_1",
     });

@@ -1,4 +1,5 @@
-import { expect, it, vi } from "vitest";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { expect, test, vi } from "vitest";
 
 import { fixture } from "./fixtures";
 import { loadFieldPolicies } from "../../../../../packages/api/src/field-policies/index";
@@ -20,21 +21,11 @@ const duplicateRows = vi.hoisted(() => {
 });
 
 // Synthetic reader boundary only; this does not prove live database uniqueness/RLS.
-const sessionClient = {
-  from: () => {
-    const query = {
-      select: () => query,
-      eq: () => query,
-      is: () => query,
-      then: (resolve: (value: unknown) => unknown) =>
-        Promise.resolve(resolve({ data: duplicateRows, error: null })),
-    };
+const sessionClient = createFakeSupabaseClient(async () =>
+  Response.json(duplicateRows),
+);
 
-    return query;
-  },
-} as unknown as Parameters<typeof loadFieldPolicies>[0]["sessionClient"];
-
-it("a reader-denied duplicate ceiling cannot be restored by the projection core", async () => {
+test("a reader-denied duplicate ceiling cannot be restored by the projection core", async () => {
   const x = fixture();
 
   const policies = await loadFieldPolicies({

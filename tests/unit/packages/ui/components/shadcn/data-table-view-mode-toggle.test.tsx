@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -35,7 +35,7 @@ afterEach(() => {
 
 describe("DataTableViewModeToggle", () => {
   it("is a named single-choice group with one tab stop", () => {
-    render(<Harness onChange={vi.fn()} />);
+    render(<Harness onChange={vi.fn<() => void>()} />);
 
     const group = screen.getByRole("group", { name: "Layout" });
     const table = within(group).getByRole("button", { name: "Table view" });
@@ -48,7 +48,7 @@ describe("DataTableViewModeToggle", () => {
   });
 
   it("moves between the views with the arrow keys", async () => {
-    render(<Harness onChange={vi.fn()} />);
+    render(<Harness onChange={vi.fn<() => void>()} />);
 
     const table = screen.getByRole("button", { name: "Table view" });
     const card = screen.getByRole("button", { name: "Card view" });
@@ -61,7 +61,7 @@ describe("DataTableViewModeToggle", () => {
   });
 
   it("switches the view and never leaves no view selected", () => {
-    const onChange = vi.fn();
+    const onChange = vi.fn<() => void>();
     render(<Harness onChange={onChange} />);
 
     const table = screen.getByRole("button", { name: "Table view" });

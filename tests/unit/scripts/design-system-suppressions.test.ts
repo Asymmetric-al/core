@@ -14,6 +14,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { lintInvocation } from "../../../tooling/eslint-config/lint.mjs";
 
@@ -44,12 +45,16 @@ const cleanSource =
 const legacySource =
   'export const Legacy = () => <div className="bg-zinc-500" />;';
 
-type Diagnostics = {
-  filePath: string;
-  errorCount: number;
-  messages: { ruleId: string | null }[];
-  suppressedMessages: { ruleId: string | null }[];
-}[];
+const lintMessage = z.looseObject({ ruleId: z.string().nullable() });
+
+const diagnostics = z.array(
+  z.looseObject({
+    filePath: z.string(),
+    errorCount: z.number(),
+    messages: z.array(lintMessage),
+    suppressedMessages: z.array(lintMessage),
+  }),
+);
 
 function write(root: string, relative: string, source: string) {
   const file = path.join(root, relative);
@@ -140,7 +145,7 @@ function lint(
     status: result.status,
     stderr: result.stderr,
     diagnostics: result.stdout.trim()
-      ? (JSON.parse(result.stdout) as Diagnostics)
+      ? diagnostics.parse(JSON.parse(result.stdout))
       : [],
   };
 }
@@ -291,9 +296,9 @@ describe("native design-system suppressions", () => {
       ["--suppress-rule", "shadcn/no-raw-colors"],
       ["--cache"],
     ]) {
-      expect(() =>
-        lintInvocation({ args, cwd: root, rootDir: root }),
-      ).toThrow();
+      expect(() => lintInvocation({ args, cwd: root, rootDir: root })).toThrow(
+        /Unknown option/,
+      );
     }
   });
 });

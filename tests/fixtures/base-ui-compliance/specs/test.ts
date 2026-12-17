@@ -1,4 +1,23 @@
 import { test as base, expect } from "@playwright/test";
+import { z } from "zod";
+
+import type { Locator } from "@playwright/test";
+
+export async function requireBoundingBox(locator: Locator) {
+  const box = await locator.boundingBox();
+
+  if (box === null) {
+    throw new Error("Expected a visible fixture element");
+  }
+
+  return box;
+}
+
+export async function taskActionCounts(locator: Locator) {
+  const text = await locator.textContent();
+
+  return z.record(z.string(), z.number()).parse(JSON.parse(text || "{}"));
+}
 
 type Fixture = {
   path: string;
@@ -43,7 +62,7 @@ export const test = base.extend<{ runtimeErrors: string[]; fixture: Fixture }>({
       if (!fixture.themeAfterNavigation) {
         await page.addInitScript((dark) => {
           const applyTheme = () => {
-            if (!document.documentElement) {
+            if (document.documentElement === null) {
               return false;
             }
 

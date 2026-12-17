@@ -26,7 +26,7 @@ let resolveCrmGridLayout: (input: {
   fillMinimums?: (number | undefined)[];
 }) => Layout;
 
-let crmGridLayoutColumns: (columns: never) => LayoutColumn[];
+let crmGridLayoutColumns: typeof import("../../../../../apps/admin/app/(app)/crm/use-crm-grid-layout").crmGridLayoutColumns;
 
 let diffCrmColumnVisibility: (
   next: Visibility,
@@ -46,7 +46,11 @@ const columns = [
   { id: "tags", size: 120 },
 ];
 
-const tiers = [{}, { tags: false }, { tags: false, owner: false }];
+const tiers: Visibility[] = [
+  {},
+  { tags: false },
+  { tags: false, owner: false },
+];
 
 function visibleTotal(layout: Layout): number {
   return columns
@@ -178,7 +182,7 @@ describe("CRM grid layout", () => {
         { id: "displayName", size: 260, minSize: 240 },
         { accessorKey: "recordType", size: 110 },
         { accessorKey: "tags" },
-      ] as never),
+      ]),
     ).toEqual([
       { id: "displayName", size: 260, minSize: 240 },
       { id: "recordType", size: 110, minSize: undefined },
@@ -210,7 +214,7 @@ describe("CRM records column budget", () => {
       await import("../../../../../apps/admin/app/(app)/crm/columns");
 
     const recordColumns = crmGridLayoutColumns(
-      getCrmColumns({ onViewRecord: () => {} }) as never,
+      getCrmColumns({ onViewRecord: () => {} }),
     );
 
     const resolve = (width: number) =>
@@ -252,14 +256,14 @@ describe("CRM records column budget", () => {
     const { getCrmColumns, CRM_COLUMN_TIERS } =
       await import("../../../../../apps/admin/app/(app)/crm/columns");
 
-    const columns = getCrmColumns({ onViewRecord: () => {} }) as {
-      id?: string;
-      accessorKey?: string;
-      meta?: { headerTitle?: string };
-    }[];
+    const recordColumns = getCrmColumns({ onViewRecord: () => {} });
 
-    const ids = columns.map((column) => column.id ?? column.accessorKey);
+    const ids = recordColumns.map(
+      (column) =>
+        column.id ?? ("accessorKey" in column ? column.accessorKey : undefined),
+    );
     // The list API always returns these as null.
+
     expect(ids).not.toContain("fundsGivenToSummary");
     expect(ids).not.toContain("nextTaskSummary");
 
@@ -270,8 +274,9 @@ describe("CRM records column budget", () => {
 
     // The record's last update, not its last interaction; the id stays for
     // saved sorts and links.
-    const updated = columns.find(
-      (column) => column.accessorKey === "lastTouchAt",
+    const updated = recordColumns.find(
+      (column) =>
+        "accessorKey" in column && column.accessorKey === "lastTouchAt",
     );
 
     expect(updated?.meta?.headerTitle).toBe("Updated");
@@ -282,7 +287,7 @@ describe("CRM records column budget", () => {
       await import("../../../../../apps/admin/app/(app)/crm/columns");
 
     const recordColumns = crmGridLayoutColumns(
-      getCrmColumns({ onViewRecord: () => {} }) as never,
+      getCrmColumns({ onViewRecord: () => {} }),
     );
 
     /** The records panel at 1024px with the sidebar open. */

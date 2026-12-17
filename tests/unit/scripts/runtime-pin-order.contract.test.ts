@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
+import { isString } from "../helpers/workflow-values";
 import {
   allSteps,
   loadWorkflowDocument,
@@ -23,41 +24,29 @@ const DATABASE_COMMAND =
   /supabase-migrations\.mjs|cms:migrate|schema-fingerprint\.mjs|release-database\.mjs/;
 
 const isSupabaseCli = (step: WorkflowStep) =>
-  typeof step.uses === "string" && step.uses.startsWith("supabase/setup-cli@");
+  isString(step.uses) && step.uses.startsWith("supabase/setup-cli@");
 
 const isRepositoryBun = (step: WorkflowStep) =>
-  typeof step.uses === "string" &&
+  isString(step.uses) &&
   step.uses.startsWith("oven-sh/setup-bun@") &&
-  step.with?.["bun-version"] === "${{ env.BUN_VERSION }}";
+  step.with?.["bun-version"] === `\${{ env.BUN_VERSION }}`;
 
 const isRuntimeGuard = (step: WorkflowStep) =>
-  typeof step.run === "string" && step.run.trim() === RUNTIME_GUARD;
+  isString(step.run) && step.run.trim() === RUNTIME_GUARD;
 
 function runsRepositoryCode(step: WorkflowStep): boolean {
-  if (typeof step.uses === "string") {
+  if (isString(step.uses)) {
     return step.uses.startsWith("./");
   }
 
-  const run = typeof step.run === "string" ? step.run : "";
+  const run = isString(step.run) ? step.run : "";
 
   return RUNTIME_COMMAND.test(run) || REPOSITORY_SCRIPT.test(run);
 }
 
-function lastIndex(
-  steps: WorkflowStep[],
-  test: (step: WorkflowStep) => boolean,
-): number {
-  for (let index = steps.length - 1; index >= 0; index -= 1) {
-    if (test(steps[index]!)) {
-      return index;
-    }
-  }
-
-  return -1;
-}
-
 function stepLabel(steps: WorkflowStep[], index: number): string {
-  const step = steps[index]!;
+  const step = steps[index];
+  assert.isDefined(step);
   const name = step.name ?? step.uses ?? step.run?.split("\n")[0] ?? "";
 
   return `step ${index + 1} (${name})`;
@@ -65,14 +54,14 @@ function stepLabel(steps: WorkflowStep[], index: number): string {
 
 function runtimeOrderProblems(job: WorkflowJob): string[] {
   const steps = allSteps(job);
-  const cli = lastIndex(steps, isSupabaseCli);
+  const cli = steps.findLastIndex(isSupabaseCli);
 
-  if (cli < 0) {
+  if (cli === -1) {
     return [];
   }
 
   const problems: string[] = [];
-  const bun = lastIndex(steps, isRepositoryBun);
+  const bun = steps.findLastIndex(isRepositoryBun);
 
   if (bun < cli) {
     problems.push(
@@ -92,8 +81,10 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
     return problems;
   }
 
-  const guard = guards[0]!;
-  const guardStep = steps[guard]!;
+  const guard = guards[0];
+  assert.isDefined(guard);
+  const guardStep = steps[guard];
+  assert.isDefined(guardStep);
 
   if (guard < cli || guard < bun) {
     problems.push(
@@ -160,16 +151,17 @@ describe("the repository's Bun after supabase/setup-cli (AL-2671, release 7)", (
       "release.yml",
     );
 
-    const steps = allSteps(jobs.database!);
+    assert.isDefined(jobs.database);
+    const steps = allSteps(jobs.database);
     const guard = steps.findIndex(isRuntimeGuard);
 
     const firstDatabase = steps.findIndex((step) =>
-      DATABASE_COMMAND.test(typeof step.run === "string" ? step.run : ""),
+      DATABASE_COMMAND.test(isString(step.run) ? step.run : ""),
     );
 
     const migrate = steps.findIndex(
       (step) =>
-        typeof step.run === "string" &&
+        isString(step.run) &&
         step.run.includes("scripts/release/release-database.mjs migrate"),
     );
 
@@ -183,12 +175,17 @@ describe("the repository's Bun after supabase/setup-cli (AL-2671, release 7)", (
 });
 
 describe("the runtime order check", () => {
-  const job = (steps: string) =>
-    workflowJobs(
+  const job = (steps: string) => {
+    const { release } = workflowJobs(
       parseWorkflowSource(
         `on: push\njobs:\n  release:\n    runs-on: ubuntu-latest\n    steps:\n${steps}`,
       ),
-    ).release!;
+    );
+
+    assert.isDefined(release);
+
+    return release;
+  };
 
   const checkout =
     "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n";
@@ -199,8 +196,7 @@ describe("the runtime order check", () => {
   const cli =
     "      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359\n        with:\n          version: 2.121.0\n";
 
-  const bun =
-    "      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n";
+  const bun = `      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6\n        with:\n          bun-version: \${{ env.BUN_VERSION }}\n`;
 
   const guard = `      - name: Require the repository's Bun and Node.js\n        run: ${RUNTIME_GUARD}\n`;
 

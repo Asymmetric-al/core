@@ -2,32 +2,29 @@ import { createHash } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@asym/env", () => ({
-  clientEnv: {
-    NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME: "demo",
-    NEXT_PUBLIC_CLOUDINARY_API_KEY: "1234",
-    NEXT_PUBLIC_CLOUDINARY_ENABLED: true,
-  },
-  serverEnv: {
-    CLOUDINARY_API_SECRET: "abcd",
-  },
-}));
-
-import { generateCloudinarySignature } from "../../../../packages/lib/cloudinary-server";
-
 beforeEach(() => {
+  vi.resetModules();
+  vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME", "demo");
+  vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_API_KEY", "1234");
+  vi.stubEnv("NEXT_PUBLIC_CLOUDINARY_ENABLED", "true");
+  vi.stubEnv("CLOUDINARY_API_SECRET", "abcd");
   vi.useFakeTimers();
   vi.setSystemTime(new Date(1_315_060_510 * 1000));
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.resetModules();
 });
 
 describe("generateCloudinarySignature", () => {
-  it("signs the sorted, non-empty parameters plus the secret with SHA-256", () => {
+  it("signs the sorted, non-empty parameters plus the secret with SHA-256", async () => {
+    const { generateCloudinarySignature } =
+      await import("../../../../packages/lib/cloudinary-server");
     // Cloudinary documented example:
     // https://cloudinary.com/documentation/authentication_signatures
+
     const { signature, timestamp, apiKey, cloudName, signatureAlgorithm } =
       generateCloudinarySignature({
         public_id: "sample_image",
@@ -56,7 +53,10 @@ describe("generateCloudinarySignature", () => {
     expect(signature).toHaveLength(64);
   });
 
-  it("omits reserved unsigned upload keys from the string-to-sign", () => {
+  it("omits reserved unsigned upload keys from the string-to-sign", async () => {
+    const { generateCloudinarySignature } =
+      await import("../../../../packages/lib/cloudinary-server");
+
     const signedWithReserved = generateCloudinarySignature({
       public_id: "sample_image",
       file: "blob",

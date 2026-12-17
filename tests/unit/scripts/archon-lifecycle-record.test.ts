@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   decideRound,
@@ -13,7 +14,10 @@ import { normalizeRepair as sharedNormalizeRepair } from "../../../scripts/archo
 const HEAD = "1".repeat(40);
 const NEW_HEAD = "2".repeat(40);
 
-function item(route: string, overrides: Record<string, unknown> = {}) {
+function item(
+  route: string,
+  overrides: { head?: string | null; acceptance?: { run: string } } = {},
+) {
   return {
     status: "active",
     route,
@@ -23,6 +27,15 @@ function item(route: string, overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+const repairLists = z
+  .object({
+    acceptance: z.array(z.string()),
+    implementation: z.array(z.string()),
+    reviewOnly: z.boolean().optional(),
+    source: z.string(),
+  })
+  .nullable();
 
 const claimed = { claim: { proceed: true }, "claim-lease": { taken: true } };
 
@@ -290,8 +303,8 @@ describe("repair shapes (I2)", () => {
     { kind: "integrate-base", items: ["merge conflicts"] },
     { kind: "hooks", items: ["lint failed"], reviewOnly: true },
   ])("reads %j with the shared repair constructor's lists", (repair) => {
-    const shared = sharedNormalizeRepair(repair);
-    const recorded = normalizeRepair(repair, "freeze");
+    const shared = repairLists.parse(sharedNormalizeRepair(repair));
+    const recorded = repairLists.parse(normalizeRepair(repair, "freeze"));
     expect({
       acceptance: recorded?.acceptance,
       implementation: recorded?.implementation,
@@ -368,16 +381,18 @@ describe("repair shapes (I2)", () => {
   });
 
   it("bounds what it stores: at most 64 items of 2000 characters and an 80-character source", () => {
-    const repair = normalizeRepair(
-      {
-        acceptance: [],
-        implementation: [
-          " ",
-          ...Array.from({ length: 70 }, () => "x".repeat(2500)),
-        ],
-        source: "s".repeat(120),
-      },
-      "freeze",
+    const repair = repairLists.parse(
+      normalizeRepair(
+        {
+          acceptance: [],
+          implementation: [
+            " ",
+            ...Array.from({ length: 70 }, () => "x".repeat(2500)),
+          ],
+          source: "s".repeat(120),
+        },
+        "freeze",
+      ),
     );
 
     expect({

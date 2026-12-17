@@ -1,6 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { CareContactTrend } from "../../../../../../../apps/admin/features/mission-control/care/components/care-contact-trend";
 import type { ActivityLogEntry } from "../../../../../../../apps/admin/features/mission-control/care/types";
@@ -21,7 +21,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("describes a populated capped chart without claiming complete totals", () => {
+test("describes a populated capped chart without claiming complete totals", () => {
   const activities: ActivityLogEntry[] = Array.from(
     { length: 500 },
     (_, index) => ({
@@ -46,10 +46,17 @@ it("describes a populated capped chart without claiming complete totals", () => 
     name: "Contacts logged by week",
   });
 
-  const descriptions = figure
-    .getAttribute("aria-describedby")!
+  const describedBy = figure.getAttribute("aria-describedby");
+  assert.isNotNull(describedBy);
+
+  const descriptions = describedBy
     .split(" ")
-    .map((id) => document.getElementById(id)!.textContent)
+    .map((id) => {
+      const description = document.querySelector(`[id="${id}"]`);
+      assert.isNotNull(description);
+
+      return description.textContent;
+    })
     .join(" ");
 
   expect(descriptions).toContain("In the loaded entries: 1 contact.");
@@ -58,8 +65,8 @@ it("describes a populated capped chart without claiming complete totals", () => 
   expect(descriptions).toContain("not full activity totals");
 });
 
-it("shows loading and error states rather than a zero chart, with a working retry", () => {
-  const retry = vi.fn();
+test("shows loading and error states rather than a zero chart, with a working retry", () => {
+  const retry = vi.fn<() => void>();
 
   const { rerender } = render(
     <CareContactTrend activities={[]} isLoading onRetry={retry} />,
@@ -75,7 +82,7 @@ it("shows loading and error states rather than a zero chart, with a working retr
   expect(retry).toHaveBeenCalledOnce();
 });
 
-it("does not call a capped empty window a complete zero", () => {
+test("does not call a capped empty window a complete zero", () => {
   const activities: ActivityLogEntry[] = Array.from(
     { length: 500 },
     (_, index) => ({
@@ -99,7 +106,7 @@ it("does not call a capped empty window a complete zero", () => {
   expect(screen.getByText(/Older contacts may be missing/)).toBeTruthy();
 });
 
-it("explains a genuinely empty window", () => {
+test("explains a genuinely empty window", () => {
   render(<CareContactTrend activities={[]} />);
   expect(screen.getByRole("status").textContent).toContain(
     "No contacts logged in the last 28 days",

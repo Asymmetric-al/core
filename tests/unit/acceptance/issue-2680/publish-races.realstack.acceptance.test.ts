@@ -1,12 +1,25 @@
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
+import {
+  pgError,
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  waitsOn,
+} from "./harness";
+import {
+  readColumn,
+  readOptionalColumn,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -25,22 +38,20 @@ type RaceFixture = {
   worker: string;
 };
 
-const settle = (promise: Promise<unknown>) =>
-  promise.then(
-    () => ({ ok: true as const, code: null as string | null, message: "" }),
-    (error: unknown) => {
-      const err = error as { code?: string; message?: string };
+async function settle(promise: Promise<unknown>) {
+  try {
+    await promise;
 
-      return {
-        ok: false as const,
-        code: err.code ?? null,
-        message: err.message ?? "",
-      };
-    },
-  );
+    return { ok: true, code: null, message: "" };
+  } catch (error) {
+    const err = pgError(error);
+
+    return { ok: false, code: err.code ?? null, message: err.message ?? "" };
+  }
+}
 
 async function beginAsUser(
-  client: pg.Client,
+  client: Client,
   user: string,
   tenant: string,
   assignment: string,
@@ -66,12 +77,12 @@ async function beginAsUser(
   );
 }
 
-async function beginAsService(client: pg.Client) {
+async function beginAsService(client: Client) {
   await client.query("begin; set local role service_role;");
 }
 
 async function requestIntent(
-  client: pg.Client,
+  client: Client,
   f: RaceFixture,
   opts: {
     pageDoc?: string | null;
@@ -108,20 +119,20 @@ async function requestIntent(
 
   await client.query("commit");
 
-  return (res.rows[0].res as { intent_id: string }).intent_id;
+  return readText(readColumn(res.rows[0], "res", "intent_id"));
 }
 
 function fulfilQuery(
-  client: pg.Client,
+  client: Client,
   opts: {
     intentId: string;
     pageDoc?: string | null;
     pageVersion?: string | null;
     pageSlug?: string | null;
-    pageBody?: Record<string, unknown> | null;
+    pageBody?: JsonBodyObject | null;
     navDoc?: string | null;
     navUpdatedAt?: string | null;
-    navBody?: Record<string, unknown> | null;
+    navBody?: JsonBodyObject | null;
     digest: string;
   },
 ) {
@@ -149,14 +160,11 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 pull request 3: 2-session concurrency races (real stack)",
   () => {
     async function withFixture(
-      run: (
-        f: RaceFixture,
-        conns: [pg.Client, pg.Client, pg.Client],
-      ) => Promise<void>,
+      run: (f: RaceFixture, conns: [Client, Client, Client]) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
 
       const f: RaceFixture = {
         tenant: randomUUID(),
@@ -409,7 +417,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.financeAssignment],
         );
 
-        expect(financeAlive.rows[0].is_active).toBe(true);
+        expect(readColumn(financeAlive.rows[0], "is_active")).toBe(true);
       });
     }, 60_000);
 
@@ -541,7 +549,12 @@ describe.skipIf(!ADMIN_URL)(
 
         await withdrawer.query(
           "select public.withdraw_site_release($1, $2, 'page', $3, 'en', 'Urgent takedown', $4)",
-          [f.tenant, f.site, pageDoc, confirmed.rows[0]?.release_id ?? null],
+          [
+            f.tenant,
+            f.site,
+            pageDoc,
+            readOptionalColumn(confirmed.rows[0], "release_id") ?? null,
+          ],
         );
 
         await beginAsService(fulfiller);
@@ -565,12 +578,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcome.ok).toBe(false);
         expect(outcome.code).toBe("40001");
 
-        const head = (
-          await admin.query(
-            "select status, release_id from public.site_release_heads where tenant_id = $1 and doc_id = $2",
-            [f.tenant, pageDoc],
-          )
-        ).rows[0];
+        const head = readRows(
+          (
+            await admin.query(
+              "select status, release_id from public.site_release_heads where tenant_id = $1 and doc_id = $2",
+              [f.tenant, pageDoc],
+            )
+          ).rows,
+        )[0];
 
         expect(head).toEqual({ status: "withdrawn", release_id: null });
       });
@@ -730,12 +745,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(outRestrict.ok, outRestrict.message).toBe(true);
 
         const liveCount = Number(
-          (
-            await admin.query(
-              "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
-              [f.tenant],
-            )
-          ).rows[0].c,
+          readColumn(
+            (
+              await admin.query(
+                "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
+                [f.tenant],
+              )
+            ).rows[0],
+            "c",
+          ),
         );
 
         expect(liveCount).toBe(0);
@@ -857,12 +875,15 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const liveCount = Number(
-          (
-            await admin.query(
-              "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
-              [f.tenant],
-            )
-          ).rows[0].c,
+          readColumn(
+            (
+              await admin.query(
+                "select count(*)::text c from public.site_release_heads where tenant_id = $1 and status = 'live'",
+                [f.tenant],
+              )
+            ).rows[0],
+            "c",
+          ),
         );
 
         expect(liveCount).toBe(0);

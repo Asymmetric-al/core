@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { StaffSubrole } from "@asym/database/types";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { SignedInAssignments } from "../../../../packages/auth/context";
 
 /**
  * The organization chooser's options (plan 5.2; AL-2675): every live row of
@@ -12,18 +15,22 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const TC = "00000000-0000-0000-0000-000000000003";
 
-const state = vi.hoisted(() => ({
-  signedIn: null as unknown,
+type ChoicesState = {
+  signedIn: SignedInAssignments | null;
+  headers: Map<string, string>;
+};
+
+const state = vi.hoisted((): ChoicesState => ({
+  signedIn: null,
   headers: new Map<string, string>(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The chooser reads the request host outside a Next request store. Supply the name and routing headers for the organization link cases.
 vi.mock("next/headers", () => ({
   headers: async () => ({
     get: (name: string) => state.headers.get(name) ?? null,
   }),
 }));
-
-vi.mock("server-only", () => ({}));
 
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
@@ -32,10 +39,20 @@ vi.mock("@asym/auth/context", () => ({
 const { loadOrganizationChoices } =
   await import("../../../../packages/api/src/auth/organization-choices");
 
+function firstOptions(
+  result: Awaited<ReturnType<typeof loadOrganizationChoices>>,
+) {
+  assert(result.kind === "ok", "the choices load");
+  const [first] = result.organizations;
+  assert.isDefined(first, "an organization is offered");
+
+  return first.options;
+}
+
 function assignment(
   tenantId: string,
   membershipRole: "staff" | "missionary" | "donor",
-  staffRole: string | null,
+  staffRole: StaffSubrole | null,
   n: number,
 ) {
   return {
@@ -136,7 +153,7 @@ describe("loadOrganizationChoices", () => {
       next,
     });
 
-    expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
+    expect(firstOptions(result)).toEqual([
       { subRole: "development", href: `/${TB}` },
     ]);
   });
@@ -148,7 +165,7 @@ describe("loadOrganizationChoices", () => {
       next: `/${TA}~finance/contributions`,
     });
 
-    expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
+    expect(firstOptions(result)).toEqual([
       { subRole: "development", href: `/${TB}/contributions` },
     ]);
   });
@@ -164,7 +181,7 @@ describe("loadOrganizationChoices", () => {
         next: `/${TA}~finance/contributions`,
       });
 
-      expect(result.kind === "ok" && result.organizations[0]!.options).toEqual([
+      expect(firstOptions(result)).toEqual([
         { subRole: "development", href: `/${TB}/contributions` },
       ]);
     } finally {
@@ -174,8 +191,10 @@ describe("loadOrganizationChoices", () => {
   });
 
   it("names an organization the name list leaves out, such as an E2E bypass identity's, by a short form of its id", async () => {
+    const { signedIn } = state;
+    assert(signedIn?.kind === "signed_in", "the person is signed in");
     state.signedIn = {
-      ...(state.signedIn as object),
+      ...signedIn,
       organizationNames: new Map([[TB, "Second Mission"]]),
     };
     const result = await loadOrganizationChoices({ roleClass: "staff" });

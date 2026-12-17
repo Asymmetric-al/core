@@ -11,10 +11,14 @@ import type { ReactNode } from "react";
 
 // Server rendering cannot measure a responsive chart. Keep the real Recharts
 // content contracts and bypass only its browser-dependent sizing boundary.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Static markup has no measured container size. Only ResponsiveContainer is bypassed so real tooltip and legend formatters run on the original series data.
 vi.mock(
   "../../../../packages/ui/node_modules/recharts",
   async (importOriginal) => {
-    const upstream = await importOriginal<typeof import("recharts")>();
+    const upstream =
+      await importOriginal<
+        typeof import("../../../../packages/ui/node_modules/recharts")
+      >();
 
     return {
       ...upstream,

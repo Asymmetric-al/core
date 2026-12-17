@@ -268,14 +268,18 @@ describe("renderer qualification adapter contract", () => {
     const missing = buildFixtureContestInput();
     delete (missing as Partial<RendererQualificationCharterInput>)
       .adapter_contract;
-    expect(
-      issueCodes(missing as unknown as RendererQualificationCharterInput),
-    ).toContain("protocol_fixed_field_changed");
+    expect(issueCodes(missing)).toContain("protocol_fixed_field_changed");
 
-    const extra = buildFixtureContestInput();
-    (
-      extra.adapter_contract as unknown as Record<string, unknown>
-    ).selected_renderer = "P18-R-P";
+    const source = buildFixtureContestInput();
+
+    const extra = {
+      ...source,
+      adapter_contract: {
+        ...source.adapter_contract,
+        selected_renderer: "P18-R-P",
+      },
+    };
+
     extra.adapter_contract_digest = digestRendererAdapterContract(
       extra.adapter_contract,
     );
@@ -291,9 +295,8 @@ describe("renderer qualification adapter contract", () => {
     expect(issueCodes(wrongVersion)).toContain("protocol_fixed_field_changed");
 
     const rewritten = buildFixtureContestInput();
-    rewritten.adapter_contract.result.failure.classifications = [
-      ...FAILURE_CLASSIFICATIONS.slice(0, -1),
-    ];
+    rewritten.adapter_contract.result.failure.classifications =
+      FAILURE_CLASSIFICATIONS.slice(0, -1);
     rewritten.adapter_contract_digest = digestRendererAdapterContract(
       rewritten.adapter_contract,
     );

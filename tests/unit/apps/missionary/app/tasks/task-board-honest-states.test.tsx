@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -9,7 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
@@ -31,7 +31,9 @@ function makeTask(overrides: Partial<Task>): Task {
 }
 
 const state = vi.hoisted(() => ({
-  tasks: [] as Task[],
+  tasks: new Array<
+    Omit<Task, "status"> & { status: Task["status"] | "pending" }
+  >(),
   error: null as string | null,
   overdue: 0,
   dueToday: 0,
@@ -57,10 +59,6 @@ vi.mock("@asym/lib/hooks", () => ({
       dueToday: state.dueToday,
     },
   }),
-}));
-
-vi.mock("@asym/env", () => ({
-  clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
 
 /** Opens the list and picks one of its filter tabs. */
@@ -92,7 +90,7 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it.each(["List view", "Board view"])(
+test.each(["List view", "Board view"])(
   "recovers an unmatched search in %s without reporting that work is complete",
   async (view) => {
     state.tasks = [
@@ -106,7 +104,9 @@ it.each(["List view", "Board view"])(
       fireEvent.click(screen.getByRole("tab", { name: "Done" }));
     }
 
-    const search = screen.getByPlaceholderText("Search tasks…");
+    const search =
+      screen.getByPlaceholderText<HTMLInputElement>("Search tasks…");
+
     fireEvent.change(search, { target: { value: "unmatched search" } });
     await expect(
       screen.findByRole("heading", { name: "No matching tasks" }),
@@ -119,21 +119,19 @@ it.each(["List view", "Board view"])(
     reset.focus();
     fireEvent.click(reset);
     await waitFor(() => expect(document.activeElement).toBe(search));
-    expect((search as HTMLInputElement).value).toBe("");
+    expect(search.value).toBe("");
     await expect(screen.findByText("Send thank-you")).resolves.toBeTruthy();
 
-    if (view === "List view") {
-      expect(
-        screen.getByRole("tab", { name: "Done", selected: true }),
-      ).toBeTruthy();
-    }
+    expect(screen.queryByRole("tab", { name: "Done", selected: true })).toBe(
+      view === "List view" ? screen.getByRole("tab", { name: "Done" }) : null,
+    );
   },
 );
 
-it("keeps the board rendering when a task has a status it has no column for", () => {
+test("keeps the board rendering when a task has a status it has no column for", () => {
   state.tasks = [
     makeTask({}),
-    makeTask({ id: "task-2", title: "Legacy", status: "pending" as never }),
+    { ...makeTask({ id: "task-2", title: "Legacy" }), status: "pending" },
   ];
   render(<TasksPage />);
   expect(screen.getByRole("heading", { name: "To do 1" })).toBeTruthy();
@@ -141,7 +139,7 @@ it("keeps the board rendering when a task has a status it has no column for", ()
 
 // The summary figures only report; the board keeps its columns and no
 // figure pretends to be a filter.
-it("shows the summary as plain figures on the board", () => {
+test("shows the summary as plain figures on the board", () => {
   state.overdue = 1;
   state.dueToday = 1;
   render(<TasksPage />);
@@ -159,7 +157,7 @@ it("shows the summary as plain figures on the board", () => {
 
 // Cancelled tasks are read as deferred (the task model has no cancelled
 // status), so the note names both.
-it("tells the user about deferred tasks the board does not show", async () => {
+test("tells the user about deferred tasks the board does not show", async () => {
   state.tasks = [
     makeTask({}),
     makeTask({
@@ -201,7 +199,7 @@ it("tells the user about deferred tasks the board does not show", async () => {
   ).toBe("0");
 });
 
-it("does not show zero task counts while the first load is in progress", () => {
+test("does not show zero task counts while the first load is in progress", () => {
   // The loading skeleton reads matchMedia and ResizeObserver, which jsdom lacks.
   vi.stubGlobal(
     "ResizeObserver",
@@ -235,7 +233,7 @@ it("does not show zero task counts while the first load is in progress", () => {
 });
 
 // The Due Today count leaves out deferred tasks; the Due today tab must too.
-it("shows a Due today list that matches the summary count", async () => {
+test("shows a Due today list that matches the summary count", async () => {
   const today = new Date();
   const dueToday = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}T12:00:00`;
   state.dueToday = 1;
@@ -262,7 +260,7 @@ it("shows a Due today list that matches the summary count", async () => {
   ).toBeNull();
 });
 
-it("does not show zero task counts when tasks failed to load", () => {
+test("does not show zero task counts when tasks failed to load", () => {
   state.tasks = [];
   state.error = "Could not load tasks.";
   render(<TasksPage />);
@@ -276,7 +274,7 @@ it("does not show zero task counts when tasks failed to load", () => {
 
 // The board's deferred note sits above the columns so it is seen without
 // scrolling past every card.
-it("shows the deferred note before the board columns", () => {
+test("shows the deferred note before the board columns", () => {
   state.tasks = [
     makeTask({}),
     makeTask({ id: "task-3", title: "Paused visit", status: "deferred" }),
@@ -291,7 +289,7 @@ it("shows the deferred note before the board columns", () => {
 
 // Overdue has its own tab, so it is not named a second time as a chip, and
 // Clear all is not offered for a tab choice.
-it("filters overdue work from its tab without a duplicate chip", async () => {
+test("filters overdue work from its tab without a duplicate chip", async () => {
   state.overdue = 1;
   state.tasks = [
     makeTask({ title: "Late call", due_date: "2026-02-10" }),
@@ -321,7 +319,7 @@ it("filters overdue work from its tab without a duplicate chip", async () => {
 
 // The partner chip links to the partner; its name is the partner's name, not
 // initials glued to it.
-it("names the partner chip in list rows by the partner's name", async () => {
+test("names the partner chip in list rows by the partner's name", async () => {
   state.tasks = [
     makeTask({
       donor_id: "donor-1",

@@ -9,7 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { createDraftRows } from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
 import type { DraftRow } from "../../../../../../../apps/admin/features/support-hub/components/settings/draft-rows";
@@ -25,38 +25,62 @@ import type {
 
 import type { SupportMacroAction } from "../../../../../../../apps/admin/features/support-hub/types";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({ data: [{ id: "agent-ana", name: "Ana Lima" }] }),
-    useSupportTeams: () => ({
-      data: [{ id: "team-care", name: "Donor care" }],
-    }),
-  }),
-);
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({
-    useSupportLabels: () => ({
-      data: [
-        { id: "label-urgent", name: "Urgent" },
-        { id: "label-billing", name: "Billing" },
-      ],
-    }),
-  }),
-);
+import type { ReactElement } from "react";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
-);
+function renderWithLookups(editor: ReactElement) {
+  const { client, wrapper } = supportQueries();
+  client.setQueryData(keys.agents, [
+    {
+      id: "agent-ana",
+      name: "Ana Lima",
+      email: "ana@example.test",
+      avatarUrl: null,
+      title: null,
+    },
+  ]);
+  client.setQueryData(keys.teams, [
+    {
+      id: "team-care",
+      name: "Donor care",
+      slug: "care",
+      description: null,
+      initials: "DC",
+    },
+  ]);
+  client.setQueryData(keys.labels, [
+    {
+      id: "label-urgent",
+      name: "Urgent",
+      tenantId: "tenant-1",
+      description: null,
+      slug: "urgent",
+      tone: "rose",
+    },
+    {
+      id: "label-billing",
+      name: "Billing",
+      tenantId: "tenant-1",
+      description: null,
+      slug: "billing",
+      tone: "blue",
+    },
+  ]);
+  client.setQueryData(keys.cannedResponses, []);
+
+  return render(editor, { wrapper });
+}
 
 afterEach(cleanup);
 
 function renderEditor(actions: SupportMacroAction[]) {
-  return render(
-    <MacroActionEditor rows={createDraftRows(actions)} onChange={vi.fn()} />,
+  return renderWithLookups(
+    <MacroActionEditor
+      rows={createDraftRows(actions)}
+      onChange={vi.fn<() => void>()}
+    />,
   );
 }
 
@@ -91,7 +115,7 @@ function StatefulEditor({
 function renderStatefulEditor() {
   const rows = createDraftRows(ACTIONS);
   const onChange = vi.fn<(next: Rows) => void>();
-  render(<StatefulEditor initial={rows} onChange={onChange} />);
+  renderWithLookups(<StatefulEditor initial={rows} onChange={onChange} />);
 
   return { rows, onChange };
 }
@@ -108,8 +132,8 @@ describe("Macro action editor", () => {
       { kind: "snooze", hours: 3 },
     ]);
 
-    const onChange = vi.fn();
-    render(
+    const onChange = vi.fn<() => void>();
+    renderWithLookups(
       <MacroActionEditor
         rows={rows}
         onChange={onChange}
@@ -152,7 +176,9 @@ describe("Macro action editor", () => {
     fireEvent.keyDown(handle, { key: " " });
 
     expect(onChange).toHaveBeenCalledOnce();
-    const next = onChange.mock.calls[0]![0];
+    const firstCall = onChange.mock.calls[0];
+    assert.isDefined(firstCall);
+    const next = firstCall[0];
     expect(next).toHaveLength(3);
     expect(next[0]).toBe(rows[1]);
     expect(next[1]).toBe(rows[0]);
@@ -274,7 +300,8 @@ describe("Macro action editor", () => {
 
     fireEvent.click(button("Add action"));
     expect(screen.getAllByRole("listitem")).toHaveLength(4);
-    const added = onChange.mock.lastCall![0][3]!;
+    const added = onChange.mock.lastCall?.[0][3];
+    assert.isDefined(added);
     expect(button("Reorder action 4: Set status")).toBeTruthy();
 
     fireEvent.click(button("Remove action 1: Set status"));
@@ -321,10 +348,10 @@ describe("Macro action editor", () => {
       { kind: "snooze", hours: 3 },
     ]);
 
-    render(
+    renderWithLookups(
       <MacroActionEditor
         rows={rows}
-        onChange={vi.fn()}
+        onChange={vi.fn<() => void>()}
         errors={["Choose an agent.", null]}
       />,
     );
@@ -339,10 +366,11 @@ describe("Macro action editor", () => {
     });
 
     expect(agent.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      document.getElementById(agent.getAttribute("aria-describedby")!)
-        ?.textContent,
-    ).toBe("Choose an agent.");
+    const description = agent.getAttribute("aria-describedby");
+    assert.isNotNull(description);
+    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
+      "Choose an agent.",
+    );
     expect(
       screen
         .getByRole("spinbutton", { name: "Action 1 hours to snooze" })
@@ -416,7 +444,7 @@ describe("Macro action editor for an agent", () => {
     const found = await bridge.query({ within: "Macro actions" });
 
     if (!Array.isArray(found)) {
-      throw new Error(found.error);
+      throw new TypeError(found.error);
     }
 
     return found[0]?.items;
@@ -428,7 +456,7 @@ describe("Macro action editor for an agent", () => {
       .map((select) => select.textContent);
 
   it("lists each action by its place, its type and what it sets, so two of a kind differ", async () => {
-    render(
+    renderWithLookups(
       <>
         <AgentBridge allow={ALLOW} />
         <MacroActionEditor
@@ -442,7 +470,7 @@ describe("Macro action editor for an agent", () => {
             { kind: "assign_team", teamId: "team-care" },
             { kind: "add_label", labelId: "label-urgent" },
           ])}
-          onChange={vi.fn()}
+          onChange={vi.fn<() => void>()}
         />
       </>,
     );
@@ -465,8 +493,12 @@ describe("Macro action editor for an agent", () => {
 
   it("moves an action the agent names by its label or its value, and saves the same actions in the new order", async () => {
     const rows = createDraftRows(TWO_LABELS);
+    const [urgent, billing, snooze] = rows;
+    assert.isDefined(urgent);
+    assert.isDefined(billing);
+    assert.isDefined(snooze);
     const onChange = vi.fn<(next: Rows) => void>();
-    render(
+    renderWithLookups(
       <>
         <AgentBridge allow={ALLOW} />
         <StatefulEditor initial={rows} onChange={onChange} />
@@ -480,16 +512,18 @@ describe("Macro action editor for an agent", () => {
     expect(onChange).toHaveBeenLastCalledWith([rows[1], rows[0], rows[2]]);
     expect(labelsShown()).toEqual(["Billing", "Urgent"]);
     await expect(itemsOf(bridge)).resolves.toEqual([
-      { value: rows[1]!.id, label: "Action 1: Add label Billing" },
-      { value: rows[0]!.id, label: "Action 2: Add label Urgent" },
-      { value: rows[2]!.id, label: "Action 3: Snooze" },
+      { value: billing.id, label: "Action 1: Add label Billing" },
+      { value: urgent.id, label: "Action 2: Add label Urgent" },
+      { value: snooze.id, label: "Action 3: Snooze" },
     ]);
 
-    const byValue = await run(bridge, [rows[2]!.id, 1]);
+    const byValue = await run(bridge, [snooze.id, 1]);
     expect(byValue.ok, byValue.error?.message).toBe(true);
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(onChange).toHaveBeenLastCalledWith([rows[1], rows[2], rows[0]]);
-    expect(onChange.mock.lastCall![0].map((row) => row.value)).toEqual([
+    const lastChange = onChange.mock.lastCall;
+    assert.isDefined(lastChange);
+    expect(lastChange[0].map((row) => row.value)).toEqual([
       TWO_LABELS[1],
       TWO_LABELS[2],
       TWO_LABELS[0],

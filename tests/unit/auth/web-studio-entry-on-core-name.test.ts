@@ -1,5 +1,13 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { withWebStudioEntry } from "../../../packages/auth/web-studio";
 import { webStudioEntryRedirect } from "../../../packages/auth/web-studio-proxy";
@@ -65,9 +73,9 @@ describe("with paths on, a Web Studio link from an organization's page on Core's
     });
 
     const target = entered(href, rememberedB);
-    expect(target).not.toBeNull();
-    expect(target!.pathname).not.toBe("/admin/web-studio/collections/pages");
-    expect(target!.searchParams.get("from")).toBe(TA);
+    assert.isNotNull(target);
+    expect(target.pathname).not.toBe("/admin/web-studio/collections/pages");
+    expect(target.searchParams.get("from")).toBe(TA);
   });
 
   it("a link from a sub-role page on an organization's own name still carries the sub-role only (guard)", () => {

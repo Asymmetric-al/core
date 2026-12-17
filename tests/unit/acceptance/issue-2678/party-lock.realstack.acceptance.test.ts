@@ -1,16 +1,25 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
   backendPid,
   waitsOrSettles,
+  readPgFailure,
 } from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -19,10 +28,10 @@ const digest = (t: string) => createHash("sha256").update(t, "utf-8").digest();
 const LOGIN_PARTY = "private.login_party(uuid,uuid)";
 const MERGE_PAIR = "private.record_claim_merge_candidate(uuid,uuid,uuid)";
 
-const opened = new Set<pg.Client & { pid: number }>();
+const opened = new Set<Client & { pid: number }>();
 
 type World = {
-  admin: pg.Client;
+  admin: Client;
   tenant: string;
   login: (
     confirmed?: boolean,
@@ -39,7 +48,7 @@ type World = {
 };
 
 async function inWorld(run: (w: World) => Promise<void>) {
-  const admin = new pg.Client({ connectionString: ADMIN_URL });
+  const admin = new Client({ connectionString: ADMIN_URL });
   const tenant = randomUUID();
   const users: string[] = [];
   await admin.connect();
@@ -76,12 +85,14 @@ async function inWorld(run: (w: World) => Promise<void>) {
         return { user, mail };
       },
       async party(name) {
-        return (
-          await admin.query(
-            "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
-            [tenant, name],
-          )
-        ).rows[0].id as string;
+        return readRowId(
+          (
+            await admin.query(
+              "insert into public.parties (tenant_id, display_name) values ($1, $2) returning id",
+              [tenant, name],
+            )
+          ).rows[0],
+        );
       },
       async donor(party, columns = {}) {
         const donor = randomUUID();
@@ -103,12 +114,14 @@ async function inWorld(run: (w: World) => Promise<void>) {
         return donor;
       },
       async worker(party, user) {
-        const id = (
-          await admin.query(
-            "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
-            [tenant, party],
-          )
-        ).rows[0].id as string;
+        const id = readRowId(
+          (
+            await admin.query(
+              "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
+              [tenant, party],
+            )
+          ).rows[0],
+        );
 
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
@@ -188,7 +201,7 @@ async function session(
     | "repeatable read"
     | "serializable" = "read committed",
 ) {
-  const c = new pg.Client({ connectionString: ADMIN_URL });
+  const c = new Client({ connectionString: ADMIN_URL });
   await c.connect();
 
   try {
@@ -219,25 +232,68 @@ const LEGACY_WRITERS = [
   "atomic_create_donation_with_audit",
 ] as const;
 
-const legacyGiftCode = (
-  c: pg.Client,
+const legacyGiftCode = async (
+  c: Client,
   tenant: string,
   user: string | null,
   writer: (typeof LEGACY_WRITERS)[number],
-) =>
-  c
-    .query(
+) => {
+  try {
+    await c.query(
       writer === "begin_donation_saga"
         ? "select public.begin_donation_saga(p_tenant_id => $1, p_profile_id => $2, p_actor_user_id => $2, p_amount => 500, p_idempotency_key => $3) r"
         : "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 300) r",
       writer === "begin_donation_saga"
         ? [tenant, user, randomUUID()]
         : [tenant, user],
-    )
-    .then(
-      () => "ok",
-      (error: { code?: string }) => error.code ?? "?",
     );
+
+    return "ok";
+  } catch (error) {
+    return readPgFailure(error).code ?? "?";
+  }
+};
+
+const redeem = (c: Client, tenant: string, t: string) =>
+  c
+    .query("select public.redeem_account_claim($1, $2) r", [tenant, t])
+    .then((r) => readRow(readColumn(r.rows[0], "r")));
+
+async function finish(...clients: (Client & { pid: number })[]) {
+  for (const c of clients) {
+    await c.query("rollback").catch(() => undefined);
+    await c.end().catch(() => undefined);
+    opened.delete(c);
+  }
+}
+
+async function state(w: World, user: string) {
+  const q = (sql: string, args: unknown[] = [w.tenant]) =>
+    w.admin.query(sql, args).then((r) => readRows(r.rows));
+
+  return {
+    parties: await q(
+      "select id from public.parties where tenant_id = $1 order by id",
+    ),
+    donors: await q(
+      "select id, party_id, profile_id from public.donors where tenant_id = $1 order by id",
+    ),
+    gifts: await q(
+      "select donor_id from public.donations where tenant_id = $1 order by created_at, id",
+    ),
+    links: await q(
+      "select party_id from public.account_links where tenant_id = $1 and user_id = $2",
+      [w.tenant, user],
+    ),
+    refusals: await q(
+      "select details->>'reason' reason from public.audit_logs where tenant_id = $1 and user_id = $2 and action = 'account_claim_refused' order by created_at",
+      [w.tenant, user],
+    ),
+    candidates: await q(
+      "select existing_donor_id, incoming_donor_id, confidence, status from public.donor_merge_candidates where tenant_id = $1",
+    ),
+  };
+}
 
 async function droppedFor(w: World, user: string | null) {
   const before = await state(w, user ?? randomUUID());
@@ -260,47 +316,6 @@ async function droppedFor(w: World, user: string | null) {
     before.donors,
     before.gifts,
   ]);
-}
-
-const redeem = (c: pg.Client, tenant: string, t: string) =>
-  c
-    .query("select public.redeem_account_claim($1, $2) r", [tenant, t])
-    .then((r) => r.rows[0].r as { status: string });
-
-async function finish(...clients: (pg.Client & { pid: number })[]) {
-  for (const c of clients) {
-    await c.query("rollback").catch(() => undefined);
-    await c.end().catch(() => undefined);
-    opened.delete(c);
-  }
-}
-
-async function state(w: World, user: string) {
-  const q = (sql: string, args: unknown[] = [w.tenant]) =>
-    w.admin.query(sql, args).then((r) => r.rows);
-
-  return {
-    parties: (await q(
-      "select id from public.parties where tenant_id = $1 order by id",
-    )) as { id: string }[],
-    donors: (await q(
-      "select id, party_id, profile_id from public.donors where tenant_id = $1 order by id",
-    )) as { id: string; party_id: string; profile_id: string | null }[],
-    gifts: (await q(
-      "select donor_id from public.donations where tenant_id = $1 order by created_at, id",
-    )) as { donor_id: string }[],
-    links: (await q(
-      "select party_id from public.account_links where tenant_id = $1 and user_id = $2",
-      [w.tenant, user],
-    )) as { party_id: string }[],
-    refusals: (await q(
-      "select details->>'reason' reason from public.audit_logs where tenant_id = $1 and user_id = $2 and action = 'account_claim_refused' order by created_at",
-      [w.tenant, user],
-    )) as { reason: string }[],
-    candidates: (await q(
-      "select existing_donor_id, incoming_donor_id, confidence, status from public.donor_merge_candidates where tenant_id = $1",
-    )) as Record<string, string>[],
-  };
 }
 
 describe.skipIf(!ADMIN_URL)(
@@ -337,13 +352,15 @@ describe.skipIf(!ADMIN_URL)(
         const donor = await w.donor(claimed, { email: mail });
         const t = await w.claim(user, donor, mail);
 
-        const stored = (
-          await w.admin.query(
-            `insert into public.donors (tenant_id, party_id, giving_preferences, total_given)
+        const stored = readRow(
+          (
+            await w.admin.query(
+              `insert into public.donors (tenant_id, party_id, giving_preferences, total_given)
              values ($1, public.donor_party_for_insert($1, $2, null, null), '{}'::jsonb, 0) returning id, party_id`,
-            [w.tenant, user],
-          )
-        ).rows[0] as { id: string; party_id: string };
+              [w.tenant, user],
+            )
+          ).rows[0],
+        );
 
         const own = stored.id;
         await w.admin.query(
@@ -522,7 +539,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const first = await session(firstUser, w.tenant);
           let second: Awaited<ReturnType<typeof session>> | undefined;
-          let pending: Promise<{ status: string }> | undefined;
+          let pending: ReturnType<typeof redeem> | undefined;
 
           try {
             second = await session(secondUser, w.tenant);
@@ -626,9 +643,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          r.rows.map(({ prosrc, ...rest }) => ({
+          readRows(r.rows).map(({ prosrc, ...rest }) => ({
             ...rest,
-            readsAuth: /\bauth\s*\./i.test(prosrc as string),
+            readsAuth: /\bauth\s*\./i.test(readText(prosrc)),
           })),
         ).toEqual(
           [
@@ -657,9 +674,8 @@ describe.skipIf(!ADMIN_URL)(
           let answer: unknown;
 
           try {
-            answer = await redeem(claim, w.tenant, t).then(
-              (r) => r,
-              (error: { code?: string }) => error.code,
+            answer = await redeem(claim, w.tenant, t).catch(
+              (error: unknown) => readPgFailure(error).code,
             );
             await claim.query("commit").catch(() => undefined);
           } finally {
@@ -679,23 +695,33 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ status: "pending", token_redeemed_at: null }]);
           expect(
-            (
-              await w.admin.query(
-                "select count(*)::int n from authz.memberships where tenant_id = $1 and user_id = $2",
-                [w.tenant, user],
-              )
-            ).rows[0].n,
+            readInteger(
+              readColumn(
+                (
+                  await w.admin.query(
+                    "select count(*)::int n from authz.memberships where tenant_id = $1 and user_id = $2",
+                    [w.tenant, user],
+                  )
+                ).rows[0],
+                "n",
+              ),
+            ),
           ).toBe(0);
         }),
     );
 
     it("(issue 2835, 28 November, items 1 and 4) the claim's catalog comment gives its true order: READ COMMITTED only, the organization's row share-locked first, then the donor writer's lock before any other row lock, and when a refusal offers a pair to staff (red: the writer's lock before every row lock)", () =>
       inWorld(async (w) => {
-        const comment = (
-          await w.admin.query(
-            "select obj_description('tenant_guard.redeem_account_claim(uuid,text)'::regprocedure, 'pg_proc') c",
-          )
-        ).rows[0].c as string;
+        const comment = readText(
+          readColumn(
+            (
+              await w.admin.query(
+                "select obj_description('tenant_guard.redeem_account_claim(uuid,text)'::regprocedure, 'pg_proc') c",
+              )
+            ).rows[0],
+            "c",
+          ),
+        );
 
         expect(comment).toContain(
           "It runs only at READ COMMITTED (25001 otherwise, before any read).",

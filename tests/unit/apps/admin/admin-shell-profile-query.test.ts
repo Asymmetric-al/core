@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getTenantShell } from "../../../../apps/admin/lib/admin-access";
 
 /**
  * AL-2675 (WP2a; NR-20): the shell's tenant is the tenant of the caller's
@@ -65,10 +66,6 @@ vi.mock("@asym/database/supabase/server", () => ({
   }),
 }));
 
-vi.mock("@asym/lib/mission-control/bootstrap", () => ({
-  createMCBootstrapState: (input: unknown) => input,
-}));
-
 vi.mock("@asym/auth/tenant-server", () => ({
   readDocumentScope: async () => ({
     userId: "user-1",
@@ -78,8 +75,6 @@ vi.mock("@asym/auth/tenant-server", () => ({
   }),
   redirectInTenant: redirectInTenantMock,
 }));
-
-import { getTenantShell } from "../../../../apps/admin/lib/admin-access";
 
 describe("admin shell identity", () => {
   beforeEach(() => {
@@ -140,7 +135,7 @@ describe("admin shell identity", () => {
     expect(rpcMock).toHaveBeenCalledWith("current_tenant_shell");
     expect(getAdminClientMock).not.toHaveBeenCalled();
     expect(state).toMatchObject({
-      email: "staff@example.org",
+      user: { email: "staff@example.org" },
       role: "admin",
       tenant: {
         id: "00000000-0000-4000-8000-000000000001",
@@ -246,9 +241,7 @@ describe("admin shell identity", () => {
       ],
     });
 
-    const adminShell = (await getTenantShell("/")).shellState as unknown as {
-      capabilities: string[];
-    };
+    const adminShell = (await getTenantShell("/")).shellState;
 
     expect(adminShell.capabilities).not.toContain("care.access");
 
@@ -265,9 +258,7 @@ describe("admin shell identity", () => {
       ],
     });
 
-    const careShell = (await getTenantShell("/")).shellState as unknown as {
-      capabilities: string[];
-    };
+    const careShell = (await getTenantShell("/")).shellState;
 
     expect(careShell.capabilities).toContain("care.access");
   });
@@ -297,7 +288,7 @@ describe("admin shell identity", () => {
 
     const { shellState } = await getTenantShell("/");
     expect(shellState).toMatchObject({
-      tenantId: seededTenantId,
+      user: { tenantId: seededTenantId },
       tenant: {
         id: seededTenantId,
         name: "GiveHope Demo Organization",
@@ -362,7 +353,7 @@ describe("admin shell identity", () => {
 
       const { shellState } = await getTenantShell("/support");
       expect(shellState).toMatchObject({
-        tenantId: seededTenantId,
+        user: { tenantId: seededTenantId },
         tenant: { id: seededTenantId, name: "", slug: "" },
       });
       expect(rpcMock).not.toHaveBeenCalled();

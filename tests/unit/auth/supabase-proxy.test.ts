@@ -1,34 +1,39 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { updateSession } from "@asym/database/supabase/proxy";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
-const { refresh } = vi.hoisted(() => ({ refresh: vi.fn() }));
+type SetCookies = (
+  cookies: { name: string; value: string }[],
+  headers: Record<string, string>,
+) => void;
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://127.0.0.1:54321",
-    key: "test-anon-key",
-  }),
+const { refresh } = vi.hoisted(() => ({
+  refresh: vi.fn<(write: SetCookies) => Promise<void>>(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The legacy refresh check needs two successive setAll calls with different chunks and cache headers during a single getSession.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
     _key: string,
     options: {
       cookies: {
-        setAll: (
-          cookies: { name: string; value: string }[],
-          headers: Record<string, string>,
-        ) => void;
+        setAll: SetCookies;
       };
     },
   ) => ({ auth: { getSession: () => refresh(options.cookies.setAll) } }),
 }));
 
-import { updateSession } from "@asym/database/supabase/proxy";
-
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://127.0.0.1:54321",
+    "test-anon-key",
+  );
+
   refresh.mockReset();
+
+  return restorePublicEnv;
 });
 
 describe("legacy Supabase session refresh", () => {

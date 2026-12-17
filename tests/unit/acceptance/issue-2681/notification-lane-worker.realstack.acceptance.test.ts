@@ -1,7 +1,21 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   asHumanInTx,
@@ -33,7 +47,7 @@ import {
 } from "../../../../packages/api/src/eve/notifications/store";
 
 import type { EveNotificationRecord } from "../../../../packages/api/src/eve/notifications/types";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import { readInteger, readRow, readRowId, readText } from "./postgres-result";
 
 const ENDED = {
   createdIn: -3 * 86_400,
@@ -41,7 +55,18 @@ const ENDED = {
   retentionIn: -86_400,
 };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+const transportFailures: unknown[] = [];
+
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -49,11 +74,85 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681: the notification worker end to end on the guarded lane (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
 
-    const supabaseAdmin = () =>
-      serviceClient(ADMIN_URL) as unknown as AdminSupabaseClient;
+    const supabaseAdmin = (
+      ids?: string[],
+      list = "due_eve_notification_records",
+    ) => {
+      const client = serviceClient(ADMIN_URL);
+
+      return createFakeSupabaseClient(async (input, init) => {
+        try {
+          const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+          if (origin !== FAKE_SUPABASE_URL) {
+            throw new Error("Unexpected Supabase origin");
+          }
+
+          if (
+            init?.method === "GET" &&
+            pathname === "/rest/v1/eve_notification_records" &&
+            searchParams.size === 2 &&
+            searchParams.get("select") === "tenant_id"
+          ) {
+            const id = searchParams.get("id");
+
+            if (!id?.startsWith("eq.")) {
+              throw new Error("Expected notification id");
+            }
+
+            const { data, error } = await client
+              .from("eve_notification_records")
+              .select("tenant_id")
+              .eq("id", id.slice(3));
+
+            return error === null
+              ? Response.json(data)
+              : Response.json(error, { status: 400 });
+          }
+
+          const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
+
+          if (
+            init?.method !== "POST" ||
+            searchParams.size !== 0 ||
+            !name ||
+            ![
+              "due_eve_notification_records",
+              "expired_eve_notification_records",
+              "claim_eve_notification_record",
+              "expire_eve_notification_record",
+              "complete_eve_notification_attempt",
+              "defer_eve_notification_attempt",
+            ].includes(name)
+          ) {
+            throw new Error(`Unexpected RPC request ${pathname}`);
+          }
+
+          const params = readRow(await new Response(init.body).json());
+          const { data, error } = await client.rpc(name, params);
+
+          if (error) {
+            return Response.json(error, { status: 400 });
+          }
+
+          return Response.json(
+            ids && name === list && Array.isArray(data)
+              ? data.filter((anchor: unknown) => {
+                  const { id } = readRow(anchor);
+
+                  return ids.some((candidate) => candidate === id);
+                })
+              : data,
+          );
+        } catch (error) {
+          transportFailures.push(error);
+          throw error;
+        }
+      });
+    };
 
     const org = async (
       label: string,
@@ -82,6 +181,22 @@ describe.skipIf(!ADMIN_URL)(
       return claimed;
     };
 
+    function requireClaim(record: EveNotificationRecord | undefined) {
+      if (!record) {
+        throw new TypeError("Expected a claimed notification");
+      }
+
+      return record;
+    }
+
+    function notificationIds(value: unknown) {
+      if (!Array.isArray(value)) {
+        throw new TypeError("Expected notification records");
+      }
+
+      return value.map((record: unknown) => readRowId(record));
+    }
+
     const listedDue = async (mine: string[]) => {
       const { data, error } = await supabaseAdmin().rpc(
         "due_eve_notification_records",
@@ -89,32 +204,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(error).toBeNull();
-      const ids = (data as { id: string }[]).map((anchor) => anchor.id);
+      const ids = notificationIds(data);
 
       return mine.filter((id) => ids.includes(id));
-    };
-
-    const listedOnly = (
-      ids: string[],
-      list = "due_eve_notification_records",
-    ) => {
-      const inner = serviceClient(ADMIN_URL);
-
-      return {
-        ...inner,
-        rpc: async (name: string, params: Record<string, unknown> = {}) => {
-          const answer = await inner.rpc(name, params);
-
-          return name === list && Array.isArray(answer.data)
-            ? {
-                ...answer,
-                data: (answer.data as { id: string }[]).filter((anchor) =>
-                  ids.includes(anchor.id),
-                ),
-              }
-            : answer;
-        },
-      } as unknown as AdminSupabaseClient;
     };
 
     const move = (id: string, column: string, seconds: number) =>
@@ -176,7 +268,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(claimDue(mine)).resolves.toEqual([]);
 
-        const delivered = first.find((r) => r.id === pending)!;
+        const delivered = requireClaim(first.find((r) => r.id === pending));
         await completeEveNotificationAttempt({
           providerMessageId: "msg-1",
           providerResponseClass: "accepted",
@@ -194,7 +286,7 @@ describe.skipIf(!ADMIN_URL)(
           { tenant_id: w.tenant, attempt_number: 1, status: "delivered" },
         ]);
 
-        const crashed = first.find((r) => r.id === retrying)!;
+        const crashed = requireClaim(first.find((r) => r.id === retrying));
         await move(retrying, "lease_expires_at", -1);
         const [retried] = await claimDue([retrying]);
         expect(retried?.leaseToken).toBeTruthy();
@@ -209,7 +301,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rejects.toThrow("stale_eve_notification_lease");
         await completeEveNotificationAttempt({
           providerResponseClass: "accepted",
-          record: retried!,
+          record: requireClaim(retried),
           status: "delivered",
           supabaseAdmin: supabaseAdmin(),
         });
@@ -230,7 +322,7 @@ describe.skipIf(!ADMIN_URL)(
         await deferEveNotificationAttempt({
           delaySeconds: 3600,
           providerResponseClass: "provider_call_in_window",
-          record: claimed!,
+          record: requireClaim(claimed),
           supabaseAdmin: supabaseAdmin(),
         });
         await expect(laneRow(db, id)).resolves.toMatchObject({
@@ -271,7 +363,7 @@ describe.skipIf(!ADMIN_URL)(
 
             await completeEveNotificationAttempt({
               providerResponseClass: "transient_provider_error",
-              record: first!,
+              record: requireClaim(first),
               retryDelaySeconds: 60,
               status: "retryable_failed",
               supabaseAdmin: supabaseAdmin(),
@@ -279,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
             await deferEveNotificationAttempt({
               delaySeconds: 900,
               providerResponseClass: "rate_limited",
-              record: second!,
+              record: requireClaim(second),
               supabaseAdmin: supabaseAdmin(),
             });
           } finally {
@@ -288,12 +380,14 @@ describe.skipIf(!ADMIN_URL)(
 
           const lag = async (id: string) =>
             Number(
-              (
-                await db.query(
-                  "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
-                  [id],
-                )
-              ).rows[0].s,
+              readRow(
+                (
+                  await db.query(
+                    "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+                    [id],
+                  )
+                ).rows[0],
+              ).s,
             );
 
           const retriedLag = await lag(retried);
@@ -321,14 +415,14 @@ describe.skipIf(!ADMIN_URL)(
             deferEveNotificationAttempt({
               delaySeconds: delay,
               providerResponseClass: "rate_limited",
-              record: claimed!,
+              record: requireClaim(claimed),
               supabaseAdmin: supabaseAdmin(),
             }),
           ).rejects.toThrow("invalid_eve_notification_delay");
           await expect(
             completeEveNotificationAttempt({
               providerResponseClass: "transient_provider_error",
-              record: claimed!,
+              record: requireClaim(claimed),
               retryDelaySeconds: delay,
               status: "retryable_failed",
               supabaseAdmin: supabaseAdmin(),
@@ -345,7 +439,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("late item 5: a due record whose row another transaction holds does not delay the others in the same sweep: its claim answers busy at once, the others are claimed, and a later claim takes it", async () => {
       const w = await org("Held claim");
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -360,15 +454,20 @@ describe.skipIf(!ADMIN_URL)(
         const result = await Promise.race([
           claimDueEveNotificationRecords({
             limit: 50,
-            supabaseAdmin: listedOnly([held, free]),
+            supabaseAdmin: supabaseAdmin([held, free]),
           }),
-          new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4000),
-          ),
+          new Promise<"waited">((resolve) => {
+            setTimeout(() => resolve("waited"), 4000);
+          }),
         ]);
 
         expect(result).not.toBe("waited");
-        const run = result as Exclude<typeof result, "waited">;
+
+        if (result === "waited") {
+          throw new Error("Notification claim waited");
+        }
+
+        const run = result;
         expect(run.records.map((record) => record.id)).toEqual([free]);
         expect(run.failed).toEqual([]);
         expect(run.skipped).toBe(1);
@@ -386,7 +485,7 @@ describe.skipIf(!ADMIN_URL)(
     it("late item 8: a direct expiry of a record that is absent or of another organization is refused with 42501 even when the mutex wait runs out, and a record of the entered organization still answers busy", async () => {
       const w = await org("Mutex held");
       const other = await org("Mutex other");
-      const mutex = new pg.Client({ connectionString: ADMIN_URL });
+      const mutex = new Client({ connectionString: ADMIN_URL });
       await mutex.connect();
 
       try {
@@ -435,18 +534,20 @@ describe.skipIf(!ADMIN_URL)(
         const [claimed] = await claimDue([id]);
         await completeEveNotificationAttempt({
           providerResponseClass: "transient_provider_error",
-          record: claimed!,
+          record: requireClaim(claimed),
           status: "retryable_failed",
           supabaseAdmin: supabaseAdmin(),
         });
 
         const lag = Number(
-          (
-            await db.query(
-              "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
-              [id],
-            )
-          ).rows[0].s,
+          readRow(
+            (
+              await db.query(
+                "SELECT extract(epoch FROM next_attempt_at - clock_timestamp()) AS s FROM public.eve_notification_records WHERE id = $1",
+                [id],
+              )
+            ).rows[0],
+          ).s,
         );
 
         expect(lag).toBeGreaterThan(0);
@@ -467,7 +568,7 @@ describe.skipIf(!ADMIN_URL)(
         const id = await laneRecord(db, w.tenant);
         const [claimed] = await claimDue([id]);
         const before = await laneRow(db, id);
-        const named = { ...claimed!, tenantId: other.tenant };
+        const named = { ...requireClaim(claimed), tenantId: other.tenant };
 
         await expect(
           completeEveNotificationAttempt({
@@ -489,13 +590,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(before).toMatchObject({
           status: "sending",
           attempt_count: 0,
-          lease_token: claimed!.leaseToken,
+          lease_token: requireClaim(claimed).leaseToken,
         });
         await expect(laneAttempts(db, id)).resolves.toEqual([]);
 
         await completeEveNotificationAttempt({
           providerResponseClass: "accepted",
-          record: claimed!,
+          record: requireClaim(claimed),
           status: "delivered",
           supabaseAdmin: supabaseAdmin(),
         });
@@ -557,7 +658,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 2: two expiry runs over one record: the second, which meets the record locked by the first, ends without an error, and the record leaves one lifecycle row (late item 12: the second run must attempt that record while the first transaction is open)", async () => {
       const w = await org("Two expiries");
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -565,18 +666,23 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("BEGIN");
         await holder.query("SET LOCAL ROLE service_role");
         expect(
-          (
-            await holder.query(
-              "SELECT public.expire_eve_notification_record($1) AS res",
-              [id],
-            )
-          ).rows[0].res,
+          readRow(
+            (
+              await holder.query(
+                "SELECT public.expire_eve_notification_record($1) AS res",
+                [id],
+              )
+            ).rows[0],
+          ).res,
         ).toEqual({ tenant_id: w.tenant, notification_id: id, expired: true });
         let settled = false;
 
         const second = expireEveNotificationRecords({
           limit: 1000,
-          supabaseAdmin: listedOnly([id], "expired_eve_notification_records"),
+          supabaseAdmin: supabaseAdmin(
+            [id],
+            "expired_eve_notification_records",
+          ),
         }).finally(() => {
           settled = true;
         });
@@ -596,12 +702,16 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(laneRow(db, id)).resolves.toBeUndefined();
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
-              [id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
+                  [id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
@@ -612,7 +722,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 2: an expiry between a worker's list and its claim: the claim of the record being expired answers busy at once without an error, the record claimed before it is returned leased, and the expired record is gone after the expiry commits", async () => {
       const w = await org("Expired between");
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -634,23 +744,27 @@ describe.skipIf(!ADMIN_URL)(
         const result = await Promise.race([
           claimDueEveNotificationRecords({
             limit: 50,
-            supabaseAdmin: listedOnly([kept, gone]),
+            supabaseAdmin: supabaseAdmin([kept, gone]),
           }),
-          new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4000),
-          ),
+          new Promise<"waited">((resolve) => {
+            setTimeout(() => resolve("waited"), 4000);
+          }),
         ]);
 
         expect(result).not.toBe("waited");
         await holder.query("COMMIT");
 
-        const run = result as Exclude<typeof result, "waited">;
+        if (result === "waited") {
+          throw new Error("Notification claim waited");
+        }
+
+        const run = result;
         expect(run.records.map((record) => record.id)).toEqual([kept]);
         expect(run.failed).toEqual([]);
         expect(run.skipped).toBe(1);
         await expect(laneRow(db, kept)).resolves.toMatchObject({
           status: "sending",
-          lease_token: run.records[0]!.leaseToken,
+          lease_token: readRow(run.records[0]).leaseToken,
         });
         await expect(laneRow(db, gone)).resolves.toBeUndefined();
       } finally {
@@ -684,12 +798,16 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(error).toBeNull();
-        const ids = (data as { id: string }[]).map((anchor) => anchor.id);
+        const ids = notificationIds(data);
         expect(ids).toHaveLength(100);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
-        expect(ids.indexOf(backlog[0]!)).toBeLessThan(ids.indexOf(backlog[1]!));
-        expect(ids.indexOf(waiting)).toBeLessThan(ids.indexOf(backlog[1]!));
+        expect(ids.indexOf(readText(backlog[0]))).toBeLessThan(
+          ids.indexOf(readText(backlog[1])),
+        );
+        expect(ids.indexOf(waiting)).toBeLessThan(
+          ids.indexOf(readText(backlog[1])),
+        );
       } finally {
         await pauseLaneOrgs(db, [a, b]);
       }
@@ -722,12 +840,16 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(error).toBeNull();
-        const ids = (data as { id: string }[]).map((anchor) => anchor.id);
+        const ids = notificationIds(data);
         expect(ids).toHaveLength(2000);
         expect(ids).toContain(waiting);
         expect(ids).toContain(backlog[1]);
-        expect(ids.indexOf(backlog[0]!)).toBeLessThan(ids.indexOf(backlog[1]!));
-        expect(ids.indexOf(waiting)).toBeLessThan(ids.indexOf(backlog[1]!));
+        expect(ids.indexOf(readText(backlog[0]))).toBeLessThan(
+          ids.indexOf(readText(backlog[1])),
+        );
+        expect(ids.indexOf(waiting)).toBeLessThan(
+          ids.indexOf(readText(backlog[1])),
+        );
       } finally {
         await db.query(
           "DELETE FROM public.eve_notification_records WHERE tenant_id = ANY($1::uuid[])",
@@ -742,7 +864,7 @@ describe.skipIf(!ADMIN_URL)(
       const admin = await laneAdmin(db, w, "Hold");
       const who = await laneOperatorCaller(db, w.tenant, admin.profile);
       const ctx = await humanContext(db, who);
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -778,12 +900,16 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(laneRow(db, id)).resolves.toBeDefined();
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
-              [id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.eve_retention_lifecycle_events WHERE target_id = $1",
+                  [id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
@@ -795,7 +921,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 11: an expiry never waits on another transaction's row lock: a record another session holds is answered busy at once, left as it was, and listed again", async () => {
       const w = await org("Held row");
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
 
       try {
@@ -812,9 +938,9 @@ describe.skipIf(!ADMIN_URL)(
               p_notification_id: id,
             }),
           ),
-          new Promise<"waited">((resolve) =>
-            setTimeout(() => resolve("waited"), 4000),
-          ),
+          new Promise<"waited">((resolve) => {
+            setTimeout(() => resolve("waited"), 4000);
+          }),
         ]);
 
         expect(answer).not.toBe("waited");
@@ -836,7 +962,7 @@ describe.skipIf(!ADMIN_URL)(
           { p_limit: 2000 },
         );
 
-        expect((data as { id: string }[]).map((a) => a.id)).toContain(id);
+        expect(notificationIds(data)).toContain(id);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
@@ -915,6 +1041,7 @@ describe.skipIf(!ADMIN_URL)(
           { tenant: c.tenant, id: cEnded },
         ].sort((x, y) => x.id.localeCompare(y.id));
 
+        const timestamp: unknown = expect.any(String);
         expect(lifecycle).toEqual(
           expected.map(({ tenant, id }) => ({
             tenant_id: tenant,
@@ -922,8 +1049,8 @@ describe.skipIf(!ADMIN_URL)(
             target_id: id,
             detail: {
               retentionCategory: "notification_record",
-              recordCreatedAt: expect.any(String),
-              retentionExpiresAt: expect.any(String),
+              recordCreatedAt: timestamp,
+              retentionExpiresAt: timestamp,
             },
           })),
         );
@@ -1009,17 +1136,27 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.expired).toBe(2);
         expect(run.remaining).toBe(true);
         const gone = [];
+        const expired = [];
+        const retained = [];
 
         for (const id of mine) {
           const row = await laneRow(db, id);
           const attempts = await laneAttempts(db, id);
 
           if (row) {
-            expect(attempts).toHaveLength(1);
+            retained.push(attempts);
           } else {
-            expect(attempts).toEqual([]);
+            expired.push(attempts);
             gone.push(id);
           }
+        }
+
+        for (const attempts of retained) {
+          expect(attempts).toHaveLength(1);
+        }
+
+        for (const attempts of expired) {
+          expect(attempts).toEqual([]);
         }
 
         expect(gone).toEqual(mine.slice(0, 2));
@@ -1029,7 +1166,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT target_id FROM public.eve_retention_lifecycle_events WHERE action = 'records.expired' AND tenant_id = $1 ORDER BY target_id",
             [w.tenant],
           )
-        ).rows.map((row) => row.target_id);
+        ).rows.map((row) => readRow(row).target_id);
 
         expect(lifecycle).toEqual([...gone].sort());
       } finally {

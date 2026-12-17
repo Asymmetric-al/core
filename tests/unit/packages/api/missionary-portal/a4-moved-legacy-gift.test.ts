@@ -1,4 +1,11 @@
 import { describe, expect, it } from "vitest";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
+import { z } from "zod";
+import { jsonObjectSchema } from "../../../../../packages/database/types/json";
 
 import {
   projectMetricsMoney,
@@ -7,12 +14,22 @@ import {
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 import { recentGifts } from "../../../../../packages/missionary/components/home/home-model";
 
+function homeSnapshot(
+  snapshot: Awaited<ReturnType<typeof getMissionaryPortalSnapshot>>,
+) {
+  return {
+    ...snapshot,
+    publicPage: {
+      ...snapshot.publicPage,
+      socialLinks: jsonObjectSchema.parse(snapshot.publicPage.socialLinks),
+    },
+  };
+}
+
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const WORKER = "22222222-2222-4222-8222-222222222222";
 const PROFILE = "33333333-3333-4333-8333-333333333333";
 const ASSIGNMENT = "44444444-4444-4444-8444-444444444444";
-
-type Row = Record<string, unknown>;
 
 const legacyGift = (
   id: string,
@@ -37,8 +54,8 @@ const legacyGift = (
   created_at: `2026-08-${day}T00:00:00.000Z`,
 });
 
-function fakeClient(calls: string[]) {
-  const tables: Record<string, Row[]> = {
+function fakeClient(calls: string[], named = true) {
+  const tables = {
     profiles: [
       {
         id: PROFILE,
@@ -73,8 +90,10 @@ function fakeClient(calls: string[]) {
         name: "Ada Lovelace",
         email: "ada@example.test",
         status: "active",
-        named_to_worker: true,
-        giving_preferences: null,
+        ...(named && { named_to_worker: true }),
+        giving_preferences: named
+          ? null
+          : { defaultAnonymousToRecipient: false },
         donor_is_restricted_party: false,
       },
     ],
@@ -116,126 +135,85 @@ function fakeClient(calls: string[]) {
     ],
   };
 
-  const client = {
-    rpc(name: string, args?: Row) {
-      calls.push(`rpc:${name}`);
+  return createFakeSupabaseClient(async (input, init) => {
+    const url = postgrestRequestUrl(input);
+    const name = defined(url.pathname.split("/").at(-1));
+    const params = url.searchParams;
+    const rpc = url.pathname.includes("/rpc/");
+    calls.push(`${rpc ? "rpc" : "from"}:${name}`);
 
-      if (name === "missionary_own_workspace_record") {
-        return query(tables.missionaries!);
-      }
-
-      if (name === "missionary_own_partners") {
-        return query(tables.donors!);
-      }
-
-      if (name === "missionary_own_legacy_gifts") {
-        return query(tables.legacy_gifts!);
-      }
-
-      if (name === "missionary_own_legacy_adjustments") {
-        const ids = (args?.p_donation_ids as string[] | undefined) ?? [];
-
-        return query(
-          tables.adjustments!.filter((row) =>
-            ids.includes(String(row.donation_id)),
-          ),
-        );
-      }
-
-      if (
-        name === "missionary_posted_effective_lines" ||
-        name === "crm_missionary_labels" ||
-        name === "missionary_own_tasks"
-      ) {
-        return query([]);
-      }
-
-      throw new Error(`Unexpected RPC ${name}`);
-    },
-    from(table: string) {
-      calls.push(`from:${table}`);
-
-      if (table === "donations") {
-        throw new Error(
-          "a worker's legacy gifts are read through missionary_own_legacy_gifts, not by the stored worker",
-        );
-      }
-
-      return query(tables[table] ?? []);
-    },
-  };
-
-  return client;
-}
-
-function query(source: Row[]) {
-  const filters: ((row: Row) => boolean)[] = [];
-  let limitVal: number | null = null;
-  let rangeVal: [number, number] | null = null;
-
-  const rows = () => {
-    let out = source.filter((r) => filters.every((f) => f(r)));
-
-    if (rangeVal) {
-      out = out.slice(rangeVal[0], rangeVal[1] + 1);
-    } else if (limitVal !== null) {
-      out = out.slice(0, limitVal);
+    if (rpc && name === "missionary_own_workspace_record") {
+      return Response.json(tables.missionaries[0]);
     }
 
-    return out;
-  };
+    if (rpc && name === "missionary_own_partners") {
+      return Response.json(tables.donors);
+    }
 
-  const q = {
-    select: () => q,
-    eq: (col: string, val: unknown) => {
-      filters.push((r) => r[col] === val);
+    if (rpc && name === "missionary_own_legacy_adjustments") {
+      const args = z
+        .object({ p_donation_ids: z.array(z.string()) })
+        .parse(await new Response(init?.body).json());
 
-      return q;
-    },
-    neq: (col: string, val: unknown) => {
-      filters.push((r) => r[col] !== val);
+      return Response.json(
+        tables.adjustments.filter((row) =>
+          args.p_donation_ids.includes(row.donation_id),
+        ),
+      );
+    }
 
-      return q;
-    },
-    gte: (col: string, val: string) => {
-      filters.push((r) => String(r[col] ?? "") >= val);
+    if (rpc && name === "missionary_own_legacy_gifts") {
+      const offset = Number(params.get("offset"));
+      const limit = params.get("limit");
 
-      return q;
-    },
-    gt: (col: string, val: string) => {
-      filters.push((r) => String(r[col] ?? "") > val);
+      const rows = tables.legacy_gifts.filter((row) => {
+        const tenant = params.get("tenant_id");
+        const since = params.get("created_at");
 
-      return q;
-    },
-    in: (col: string, vals: unknown[]) => {
-      filters.push((r) => vals.includes(r[col]));
+        return (
+          (tenant === null || tenant === `eq.${row.tenant_id}`) &&
+          (since === null ||
+            (since.startsWith("gte.") && row.created_at >= since.slice(4)))
+        );
+      });
 
-      return q;
-    },
-    or: () => q,
-    order: () => q,
-    limit: (n: number) => {
-      limitVal = n;
+      return Response.json(
+        rows.slice(offset, limit === null ? undefined : offset + Number(limit)),
+      );
+    }
 
-      return q;
-    },
-    range: (from: number, to: number) => {
-      rangeVal = [from, to];
+    if (
+      rpc &&
+      ![
+        "missionary_posted_effective_lines",
+        "crm_missionary_labels",
+        "missionary_own_tasks",
+      ].includes(name)
+    ) {
+      throw new Error(`Unexpected RPC ${name}`);
+    }
 
-      return q;
-    },
-    maybeSingle: () =>
-      Promise.resolve({ data: rows()[0] ?? null, error: null }),
-    single: () =>
-      Promise.resolve({
-        data: rows()[0] ?? null,
-        error: rows()[0] ? null : { code: "PGRST116", message: "not found" },
-      }),
-    then: (resolve: (val: { data: Row[]; error: null }) => unknown) =>
-      Promise.resolve({ data: rows(), error: null }).then(resolve),
-  };
+    if (!rpc && name === "donations") {
+      throw new Error(
+        "a worker's legacy gifts are read through missionary_own_legacy_gifts, not by the stored worker",
+      );
+    }
 
-  return q;
+    if (!rpc && name === "profiles") {
+      const profile = tables.profiles.find(
+        (row) => params.get("id") === `eq.${row.id}`,
+      );
+
+      return profile
+        ? Response.json(profile)
+        : Response.json(
+            { code: "PGRST116", message: "not found" },
+            { status: 406 },
+          );
+    }
+
+    return Response.json([]);
+  });
 }
 
 describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix round B1, B2, N2)", () => {
@@ -243,14 +221,18 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
     const calls: string[] = [];
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: fakeClient(calls) as never,
+      sessionClient: fakeClient(calls),
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
     });
 
     expect(
-      recentGifts(snapshot, 10).map((g) => [g.id, g.amountCents, g.name]),
+      recentGifts(homeSnapshot(snapshot), 10).map((g) => [
+        g.id,
+        g.amountCents,
+        g.name,
+      ]),
     ).toEqual([
       ["gift-split", 5801, "Ada Lovelace"],
       ["gift-own", 2000, "Ada Lovelace"],
@@ -264,7 +246,7 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
     const calls: string[] = [];
 
     const history = await readMissionaryGiftHistory(
-      fakeClient(calls) as never,
+      fakeClient(calls),
       WORKER,
       "2026-01-01T00:00:00.000Z",
       { tenantId: TENANT, useMissionaryReader: true },
@@ -283,13 +265,13 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
     expect(calls).not.toContain("rpc:missionary_own_legacy_adjustments");
 
     const home = await getMissionaryPortalSnapshot({
-      sessionClient: fakeClient([]) as never,
+      sessionClient: fakeClient([]),
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
     });
 
-    const homeTotal = recentGifts(home, 10).reduce(
+    const homeTotal = recentGifts(homeSnapshot(home), 10).reduce(
       (sum, gift) => sum + gift.amountCents,
       0,
     );
@@ -302,32 +284,18 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
 
   it("withholds the donor on Home when the partner row carries no naming flag, whatever its preferences say", async () => {
     const calls: string[] = [];
-    const client = fakeClient(calls);
-    const rpc = client.rpc.bind(client);
-    client.rpc = (name: string, args?: Row) =>
-      name === "missionary_own_partners"
-        ? query([
-            {
-              id: "donor-1",
-              tenant_id: TENANT,
-              ministry_assignment_id: WORKER,
-              name: "Ada Lovelace",
-              email: "ada@example.test",
-              status: "active",
-              giving_preferences: { defaultAnonymousToRecipient: false },
-              donor_is_restricted_party: false,
-            },
-          ])
-        : rpc(name, args);
+    const client = fakeClient(calls, false);
 
     const snapshot = await getMissionaryPortalSnapshot({
-      sessionClient: client as never,
+      sessionClient: client,
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
     });
 
-    expect(recentGifts(snapshot, 10).map((g) => [g.id, g.name])).toEqual([
+    expect(
+      recentGifts(homeSnapshot(snapshot), 10).map((g) => [g.id, g.name]),
+    ).toEqual([
       ["gift-split", "Anonymous partner"],
       ["gift-own", "Anonymous partner"],
       ["gift-moved-in", "Anonymous partner"],

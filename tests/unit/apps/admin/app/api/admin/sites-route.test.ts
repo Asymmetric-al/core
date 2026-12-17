@@ -20,17 +20,13 @@ vi.mock("@asym/api/admin/sites/settings", () => ({
   },
 }));
 
-const root = new URL("../../../../../../../", import.meta.url);
-
 describe("AL-2679 WP6 rest: Mission Control's Sites route", () => {
   it("creates through the package's handler with the admin app's CMS step, and reads through the package's GET", async () => {
-    const route = await import(
-      new URL("apps/admin/app/api/admin/sites/route.ts", root).href
-    );
+    const route =
+      await import("../../../../../../../apps/admin/app/api/admin/sites/route.ts");
 
-    const { presentCreatedSite } = await import(
-      new URL("apps/admin/src/cms/site-created.ts", root).href
-    );
+    const { presentCreatedSite } =
+      await import("../../../../../../../apps/admin/src/cms/site-created.ts");
 
     expect(route.GET).toBe(h.get);
     expect(route.POST).toBe(h.post);

@@ -1,14 +1,25 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { GET } from "../../../../../packages/api/src/posts/comments";
+import type { Json } from "@asym/database/types";
 
-const state = vi.hoisted(() => ({
+const state = {
   selected: [] as string[],
-  comments: [] as Record<string, unknown>[] | null,
-  commentsError: null as unknown,
+  comments: [] as Record<string, Json>[] | null,
+  commentsError: null as { message: string } | null,
   rpcCalls: [] as unknown[][],
   eqs: [] as unknown[][],
   postFound: true,
-  postError: null as unknown,
-}));
+  postError: null as { code: string; message: string } | null,
+};
 
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: async () => ({
@@ -22,46 +33,23 @@ vi.mock("@asym/auth/context", () => ({
   }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    from: (table: string) => ({
-      select: (columns: string) => {
-        state.selected.push(`${table}: ${columns}`);
+const transport = vi.fn<typeof fetch>();
 
-        const chain = {
-          eq: (column: string, value: unknown) => {
-            state.eqs.push([table, column, value]);
-
-            return chain;
-          },
-          maybeSingle: async () =>
-            state.postError
-              ? { data: null, error: state.postError }
-              : { data: state.postFound ? { id: "found" } : null, error: null },
-        };
-
-        return chain;
-      },
-    }),
-    rpc: async (...args: unknown[]) => {
-      state.rpcCalls.push(args);
-
-      return { data: state.comments, error: state.commentsError };
-    },
-  }),
-}));
-
-import { GET } from "../../../../../packages/api/src/posts/comments";
+const headers = {
+  authorization: "Bearer viewer",
+};
 
 const POST = "50000000-0000-0000-0000-000000000001";
 
 async function get() {
   const response = await GET(
-    new Request(`http://localhost/api/posts/${POST}/comments`) as never,
+    new NextRequest(`http://localhost/api/posts/${POST}/comments`, { headers }),
     { params: Promise.resolve({ postId: POST }) },
   );
 
-  return { status: response.status, body: await response.json() };
+  const body: unknown = await response.json();
+
+  return { status: response.status, body };
 }
 
 const row = (
@@ -81,6 +69,66 @@ const row = (
 });
 
 beforeEach(() => {
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    if (
+      url.origin !== "http://127.0.0.1:54321" ||
+      request.headers.get("authorization") !== "Bearer viewer" ||
+      request.headers.get("x-asym-tenant") !== "tenant-1" ||
+      request.headers.get("x-asym-assignment") !== "assignment-1"
+    ) {
+      throw new Error(`Unexpected scope ${url}`);
+    }
+
+    if (url.pathname === "/rest/v1/posts" && request.method === "GET") {
+      const columns = url.searchParams.get("select");
+      state.selected.push(`posts: ${columns}`);
+
+      for (const [key, value] of url.searchParams) {
+        if (key !== "select") {
+          if (!value.startsWith("eq.")) {
+            throw new Error(`Unexpected filter ${key}`);
+          }
+
+          state.eqs.push(["posts", key, value.slice(3)]);
+        }
+      }
+
+      if (
+        columns !== "id" ||
+        url.searchParams.get("id") !== `eq.${POST}` ||
+        url.searchParams.get("tenant_id") !== "eq.tenant-1" ||
+        url.searchParams.size !== 3
+      ) {
+        throw new Error(`Unexpected visibility lookup ${url}`);
+      }
+
+      return state.postError
+        ? Response.json(state.postError, { status: 400 })
+        : Response.json(state.postFound ? [{ id: "found" }] : []);
+    }
+
+    if (
+      request.method !== "POST" ||
+      url.pathname !== "/rest/v1/rpc/post_comments_for_reader" ||
+      url.search
+    ) {
+      throw new Error(`Unexpected request ${url}`);
+    }
+
+    state.rpcCalls.push([
+      url.pathname.slice("/rest/v1/rpc/".length),
+      await request.json(),
+    ]);
+
+    return state.commentsError
+      ? Response.json(state.commentsError, { status: 400 })
+      : Response.json(state.comments);
+  });
+  vi.stubGlobal("fetch", transport);
+
   state.selected = [];
   state.rpcCalls = [];
   state.commentsError = null;
@@ -118,7 +166,9 @@ describe("GET /api/posts/[postId]/comments", () => {
 
   it("answers the missing post for an id that names no post, reading nothing (AL-2680, round 3, R1)", async () => {
     const response = await GET(
-      new Request("http://localhost/api/posts/not-a-post/comments") as never,
+      new NextRequest("http://localhost/api/posts/not-a-post/comments", {
+        headers,
+      }),
       { params: Promise.resolve({ postId: "not-a-post" }) },
     );
 
@@ -147,31 +197,33 @@ describe("GET /api/posts/[postId]/comments", () => {
 
   it("gives each comment its author in the screens' shape, by display name and never by login id, with empty names and no avatar when there is no name to show (AL-2671)", async () => {
     const { body } = await get();
-    expect(body.comments).toEqual([
-      {
-        id: "c1",
-        post_id: POST,
-        parent_id: null,
-        content: "first",
-        created_at: "2026-11-19T00:00:00Z",
-        updated_at: null,
-        user: {
-          id: null,
-          first_name: "Blair Admin",
-          last_name: "",
-          avatar_url: "https://example.org/a.png",
+    expect(body).toEqual({
+      comments: [
+        {
+          id: "c1",
+          post_id: POST,
+          parent_id: null,
+          content: "first",
+          created_at: "2026-11-19T00:00:00Z",
+          updated_at: null,
+          user: {
+            id: null,
+            first_name: "Blair Admin",
+            last_name: "",
+            avatar_url: "https://example.org/a.png",
+          },
         },
-      },
-      {
-        id: "c2",
-        post_id: POST,
-        parent_id: null,
-        content: "second",
-        created_at: "2026-11-19T00:00:00Z",
-        updated_at: null,
-        user: { id: null, first_name: "", last_name: "", avatar_url: null },
-      },
-    ]);
+        {
+          id: "c2",
+          post_id: POST,
+          parent_id: null,
+          content: "second",
+          created_at: "2026-11-19T00:00:00Z",
+          updated_at: null,
+          user: { id: null, first_name: "", last_name: "", avatar_url: null },
+        },
+      ],
+    });
   });
 
   it("answers a comment with no creation time (post_comments.created_at is nullable) with created_at null beside the others, not as a server error for the whole list (AL-2671)", async () => {
@@ -181,15 +233,12 @@ describe("GET /api/posts/[postId]/comments", () => {
     ];
     const { status, body } = await get();
     expect(status, JSON.stringify(body)).toBe(200);
-    expect(
-      body.comments.map((c: { id: string; created_at: unknown }) => [
-        c.id,
-        c.created_at,
-      ]),
-    ).toEqual([
-      ["c1", "2026-11-19T00:00:00Z"],
-      ["c2", null],
-    ]);
+    expect(body).toMatchObject({
+      comments: [
+        { id: "c1", created_at: "2026-11-19T00:00:00Z" },
+        { id: "c2", created_at: null },
+      ],
+    });
   });
 
   it("preserves a reply's parent and strips any surplus identity fields at the route boundary", async () => {
@@ -204,10 +253,15 @@ describe("GET /api/posts/[postId]/comments", () => {
     ];
     const { status, body } = await get();
     expect(status).toBe(200);
-    expect(body.comments[1]).toMatchObject({
-      id: "c2",
-      parent_id: "c1",
-      user: { id: null, first_name: "Another member" },
+    expect(body).toMatchObject({
+      comments: [
+        { id: "c1" },
+        {
+          id: "c2",
+          parent_id: "c1",
+          user: { id: null, first_name: "Another member" },
+        },
+      ],
     });
     expect(JSON.stringify(body)).not.toContain("private-login");
   });
@@ -217,16 +271,19 @@ describe("GET /api/posts/[postId]/comments", () => {
     state.commentsError = { message: "boom" };
     const { status, body } = await get();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/post_comments_for_reader/);
+    expect(body).toHaveProperty(
+      "error",
+      expect.stringMatching(/post_comments_for_reader/),
+    );
   });
 
   it("rejects a missing nullable field anywhere in the thread", async () => {
-    const second: Record<string, unknown> = row("c2", "reply", null, null);
+    const second: Record<string, Json> = row("c2", "reply", null, null);
     delete second.updated_at;
     state.comments = [row("c1", "first", null, null), second];
     const { status, body } = await get();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/malformed/);
+    expect(body).toHaveProperty("error", expect.stringMatching(/malformed/));
     expect(body).not.toHaveProperty("comments");
   });
 
@@ -234,24 +291,38 @@ describe("GET /api/posts/[postId]/comments", () => {
     state.comments = null;
     const { status, body } = await get();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/non-array/);
+    expect(body).toHaveProperty("error", expect.stringMatching(/non-array/));
   });
 
   it("fails as a server error on a malformed row, rather than passing an unchecked field to the screens", async () => {
     state.comments = [row("c1", "first", null, null)];
-    state.comments[0]!.author_name = 7;
+    const comment = state.comments[0];
+    assert.isDefined(comment);
+    comment.author_name = 7;
     const { status, body } = await get();
     expect(status).toBe(500);
-    expect(body.error).toMatch(/malformed/);
+    expect(body).toHaveProperty("error", expect.stringMatching(/malformed/));
   });
 
   it("AL-2678 r2a (F5): answers the comments with Cache-Control: private, no-store, so no proxy or browser keeps a name a restriction has since withdrawn", async () => {
     const response = await GET(
-      new Request(`http://localhost/api/posts/${POST}/comments`) as never,
+      new NextRequest(`http://localhost/api/posts/${POST}/comments`, {
+        headers,
+      }),
       { params: Promise.resolve({ postId: POST }) },
     );
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected offline request", { cause: result.value });
+    }
+  }
 });

@@ -1,32 +1,40 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { withRequestStore } from "../../../../../packages/api/tests/unit/next-request-store";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { inngest } from "../../../../../packages/api/src/workflows/inngest/client";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import type { JsonObject } from "@asym/database/types";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "./organization-funds-fixture";
+import type { Caller } from "./organization-funds-fixture";
 
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+const afterTasks: (() => Promise<void>)[] = [];
+const serviceRoleTouches: string[] = [];
+const failures: unknown[] = [];
+const REQUEST_ID = "b5000000-0000-4000-8000-000000000001";
+const errorAnswer = z.looseObject({ error: z.string() });
 
-const h = vi.hoisted(() => ({
-  options: [] as unknown[],
-  after: [] as (() => Promise<void> | void)[],
-  send: vi.fn(),
-}));
+function recordSends() {
+  return vi.spyOn(inngest, "send").mockResolvedValue({ ids: [] });
+}
 
-vi.mock("next/server", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  after: (task: () => Promise<void> | void) => {
-    h.after.push(task);
-  },
-}));
-
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown, options: unknown) => {
-    h.options.push(options);
-
-    return handler;
-  },
-  withPlatformOperation: (handler: unknown) => handler,
-}));
-
-vi.mock("../../../../../packages/api/src/workflows/inngest/client", () => ({
-  inngest: { send: h.send },
-}));
+let send: ReturnType<typeof recordSends>;
 
 const EVENT = "contributions/receipt-resend.requested";
 const ROUTE_TENANT = "7e000000-0000-4000-8000-000000000001";
@@ -47,14 +55,12 @@ const routeGift = (n: number) => `da000000-0000-4000-8000-${pad(n)}`;
 const routeStaged = (n: number) => `5a000000-0000-4000-8000-${pad(n)}`;
 const dispatchOf = (n: number) => `d1000000-0000-4000-8000-${pad(n)}`;
 
-const routeAuth = {
+const routeAuth: Caller = {
+  ...administrator,
   tenantId: ROUTE_TENANT,
   profileId: ROUTE_ACTOR,
-  userId: "user_route",
-  role: "admin",
-  isAuthenticated: true,
-  memberships: membershipsForRole("admin", ROUTE_TENANT),
-  assignment: { tenantId: ROUTE_TENANT, assignmentId: ROUTE_ASSIGNMENT },
+  assignmentId: ROUTE_ASSIGNMENT,
+  staffRole: "development",
 };
 
 type ItemStatus = "succeeded" | "skipped" | "failed" | "pending";
@@ -108,35 +114,28 @@ function sessionWith(answer: {
   data?: unknown;
   error?: { code?: string; message?: string; hint?: string } | null;
 }) {
-  const calls: [string, unknown][] = [];
+  const calls: [string, JsonObject][] = [];
+  const tables: string[] = [];
 
-  return {
-    calls,
-    client: {
-      rpc: vi.fn(async (fn: string, args: unknown) => {
-        calls.push([fn, args]);
+  async function read(url: URL, request: Request) {
+    if (
+      !url.pathname.startsWith("/rest/v1/rpc/") ||
+      request.method !== "POST"
+    ) {
+      tables.push(url.pathname);
+      throw new Error(`Unexpected table request ${url.pathname}`);
+    }
 
-        return { data: answer.data ?? null, error: answer.error ?? null };
-      }),
-      from: vi.fn((table: string) => {
-        throw new Error(`no table may be read, but ${table} was`);
-      }),
-    },
-  };
+    const args = z.record(z.string(), z.json()).parse(await request.json());
+    calls.push([url.pathname.slice("/rest/v1/rpc/".length), args]);
+
+    return Response.json(answer.error ?? answer.data ?? null, {
+      status: answer.error ? 400 : 200,
+    });
+  }
+
+  return { calls, tables, read };
 }
-
-const serviceRoleTouches: string[] = [];
-
-const serviceRoleTrap = {
-  from(table: string) {
-    serviceRoleTouches.push(`from:${table}`);
-    throw new Error(`the service-role client must not be used (${table})`);
-  },
-  rpc(fn: string) {
-    serviceRoleTouches.push(`rpc:${fn}`);
-    throw new Error(`the service-role client must not be used (${fn})`);
-  },
-};
 
 function records(count: number) {
   return Array.from({ length: count }, (_, i) => ({
@@ -146,7 +145,7 @@ function records(count: number) {
   }));
 }
 
-function body(over: Record<string, unknown> = {}) {
+function body(over: JsonObject = {}) {
   return {
     actionType: "resend_receipt",
     confirmationToken: ROUTE_TOKEN,
@@ -166,28 +165,65 @@ async function routeModule() {
 async function post(
   payload: unknown,
   session: ReturnType<typeof sessionWith>,
-  auth: Record<string, unknown> = routeAuth,
+  auth: Caller = routeAuth,
 ) {
   const { POST } = await routeModule();
+  const caller = callerFetch(auth, session.read);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await caller(input, init);
+      } catch (error) {
+        failures.push(error);
+        throw error;
+      }
+    },
+  );
 
-  return await (POST as unknown as (context: unknown) => Promise<Response>)({
-    auth,
-    requestId: "request_route",
-    sessionClient: session.client,
-    supabaseAdmin: serviceRoleTrap,
-    request: new Request(
-      "https://admin.example.test/api/admin/contribution-batches",
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+  const request = new NextRequest(
+    "https://admin.example.test/api/admin/contribution-batches",
+    {
+      method: "POST",
+      headers: { ...callerHeaders(auth), "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+
+  return await runWithOperationResources(
+    {
+      createAuditLogger,
+      getAdminClient: () => {
+        serviceRoleTouches.push("getAdminClient");
+        throw new Error("Unexpected service-role client");
       },
-    ),
-  });
+    },
+    () =>
+      withRequestStore(request, () => {
+        const work = workAsyncStorage.getStore();
+        assert.isDefined(work);
+        vi.spyOn(work.afterContext, "after").mockImplementation((task) => {
+          if (task instanceof Promise) {
+            throw new TypeError("Expected a deferred workflow callback");
+          }
+
+          afterTasks.push(async () => {
+            await task();
+          });
+        });
+
+        return POST(request);
+      }),
+  );
 }
 
+beforeEach(() => {
+  vi.spyOn(crypto, "randomUUID").mockReturnValue(REQUEST_ID);
+  send = recordSends();
+});
+
 async function runAfterTasks() {
-  const tasks = h.after.splice(0);
+  const tasks = afterTasks.splice(0);
 
   for (const task of tasks) {
     await task();
@@ -195,10 +231,16 @@ async function runAfterTasks() {
 }
 
 afterEach(() => {
-  h.after.length = 0;
-  h.send.mockReset();
-  serviceRoleTouches.length = 0;
+  afterTasks.length = 0;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+
+  if (failures.length || serviceRoleTouches.length) {
+    throw new AggregateError(
+      [...failures.splice(0), ...serviceRoleTouches.splice(0)],
+      "Unexpected batch transport",
+    );
+  }
 });
 
 describe("contribution batch request schema", () => {
@@ -297,11 +339,19 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       batch: answer.batch,
-      requestId: "request_route",
+      requestId: REQUEST_ID,
     });
-    expect(h.options).toContainEqual({ capability: "admin.gifts.manage" });
+
+    const source = readFileSync(
+      "packages/api/src/admin/contribution-batches/route.ts",
+      "utf-8",
+    );
+
+    expect(source).toMatch(
+      /export const POST = withOperation\([\s\S]*,\s*\{\s*capability:\s*"admin\.gifts\.manage"\s*\},?\s*\);/,
+    );
     expect(session.calls).toEqual([
       [
         "request_receipt_resends",
@@ -327,7 +377,7 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
       ],
     ]);
     expect(serviceRoleTouches).toEqual([]);
-    expect(session.client.from).not.toHaveBeenCalled();
+    expect(session.tables).toEqual([]);
   }, 30_000);
 
   it("passes each confirmed receipt version and reviewed leaf to the batch command", async () => {
@@ -337,10 +387,12 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
       ...record,
       receiptStatus: index === 0 ? "sent" : "pending",
       expectedFactsVersion: index + 2,
-      ...(index === 0 ? { resendOf: routeGift(8) } : {}),
+      resendOf: index === 0 ? routeGift(8) : undefined,
     }));
 
-    expect((await post(body({ records: reviewed }), session)).status).toBe(200);
+    await expect(
+      post(body({ records: reviewed }), session),
+    ).resolves.toMatchObject({ status: 200 });
     expect(session.calls[0]?.[1]).toMatchObject({
       p_items: [
         { expected_facts_version: 2, copy: true, resend_of: routeGift(8) },
@@ -349,20 +401,274 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     });
   });
 
+  it.each([
+    "refund",
+    "donor_relink",
+    "amount_correction",
+    "designation_correction",
+    "fund_correction",
+  ])(
+    "answers 400 to a %s batch and writes no batch, item, task or audit row",
+    async (actionType) => {
+      const session = sessionWith({});
+
+      const selection = [
+        {
+          id: routeGift(1),
+          stagedGiftId: null,
+          payload: {
+            amount: 2500,
+            donorId: routeGift(9),
+            fundId: routeGift(8),
+            revision: 0,
+          },
+        },
+      ];
+
+      const selectionHash = createHash("sha256")
+        .update(JSON.stringify({ actionType, records: selection }))
+        .digest("hex");
+
+      const response = await post(
+        body({
+          actionType,
+          reason: "Reviewed batch",
+          previewSnapshot: {
+            previewId: "preview_route",
+            totalCount: 1,
+            selectionHash,
+          },
+          records: selection,
+        }),
+        session,
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({
+        error: 'Invalid input: expected "resend_receipt"',
+        requestId: REQUEST_ID,
+      });
+      expect(session.calls).toEqual([]);
+      expect(session.tables).toEqual([]);
+      expect(afterTasks).toEqual([]);
+      expect(send).not.toHaveBeenCalled();
+    },
+    30_000,
+  );
+
+  it.each([1, 11])(
+    "returns a confirmation conflict for %i gifts without a second command",
+    async (count) => {
+      const session = sessionWith({
+        error: { code: "23505", message: "contribution_batch_key_reused" },
+      });
+
+      const response = await post(body({ records: records(count) }), session);
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toEqual({
+        error: CONFIRMATION_REUSED,
+        requestId: REQUEST_ID,
+      });
+      expect(session.calls).toHaveLength(1);
+      expect(session.tables).toEqual([]);
+      expect(afterTasks).toEqual([]);
+    },
+  );
+
+  it.each([3, 11])(
+    "refuses case-equivalent duplicate ids in a selection of %i before any command",
+    async (count) => {
+      const session = sessionWith({});
+      const selection = records(count);
+
+      const repeated = await post(
+        body({
+          records: [
+            ...selection,
+            { id: routeGift(count), stagedGiftId: routeStaged(count) },
+          ],
+        }),
+        session,
+      );
+
+      const spelled = await post(
+        body({
+          records: [
+            ...selection,
+            {
+              id: routeGift(count).toUpperCase(),
+              stagedGiftId: routeStaged(count),
+            },
+          ],
+        }),
+        session,
+      );
+
+      expect(repeated.status).toBe(400);
+      expect(spelled.status).toBe(400);
+      const refusal: unknown = await repeated.json();
+      expect(refusal).toEqual({
+        error: "Duplicate contribution id in batch request.",
+        requestId: REQUEST_ID,
+      });
+      await expect(spelled.json()).resolves.toEqual(refusal);
+      expect(session.calls).toEqual([]);
+      expect(session.tables).toEqual([]);
+    },
+    30_000,
+  );
+
+  it.each([3, 11])(
+    "sends only the caller's tenant and keeps every entered gift pair when the command skips an unmatched gift among %i records",
+    async (count) => {
+      const differentGift = routeGift(1001);
+      const differentStage = routeStaged(1001);
+
+      for (const pair of [
+        { id: differentGift, stagedGiftId: routeStaged(count) },
+        { id: routeGift(count), stagedGiftId: differentStage },
+        { id: routeGift(count), stagedGiftId: routeStaged(1) },
+      ]) {
+        const selection = [...records(count - 1), pair];
+
+        const answer = commandAnswer(
+          [
+            ...Array.from({ length: count - 1 }, (): Item => ({
+              status: "pending",
+            })),
+            { status: "skipped", skipReason: "contribution_not_found" },
+          ],
+          "running",
+          "running",
+        );
+
+        const last = answer.batch.results.at(-1);
+        assert.isDefined(last);
+        last.contributionId = pair.id;
+        last.stagedGiftId = pair.stagedGiftId;
+
+        const session = sessionWith({ data: answer });
+
+        const response = await post(
+          body({
+            tenantId: "22222222-2222-4222-8222-222222222222",
+            confirmationToken: "confirm-without-batch-id",
+            records: selection,
+          }),
+          session,
+        );
+
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toEqual({
+          batch: answer.batch,
+          requestId: REQUEST_ID,
+        });
+        expect(session.calls).toHaveLength(1);
+        expect(session.calls[0]?.[0]).toBe("request_receipt_resends");
+        expect(session.calls[0]?.[1]).toMatchObject({
+          p_batch_key: "confirm-without-batch-id",
+          p_tenant_id: ROUTE_TENANT,
+          p_items: selection.map((record) => ({
+            donation_id: record.id,
+            staged_gift_id: record.stagedGiftId,
+          })),
+        });
+        expect(session.tables).toEqual([]);
+        expect(afterTasks).toEqual([]);
+      }
+    },
+    30_000,
+  );
+
+  it("sends the largest selection in one ordered caller command and keeps the reviewed payload intact", async () => {
+    const selection = records(1000).map((record, index) =>
+      index === 0
+        ? {
+            ...record,
+            stagedGiftId: record.stagedGiftId.toUpperCase(),
+            payload: { note: "", details: { count: 0, amount: -2 } },
+          }
+        : record,
+    );
+
+    const session = sessionWith({
+      data: commandAnswer(
+        Array.from({ length: 1000 }, () => ({
+          status: "skipped",
+          skipReason: "contribution_not_found",
+        })),
+      ),
+    });
+
+    const response = await post(body({ records: selection }), session);
+    expect(response.status).toBe(200);
+    expect(session.calls).toHaveLength(1);
+    expect(session.calls[0]?.[0]).toBe("request_receipt_resends");
+    expect(session.calls[0]?.[1]).toMatchObject({
+      p_tenant_id: ROUTE_TENANT,
+      p_items: records(1000).map((record) => ({
+        donation_id: record.id,
+        staged_gift_id: record.stagedGiftId,
+        copy: true,
+      })),
+      p_selection: {
+        records: records(1000).map((record, index) => ({
+          ...record,
+          payload:
+            index === 0 ? { details: { amount: -2, count: 0 }, note: "" } : {},
+        })),
+      },
+    });
+    expect(session.tables).toEqual([]);
+    expect(afterTasks).toEqual([]);
+  }, 30_000);
+
+  it.each([1000, 2000, 2500, 3000, 3500, 3501, 5000])(
+    "refuses a refund of %i even with a valid receipt selection",
+    async (amount) => {
+      const session = sessionWith({});
+
+      const response = await post(
+        body({
+          actionType: "refund",
+          reason: "Verified gift",
+          records: [
+            {
+              id: routeGift(1),
+              stagedGiftId: routeStaged(1),
+              payload: { amount },
+            },
+          ],
+        }),
+        session,
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({
+        error: 'Invalid input: expected "resend_receipt"',
+        requestId: REQUEST_ID,
+      });
+      expect(session.calls).toEqual([]);
+      expect(session.tables).toEqual([]);
+      expect(afterTasks).toEqual([]);
+    },
+  );
+
   it("refuses a donor before reading or writing a receipt batch", async () => {
     const session = sessionWith({ data: commandAnswer([]) });
 
     const response = await post(body(), session, {
       ...routeAuth,
       role: "donor",
-      memberships: membershipsForRole("donor", ROUTE_TENANT),
+      staffRole: null,
+      isTenantAdmin: false,
     });
 
     expect(response.status).toBe(403);
     expect(session.calls).toEqual([]);
-    expect(session.client.from).not.toHaveBeenCalled();
+    expect(session.tables).toEqual([]);
     expect(serviceRoleTouches).toEqual([]);
-    expect(h.after).toHaveLength(0);
+    expect(afterTasks).toHaveLength(0);
   });
 
   it("leaves the id to the database for a non-GUID token and preserves preview extras", async () => {
@@ -395,7 +701,7 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
       p_preview: previewSnapshot,
     });
     expect(parameters).not.toHaveProperty("p_batch_id");
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       batch: { id: BATCH_ID, summary: { processed: 11 } },
     });
     expect(serviceRoleTouches).toEqual([]);
@@ -407,11 +713,11 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     const response = await post(body(), session, {
       ...routeAuth,
       role: "staff",
-      memberships: membershipsForRole("staff", ROUTE_TENANT),
+      isTenantAdmin: false,
     });
 
     expect(response.status).toBe(403);
-    expect((await response.json()).error).toContain(
+    expect(errorAnswer.parse(await response.json()).error).toContain(
       "contributions.manage_receipts",
     );
     expect(session.calls).toEqual([]);
@@ -449,7 +755,7 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     const response = await post(body({ actionType }), session);
 
     expect(response.status).toBe(400);
-    expect((await response.json()).error).toBe(
+    expect(errorAnswer.parse(await response.json()).error).toBe(
       'Invalid input: expected "resend_receipt"',
     );
     expect(session.calls).toEqual([]);
@@ -500,8 +806,8 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
       const response = await post(body(), sessionWith({ error }));
 
       expect(response.status).toBe(status);
-      expect((await response.json()).error).toBe(text);
-      expect(h.after).toEqual([]);
+      expect(errorAnswer.parse(await response.json()).error).toBe(text);
+      expect(afterTasks).toEqual([]);
     },
   );
 
@@ -521,7 +827,7 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     );
 
     expect(invalid.status).toBe(400);
-    expect((await invalid.json()).error).toContain(
+    expect(errorAnswer.parse(await invalid.json()).error).toContain(
       "contribution_batch_items_invalid",
     );
 
@@ -543,11 +849,17 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
       "complete",
     );
 
-    h.send.mockResolvedValue({ ids: ["evt"] });
+    send.mockResolvedValue({ ids: ["evt"] });
     const response = await post(body(), sessionWith({ data: answer }));
 
     expect(response.status).toBe(200);
-    expect((await response.json()).batch.results[1]).toMatchObject({
+    expect(
+      z
+        .looseObject({
+          batch: z.looseObject({ results: z.array(z.looseObject({})) }),
+        })
+        .parse(await response.json()).batch.results[1],
+    ).toMatchObject({
       status: "skipped",
       skipReason: "unposted_line_based_receipt",
       dispatchRequestId: null,
@@ -555,8 +867,7 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
 
     await runAfterTasks();
 
-    expect(h.send).toHaveBeenCalledOnce();
-    expect(h.send.mock.calls[0]![0]).toEqual([
+    expect(send).toHaveBeenCalledExactlyOnceWith([
       {
         id: `${EVENT}:${dispatchOf(1)}`,
         name: EVENT,
@@ -597,11 +908,11 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     };
 
     const session = sessionWith({ data: { ...answer, batch } });
-    h.send.mockResolvedValue({ ids: ["evt"] });
+    send.mockResolvedValue({ ids: ["evt"] });
 
     const response = await post(body({ records: records(3) }), session);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       batch: {
         status: "complete_with_issues",
         summary: {
@@ -634,7 +945,7 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
       },
     });
     await runAfterTasks();
-    expect(h.send).toHaveBeenCalledExactlyOnceWith([
+    expect(send).toHaveBeenCalledExactlyOnceWith([
       expect.objectContaining({ id: `${EVENT}:${dispatchOf(3)}` }),
     ]);
     expect(serviceRoleTouches).toEqual([]);
@@ -649,7 +960,7 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     expect(response.status).toBe(500);
     expect(session.calls).toHaveLength(1);
     await runAfterTasks();
-    expect(h.send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     expect(serviceRoleTouches).toEqual([]);
   });
 
@@ -667,20 +978,20 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
       sessionWith({ data: { ...answer, batch } }),
     );
 
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       batch: { ...batch, replayed: true },
     });
     await runAfterTasks();
-    expect(h.send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("hands 250 queued receipts of a replay to the worker in sends of 100, 100 and 50, each event keyed by its dispatch request", async () => {
     const answer = commandAnswer(
-      Array.from({ length: 250 }, () => ({ status: "succeeded" as const })),
+      Array.from({ length: 250 }, (): Item => ({ status: "succeeded" })),
       "replay",
     );
 
-    h.send.mockResolvedValue({ ids: [] });
+    send.mockResolvedValue({ ids: [] });
 
     const response = await post(
       body({ records: records(250) }),
@@ -688,12 +999,12 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     );
 
     expect(response.status).toBe(200);
-    expect(h.send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
 
     await runAfterTasks();
 
-    const sends = h.send.mock.calls.map(
-      ([events]) => events as { id: string }[],
+    const sends = send.mock.calls.map(([events]) =>
+      z.array(z.looseObject({ id: z.string() })).parse(events),
     );
 
     expect(sends.map((events) => events.length)).toEqual([100, 100, 50]);
@@ -710,7 +1021,7 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     ]);
 
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    h.send.mockRejectedValue(new Error("provider down for tenant x"));
+    send.mockRejectedValue(new Error("provider down for tenant x"));
 
     const response = await post(
       body({ records: records(3) }),
@@ -725,6 +1036,21 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
     );
   });
 
+  it.each([[null], [[]], [{ records: [null] }], [{ records: [{ id: 42 }] }]])(
+    "rejects a malformed command answer %j without handing off a receipt",
+    async (data) => {
+      const session = sessionWith({ data });
+      const response = await post(body(), session);
+      expect(response.status).toBe(503);
+      await expect(response.json()).resolves.toEqual({
+        error: NOT_QUEUED,
+        requestId: REQUEST_ID,
+      });
+      expect(session.calls).toHaveLength(1);
+      expect(afterTasks).toEqual([]);
+    },
+  );
+
   it("passes a running batch through without nextAction", async () => {
     const answer = commandAnswer(
       [{ status: "succeeded" }, { status: "pending" }],
@@ -732,9 +1058,12 @@ describe("AL-2681: the bulk receipt resend is queued on the caller's session", (
       "running",
     );
 
-    h.send.mockResolvedValue({ ids: [] });
+    send.mockResolvedValue({ ids: [] });
     const response = await post(body(), sessionWith({ data: answer }));
-    const json = await response.json();
+
+    const json = z
+      .looseObject({ batch: z.looseObject({ status: z.string() }) })
+      .parse(await response.json());
 
     expect(response.status).toBe(200);
     expect(json.batch.status).toBe("running");

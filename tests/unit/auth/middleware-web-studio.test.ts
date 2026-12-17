@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createE2EAuthCookieValue,
@@ -10,6 +10,7 @@ import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "../../../packages/auth/web-studio";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Web Studio in the admin proxy (plan 5.2, "One stated exception: Web
@@ -51,14 +52,7 @@ const state = vi.hoisted(() => ({
   refreshCookie: false,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Model Payload cookie admission and SSR refresh independently of the membership RPC, including the REST requests that must skip it and the pages that require it.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -143,10 +137,14 @@ async function cookieFor(tenantId: string, assignmentId: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.userId = USER;
   state.rows = [];
   state.rpcCalls = 0;
   state.refreshCookie = false;
+
+  return restorePublicEnv;
 });
 
 describe("Payload's REST routes under /web-studio/api", () => {
@@ -396,6 +394,9 @@ describe("Web Studio's pages", () => {
         },
       ];
 
+      const other = memberships[1];
+      assert.isDefined(other);
+
       const e2e = `${E2E_AUTH_COOKIE_NAMES.admin}=${await createE2EAuthCookieValue(
         {
           userId: "00000000-0000-4000-8000-0000000e2e30",
@@ -418,7 +419,7 @@ describe("Web Studio's pages", () => {
       const chosen = await adminProxy()(
         request("/web-studio", {
           ...host,
-          cookie: `${e2e}; ${await cookieFor(TB, memberships[1]!.id)}`,
+          cookie: `${e2e}; ${await cookieFor(TB, other.id)}`,
         }),
       );
 

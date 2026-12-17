@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 const roots: string[] = [];
 
@@ -19,7 +19,7 @@ afterEach(async () => {
   }
 });
 
-it("formats extracted currency rows before replacing the generated file", async () => {
+test("formats extracted currency rows before replacing the generated file", async () => {
   const root = await fixture();
   const script = "scripts/generate-currency-foundation-types.mjs";
 
@@ -71,7 +71,7 @@ it("formats extracted currency rows before replacing the generated file", async 
   await expect(readFile(target, "utf-8")).resolves.toBe(bytes);
 });
 
-it("removes only the obsolete Payload header, once, and validates both maps before publishing", async () => {
+test("removes only the obsolete Payload header, once, and validates both maps before publishing", async () => {
   const root = await fixture();
 
   const maps = ["web-studio", "admin"].map((name) =>

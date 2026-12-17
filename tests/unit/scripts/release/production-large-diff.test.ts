@@ -44,7 +44,7 @@ function which(name: string): string {
   throw new Error(`${name} not found on PATH`);
 }
 
-function cleanEnv(extra: Record<string, string>): Record<string, string> {
+function cleanEnv(extra: Record<string, string>) {
   const env: Record<string, string> = {};
 
   for (const [key, value] of Object.entries(process.env)) {
@@ -232,7 +232,7 @@ describe("production release large diff handling", () => {
       "- missionary: skip - changed files do not affect this Vercel app",
     );
     expect(result.stdout).toMatch(
-      /==> dry run: git push origin [0-9a-f]{40}\^\{commit\}:refs\/heads\/production/,
+      /[=]=> dry run: git push origin [0-9a-f]{40}\^\{commit\}:refs\/heads\/production/,
     );
     expect(sandbox.productionMoved()).toBe(false);
   });
@@ -253,7 +253,7 @@ describe("production release large diff handling", () => {
       `- donor: build - changed app file: ${nonAsciiPath} (${nonAsciiPath})`,
     );
     expect(result.stdout).toMatch(
-      /==> dry run: git push origin [0-9a-f]{40}\^\{commit\}:refs\/heads\/production/,
+      /[=]=> dry run: git push origin [0-9a-f]{40}\^\{commit\}:refs\/heads\/production/,
     );
     expect(sandbox.productionMoved()).toBe(false);
   });

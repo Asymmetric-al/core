@@ -25,7 +25,7 @@ describe("a first segment the TypeScript link parser never reads as a Page path 
     (name) => {
       expect(pagePathsOf(name)).not.toContain(`/${name}`);
       expect(isReservedPublicPageSlug(name)).toBe(true);
-      expect(() => normalizeSitePagePath(name)).toThrow();
+      expect(() => normalizeSitePagePath(name)).toThrow(/^Page slug /);
     },
   );
 });

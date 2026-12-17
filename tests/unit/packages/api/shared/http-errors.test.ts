@@ -183,7 +183,8 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
 
     const response = toErrorResponse(rlsError, rlsError.message);
     expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toEqual({
+    const body: unknown = await response.json();
+    expect(body).toEqual({
       error: "You do not have permission to perform this action.",
     });
 
@@ -225,7 +226,8 @@ describe("toErrorResponse and toApiHttpError database error sanitization (AL-267
 
     const response = toErrorResponse(dbError);
     expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toEqual({
+    const body: unknown = await response.json();
+    expect(body).toEqual({
       error: "You do not have permission to perform this action.",
     });
   });

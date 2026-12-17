@@ -11,8 +11,10 @@ import {
 import { publishEveGithubMonitorComment } from "@asym/api/eve/github-review";
 import { describe, expect, it, vi } from "vitest";
 
+import { assertNever } from "../../../../packages/api/src/eve/value-guards";
+import { defined } from "../../../../packages/api/tests/fixtures/defined";
+
 import type {
-  EveEngineeringFinding,
   EveEngineeringMonitorConfig,
   EveEngineeringMonitorEvidence,
 } from "@asym/api/eve/engineering-monitors";
@@ -23,11 +25,13 @@ const NOW = "2026-07-18T08:30:00.000Z";
 
 function config(type: EveEngineeringMonitorConfig["type"]) {
   return {
-    ...createEveEngineeringMonitorDefaults({
-      now: NOW,
-      policyVersion: 7,
-      tenantId: TENANT_ID,
-    }).find((candidate) => candidate.type === type)!,
+    ...defined(
+      createEveEngineeringMonitorDefaults({
+        now: NOW,
+        policyVersion: 7,
+        tenantId: TENANT_ID,
+      }).find((candidate) => candidate.type === type),
+    ),
     enabled: true,
     paused: false,
   };
@@ -129,6 +133,10 @@ function evidence(
         total: 5000,
       };
     }
+
+    default: {
+      return assertNever(type);
+    }
   }
 }
 
@@ -160,8 +168,10 @@ describe("Eve engineering health monitors", () => {
     );
     expect(() =>
       parseEveEngineeringMonitorType("product_opportunity_scan"),
-    ).toThrow();
-    expect(() => parseEveEngineeringMonitorType("customer_health")).toThrow();
+    ).toThrow("Invalid option");
+    expect(() => parseEveEngineeringMonitorType("customer_health")).toThrow(
+      "Invalid option",
+    );
   });
 
   it("requires enabled, unpaused, current-policy Core scope and active governance", () => {
@@ -237,7 +247,7 @@ describe("Eve engineering health monitors", () => {
         now: NOW,
         runId: crypto.randomUUID(),
       }),
-    ).toThrow();
+    ).toThrow("Engineering monitor evidence must link to github.com.");
     expect(() =>
       prepareEveEngineeringFinding({
         config: config("ci_failure"),
@@ -274,7 +284,7 @@ describe("Eve engineering health monitors", () => {
     const reopened = prepareEveEngineeringFinding({
       config: config("stale_pull_request"),
       evidence: nextEvidence,
-      existing: { ...first, status: "resolved" } as EveEngineeringFinding,
+      existing: { ...first, status: "resolved" },
       now: NOW,
       runId: crypto.randomUUID(),
     });

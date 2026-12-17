@@ -1,16 +1,36 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { TaskDetailsSheet } from "../../../../packages/missionary/components/tasks/task-details-sheet";
 import { TaskViewTabs } from "../../../../packages/missionary/components/tasks/task-view-tabs";
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import { TaskKanbanBoard } from "../../../../packages/missionary/components/task-kanban-board";
 import type { Task } from "../../../../packages/missionary/types";
 
-vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
+const unexpected: string[] = [];
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const request = `${init?.method ?? "GET"} ${path}`;
+
+    if (request === "GET /api/auth/session?profile=1") {
+      return Response.json({ user: null }, { status: 401 });
+    }
+
+    unexpected.push(request);
+    throw new Error(request);
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+});
 
 const task: Task = {
   id: "task-1",
@@ -24,31 +44,31 @@ const task: Task = {
   updated_at: "2026-10-03T00:00:00Z",
 };
 
-it("names the task details Sheet through its extracted header", () => {
+test("names the task details Sheet through its extracted header", () => {
   render(
     <TaskDetailsSheet
       task={task}
       open
-      onOpenChange={vi.fn()}
-      onStatusChange={vi.fn()}
-      onEdit={vi.fn()}
-      onDelete={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
+      onStatusChange={vi.fn<() => void>()}
+      onEdit={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
     />,
   );
   expect(screen.getByRole("dialog", { name: "Follow up" })).toBeTruthy();
 });
 
-it("names the priority selector through SelectControlLabel", () => {
-  render(<TaskDialog task={task} open onOpenChange={vi.fn()} />);
+test("names the priority selector through SelectControlLabel", () => {
+  render(<TaskDialog task={task} open onOpenChange={vi.fn<() => void>()} />);
   expect(screen.getByRole("combobox", { name: "Priority" })).toBeTruthy();
 });
 
-it("clears the due date through a named keyboard control and returns focus to its picker", () => {
+test("clears the due date through a named keyboard control and returns focus to its picker", () => {
   render(
     <TaskDialog
       task={{ ...task, due_date: "2026-04-01T10:00:00.000Z" }}
       open
-      onOpenChange={vi.fn()}
+      onOpenChange={vi.fn<() => void>()}
     />,
   );
   const clearDueDate = screen.getByRole("button", { name: "Clear due date" });
@@ -60,23 +80,23 @@ it("clears the due date through a named keyboard control and returns focus to it
   expect(screen.queryByRole("button", { name: "Clear due date" })).toBeNull();
 });
 
-it("offers task view filters directly without requiring a mobile site-navigation panel", () => {
-  const onViewChange = vi.fn();
+test("offers task view filters directly without requiring a mobile site-navigation panel", () => {
+  const onViewChange = vi.fn<() => void>();
   render(<TaskViewTabs currentView="all" onViewChange={onViewChange} />);
   fireEvent.click(screen.getByRole("button", { name: "Due Today" }));
   expect(onViewChange).toHaveBeenCalledWith("due_today");
 });
 
-it("names kanban creation and editing controls independently of their icons", () => {
-  const onEditTask = vi.fn();
+test("names kanban creation and editing controls independently of their icons", () => {
+  const onEditTask = vi.fn<() => void>();
   render(
     <TaskKanbanBoard
       tasks={[task]}
       onEditTask={onEditTask}
       onMoveTask={vi.fn().mockResolvedValue(true)}
       onCompleteTask={vi.fn()}
-      onDeleteTask={vi.fn()}
-      onCreateTask={vi.fn()}
+      onDeleteTask={vi.fn<() => void>()}
+      onCreateTask={vi.fn<() => void>()}
     />,
   );
   expect(
@@ -87,7 +107,7 @@ it("names kanban creation and editing controls independently of their icons", ()
   expect(onEditTask).toHaveBeenCalledWith(task);
 });
 
-it.each([
+test.each([
   ["not_started", "Mark done", "Mark done: Follow up"],
   ["completed", "Reopen", "Reopen: Follow up"],
 ] as const)(
@@ -97,11 +117,11 @@ it.each([
     render(
       <TaskKanbanBoard
         tasks={[{ ...task, status }]}
-        onEditTask={vi.fn()}
+        onEditTask={vi.fn<() => void>()}
         onMoveTask={vi.fn().mockResolvedValue(true)}
         onCompleteTask={onCompleteTask}
-        onDeleteTask={vi.fn()}
-        onCreateTask={vi.fn()}
+        onDeleteTask={vi.fn<() => void>()}
+        onCreateTask={vi.fn<() => void>()}
       />,
     );
     // WCAG 2.5.3: speech users say the words they see.

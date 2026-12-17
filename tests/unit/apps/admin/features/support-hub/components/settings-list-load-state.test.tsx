@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -8,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { AutomationRuleList } from "../../../../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleList";
 import { BusinessHoursList } from "../../../../../../../apps/admin/features/support-hub/components/settings/business-hours/BusinessHoursList";
@@ -24,117 +25,14 @@ import { SlaPolicyList } from "../../../../../../../apps/admin/features/support-
 
 import type * as React from "react";
 
-interface HookState {
-  data: unknown[];
-  isLoading: boolean;
-  isError: boolean;
-  refetch: ReturnType<typeof vi.fn>;
-}
-
-const hooks = vi.hoisted(() => {
-  const state: Record<string, HookState> = {};
-
-  const read = (name: string) => () => {
-    const entry = state[name];
-
-    return {
-      data: entry?.data ?? [],
-      isLoading: entry?.isLoading ?? false,
-      isError: entry?.isError ?? false,
-      isReady: !(entry?.isLoading || entry?.isError),
-      refetch: entry?.refetch,
-      access: { agentId: null, canManageAll: true },
-    };
-  };
-
-  return { state, read };
-});
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: hooks.read("useSupportAgents"),
-    useSupportTeams: hooks.read("useSupportTeams"),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-automation-rules",
-  () => ({
-    useSupportAutomationRules: hooks.read("useSupportAutomationRules"),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportBusinessHours: hooks.read("useSupportBusinessHours"),
-    useSupportSlaPolicies: hooks.read("useSupportSlaPolicies"),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({
-    useSupportCannedResponses: hooks.read("useSupportCannedResponses"),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({ useSupportLabels: hooks.read("useSupportLabels") }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-macros",
-  () => ({ useSupportMacros: hooks.read("useSupportMacros") }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
-  () => ({ useSupportSavedViews: hooks.read("useSupportSavedViews") }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-signatures",
-  () => ({ useSupportSignatures: hooks.read("useSupportSignatures") }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => {
-    const mutation = () => ({ mutateAsync: vi.fn(), isPending: false });
-
-    return {
-      useDeleteSupportAutomationRule: mutation,
-      useDeleteSupportBusinessHours: mutation,
-      useDeleteSupportCannedResponse: mutation,
-      useDeleteSupportLabel: mutation,
-      useDeleteSupportMacro: mutation,
-      useDeleteSupportSavedView: mutation,
-      useDeleteSupportSignature: mutation,
-      useDeleteSupportSlaPolicy: mutation,
-      useDeleteSupportTeam: mutation,
-      useSetDefaultSupportSignature: mutation,
-      useSetDefaultSupportSlaPolicy: mutation,
-      useSaveSupportBusinessHours: mutation,
-      useSaveSupportSignature: mutation,
-      useSaveSupportSlaPolicy: mutation,
-    };
-  },
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
-  () => ({ useConfirm: () => vi.fn().mockResolvedValue(false) }),
-);
-
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { supportQueries, pendingSupportResponse } from "../support-fixture";
 
 interface ListCase {
   name: string;
   Component: () => React.ReactElement;
-  hook: string;
+  resource: string;
+  emptyAnswer: () => Response;
   noun: string;
   emptyTitle: RegExp;
   createButton: string | null;
@@ -144,7 +42,8 @@ const LISTS: ListCase[] = [
   {
     name: "collaborators",
     Component: AgentsList,
-    hook: "useSupportAgents",
+    resource: "agents",
+    emptyAnswer: () => Response.json({ agents: [] }),
     noun: "collaborators",
     emptyTitle: /No collaborators yet/,
     createButton: null,
@@ -152,7 +51,8 @@ const LISTS: ListCase[] = [
   {
     name: "teams",
     Component: TeamList,
-    hook: "useSupportTeams",
+    resource: "teams",
+    emptyAnswer: () => Response.json({ teams: [] }),
     noun: "teams",
     emptyTitle: /No teams yet/,
     createButton: "New team",
@@ -160,7 +60,8 @@ const LISTS: ListCase[] = [
   {
     name: "SLA policies",
     Component: SlaPolicyList,
-    hook: "useSupportSlaPolicies",
+    resource: "sla-policies",
+    emptyAnswer: () => Response.json({ slaPolicies: [] }),
     noun: "SLA policies",
     emptyTitle: /No SLA policies yet/,
     createButton: "New policy",
@@ -168,7 +69,8 @@ const LISTS: ListCase[] = [
   {
     name: "inbox rules",
     Component: AutomationRuleList,
-    hook: "useSupportAutomationRules",
+    resource: "automation-rules",
+    emptyAnswer: () => Response.json({ automationRules: [] }),
     noun: "inbox rules",
     emptyTitle: /No inbox rules yet/,
     createButton: "New rule",
@@ -176,7 +78,8 @@ const LISTS: ListCase[] = [
   {
     name: "labels",
     Component: LabelsSettingsPanel,
-    hook: "useSupportLabels",
+    resource: "labels",
+    emptyAnswer: () => Response.json({ labels: [] }),
     noun: "labels",
     emptyTitle: /No labels yet/,
     createButton: "New label",
@@ -184,7 +87,8 @@ const LISTS: ListCase[] = [
   {
     name: "macros",
     Component: MacroList,
-    hook: "useSupportMacros",
+    resource: "macros",
+    emptyAnswer: () => Response.json({ macros: [] }),
     noun: "macros",
     emptyTitle: /No macros yet/,
     createButton: "New macro",
@@ -192,7 +96,8 @@ const LISTS: ListCase[] = [
   {
     name: "canned responses",
     Component: CannedResponseList,
-    hook: "useSupportCannedResponses",
+    resource: "canned-responses",
+    emptyAnswer: () => Response.json({ cannedResponses: [] }),
     noun: "canned responses",
     emptyTitle: /No canned responses yet/,
     createButton: "New response",
@@ -200,7 +105,8 @@ const LISTS: ListCase[] = [
   {
     name: "business hours",
     Component: BusinessHoursList,
-    hook: "useSupportBusinessHours",
+    resource: "business-hours",
+    emptyAnswer: () => Response.json({ businessHours: [] }),
     noun: "business hours",
     emptyTitle: /No business hours yet/,
     createButton: "New schedule",
@@ -208,7 +114,8 @@ const LISTS: ListCase[] = [
   {
     name: "signatures",
     Component: SignatureList,
-    hook: "useSupportSignatures",
+    resource: "signatures",
+    emptyAnswer: () => Response.json({ signatures: [] }),
     noun: "signatures",
     emptyTitle: /No signatures yet/,
     createButton: "New signature",
@@ -216,79 +123,137 @@ const LISTS: ListCase[] = [
   {
     name: "saved views",
     Component: SavedViewsList,
-    hook: "useSupportSavedViews",
+    resource: "saved-views",
+    emptyAnswer: () =>
+      Response.json({
+        savedViews: [],
+        access: { agentId: null, canManageAll: true },
+      }),
     noun: "saved views",
     emptyTitle: /No saved views yet/,
     createButton: null,
   },
 ];
 
-function setHook(name: string, patch: Partial<HookState>) {
-  hooks.state[name] = {
-    data: [],
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn().mockResolvedValue(undefined),
-    ...patch,
-  };
+function listQueries(resource: string) {
+  const queries = supportQueries();
+
+  if (resource !== "agents") {
+    queries.client.setQueryData(keys.agents, []);
+  }
+
+  return queries;
 }
 
-beforeEach(() => {
-  for (const key of Object.keys(hooks.state)) {
-    delete hooks.state[key];
+function emptySettings() {
+  const { client, wrapper } = supportQueries();
+
+  for (const key of [
+    keys.agents,
+    keys.teams,
+    keys.automationRules,
+    keys.slaPolicies,
+    keys.signatures,
+    keys.businessHours,
+  ]) {
+    client.setQueryData(key, []);
   }
-});
+
+  return wrapper;
+}
+
+function createAction(createButton: string | null) {
+  return createButton === null
+    ? screen.queryByRole<HTMLButtonElement>("button", { name: /^New / })
+    : screen.getByRole<HTMLButtonElement>("button", { name: createButton });
+}
+
+const receipts = [
+  {
+    id: "label-1",
+    tenantId: "tenant-1",
+    name: "Receipts",
+    slug: "receipts",
+    tone: "blue",
+    description: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+];
 
 afterEach(cleanup);
 
 describe("Support settings lists while loading or after a failed load", () => {
   it.each(LISTS)(
     "$name: shows a loading status, not the empty state, during the first load",
-    ({ Component, hook, noun, emptyTitle, createButton }) => {
-      setHook(hook, { isLoading: true });
-      render(<Component />);
+    ({ Component, resource, noun, emptyTitle, createButton }) => {
+      const { wrapper, fetchSupport } = listQueries(resource);
+      fetchSupport.mockReturnValueOnce(pendingSupportResponse().promise);
+      render(<Component />, { wrapper });
       expect(screen.getByRole("status").textContent).toContain(
         `Loading ${noun}`,
       );
       expect(screen.queryByText(emptyTitle)).toBeNull();
 
-      if (createButton) {
-        expect(
-          screen.getByRole("button", { name: createButton }),
-        ).toHaveProperty("disabled", true);
-      }
+      const create = createAction(createButton);
+
+      expect(create?.disabled).toBe(createButton === null ? undefined : true);
     },
   );
 
   it.each(LISTS)(
     "$name: shows the failure with Try again instead of the empty state",
-    async ({ Component, hook, noun, emptyTitle, createButton }) => {
-      setHook(hook, { isError: true });
-      render(<Component />);
-      const alert = screen.getByRole("alert");
+    async ({
+      Component,
+      resource,
+      emptyAnswer,
+      noun,
+      emptyTitle,
+      createButton,
+    }) => {
+      const { wrapper, fetchSupport } = listQueries(resource);
+      fetchSupport
+        .mockResolvedValueOnce(
+          Response.json({ error: "Unavailable" }, { status: 500 }),
+        )
+        .mockResolvedValueOnce(emptyAnswer());
+      render(<Component />, { wrapper });
+      const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain(`Couldn’t load ${noun}`);
       expect(screen.queryByText(emptyTitle)).toBeNull();
 
       // A failed read must not lead staff into creating a duplicate.
-      if (createButton) {
-        expect(
-          screen.getByRole("button", { name: createButton }),
-        ).toHaveProperty("disabled", true);
-      }
+      const create = createAction(createButton);
 
+      expect(create?.disabled).toBe(createButton === null ? undefined : true);
+
+      const endpoint = `/api/admin/support/${resource}`;
+
+      expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+        endpoint,
+        expect.anything(),
+      );
+      fetchSupport.mockClear();
       fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
       await waitFor(() =>
-        expect(hooks.state[hook]?.refetch).toHaveBeenCalledOnce(),
+        expect(fetchSupport).toHaveBeenCalledExactlyOnceWith(
+          endpoint,
+          expect.anything(),
+        ),
       );
+      await expect(screen.findAllByText(emptyTitle)).resolves.toBeTruthy();
     },
   );
 
   it.each(LISTS)(
     "$name: shows the empty state only once an empty load succeeded",
-    ({ Component, hook, emptyTitle }) => {
-      setHook(hook, {});
-      render(<Component />);
-      expect(screen.getAllByText(emptyTitle).length).toBeGreaterThan(0);
+    async ({ Component, resource, emptyAnswer, emptyTitle }) => {
+      const { wrapper, fetchSupport } = listQueries(resource);
+      fetchSupport.mockResolvedValueOnce(emptyAnswer());
+      render(<Component />, { wrapper });
+      const titles = await screen.findAllByText(emptyTitle);
+
+      expect(titles.length).toBeGreaterThan(0);
       expect(screen.queryByRole("alert")).toBeNull();
       expect(screen.queryByRole("status")).toBeNull();
     },
@@ -296,14 +261,21 @@ describe("Support settings lists while loading or after a failed load", () => {
 
   it.each(LISTS.filter((list) => list.createButton !== null))(
     "$name: keeps one create button in place through an empty first load",
-    ({ Component, hook, createButton }) => {
-      setHook(hook, { isLoading: true });
-      const { rerender } = render(<Component />);
-      const pendingButton = screen.getByRole("button", { name: createButton! });
+    async ({ Component, resource, emptyAnswer, createButton }) => {
+      const { wrapper, fetchSupport } = listQueries(resource);
+      const pending = pendingSupportResponse();
+
+      fetchSupport.mockReturnValueOnce(pending.promise);
+      render(<Component />, { wrapper });
+      assert.isNotNull(createButton);
+      const pendingButton = screen.getByRole("button", { name: createButton });
+
       expect(pendingButton).toHaveProperty("disabled", true);
-      setHook(hook, {});
-      rerender(<Component />);
-      expect(screen.getByRole("button", { name: createButton! })).toBe(
+      pending.resolve(emptyAnswer());
+      await waitFor(() =>
+        expect(pendingButton).toHaveProperty("disabled", false),
+      );
+      expect(screen.getByRole("button", { name: createButton })).toBe(
         pendingButton,
       );
       expect(pendingButton).toHaveProperty("disabled", false);
@@ -311,43 +283,27 @@ describe("Support settings lists while loading or after a failed load", () => {
   );
 
   it("shows each label in its own colour, as the inbox does", () => {
-    setHook("useSupportLabels", {
-      data: [
-        {
-          id: "label-1",
-          tenantId: "tenant-1",
-          name: "Receipts",
-          slug: "receipts",
-          tone: "blue",
-          description: null,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-01T00:00:00.000Z",
-        },
-      ],
-    });
-    render(<LabelsSettingsPanel />);
+    const { client, wrapper } = supportQueries();
+    client.setQueryData(keys.labels, receipts);
+    render(<LabelsSettingsPanel />, { wrapper });
     const badge = screen.getByText("Receipts");
     expect(badge.getAttribute("data-slot")).toBe("badge");
     expect(badge.className).toContain("text-info");
   });
 
-  it("keeps loaded rows visible when a background refresh fails", () => {
-    setHook("useSupportLabels", {
-      isError: true,
-      data: [
-        {
-          id: "label-1",
-          tenantId: "tenant-1",
-          name: "Receipts",
-          slug: "receipts",
-          tone: "blue",
-          description: null,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-01T00:00:00.000Z",
-        },
-      ],
+  it("keeps loaded rows visible when a background refresh fails", async () => {
+    const { client, wrapper, fetchSupport } = supportQueries();
+    client.setQueryData(keys.labels, receipts);
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ error: "Unavailable" }, { status: 500 }),
+    );
+    render(<LabelsSettingsPanel />, { wrapper });
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: keys.labels });
     });
-    render(<LabelsSettingsPanel />);
+    await waitFor(() =>
+      expect(client.getQueryState(keys.labels)?.status).toBe("error"),
+    );
     expect(screen.getByText("Receipts")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("button", { name: "New label" })).toHaveProperty(
@@ -359,14 +315,13 @@ describe("Support settings lists while loading or after a failed load", () => {
 
 describe("SettingsListState", () => {
   it("disables Try again while the retry runs", async () => {
-    let finish: () => void = () => undefined;
+    const response = pendingSupportResponse();
 
-    const onRetry = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
+    const onRetry = vi.fn(async () => {
+      const result = await response.promise;
+
+      return { isError: !result.ok };
+    });
 
     render(
       <SettingsListState
@@ -386,7 +341,7 @@ describe("SettingsListState", () => {
     );
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledOnce();
-    finish();
+    response.resolve(Response.json({ labels: [] }));
     await waitFor(() =>
       expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
     );
@@ -436,7 +391,7 @@ describe("Support settings that are stored but not applied yet", () => {
   ])(
     "$name: says once what is not applied and promises nothing that doesn't run",
     ({ Component, create, note }) => {
-      const { container } = render(<Component />);
+      const { container } = render(<Component />, { wrapper: emptySettings() });
       const notes = screen.getAllByRole("note");
       expect(notes).toHaveLength(1);
       expect(notes[0]?.textContent).toContain("Saved, not applied yet");
@@ -464,7 +419,7 @@ describe("Support settings that are stored but not applied yet", () => {
       note: /can’t be assigned to a team yet/,
     },
   ])("$name: says once what doesn't run yet", ({ Component, note }) => {
-    const { container } = render(<Component />);
+    const { container } = render(<Component />, { wrapper: emptySettings() });
     const notes = screen.getAllByRole("note");
     expect(notes).toHaveLength(1);
     expect(notes[0]?.textContent).toContain("Saved, not applied yet");
@@ -480,30 +435,36 @@ describe("Support settings that are stored but not applied yet", () => {
       actions,
     });
 
-    setHook("useSupportMacros", {
-      data: [macro([{ kind: "set_status", status: "resolved" }])],
-    });
-    const { unmount } = render(<MacroList />);
+    const { client, wrapper } = supportQueries();
+    client.setQueryData(keys.labels, []);
+    client.setQueryData(keys.teams, []);
+    client.setQueryData(keys.agents, []);
+    client.setQueryData(keys.cannedResponses, []);
+    client.setQueryData(keys.macros, [
+      macro([{ kind: "set_status", status: "resolved" }]),
+    ]);
+    const { unmount } = render(<MacroList />, { wrapper });
+
     expect(screen.queryByRole("note")).toBeNull();
     unmount();
 
-    setHook("useSupportMacros", {
-      data: [macro([{ kind: "assign_team", teamId: "team-1" }])],
-    });
-    render(<MacroList />);
+    client.setQueryData(keys.macros, [
+      macro([{ kind: "assign_team", teamId: "team-1" }]),
+    ]);
+    render(<MacroList />, { wrapper });
     expect(screen.getByRole("note").textContent).toMatch(
       /Assign team steps are skipped when a macro runs/,
     );
   });
 
   it("says business hours are read as UTC instead of promising time zones", () => {
-    render(<BusinessHoursList />);
+    render(<BusinessHoursList />, { wrapper: emptySettings() });
     fireEvent.click(screen.getByRole("button", { name: "New schedule" }));
     const timezone = screen.getByRole("textbox", { name: "Timezone" });
 
     const describedBy = (timezone.getAttribute("aria-describedby") ?? "")
       .split(" ")
-      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
       .join(" ");
 
     expect(describedBy).toMatch(/reads the times as UTC/);

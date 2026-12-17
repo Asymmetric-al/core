@@ -3,10 +3,11 @@ import { readFileSync } from "node:fs";
 
 import { PERMANENT_PUBLIC_PAGE_SEGMENTS } from "@asym/lib/cms/public-page";
 import { readCoreLinkTargets } from "@asym/lib/payments/checkout-designations";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   fixtureIds,
@@ -15,8 +16,9 @@ import {
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
 import { claimSql } from "../issue-2676/site-fixture";
+import { readRequiredRow, readText } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -61,7 +63,7 @@ describe.skipIf(!ADMIN_URL)(
   { timeout: 120_000 },
   () => {
     const id = fixtureIds();
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const notices: string[] = [];
 
     const hosts = {
@@ -92,17 +94,17 @@ describe.skipIf(!ADMIN_URL)(
       try {
         return { rows: await run() };
       } catch (error) {
-        return { code: (error as { code?: string }).code ?? String(error) };
+        return { code: pgError(error).code ?? String(error) };
       } finally {
         await db.query("rollback to savepoint attempt");
       }
     };
 
-    const asAnon = <T>(sql: string, params: unknown[] = []) =>
+    const asAnon = <T extends object>(sql: string, params: unknown[] = []) =>
       attempt<T>(async () => {
         await db.query("set local role anon");
 
-        return (await db.query(sql, params)).rows as T[];
+        return (await db.query<T>(sql, params)).rows;
       });
 
     const after = async <T>(
@@ -148,16 +150,30 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const pagePath = async (slug: string) =>
-      (
-        await db.query<{ path: string | null }>(
-          "select private.normalize_site_page_path($1) as path",
-          [slug],
-        )
-      ).rows[0]!.path;
+      readRequiredRow(
+        (
+          await db.query<{ path: string | null }>(
+            "select private.normalize_site_page_path($1) as path",
+            [slug],
+          )
+        ).rows[0],
+      ).path;
 
-    const shape = async (signature: string) =>
+    const functionMetadata = async (signature: string) =>
       (
-        await db.query(
+        await db.query<{
+          owner: string;
+          volatility: string;
+          definer: boolean;
+          config: string[] | null;
+          names: string[] | null;
+          modes: string[] | null;
+          arguments: string;
+          anon: boolean;
+          authenticated: boolean;
+          service_role: boolean;
+          public: boolean;
+        }>(
           `select pg_catalog.pg_get_userbyid(p.proowner) as owner,
                   p.provolatile as volatility,
                   p.prosecdef as definer,
@@ -192,17 +208,15 @@ describe.skipIf(!ADMIN_URL)(
 
       const siteId = known ?? found[0]?.id ?? randomUUID();
 
-      if (known || found.length === 0) {
-        await db.query(
-          "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, $3, $4, 'active')",
-          [siteId, tenant, name, !known],
-        );
-      } else {
-        await db.query("update public.sites set name = $2 where id = $1", [
-          siteId,
-          name,
-        ]);
-      }
+      await (known || found.length === 0
+        ? db.query(
+            "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, $3, $4, 'active')",
+            [siteId, tenant, name, !known],
+          )
+        : db.query("update public.sites set name = $2 where id = $1", [
+            siteId,
+            name,
+          ]));
 
       await db.query(claimSql({ host, tenant, site: siteId }));
       await db.query(
@@ -218,7 +232,9 @@ describe.skipIf(!ADMIN_URL)(
         .then(() => readFileSync(migration("_wp7_4e_2_site_reads"), "utf-8"))
         .catch(() => "");
       await db.connect();
-      db.on("notice", (notice) => notices.push(notice.message ?? ""));
+      db.on("notice", (notice) => {
+        notices.push(notice.message ?? "");
+      });
       await db.query("begin");
       await db.query(fixtureSql(id));
       sites.a = await placeSite(id.TA, "Hope A", hosts.a);
@@ -279,7 +295,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the Site's own name and menu, to anyone", () => {
       it("is a postgres-owned STABLE definer with an empty search path, one host argument and two columns, executable by anon, authenticated and service_role and not by PUBLIC", async () => {
-        await expect(shape(SITE_READ)).resolves.toEqual([
+        await expect(functionMetadata(SITE_READ)).resolves.toEqual([
           {
             owner: "postgres",
             volatility: "s",
@@ -517,7 +533,11 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("shows nothing else of a Site off Mission Control but its name on the public surface and, since WP7 4e-2 Cut 3, the derived website host on the donor surface: sites.primary_domain and site_domains.host stay on Mission Control alone", async () => {
-        const { rows } = await db.query(
+        const { rows } = await db.query<{
+          record_type: string;
+          field_key: string;
+          surface: string;
+        }>(
           `select record_type, field_key, surface
              from public.field_policies
             where tenant_id is null
@@ -582,12 +602,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const list = /v_first = ANY \(ARRAY\[([\s\S]*?)\]\)/.exec(
-          rows[0]!.definition,
+          readRequiredRow(rows[0]).definition,
         )?.[1];
 
         expect(list).toBeTruthy();
         expect(
-          Array.from(list!.matchAll(/'([^']+)'/g), (m) => m[1]!).sort(),
+          Array.from(readText(list).matchAll(/'([^']+)'/g), (m) =>
+            readText(m[1]),
+          ).sort(),
         ).toEqual([...PERMANENT_PUBLIC_PAGE_SEGMENTS].sort());
       });
 
@@ -633,7 +655,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, href],
           );
 
-          expect(rows[0]!.page_paths).toEqual(want);
+          expect(readRequiredRow(rows[0]).page_paths).toEqual(want);
           expect(readCoreLinkTargets(href, new Set()).pagePaths).toEqual(want);
         },
       );
@@ -673,7 +695,7 @@ describe.skipIf(!ADMIN_URL)(
         try {
           const drops = Array.from(
             text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm),
-            (m) => m[1]!,
+            (m) => readText(m[1]),
           );
 
           expect(drops).toHaveLength(1);
@@ -684,24 +706,25 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(restore).toBeTruthy();
 
-          const before =
+          const before = readText(
             /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
               readFileSync(
                 migration("_wp7_restriction_rescreen_linear"),
                 "utf-8",
               ),
-            )![0];
+            )?.[0],
+          );
 
           for (const statement of [
             ...drops,
-            restore!,
+            readText(restore),
             "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
             before,
           ]) {
             await db.query(statement);
           }
 
-          await expect(shape(SITE_READ)).resolves.toEqual([]);
+          await expect(functionMetadata(SITE_READ)).resolves.toEqual([]);
           await expect(pagePath("give")).resolves.toBeNull();
           await expect(pagePath("donate")).resolves.toBeNull();
 
@@ -731,14 +754,16 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]);
 
-          const counted = (
-            await db.query<{ freed: number; refused: number }>(
-              `select (count(*) filter (where path = '/give' or pg_catalog.split_part(path, '/', 2) = 'donate'))::int as freed,
+          const counted = readRequiredRow(
+            (
+              await db.query<{ freed: number; refused: number }>(
+                `select (count(*) filter (where path = '/give' or pg_catalog.split_part(path, '/', 2) = 'donate'))::int as freed,
                       (count(*) filter (where pg_catalog.split_part(path, '/', 2) = 'give' and path <> '/give'))::int as refused
                  from public.site_release_heads
                 where status = 'live' and doc_kind = 'page'`,
-            )
-          ).rows[0]!;
+              )
+            ).rows[0],
+          );
 
           expect(counted.freed).toBeGreaterThanOrEqual(2);
           expect(counted.refused).toBeGreaterThanOrEqual(1);
@@ -748,15 +773,17 @@ describe.skipIf(!ADMIN_URL)(
             text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""),
           );
 
-          const found = notices
-            .map((message) => FREED_NOTICE.exec(message))
-            .filter((match) => match !== null);
+          const found = notices.flatMap((message) => {
+            const match = FREED_NOTICE.exec(message);
+
+            return match === null ? [] : [match];
+          });
 
           expect(found, notices.join("\n")).toHaveLength(1);
-          expect([Number(found[0]![1]), Number(found[0]![2])]).toEqual([
-            counted.freed,
-            counted.refused,
-          ]);
+          expect([
+            Number(readText(found[0]?.[1])),
+            Number(readText(found[0]?.[2])),
+          ]).toEqual([counted.freed, counted.refused]);
           await expect(pagePath("give")).resolves.toBe("/give");
           await expect(site(hosts.a)).resolves.toEqual({
             rows: [{ name: "Hope A", navigation: MENU_A }],
@@ -844,29 +871,32 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0]?.status;
 
       const live = async () =>
-        (
-          await db.query<{ n: number }>(
-            "select count(*)::int as n from public.site_release_heads where status = 'live'",
-          )
-        ).rows[0]!.n;
+        readRequiredRow(
+          (
+            await db.query<{ n: number }>(
+              "select count(*)::int as n from public.site_release_heads where status = 'live'",
+            )
+          ).rows[0],
+        ).n;
 
       const applyAgain = async () => {
         const drops = Array.from(
           text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm),
-          (m) => m[1]!,
+          (m) => readText(m[1]),
         );
 
-        const restore = /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m
-          .exec(text)![1]!
-          .replaceAll(/\n--\s+/g, " ");
+        const restore = readText(
+          /^-- {3}(UPDATE public\.field_policies[\s\S]*?;)$/m.exec(text)?.[1],
+        ).replaceAll(/\n--\s+/g, " ");
 
-        const before =
+        const before = readText(
           /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
             readFileSync(
               migration("_wp7_restriction_rescreen_linear"),
               "utf-8",
             ),
-          )![0];
+          )?.[0],
+        );
 
         for (const statement of [
           ...drops,
@@ -880,10 +910,11 @@ describe.skipIf(!ADMIN_URL)(
         notices.length = 0;
         await db.query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
 
-        return notices
-          .map((message) => WITHDRAWN_NOTICE.exec(message)?.[1])
-          .filter((count) => count !== undefined)
-          .map(Number);
+        return notices.flatMap((message) => {
+          const count = WITHDRAWN_NOTICE.exec(message)?.[1];
+
+          return count === undefined ? [] : [Number(count)];
+        });
       };
 
       it("withdraws a page of one Site whose absolute link names the refused home of the organization's other Site, and that Site's own menu linking home, though the first Site's home is open, and counts them", async () => {
@@ -1082,7 +1113,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("holds a fund close, a party or worker change and a publication until it commits", async () => {
-        const other = new pg.Client({ connectionString: ADMIN_URL });
+        const other = new Client({ connectionString: ADMIN_URL });
         await other.connect();
 
         try {
@@ -1102,9 +1133,9 @@ describe.skipIf(!ADMIN_URL)(
                 .query(
                   `update public.${table} set ${column} = ${column} where false`,
                 )
-                .then(
-                  () => "ran",
-                  (error: { code?: string }) => error.code ?? String(error),
+                .then(() => "ran")
+                .catch(
+                  (error: unknown) => pgError(error).code ?? String(error),
                 );
               await other.query("rollback");
             }

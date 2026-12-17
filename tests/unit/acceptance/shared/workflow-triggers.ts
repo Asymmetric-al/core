@@ -5,11 +5,13 @@
  */
 import { expect } from "vitest";
 
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { isTextList } from "../../../../packages/auth/guards";
+
+export { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 /** The parsed `on:` map; throws when `on:` is not a map of triggers. */
-export function triggerMap(on: unknown): Record<string, unknown> {
+export function triggerMap(on: unknown) {
   if (!isRecord(on)) {
     throw new Error(`on: is not a map of triggers: ${JSON.stringify(on)}`);
   }
@@ -27,7 +29,7 @@ export function expectPushBranches(
   ]);
 
   const listed =
-    isRecord(push) && Array.isArray(push.branches)
+    isRecord(push) && isTextList(push.branches)
       ? [...push.branches].sort()
       : push;
 

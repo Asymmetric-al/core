@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { useFocusHandoff } from "../../../../packages/ui/hooks/load-retry";
 
@@ -27,7 +27,7 @@ function Page({
   );
 }
 
-it("lands once a view that had focus is removed, from the element it left", () => {
+test("lands once a view that had focus is removed, from the element it left", () => {
   const land = vi.fn(() => true);
   const view = render(<Page showView land={land} />);
   act(() => screen.getByRole("button", { name: "Try again" }).focus());
@@ -36,7 +36,7 @@ it("lands once a view that had focus is removed, from the element it left", () =
   expect(land).toHaveBeenCalledExactlyOnceWith(screen.getByRole("region"));
 });
 
-it("lands only once, though focus moves on only after the page renders", () => {
+test("lands only once, though focus moves on only after the page renders", () => {
   // A page may queue the landing for an effect, so focus is still lost when
   // the hand-off is done.
   const land = vi.fn(() => true);
@@ -51,7 +51,7 @@ it("lands only once, though focus moves on only after the page renders", () => {
   expect(land).toHaveBeenCalledOnce();
 });
 
-it("tries again after the next render while there is nowhere to land", () => {
+test("tries again after the next render while there is nowhere to land", () => {
   const land = vi.fn(() => false);
   const view = render(<Page showView land={land} />);
   act(() => screen.getByRole("button", { name: "Try again" }).focus());
@@ -67,7 +67,7 @@ it("tries again after the next render while there is nowhere to land", () => {
   expect(land).toHaveBeenCalledTimes(2);
 });
 
-it("leaves focus that is elsewhere, or nowhere, where it is", () => {
+test("leaves focus that is elsewhere, or nowhere, where it is", () => {
   const land = vi.fn(() => true);
   const view = render(<Page showView land={land} />);
   const elsewhere = screen.getByRole("button", { name: "Elsewhere" });

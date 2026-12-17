@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repo = process.cwd();
 const roots: string[] = [];
@@ -172,9 +173,17 @@ describe("reviewed security-audit refresh", () => {
     ).rejects.toMatchObject({ code: "ENOENT" });
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
 
-    const lock = JSON.parse(
-      await readFile(path.join(root, "skills-lock.json"), "utf-8"),
-    );
+    const lock = z
+      .looseObject({
+        skills: z.looseObject({
+          "security-audit": z.looseObject({ treeHash: z.string() }),
+        }),
+      })
+      .parse(
+        JSON.parse(
+          await readFile(path.join(root, "skills-lock.json"), "utf-8"),
+        ),
+      );
 
     expect(lock.skills["security-audit"]).toMatchObject({
       source: "cloudflare/security-audit-skill",
@@ -201,13 +210,15 @@ describe("reviewed security-audit refresh", () => {
       const before = await readFile(path.join(canonical, "SKILL.md"), "utf-8");
       const result = run(root);
       expect(result.status, result.stdout + result.stderr).not.toBe(0);
-      expect(result.stderr).toContain(
-        options.badPin
-          ? "fetch reviewed"
-          : options.linked
-            ? "regular files"
-            : "inventory",
-      );
+      let expectedError = "inventory";
+
+      if (options.badPin) {
+        expectedError = "fetch reviewed";
+      } else if (options.linked) {
+        expectedError = "regular files";
+      }
+
+      expect(result.stderr).toContain(expectedError);
       await expect(
         readFile(path.join(canonical, "SKILL.md"), "utf-8"),
       ).resolves.toBe(before);

@@ -78,44 +78,42 @@ describe("contribution action dependency factory", () => {
     const appendAuditEvent = vi.fn();
     const createCorrectionRecord = vi.fn();
 
-    for (const actionType of [
-      "amount_correction",
-      "designation_correction",
-      "fund_correction",
-      "allocation_correction",
-      "receipt_correction",
-      "statement_correction",
-      "payment_state_correction",
+    const fundPayload = { fundId: "00000000-0000-4000-8000-000000000099" };
+
+    for (const { actionType, payload } of [
+      { actionType: "amount_correction", payload: { amount: 5000 } },
+      { actionType: "designation_correction", payload: fundPayload },
+      { actionType: "fund_correction", payload: fundPayload },
+      { actionType: "allocation_correction", payload: fundPayload },
+      { actionType: "receipt_correction", payload: fundPayload },
+      { actionType: "statement_correction", payload: fundPayload },
+      {
+        actionType: "payment_state_correction",
+        payload: { status: "completed" },
+      },
     ] as const) {
-      await expect(
-        executeContributionActionFromBag({
-          tenantId: "tenant-1",
-          actorProfileId: "profile-1",
-          actorPermissions: [],
-          actorCapabilities: [
-            "contributions.apply_corrections",
-            "contributions.request_corrections",
-          ],
-          sourceSurface: "contribution_hub",
-          contributionId: "00000000-0000-4000-8000-000000000001",
-          actionType,
-          reason: "Legacy correction test",
-          confirmationToken: "confirm-legacy",
-          payload:
-            actionType === "amount_correction"
-              ? { amount: 5000 }
-              : actionType === "payment_state_correction"
-                ? { status: "completed" }
-                : { fundId: "00000000-0000-4000-8000-000000000099" },
-          dependencies: {
-            appendAuditEvent,
-            createCorrectionRecord,
-          },
-        }),
-      ).rejects.toMatchObject({
-        status: 410,
-        message: expect.stringMatching(/retired/i),
+      const attempt = executeContributionActionFromBag({
+        tenantId: "tenant-1",
+        actorProfileId: "profile-1",
+        actorPermissions: [],
+        actorCapabilities: [
+          "contributions.apply_corrections",
+          "contributions.request_corrections",
+        ],
+        sourceSurface: "contribution_hub",
+        contributionId: "00000000-0000-4000-8000-000000000001",
+        actionType,
+        reason: "Legacy correction test",
+        confirmationToken: "confirm-legacy",
+        payload,
+        dependencies: {
+          appendAuditEvent,
+          createCorrectionRecord,
+        },
       });
+
+      await expect(attempt).rejects.toMatchObject({ status: 410 });
+      await expect(attempt).rejects.toThrow(/retired/i);
     }
 
     expect(appendAuditEvent).not.toHaveBeenCalled();
@@ -153,7 +151,10 @@ describe("contribution action dependency factory", () => {
       "listLegacyRefundsForReview",
       "adoptLegacyRefundForReview",
     ] as const) {
-      expect(typeof contributionOperationsStore[helper]).toBe("function");
+      expect(contributionOperationsStore).toHaveProperty(
+        helper,
+        expect.any(Function),
+      );
     }
   });
 });

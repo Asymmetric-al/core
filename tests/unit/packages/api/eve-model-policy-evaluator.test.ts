@@ -55,8 +55,9 @@ describe("Eve model-policy evaluator", () => {
   it("rejects a structurally invalid policy instead of evaluating partial data", () => {
     const evaluation = evaluateEveModelPolicy({
       ...createDefaultEveModelPolicy(),
+      // @ts-expect-error Only platform scope is admitted by the policy schema.
       scope: "tenant",
-    } as unknown as EveModelPolicyDocument);
+    });
 
     expect(evaluation).toEqual(
       expect.objectContaining({
@@ -69,9 +70,27 @@ describe("Eve model-policy evaluator", () => {
   it("hashes equivalent policies identically regardless of object key order", async () => {
     const policy = createDefaultEveModelPolicy();
 
-    const reversed = Object.fromEntries(
-      Object.entries(policy).reverse(),
-    ) as unknown as EveModelPolicyDocument;
+    const {
+      schemaVersion,
+      scope,
+      agentRole,
+      reviewRole,
+      judgeRole,
+      roles,
+      subagentOverrides,
+    } = policy;
+
+    const reversed: EveModelPolicyDocument = {
+      subagentOverrides,
+      roles,
+      judgeRole,
+      reviewRole,
+      agentRole,
+      scope,
+      schemaVersion,
+    };
+
+    expect(Object.keys(reversed)).toEqual(Object.keys(policy).reverse());
 
     await expect(hashEveModelPolicy(reversed)).resolves.toBe(
       await hashEveModelPolicy(policy),

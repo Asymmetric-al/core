@@ -1,8 +1,10 @@
+import type { Database } from "@asym/database/types";
+import { readMembershipIds } from "../issue-2676/membership-ids";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { CRM_LOOKUP_CHUNK_SIZE } from "../../../../packages/api/src/admin/crm/member-labels";
-import pg from "pg";
-import { expect, it } from "vitest";
+import { Client } from "pg";
+import { assert, expect, test } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -10,20 +12,21 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readColumn, readRequiredRow } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "returns only requested live profiles, once per person, with the directory's same labels (D-18, AL-2678: each fixture missionary names a Party; WP5-Expand: its login is that Party's account link)",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
       await db.query("begin");
-      const ids = fixtureIds();
+      const ids = readMembershipIds(fixtureIds());
       await db.query(fixtureSql(ids));
 
       const caller = {
@@ -66,7 +69,7 @@ it.skipIf(!ADMIN_URL)(
         [ids.TA, ids.TB],
       );
 
-      const workers = await db.query(
+      const workers = await db.query<{ id: string; tenant_id: string }>(
         "with party as (insert into public.parties (tenant_id,display_name) values ($1::uuid,'Fixture A'),($3::uuid,'Fixture B') returning id,tenant_id), worker as (insert into public.missionaries (tenant_id,legal_entity_id,party_id) select party.tenant_id, party.tenant_id, party.id from party returning id,tenant_id,party_id), link as (insert into public.account_links (tenant_id,user_id,party_id,linked_via) select worker.tenant_id, case when worker.tenant_id = $1::uuid then $2::uuid else $4::uuid end, worker.party_id, 'invitation' from worker) select id,tenant_id from worker",
         [ids.TA, ids.UFC, ids.TB, ids.UB],
       );
@@ -84,7 +87,9 @@ it.skipIf(!ADMIN_URL)(
         {
           ...original.rows[0],
           member_profile_id: ids.UFC,
-          id: workers.rows.find((row) => row.tenant_id === ids.TA).id,
+          id: readRequiredRow(
+            workers.rows.find((row) => readColumn(row, "tenant_id") === ids.TA),
+          ).id,
         },
       ]);
     } finally {
@@ -96,7 +101,7 @@ it.skipIf(!ADMIN_URL)(
 
 const stackUrl = process.env.CRM_READ_IT_SUPABASE_URL;
 
-it.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
+test.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
   ["tenant_member_directory", "p_profile_ids"],
   ["crm_missionary_labels", "p_ids"],
 ] as const)(
@@ -115,7 +120,7 @@ it.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
     }
 
     const auth = { persistSession: false, autoRefreshToken: false };
-    const login = createClient(stackUrl, key, { auth });
+    const login = createClient<Database>(stackUrl, key, { auth });
 
     const { data, error } = await login.auth.signInWithPassword({
       email: "demo-owner@givehope.test",
@@ -127,16 +132,20 @@ it.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
     const memberships = await login.rpc("current_user_assignments");
     expect(memberships.error).toBeNull();
 
+    assert.isNotNull(memberships.data);
+
     const staff = memberships.data.find(
-      (row: { tenant_id: string; role: string }) =>
-        row.tenant_id === tenant && row.role === "staff",
+      (row) => row.tenant_id === tenant && row.role === "staff",
     );
 
     expect(staff).toBeDefined();
+    assert.isDefined(staff);
+    const { session } = data;
+    assert.isNotNull(session);
 
     const client = createClient(stackUrl, key, {
       auth,
-      accessToken: async () => data.session!.access_token,
+      accessToken: async () => session.access_token,
       global: {
         headers: { "x-asym-tenant": tenant, "x-asym-assignment": staff.id },
       },

@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const PACKAGE_JSON_PATH = "package.json";
 
 describe("local gates contract", () => {
-  const packageJson = JSON.parse(readFileSync(PACKAGE_JSON_PATH, "utf-8")) as {
-    scripts: Record<string, string>;
-  };
+  const packageJson = z
+    .object({ scripts: z.record(z.string(), z.string()) })
+    .parse(JSON.parse(readFileSync(PACKAGE_JSON_PATH, "utf-8")));
 
   it("keeps bun run check as lint, typecheck, test:unit, then verify:down-sql-ownership", () => {
     expect(packageJson.scripts.check).toBe(

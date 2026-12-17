@@ -65,7 +65,7 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
 
   // One log line per call; newlines inside arguments (psql -c SQL) are flattened.
   const stub =
-    '#!/usr/bin/env bash\nargs="$*"\nprintf \'%s %s\\n\' "$(basename "$0")" "${args//$\'\\n\'/ }" >> "$WP0_STUB_LOG"\n' +
+    `#!/usr/bin/env bash\nargs="$*"\nprintf '%s %s\\n' "$(basename "$0")" "\${args//$'\\n'/ }" >> "$WP0_STUB_LOG"\n` +
     // PR #2714 review: each call's PG* environment, one line per call.
     "printf '%s\\n' \"$(env | grep '^PG' | sort | tr '\\n' ' ')\" >> \"$WP0_STUB_LOG.env\"\n";
 
@@ -77,6 +77,12 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
   const log = path.join(root, "calls.log");
   const bashRoot = bashPath(root);
 
+  const shellEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "" };
+
+  if (process.env.SYSTEMROOT) {
+    shellEnv.SYSTEMROOT = process.env.SYSTEMROOT;
+  }
+
   const result = spawnSync(
     "bash",
     ["-c", 'PATH="$WP0_STUB_BIN:$PATH" exec bash "$0" "$1"', SCRIPT, mode],
@@ -84,10 +90,7 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
       cwd: repoRoot,
       encoding: "utf-8",
       env: {
-        PATH: process.env.PATH ?? "",
-        ...(process.env.SYSTEMROOT
-          ? { SYSTEMROOT: process.env.SYSTEMROOT }
-          : {}),
+        ...shellEnv,
         WP0_STUB_BIN: `${bashRoot}/bin`,
         WP0_STUB_LOG: `${bashRoot}/calls.log`,
         ...env,
@@ -108,8 +111,6 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
 
   return { status: result.status, stderr: result.stderr, calls, environments };
 }
-
-const itPosix = process.platform === "win32" ? it.skip : it;
 
 describe.runIf(bashAvailable())("seed-demo.sh hosted refusal (NA-03)", () => {
   it("refuses the hosted seed against the production-named project and runs nothing", () => {
@@ -184,11 +185,13 @@ describe.runIf(bashAvailable())("seed-demo.sh hosted refusal (NA-03)", () => {
   // cannot start this bash stub on Windows, so the cases that reach psql run on
   // POSIX only, as the runner's own suites (psql.test.ts and
   // supabase-migrations.test.ts) do. Every refusal above still runs everywhere.
-  itPosix.each([
-    "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
-    "postgresql://postgres:postgres@localhost:54322/postgres",
-    "postgresql://postgres:postgres@[::1]:54322/postgres",
-  ])("still verifies a loopback database URL %s", (url) => {
+  it
+    .skipIf(process.platform === "win32")
+    .each([
+      "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+      "postgresql://postgres:postgres@localhost:54322/postgres",
+      "postgresql://postgres:postgres@[::1]:54322/postgres",
+    ])("still verifies a loopback database URL %s", (url) => {
     const run = runSeed("verify", { SUPABASE_DB_URL: url });
     expect(run.status, run.stderr).toBe(0);
     expect(run.calls).toHaveLength(2);
@@ -207,7 +210,7 @@ describe.runIf(bashAvailable())("seed-demo.sh hosted refusal (NA-03)", () => {
   // PR #2714 review: an ambient PGHOSTADDR overrides the URL's host, and
   // PGHOST, PGPORT, PGSERVICE and PGOPTIONS fill in a target or a role, so
   // none may reach psql; the password stays out of its arguments.
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "hands psql no ambient PG* setting and keeps the password out of its arguments",
     () => {
       const run = runSeed("verify", {

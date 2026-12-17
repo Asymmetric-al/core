@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const repoRoot = process.cwd();
 const P3_COMMIT = "09909ebb5c0125e27fad3e57d96b81e832696d69";
@@ -15,13 +16,13 @@ const APACHE_LICENSE_SHA256 =
 
 const runtimeRoots = [".agents/skills", ".cursor/skills", ".claude/skills"];
 
-const renamed: Record<string, string> = {
-  "p3-tdd": "tdd",
-  "p3-teach": "teach",
-};
+const renamed = new Map([
+  ["p3-tdd", "tdd"],
+  ["p3-teach", "teach"],
+]);
 
 // Upstream prompt file -> [published launcher name, upstream LF sha256].
-const reviewers: Record<string, [string, string]> = {
+const reviewers = {
   "code-reviewer": [
     "pr-code-reviewer",
     "019395c3ce457460115cc703e2f4a86fed4bbe560dc58355051c4d877155d366",
@@ -46,7 +47,7 @@ const reviewers: Record<string, [string, string]> = {
     "type-design-analyzer",
     "c1cf67843d3c4fd27ddf6b24aa92521414b16c01610e7f7e87212c7b8681198d",
   ],
-};
+} satisfies Record<string, [string, string]>;
 
 // T3 Code tools the pack names; each needs a Core adapter mapping.
 const t3ToolPattern =
@@ -80,17 +81,19 @@ function filesUnder(relativeRoot: string, directory = ""): string[] {
     .sort();
 }
 
-const lock = JSON.parse(read("skills-lock.json")) as {
-  skills: Record<
-    string,
-    {
-      source: string;
-      sourceType: string;
-      skillPath: string;
-      computedHash: string;
-    }
-  >;
-};
+const lock = z
+  .object({
+    skills: z.record(
+      z.string(),
+      z.object({
+        source: z.string(),
+        sourceType: z.string(),
+        skillPath: z.string().optional(),
+        computedHash: z.string(),
+      }),
+    ),
+  })
+  .parse(JSON.parse(read("skills-lock.json")));
 
 const p3Skills = Object.entries(lock.skills)
   .filter(([, entry]) => entry.source === "uzairansaruzi/p3-stack")
@@ -102,9 +105,11 @@ describe("p3-stack pack import", () => {
     expect(p3Skills).toHaveLength(51);
 
     for (const name of p3Skills) {
-      const upstreamName = renamed[name] ?? name;
+      const upstreamName = renamed.get(name) ?? name;
       const root = `docs/ai/skills/${name}`;
-      expect(lock.skills[name], name).toMatchObject({
+      const entry = lock.skills[name];
+      assert.isDefined(entry, name);
+      expect(entry, name).toMatchObject({
         sourceType: "github",
         skillPath: `skills/${upstreamName}/SKILL.md`,
       });
@@ -112,7 +117,7 @@ describe("p3-stack pack import", () => {
       const provenance = read(`${root}/references/upstream.md`);
       expect(provenance, name).toContain(`reviewed_commit: ${P3_COMMIT}`);
       expect(provenance, name).toContain(
-        `skills_lock_hash: ${lock.skills[name]!.computedHash}`,
+        `skills_lock_hash: ${entry.computedHash}`,
       );
       expect(provenance, name).toContain(
         `upstream_path: skills/${upstreamName}/`,
@@ -121,6 +126,14 @@ describe("p3-stack pack import", () => {
   });
 
   it("keeps every skill except p3-help explicit-only in Claude Code, Cursor, and Codex", () => {
+    const help = frontmatter(read("docs/ai/skills/p3-help/SKILL.md"));
+    expect(help).not.toContain("disable-model-invocation");
+    expect(
+      existsSync(
+        path.join(repoRoot, "docs/ai/skills/p3-help/agents/openai.yaml"),
+      ),
+    ).toBe(false);
+
     for (const name of p3Skills) {
       const skill = read(`docs/ai/skills/${name}/SKILL.md`);
       const metadata = frontmatter(skill);
@@ -128,8 +141,6 @@ describe("p3-stack pack import", () => {
       const codexMetadataPath = `docs/ai/skills/${name}/agents/openai.yaml`;
 
       if (name === "p3-help") {
-        expect(metadata).not.toContain("disable-model-invocation");
-        expect(existsSync(path.join(repoRoot, codexMetadataPath))).toBe(false);
         continue;
       }
 
@@ -229,7 +240,8 @@ describe("p3-stack pack import", () => {
         const content = read(`${root}/${file}`);
 
         for (const match of content.matchAll(/\]\(([^)]+)\)/gu)) {
-          const target = match[1]!.split("#")[0]!;
+          assert.isDefined(match[1]);
+          const [target] = match[1].split("#");
 
           // Upstream templates use placeholders such as `[PR #123](url)`.
           if (
@@ -251,8 +263,9 @@ describe("p3-stack pack import", () => {
         for (const match of content.matchAll(
           /`(docs\/ai\/skills\/[^`<>]+)`/gu,
         )) {
+          assert.isDefined(match[1]);
           expect(
-            existsSync(path.join(repoRoot, match[1]!)),
+            existsSync(path.join(repoRoot, match[1])),
             `${root}/${file}: ${match[1]}`,
           ).toBe(true);
         }
@@ -278,16 +291,17 @@ describe("p3-stack pack import", () => {
       '["show-me-your-work", ["scripts/log.sh"]]',
     );
 
-    if (process.platform !== "win32") {
-      for (const root of ["docs/ai/skills", ...runtimeRoots]) {
-        const script = path.join(
-          repoRoot,
-          root,
-          "show-me-your-work/scripts/log.sh",
-        );
+    const executableRoots =
+      process.platform === "win32" ? [] : ["docs/ai/skills", ...runtimeRoots];
 
-        expect(statSync(script).mode & 0o111, root).not.toBe(0);
-      }
+    for (const root of executableRoots) {
+      const script = path.join(
+        repoRoot,
+        root,
+        "show-me-your-work/scripts/log.sh",
+      );
+
+      expect(statSync(script).mode & 0o111, root).not.toBe(0);
     }
 
     const unslop = read("docs/ai/skills/unslop/SKILL.md");

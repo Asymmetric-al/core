@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import lock from "../../../skills-lock.json" with { type: "json" };
+
 const repoRoot = process.cwd();
 
 const runtimeRoots = [
@@ -171,6 +173,8 @@ function expectCanonicalOverlayAndMirrors(
 
 describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
   it("vendors each requested design skill with Core overlays and identical mirrors", () => {
+    expect.hasAssertions();
+
     for (const [skillName, requiredFiles] of Object.entries(
       jakubKrehelSkills,
     )) {
@@ -183,19 +187,14 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
   });
 
   it("keeps lock provenance, explicit-only discovery, and routing collisions intact", () => {
-    const lock = JSON.parse(readRepoFile("skills-lock.json")) as {
-      skills: Record<
-        string,
-        { source?: string; sourceType?: string; skillPath?: string }
-      >;
-    };
+    const skills = new Map(Object.entries(lock.skills));
 
     const skillRouting = readRepoFile("docs/ai/rules/agent-skill-routing.md");
     const findSkills = readRepoFile("docs/ai/skills/find-skills/SKILL.md");
     const refreshScript = readRepoFile("scripts/refresh-upstream-skills.mjs");
 
     for (const skillName of Object.keys(jakubKrehelSkills)) {
-      expect(lock.skills[skillName]).toMatchObject({
+      expect(skills.get(skillName)).toMatchObject({
         source: "jakubkrehel/skills",
         sourceType: "github",
         skillPath: `skills/${skillName}/SKILL.md`,
@@ -205,7 +204,7 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     }
 
     for (const [skillName, meta] of Object.entries(otherDesignSkills)) {
-      expect(lock.skills[skillName]).toMatchObject({
+      expect(skills.get(skillName)).toMatchObject({
         source: meta.source,
         sourceType: "github",
         skillPath: meta.skillPath,

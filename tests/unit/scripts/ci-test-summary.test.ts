@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import GuardedFailureSummary from "../../../scripts/ci/guarded-failure-summary.cjs";
 
@@ -24,7 +24,7 @@ afterEach(() => {
   }
 });
 
-it("reports each failed test and collection failure, with its file rerun, and preserves Vitest's exit status", () => {
+test("reports each failed test and collection failure, with its file rerun, and preserves Vitest's exit status", () => {
   const root = mkdtempSync(path.join(tmpdir(), "core-summary-"));
   roots.push(root);
   mkdirSync(path.join(root, "tests/unit"), { recursive: true });
@@ -87,7 +87,7 @@ it("reports each failed test and collection failure, with its file rerun, and pr
   expect(existsSync(summary)).toBe(false);
 }, 30_000);
 
-it("reports an unexpected browser case with its project, config and line", () => {
+test("reports an unexpected browser case with its project, config and line", () => {
   const root = mkdtempSync(path.join(tmpdir(), "core-browser-summary-"));
   roots.push(root);
   const summary = path.join(root, "summary.md");
@@ -151,7 +151,7 @@ function runBrowserFixture(name: string, config: string, spec: string) {
   };
 }
 
-it("names a browser case that passed only on retry in a passing run", () => {
+test("names a browser case that passed only on retry in a passing run", () => {
   const { status, text } = runBrowserFixture(
     "core-browser-flaky-",
     "retries: 1",
@@ -171,7 +171,7 @@ it("names a browser case that passed only on retry in a passing run", () => {
   expect(text).not.toContain("### Failed tests");
 }, 120_000);
 
-it("does not call a browser case that failed and then skipped itself on retry a retry pass", () => {
+test("does not call a browser case that failed and then skipped itself on retry a retry pass", () => {
   const { status, text } = runBrowserFixture(
     "core-browser-skip-on-retry-",
     "retries: 1",
@@ -186,7 +186,7 @@ it("does not call a browser case that failed and then skipped itself on retry a 
   expect(text).toContain("Run complete (passed): 1 flaky, 0 passed.");
 }, 120_000);
 
-it("counts a browser case declared to fail apart from passing cases", () => {
+test("counts a browser case declared to fail apart from passing cases", () => {
   const { status, text } = runBrowserFixture(
     "core-browser-expected-failure-",
     "retries: 1",
@@ -202,7 +202,7 @@ it("counts a browser case declared to fail apart from passing cases", () => {
   );
 }, 120_000);
 
-it("counts a serial case that passed and was skipped when its group was retried as passed", () => {
+test("counts a serial case that passed and was skipped when its group was retried as passed", () => {
   const { status, text } = runBrowserFixture(
     "core-browser-serial-retry-",
     "retries: 1",
@@ -219,7 +219,7 @@ it("counts a serial case that passed and was skipped when its group was retried 
   expect(text).toContain("Run complete (failed): 1 failed, 1 flaky, 1 passed.");
 }, 120_000);
 
-it("reports a browser run cut off by its global timeout as incomplete", () => {
+test("reports a browser run cut off by its global timeout as incomplete", () => {
   const { status, text } = runBrowserFixture(
     "core-browser-timedout-",
     "globalTimeout: 4000",
@@ -257,7 +257,7 @@ function reporterFixture() {
 
   for (const key of Object.keys(env)) {
     if (key.startsWith("VITEST") || key === "GITHUB_STEP_SUMMARY") {
-      delete (env as NodeJS.ProcessEnv)[key];
+      Reflect.deleteProperty(env, key);
     }
   }
 
@@ -267,7 +267,7 @@ function reporterFixture() {
 const brokenEvent =
   'export default class { onInit() { throw Error("summary event broke") } onTestRunEnd() { return Promise.reject(Error("summary finish broke")) } onEnd() { throw Error("summary finish broke") } }';
 
-it.each(["missing", "load", "event"])(
+test.each(["missing", "load", "event"])(
   "preserves acceptance's outcome, default output and annotations when the summary reporter fails at %s",
   (fault) => {
     const { root, env } = reporterFixture();
@@ -286,24 +286,30 @@ it.each(["missing", "load", "event"])(
       );
     }
 
+    const ansiSgrPattern = new RegExp(
+      `${String.fromCodePoint(0x1b)}\\[[\\d;]*m`,
+      "g",
+    );
+
     function run(summary: boolean) {
+      const childEnv: NodeJS.ProcessEnv = { ...env };
+
+      if (summary) {
+        childEnv.GITHUB_STEP_SUMMARY = path.join(root, "summary.md");
+      }
+
       const child = spawnSync(
         process.execPath,
         ["scripts/verify/acceptance-tests.mjs"],
         {
           cwd: root,
           encoding: "utf-8",
-          env: {
-            ...env,
-            ...(summary
-              ? { GITHUB_STEP_SUMMARY: path.join(root, "summary.md") }
-              : {}),
-          },
+          env: childEnv,
         },
       );
 
       const output = (child.stdout + child.stderr).replaceAll(
-        /\u001B\[[\d;]*m/g,
+        ansiSgrPattern,
         "",
       );
 
@@ -312,13 +318,13 @@ it.each(["missing", "load", "event"])(
         acceptance: output
           .split("\n")
           .filter((line) => line.startsWith("acceptance-tests:")),
-        files: output.match(/Test Files\s+[^\n]+/)?.[0],
-        tests: output.match(/Tests\s+\d+ (?:passed|failed)[^\n]*/)?.[0],
+        files: /Test Files\s+[^\n]+/.exec(output)?.[0],
+        tests: /Tests\s+\d+ (?:passed|failed)[^\n]*/.exec(output)?.[0],
         output,
       };
     }
 
-    for (const expected of [0, 1]) {
+    function verifyOutcome(expected: 0 | 1) {
       writeFileSync(
         path.join(dir, "proof.test.ts"),
         `test("fixture outcome", () => expect(0).toBe(${expected}));`,
@@ -335,15 +341,17 @@ it.each(["missing", "load", "event"])(
         /summary (?:load|event|finish) broke|Failed to load custom Reporter/,
       );
 
-      if (expected) {
-        expect(result.output).toContain("::error");
-      }
+      return result;
     }
+
+    verifyOutcome(0);
+    const failedResult = verifyOutcome(1);
+    expect(failedResult.output).toContain("::error");
   },
   60_000,
 );
 
-it.each(["missing", "load", "event"])(
+test.each(["missing", "load", "event"])(
   "keeps Playwright's normal result and output with a %s optional reporter",
   (fault) => {
     const { root, env } = reporterFixture();
@@ -390,7 +398,7 @@ it.each(["missing", "load", "event"])(
   30_000,
 );
 
-it("keeps optional summary write errors out of the runner's normal output", async () => {
+test("keeps optional summary write errors out of the runner's normal output", async () => {
   const root = mkdtempSync(path.join(tmpdir(), "summary-write-"));
   roots.push(root);
   const warning = vi.spyOn(console, "warn").mockImplementation(() => {});

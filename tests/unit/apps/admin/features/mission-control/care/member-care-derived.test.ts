@@ -42,59 +42,59 @@ const routineFollowup: CarePersonnel = {
   careGaps: [],
 };
 
-const personnel: CarePersonnel[] = [
-  {
-    id: "p-1",
-    name: "Manual Priority",
-    location: "Lima",
-    timezone: "America/Lima",
-    status: "At Risk",
-    lastCheckIn: "2026-02-01T00:00:00Z",
-    initials: "MP",
-    role: "Role",
-    region: "Latin America",
-    healthSignals: {
-      emotional: 50,
-      spiritual: 50,
-      physical: 50,
-      financial: 50,
-    },
-    careGaps: [],
-    manualAttention: true,
+const manualPriority: CarePersonnel = {
+  id: "p-1",
+  name: "Manual Priority",
+  location: "Lima",
+  timezone: "America/Lima",
+  status: "At Risk",
+  lastCheckIn: "2026-02-01T00:00:00Z",
+  initials: "MP",
+  role: "Role",
+  region: "Latin America",
+  healthSignals: {
+    emotional: 50,
+    spiritual: 50,
+    physical: 50,
+    financial: 50,
   },
-  routineFollowup,
-  {
-    id: "p-3",
-    name: "Never Met",
-    location: "Chiang Mai",
-    timezone: "Asia/Bangkok",
-    status: "Healthy",
-    lastCheckIn: "2026-04-05T00:00:00Z",
-    initials: "NM",
-    role: "Role",
-    region: "SE Asia",
-    healthSignals: {
-      emotional: 70,
-      spiritual: 70,
-      physical: 70,
-      financial: 70,
-    },
-    careGaps: [],
-  },
-];
+  careGaps: [],
+  manualAttention: true,
+};
 
-const activities: ActivityLogEntry[] = [
-  {
-    id: "a-1",
-    personnelId: "p-2",
-    type: "Check-in",
-    content: "Check in",
-    date: "2026-03-01T00:00:00Z",
-    authorId: "s-1",
-    authorName: "Staff",
-    isPrivate: false,
+const neverMet: CarePersonnel = {
+  id: "p-3",
+  name: "Never Met",
+  location: "Chiang Mai",
+  timezone: "Asia/Bangkok",
+  status: "Healthy",
+  lastCheckIn: "2026-04-05T00:00:00Z",
+  initials: "NM",
+  role: "Role",
+  region: "SE Asia",
+  healthSignals: {
+    emotional: 70,
+    spiritual: 70,
+    physical: 70,
+    financial: 70,
   },
-];
+  careGaps: [],
+};
+
+const personnel = [manualPriority, routineFollowup, neverMet];
+
+const checkIn: ActivityLogEntry = {
+  id: "a-1",
+  personnelId: "p-2",
+  type: "Check-in",
+  content: "Check in",
+  date: "2026-03-01T00:00:00Z",
+  authorId: "s-1",
+  authorName: "Staff",
+  isPrivate: false,
+};
+
+const activities = [checkIn];
 
 const requirements: CareRequirement[] = [
   {
@@ -109,26 +109,26 @@ const requirements: CareRequirement[] = [
 describe("member care derivations", () => {
   it("uses complete server contacts for saved cadences and keeps urgent people independent of cadence", () => {
     const people = [
-      { ...personnel[0]!, id: "flag", lastCheckIn: now.toISOString() },
+      { ...manualPriority, id: "flag", lastCheckIn: now.toISOString() },
       {
-        ...personnel[1]!,
+        ...routineFollowup,
         id: "crisis",
         status: "Crisis" as const,
         lastCheckIn: now.toISOString(),
       },
       {
-        ...personnel[1]!,
+        ...routineFollowup,
         id: "risk",
         status: "At Risk" as const,
         lastCheckIn: now.toISOString(),
       },
-      { ...personnel[1]!, id: "weekly", lastCheckIn: "2026-04-10T00:00:00Z" },
+      { ...routineFollowup, id: "weekly", lastCheckIn: "2026-04-10T00:00:00Z" },
       {
-        ...personnel[1]!,
+        ...routineFollowup,
         id: "quarterly",
         lastCheckIn: "2026-02-01T00:00:00Z",
       },
-      { ...personnel[1]!, id: "never", lastCheckIn: null },
+      { ...routineFollowup, id: "never", lastCheckIn: null },
     ];
 
     const saved = [
@@ -192,8 +192,8 @@ describe("member care derivations", () => {
 
   it("includes today's birthday after midnight and sorts the next occurrence", () => {
     const people = [
-      { ...personnel[0]!, birthDate: "1990-04-12" },
-      { ...personnel[1]!, birthDate: "1990-04-11" },
+      { ...manualPriority, birthDate: "1990-04-12" },
+      { ...routineFollowup, birthDate: "1990-04-11" },
     ];
 
     expect(
@@ -232,27 +232,24 @@ describe("member care derivations", () => {
   });
 
   it("uses the later valid logged contact or check-in, ignoring thread posts", () => {
-    const person = { ...personnel[1]!, lastCheckIn: "2026-04-10T12:00:00Z" };
+    const person = { ...routineFollowup, lastCheckIn: "2026-04-10T12:00:00Z" };
     expect(getLastContactDate(person, activities)).toBe(person.lastCheckIn);
 
-    const contacts = [
-      {
-        ...activities[0]!,
-        date: "2026-04-11T10:00:00Z",
-        kind: "activity" as const,
-      },
-      {
-        ...activities[0]!,
-        date: "2026-04-12T10:00:00Z",
-        kind: "thread" as const,
-      },
-    ];
+    const logged = {
+      ...checkIn,
+      date: "2026-04-11T10:00:00Z",
+      kind: "activity" as const,
+    };
 
-    expect(getLastContactDate(person, contacts)).toBe(contacts[0]!.date);
+    const thread = {
+      ...checkIn,
+      date: "2026-04-12T10:00:00Z",
+      kind: "thread" as const,
+    };
+
+    expect(getLastContactDate(person, [logged, thread])).toBe(logged.date);
     expect(getLastContactDate({ ...person, lastCheckIn: null }, [])).toBeNull();
-    expect(getRecentCheckInCount([contacts[1]!], new Date("2026-04-13"))).toBe(
-      0,
-    );
+    expect(getRecentCheckInCount([thread], new Date("2026-04-13"))).toBe(0);
     expect(
       getAttentionGaps({ personnel: [person], activities: [], now }),
     ).toEqual([]);
@@ -265,9 +262,9 @@ describe("member care derivations", () => {
 
   it("returns birthdays within the next 14 days", () => {
     const withBirthdays = [
-      { ...personnel[0], birthDate: "1991-04-20" },
-      { ...personnel[1], birthDate: "1992-05-10" },
-    ] as (CarePersonnel & { birthDate: string })[];
+      { ...manualPriority, birthDate: "1991-04-20" },
+      { ...routineFollowup, birthDate: "1992-05-10" },
+    ];
 
     const birthdays = getUpcomingBirthdays(withBirthdays, now, 14);
 
@@ -345,9 +342,9 @@ describe("member care derivations", () => {
 
   it("counts open interventions from active care gaps", () => {
     const count = getOpenInterventionsCount([
-      { ...personnel[0], careGaps: ["stress"] },
-      { ...personnel[1], careGaps: [] },
-      { ...personnel[2], careGaps: ["rhythm", "support"] },
+      { ...manualPriority, careGaps: ["stress"] },
+      { ...routineFollowup, careGaps: [] },
+      { ...neverMet, careGaps: ["rhythm", "support"] },
     ]);
 
     expect(count).toBe(2);
@@ -358,7 +355,7 @@ describe("member care derivations", () => {
       [
         ...activities,
         {
-          ...activities[0],
+          ...checkIn,
           id: "a-2",
           date: "2026-04-05T00:00:00Z",
         },

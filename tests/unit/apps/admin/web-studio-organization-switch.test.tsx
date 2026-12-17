@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   cleanup,
   fireEvent,
@@ -7,7 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { StudioTopBar } from "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
@@ -19,6 +20,7 @@ import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/
  * document load.
  */
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The organization menu needs an authenticated Payload account and admin routes without booting Payload's session provider or routing the full-document switch.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
@@ -26,6 +28,11 @@ vi.mock(
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
     useAuth: () => ({ user: { email: "editor@example.org" } }),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
     useConfig: () => ({
       config: {
         admin: { routes: { account: "/account", logout: "/logout" } },
@@ -34,19 +41,6 @@ vi.mock(
     }),
   }),
 );
-
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  usePathname: () => "/web-studio/collections/pages",
-}));
 
 afterEach(cleanup);
 
@@ -61,18 +55,20 @@ function openAccountMenu() {
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
 }
 
-it("names the organization and offers a switch to a person in more than one", async () => {
+test("names the organization and offers a switch to a person in more than one", async () => {
   render(
-    <WebStudioDocument
-      scope={SCOPE}
-      organization={{
-        name: "Bravo Mission",
-        canSwitch: true,
-        missionControlHref: "/00000000-0000-0000-0000-000000000002",
-      }}
-    >
-      <StudioTopBar sectionLabel="Pages" />
-    </WebStudioDocument>,
+    <PathnameContext value="/web-studio/collections/pages">
+      <WebStudioDocument
+        scope={SCOPE}
+        organization={{
+          name: "Bravo Mission",
+          canSwitch: true,
+          missionControlHref: "/00000000-0000-0000-0000-000000000002",
+        }}
+      >
+        <StudioTopBar sectionLabel="Pages" />
+      </WebStudioDocument>
+    </PathnameContext>,
   );
   openAccountMenu();
 
@@ -90,18 +86,20 @@ it("names the organization and offers a switch to a person in more than one", as
   );
 });
 
-it("offers no switch to a person with one place to work", async () => {
+test("offers no switch to a person with one place to work", async () => {
   render(
-    <WebStudioDocument
-      scope={SCOPE}
-      organization={{
-        name: "Bravo Mission",
-        canSwitch: false,
-        missionControlHref: "/00000000-0000-0000-0000-000000000002",
-      }}
-    >
-      <StudioTopBar sectionLabel="Pages" />
-    </WebStudioDocument>,
+    <PathnameContext value="/web-studio/collections/pages">
+      <WebStudioDocument
+        scope={SCOPE}
+        organization={{
+          name: "Bravo Mission",
+          canSwitch: false,
+          missionControlHref: "/00000000-0000-0000-0000-000000000002",
+        }}
+      >
+        <StudioTopBar sectionLabel="Pages" />
+      </WebStudioDocument>
+    </PathnameContext>,
   );
   openAccountMenu();
 

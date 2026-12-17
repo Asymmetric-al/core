@@ -81,9 +81,11 @@ ${originalRequirement}`);
       expect.objectContaining({
         change: "update-records",
         capability: "records",
-        message: expect.stringContaining("delta Purpose ignored"),
       }),
     ]);
+    expect(result.failures[0]?.message).toEqual(
+      expect.stringContaining("delta Purpose ignored"),
+    );
     await expect(readFile(deltaPath, "utf-8")).resolves.toBe(before);
   });
 
@@ -98,11 +100,13 @@ ${originalRequirement.replace("Keep Records", "Retired Name")}`);
       expect.objectContaining({
         change: "update-records",
         capability: "records",
-        message: expect.stringContaining(
-          'MODIFIED failed for header "### Requirement: Retired Name" - not found',
-        ),
       }),
     ]);
+    expect(result.failures[0]?.message).toEqual(
+      expect.stringContaining(
+        'MODIFIED failed for header "### Requirement: Retired Name" - not found',
+      ),
+    );
   });
 
   it("rejects a changed ADDED block that collides with an existing requirement", async () => {
@@ -115,11 +119,13 @@ ${originalRequirement.replace("Records MUST remain durable.", "Records MUST expi
       expect.objectContaining({
         change: "update-records",
         capability: "records",
-        message: expect.stringContaining(
-          'ADDED failed for header "### Requirement: Keep Records" - already exists',
-        ),
       }),
     ]);
+    expect(result.failures[0]?.message).toEqual(
+      expect.stringContaining(
+        'ADDED failed for header "### Requirement: Keep Records" - already exists',
+      ),
+    );
   });
 
   it("accepts already synced additions and fresh changes without writing either input", async () => {

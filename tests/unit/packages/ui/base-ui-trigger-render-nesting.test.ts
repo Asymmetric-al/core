@@ -32,7 +32,7 @@ const TRIGGER_NAMES = [
   "DrawerTrigger",
 ] as const;
 
-const repoRoot = path.resolve(__dirname, "../../../..");
+const repoRoot = path.resolve(import.meta.dirname, "../../../..");
 
 function stripRenderProp(block: string): string {
   const renderIndex = block.search(/\brender\s*=/);
@@ -67,7 +67,7 @@ function stripRenderProp(block: string): string {
     return block;
   }
 
-  const selfClosingElement = trimmed.match(/^<[^>]+\/>/);
+  const selfClosingElement = /^<[^>]+\/>/.exec(trimmed);
 
   if (selfClosingElement) {
     return (
@@ -112,9 +112,9 @@ function hasTriggerRenderNestingBug(
 
     const withoutRender = stripRenderProp(block);
 
-    const childContent = withoutRender.match(
-      new RegExp(`^<${triggerName}\\b[^>]*>([\\s\\S]*)<\\/${triggerName}>$`),
-    )?.[1];
+    const childContent = new RegExp(
+      `^<${triggerName}\\b[^>]*>([\\s\\S]*)<\\/${triggerName}>$`,
+    ).exec(withoutRender)?.[1];
 
     if (childContent?.trim()) {
       return true;

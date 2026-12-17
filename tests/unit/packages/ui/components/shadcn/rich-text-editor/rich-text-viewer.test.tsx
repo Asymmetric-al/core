@@ -1,8 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { RichTextViewer } from "../../../../../../../packages/ui/components/shadcn/rich-text-editor/rich-text-viewer";
 
@@ -145,7 +145,8 @@ describe("rich-text-editor/rich-text-viewer", () => {
       <RichTextViewer value='{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Note"}]}]}' />,
     );
 
-    const root = container.firstElementChild!;
+    const root = container.firstElementChild;
+    assert.isNotNull(root);
     expect(root.classList.contains("prose-sm")).toBe(true);
     expect(root.classList.contains("sm:prose-base")).toBe(true);
   });
@@ -159,7 +160,8 @@ describe("rich-text-editor/rich-text-viewer", () => {
         <RichTextViewer value={value} size="sm" className="custom-class" />,
       );
 
-      const root = container.firstElementChild!;
+      const root = container.firstElementChild;
+      assert.isNotNull(root);
       expect(root.classList.contains("prose-sm"), value).toBe(true);
       expect(root.classList.contains("sm:prose-base"), value).toBe(false);
       expect(root.classList.contains("custom-class"), value).toBe(true);

@@ -209,7 +209,11 @@ describe("Eve GitHub operator control", () => {
         body: "Issue-first work initiation for a safe repository improvement.",
       }),
       {
-        auditStore: { append: async (record) => void audit.push(record) },
+        auditStore: {
+          append: async (record) => {
+            audit.push(record);
+          },
+        },
         consultPolicy: vi.fn(async () => ({
           actionId: "engineering.github_operation.write",
           decision: "allow" as const,

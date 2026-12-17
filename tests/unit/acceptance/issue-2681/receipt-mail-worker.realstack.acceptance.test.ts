@@ -1,10 +1,21 @@
+import {
+  readCommand,
+  readDueReceipts,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
+  readFailure,
+  requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
   existingDonor,
@@ -20,7 +31,7 @@ import {
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -30,7 +41,7 @@ const DEFER = "mail_delivery_defer_target_anchored";
 describe.skipIf(!ADMIN_URL)(
   "a receipt owed after money goes back is released to the mail schedule, and a failure before any delivery backs it off and then parks it (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -52,12 +63,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("RESET ROLE");
         await db.query("RELEASE SAVEPOINT worker_rpc");
 
-        return { ok: true as const, r: rows[0].r as Record<string, unknown> };
+        return { ok: true as const, r: readCommand(rows[0]) };
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT worker_rpc");
         await db.query("RELEASE SAVEPOINT worker_rpc");
 
-        const e = error as pg.DatabaseError;
+        const e = readFailure(error);
 
         return { ok: false as const, code: e.code, message: e.message };
       }
@@ -94,14 +105,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await pay(db, intake);
-      const row = (await giftOf(db, intake.donationId))!;
+      const row = readStagedGift(await giftOf(db, intake.donationId));
 
-      const rev = (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [row.id],
-        )
-      ).rows[0].rev as string;
+      const rev = readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [row.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const approved = await asCaller(
         db,
@@ -113,18 +128,27 @@ describe.skipIf(!ADMIN_URL)(
       expect(approved.ok, approved.message).toBe(true);
       await role(db, null);
 
-      const donor = (
-        await db.query("select donor_id from public.staged_gifts where id=$1", [
-          row.id,
-        ])
-      ).rows[0].donor_id as string;
+      const donor = readText(
+        readRow(
+          (
+            await db.query(
+              "select donor_id from public.staged_gifts where id=$1",
+              [row.id],
+            )
+          ).rows[0],
+        ).donor_id,
+      );
 
-      const factsId = (
-        await db.query(
-          "select id from public.gift_receipt_facts where tenant_id=$1 and posted_gift_id=$2 and facts_version=1",
-          [side.tenant, approved.rows[0].r.posted_gift_id],
-        )
-      ).rows[0].id as string;
+      const postedGift = readText(readCommand(approved.rows[0]).posted_gift_id);
+
+      const factsId = readRowId(
+        (
+          await db.query(
+            "select id from public.gift_receipt_facts where tenant_id=$1 and posted_gift_id=$2 and facts_version=1",
+            [side.tenant, postedGift],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         `update public.gift_receipt_files
@@ -138,41 +162,38 @@ describe.skipIf(!ADMIN_URL)(
         side,
         donor,
         factsId,
-        stageId: row.id as string,
-        gift: approved.rows[0].r.posted_gift_id as string,
+        stageId: row.id,
+        gift: postedGift,
       };
     }
 
     type Stage = Awaited<ReturnType<typeof stage>>;
 
     async function target(s: Stage) {
-      return (
-        await db.query(
-          `select mail_reason reason, mail_disposition disposition, failure_count failures,
+      return readRows(
+        (
+          await db.query(
+            `select mail_reason reason, mail_disposition disposition, failure_count failures,
                   reason_code code, primary_delivery_id delivery,
                   round(extract(epoch from next_attempt_at - clock_timestamp()) / 60)::int due_in
              from private.receipt_reissues
             where tenant_id=$1 and successor_facts_id=$2 and previous_facts_id is null`,
-          [s.side.tenant, s.factsId],
-        )
-      ).rows as {
-        reason: string;
-        disposition: string | null;
-        failures: number;
-        code: string | null;
-        delivery: string | null;
-        due_in: number | null;
-      }[];
+            [s.side.tenant, s.factsId],
+          )
+        ).rows,
+      );
     }
 
     async function listed(tenant: string) {
-      const swept = (
-        await db.query(
-          "select public.mail_delivery_sweep(200,'receipt','staged_gift') r",
-        )
-      ).rows[0].r as { targets?: { tenant_id: string; facts_id: string }[] };
+      const swept = readCommand(
+        (
+          await db.query(
+            "select public.mail_delivery_sweep(200,'receipt','staged_gift') r",
+          )
+        ).rows[0],
+      );
 
-      return (swept.targets ?? [])
+      return readDueReceipts(swept.targets ?? [])
         .filter((t) => t.tenant_id === tenant)
         .map((t) => t.facts_id);
     }
@@ -184,12 +205,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     async function tenantQueue(tenant: string) {
-      return (
-        await db.query(
-          "select id, mail_disposition, failure_count, reason_code, next_attempt_at from private.receipt_reissues where tenant_id=$1 order by id",
-          [tenant],
-        )
-      ).rows;
+      return readRows(
+        (
+          await db.query(
+            "select id, mail_disposition, failure_count, reason_code, next_attempt_at from private.receipt_reissues where tenant_id=$1 order by id",
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     it("writes a new first receipt released and lists it for the mail schedule, while a target held before the lift stays held and is never listed", () =>
@@ -205,7 +228,7 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, historical.factsId],
         );
 
-        expect(await target(fresh)).toEqual([
+        await expect(target(fresh)).resolves.toEqual([
           {
             reason: "first",
             disposition: null,
@@ -220,9 +243,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(mine).toContain(fresh.factsId);
         expect(mine).not.toContain(historical.factsId);
-        expect((await target(historical))[0]!.disposition).toBe("held");
-        expect(await listed(B.tenant)).toEqual([other.factsId]);
-        expect(await tenantQueue(B.tenant)).toEqual(otherBefore);
+        expect(requiredFixture((await target(historical))[0]).disposition).toBe(
+          "held",
+        );
+        await expect(listed(B.tenant)).resolves.toEqual([other.factsId]);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(otherBefore);
       }));
 
     it("backs a released target off 30, 60 and 120 minutes, parks it for review on the fourth failure, changes nothing on a repeat before it is due, and refuses another organization's call and an unknown reason", () =>
@@ -235,11 +260,11 @@ describe.skipIf(!ADMIN_URL)(
         const defer = (reason = "sender_missing", tenant = A.tenant) =>
           tryCall(DEFER, [tenant, s.stageId, s.factsId, reason]);
 
-        expect(await defer()).toMatchObject({
+        await expect(defer()).resolves.toMatchObject({
           ok: true,
           r: { deferred: true, failure_count: 1, disposition: null },
         });
-        expect(await target(s)).toMatchObject([
+        await expect(target(s)).resolves.toMatchObject([
           {
             disposition: null,
             failures: 1,
@@ -247,38 +272,40 @@ describe.skipIf(!ADMIN_URL)(
             due_in: 30,
           },
         ]);
-        expect(await listed(A.tenant)).not.toContain(s.factsId);
+        await expect(listed(A.tenant)).resolves.not.toContain(s.factsId);
 
-        expect(await defer("recipient_invalid")).toMatchObject({
+        await expect(defer("recipient_invalid")).resolves.toMatchObject({
           ok: true,
           r: { deferred: false, failure_count: 1 },
         });
-        expect(await target(s)).toMatchObject([
+        await expect(target(s)).resolves.toMatchObject([
           { failures: 1, code: "sender_missing", due_in: 30 },
         ]);
 
         await makeDue(s);
-        expect(await listed(A.tenant)).toContain(s.factsId);
-        expect(await defer("receipt_file_not_ready")).toMatchObject({
+        await expect(listed(A.tenant)).resolves.toContain(s.factsId);
+        await expect(defer("receipt_file_not_ready")).resolves.toMatchObject({
           ok: true,
           r: { deferred: true, failure_count: 2 },
         });
-        expect(await target(s)).toMatchObject([
+        await expect(target(s)).resolves.toMatchObject([
           { failures: 2, code: "receipt_file_not_ready", due_in: 60 },
         ]);
 
         await makeDue(s);
         await defer("recipient_changed");
-        expect(await target(s)).toMatchObject([
+        await expect(target(s)).resolves.toMatchObject([
           { failures: 3, code: "recipient_changed", due_in: 120 },
         ]);
 
         await makeDue(s);
-        expect(await defer("receipt_preparation_failed")).toMatchObject({
+        await expect(
+          defer("receipt_preparation_failed"),
+        ).resolves.toMatchObject({
           ok: true,
           r: { deferred: true, failure_count: 4, disposition: "review" },
         });
-        expect(await target(s)).toEqual([
+        await expect(target(s)).resolves.toEqual([
           {
             reason: "first",
             disposition: "review",
@@ -288,33 +315,33 @@ describe.skipIf(!ADMIN_URL)(
             due_in: null,
           },
         ]);
-        expect(await listed(A.tenant)).not.toContain(s.factsId);
-        expect(await defer()).toMatchObject({
+        await expect(listed(A.tenant)).resolves.not.toContain(s.factsId);
+        await expect(defer()).resolves.toMatchObject({
           ok: true,
           r: { deferred: false, disposition: "review" },
         });
 
-        expect(await defer("sender_missing", B.tenant)).toMatchObject({
+        await expect(defer("sender_missing", B.tenant)).resolves.toMatchObject({
           ok: false,
           code: "42501",
           message: "mail_anchor_not_found",
         });
-        expect(
-          await tryCall(DEFER, [
+        await expect(
+          tryCall(DEFER, [
             B.tenant,
             other.stageId,
             s.factsId,
             "sender_missing",
           ]),
-        ).toMatchObject({ ok: true, r: { deferred: false } });
-        expect(
-          await tryCall(DEFER, [A.tenant, s.stageId, s.factsId, "made_up"]),
-        ).toMatchObject({ ok: false, code: "22023" });
-        expect(await tenantQueue(B.tenant)).toEqual(otherBefore);
+        ).resolves.toMatchObject({ ok: true, r: { deferred: false } });
+        await expect(
+          tryCall(DEFER, [A.tenant, s.stageId, s.factsId, "made_up"]),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(otherBefore);
       }));
 
     it("refuses a missing organization before validating a receipt failure on fresh and reused connections", async () => {
-      const client = new pg.Client({ connectionString: ADMIN_URL });
+      const client = new Client({ connectionString: ADMIN_URL });
       await client.connect();
 
       try {

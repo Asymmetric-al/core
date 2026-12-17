@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 
-import pg from "pg";
+import { Client } from "pg";
 
 import { runLoad } from "./load";
 import { planBudgets } from "./report";
@@ -65,7 +65,7 @@ async function main() {
     throw new Error("Missing counter connection");
   }
 
-  const db = new pg.Client({
+  const db = new Client({
     connectionString,
     connectionTimeoutMillis: 15_000,
     query_timeout: 15_000,

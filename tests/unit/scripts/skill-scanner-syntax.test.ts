@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
 
 const repo = process.cwd();
 const roots: string[] = [];
@@ -112,13 +112,21 @@ describe("skill scanner example syntax", () => {
         `mutation Login($${token}: String!) { login(${token}: $${token}) } # ${pragma}`,
       );
       // A JavaScript template is data, even when its contents are GraphQL.
-      const template = fixed.split("```ts\n")[1]!.split("\n```")[0]!;
-      expect(template).toBe(source.split("```ts\n")[1]!.split("\n```")[0]!);
+      const entry = fixed.split("```ts\n")[1];
+      assert.isDefined(entry);
+      const template = entry.replace(/\n```.*$/su, "");
+      const entry1 = source.split("```ts\n")[1];
+      assert.isDefined(entry1);
+      expect(template).toBe(entry1.replace(/\n```.*$/su, ""));
       expect(fixed).toContain(`variables: { ${token}: 'demo' }, // ${pragma}`);
-      const json = fixed.split("```json\n")[1]!.split("\n```")[0]!;
+      const entry2 = fixed.split("```json\n")[1];
+      assert.isDefined(entry2);
+      const json = entry2.replace(/\n```.*$/su, "");
       expect(JSON.parse(json)).toEqual({ [token]: "demo" });
       // Parse the Python example: the old // comment is valid syntax but fails at runtime.
-      const python = fixed.split("```python\n")[1]!.split("\n```")[0]!;
+      const entry3 = fixed.split("```python\n")[1];
+      assert.isDefined(entry3);
+      const python = entry3.replace(/\n```.*$/su, "");
 
       const executed = spawnSync("python3", ["-c", python], {
         encoding: "utf-8",

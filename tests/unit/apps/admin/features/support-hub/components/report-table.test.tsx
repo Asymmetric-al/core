@@ -52,7 +52,7 @@ afterEach(() => {
 });
 
 function bodyRowLabels(table: HTMLElement) {
-  return Array.from(table.querySelectorAll("tbody tr")).map(
+  return [...table.querySelectorAll("tbody tr")].map(
     (row) => row.querySelector("td")?.textContent ?? "",
   );
 }
@@ -149,6 +149,11 @@ describe("Support report table", () => {
   });
 
   it("keeps every period by default and offers to hide the ones with no activity", () => {
+    const activity = new Map([
+      [2, 4],
+      [6, 1],
+    ]);
+
     const days: SupportReportSeries = {
       ...series,
       slice: "volume",
@@ -156,7 +161,7 @@ describe("Support report table", () => {
         key: `day-${index + 1}`,
         label: `Day ${index + 1}`,
         // Activity on days 3 and 7 only.
-        value: index === 2 ? 4 : index === 6 ? 1 : 0,
+        value: activity.get(index) ?? 0,
         secondaryValue: null,
       })),
     };
@@ -193,13 +198,18 @@ describe("Support report table", () => {
   it("hides periods with no activity by default on phones, and the switch shows them again", () => {
     media.phone = true;
 
+    const activity = new Map([
+      [4, 2],
+      [20, 5],
+    ]);
+
     const days: SupportReportSeries = {
       ...series,
       slice: "volume",
       buckets: Array.from({ length: 31 }, (_, index) => ({
         key: `day-${index + 1}`,
         label: `Day ${index + 1}`,
-        value: index === 4 ? 2 : index === 20 ? 5 : 0,
+        value: activity.get(index) ?? 0,
         secondaryValue: null,
       })),
     };

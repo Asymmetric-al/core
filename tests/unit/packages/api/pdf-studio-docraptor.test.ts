@@ -46,7 +46,7 @@ describe("PDF Studio DocRaptor server boundary", () => {
     });
 
     expect(client).toBeDefined();
-    expect(client?.renderSync).toBeTypeOf("function");
+    expect(client).toHaveProperty("renderSync", expect.any(Function));
   });
 
   it("keeps DocRaptor and production preview imports behind server-only dynamic imports", async () => {

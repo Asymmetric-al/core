@@ -3,7 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   DONORS,
@@ -20,6 +21,22 @@ import {
   hasLockReviewedAnnotation,
 } from "../../../scripts/lib/migration-locks.mjs";
 import { verifyMigrationExpandOnly } from "../../../scripts/verify/migration-expand-only.mjs";
+
+const violations = z.array(
+  z.looseObject({
+    kind: z.string(),
+    line: z.number().int(),
+  }),
+);
+
+const lockViolations = z.array(
+  z.looseObject({
+    file: z.string(),
+    kind: z.string(),
+    line: z.number().int(),
+    table: z.string(),
+  }),
+);
 
 afterEach(removeTempDirs);
 
@@ -108,9 +125,9 @@ describe("SET NOT NULL behind a validated check", () => {
   ])("fails when %s", (_case, earlier, sql) => {
     const { result } = verifyNew(sql, earlier);
     expect(result.ok).toBe(false);
-    expect(result.lockViolations.map((v) => v.kind)).toEqual([
-      "SET_NOT_NULL_SCANS",
-    ]);
+    expect(
+      lockViolations.parse(result.lockViolations).map((v) => v.kind),
+    ).toEqual(["SET_NOT_NULL_SCANS"]);
   });
 });
 
@@ -122,29 +139,34 @@ describe("the LOCK-REVIEWED header", () => {
     "excuses the reviewed lock independently of any destructive change for %s",
     (_case, sql) => {
       expect(hasLockReviewedAnnotation(VALID + sql)).toBe(true);
-      const { result } = verifyNew(VALID + sql);
-      expect(result.lockViolations).toEqual([]);
+      const dropsIndex = sql.startsWith("DROP INDEX CONCURRENTLY");
 
-      if (sql.startsWith("DROP INDEX CONCURRENTLY")) {
-        expect(result.ok).toBe(false);
-        expect(result.violations).toMatchObject([
-          {
-            kind: "DROP_INDEX",
-            line: 2,
-            detail: expect.stringContaining("public.donors_state_idx"),
-          },
-        ]);
+      const expand =
+        "-- EXPAND-EXCEPTION: the state index is unused issue=AL-2671\n";
 
-        const expand =
-          "-- EXPAND-EXCEPTION: the state index is unused issue=AL-2671\n";
+      const statements = dropsIndex
+        ? [VALID + sql, expand + sql, expand + VALID + sql]
+        : [VALID + sql];
 
-        expect(verifyNew(expand + sql).result.ok).toBe(false);
-        expect(verifyNew(expand + VALID + sql).result.ok).toBe(true);
+      const results = statements.map(
+        (statement) => verifyNew(statement).result,
+      );
 
-        return;
-      }
-
-      expect(result.ok).toBe(true);
+      const [reviewed] = results;
+      assert.isDefined(reviewed);
+      expect(reviewed.lockViolations).toEqual([]);
+      expect(results.map((entry) => entry.ok)).toEqual(
+        dropsIndex ? [false, false, true] : [true],
+      );
+      expect(reviewed.violations).toHaveLength(dropsIndex ? 1 : 0);
+      expect(reviewed.violations).toMatchObject(
+        dropsIndex ? [{ kind: "DROP_INDEX", line: 2 }] : [],
+      );
+      expect(
+        reviewed.violations.map((entry) =>
+          z.string().parse(entry.detail).includes("public.donors_state_idx"),
+        ),
+      ).toEqual(dropsIndex ? [true] : []);
     },
   );
 
@@ -192,7 +214,9 @@ describe("the LOCK-REVIEWED header", () => {
     const reviewed = `${VALID}ALTER TABLE public.donors DROP COLUMN legacy;\n`;
     const { result } = verifyNew(reviewed);
     expect(result.ok).toBe(false);
-    expect(result.violations.map((v) => v.kind)).toEqual(["DROP_COLUMN"]);
+    expect(violations.parse(result.violations).map((v) => v.kind)).toEqual([
+      "DROP_COLUMN",
+    ]);
     expect(result.lockViolations).toEqual([]);
   });
 
@@ -204,14 +228,16 @@ describe("the LOCK-REVIEWED header", () => {
     const expandOnly = verifyNew(expand + change).result;
     expect(expandOnly.ok).toBe(false);
     expect(expandOnly.violations).toEqual([]);
-    expect(expandOnly.lockViolations.map((v) => [v.kind, v.table])).toEqual([
-      ["COLUMN_TYPE_REWRITES_TABLE", "public.donations"],
-    ]);
+    expect(
+      lockViolations
+        .parse(expandOnly.lockViolations)
+        .map((v) => [v.kind, v.table]),
+    ).toEqual([["COLUMN_TYPE_REWRITES_TABLE", "public.donations"]]);
     const reviewedOnly = verifyNew(VALID + change).result;
     expect(reviewedOnly.ok).toBe(false);
-    expect(reviewedOnly.violations.map((v) => v.kind)).toEqual([
-      "ALTER_COLUMN_TYPE",
-    ]);
+    expect(
+      violations.parse(reviewedOnly.violations).map((v) => v.kind),
+    ).toEqual(["ALTER_COLUMN_TYPE"]);
     expect(verifyNew(expand + VALID + change).result.ok).toBe(true);
   });
 
@@ -222,15 +248,20 @@ describe("the LOCK-REVIEWED header", () => {
       }CREATE INDEX donors_city_idx ON public.donors (city);\nUPDATE public.posted_gifts SET fund_id = NULL;\n`,
     });
 
-    const file = paths["20270301010000_city_index.sql"]!;
+    const file = paths["20270301010000_city_index.sql"];
+    assert.isDefined(file);
     const logs: string[] = [];
     const errors: string[] = [];
 
     const result = verifyMigrationExpandOnly({
       files: [file],
       repoRoot: dir,
-      log: (line: string) => logs.push(line),
-      error: (line: string) => errors.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
+      error: (line: string) => {
+        errors.push(line);
+      },
     });
 
     expect(result.ok).toBe(true);
@@ -325,16 +356,13 @@ describe("the lock check in the migration lint", () => {
 
     expect(result.ok).toBe(false);
     expect(result.checkedFiles).toBe(1);
-    expect(result.violations.map((v) => [v.line, v.kind])).toEqual([
-      [2, "DROP_COLUMN"],
-    ]);
     expect(
-      result.lockViolations.map((v) => [
-        path.basename(v.file),
-        v.line,
-        v.kind,
-        v.table,
-      ]),
+      violations.parse(result.violations).map((v) => [v.line, v.kind]),
+    ).toEqual([[2, "DROP_COLUMN"]]);
+    expect(
+      lockViolations
+        .parse(result.lockViolations)
+        .map((v) => [path.basename(v.file), v.line, v.kind, v.table]),
     ).toEqual([["20270301010000_new.sql", 3, "UPDATE_IN_MIGRATION", DONORS]]);
     expect(output).toContain("[DROP_COLUMN]");
     expect(output).toContain("[UPDATE_IN_MIGRATION] public.donors");
@@ -351,8 +379,12 @@ describe("the lock check in the migration lint", () => {
     const result = verifyMigrationExpandOnly({
       files: Object.values(paths),
       repoRoot: dir,
-      log: (line: string) => logs.push(line),
-      error: (line: string) => logs.push(line),
+      log: (line: string) => {
+        logs.push(line);
+      },
+      error: (line: string) => {
+        logs.push(line);
+      },
     });
 
     expect(result.ok).toBe(true);
@@ -370,7 +402,9 @@ describe("the lock check in the migration lint", () => {
       { cwd: repoRoot, encoding: "utf-8" },
     );
 
-    expect(findLockHazards(sql).map((f) => [f.line, f.kind])).toEqual([
+    expect(
+      violations.parse(findLockHazards(sql)).map((f) => [f.line, f.kind]),
+    ).toEqual([
       [13, "CONCURRENT_INDEX_NOT_ALONE"],
       [13, "CONCURRENT_INDEX_IF_NOT_EXISTS"],
       [16, "CONCURRENT_INDEX_NOT_ALONE"],

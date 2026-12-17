@@ -12,53 +12,6 @@ import type { DonorPortalSnapshot } from "@asym/database/hooks";
 
 import { renderWithDrafts } from "../../fixtures/retained-drafts";
 
-const transport = vi.hoisted(() => ({
-  getStatus: 200,
-  getBody: {} as unknown,
-  getCalls: 0,
-  patchBodies: [] as Record<string, unknown>[],
-  patchResponse: {
-    saved: true,
-    portal: null,
-    refreshError: "Could not refresh",
-  } as unknown,
-}));
-
-vi.mock("@asym/database/own-api", () => ({
-  ownApiFetch: async (_input: unknown, init?: RequestInit) => {
-    const method = init?.method ?? "GET";
-
-    if (method === "PATCH") {
-      transport.patchBodies.push(
-        JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
-      );
-
-      return new Response(JSON.stringify(transport.patchResponse), {
-        status: 200,
-      });
-    }
-
-    transport.getCalls += 1;
-
-    return new Response(JSON.stringify(transport.getBody), {
-      status: transport.getStatus,
-    });
-  },
-}));
-
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => false,
-}));
-
-vi.mock("@asym/lib/hooks/use-mobile", () => ({
-  useMediaQuery: () => false,
-  useIsDesktop: () => false,
-}));
-
-vi.mock("@asym/ui/components/primitives/image-upload", () => ({
-  ImageUpload: () => null,
-}));
-
 const { getQueryClient } =
   await import("../../../../packages/database/providers/query-client");
 
@@ -79,6 +32,7 @@ function makeSnapshot() {
     },
     donor: {
       id: "donor-1",
+      name: null,
       status: "active",
       joinedDate: "2025-01-01",
       preferredContact: "email",
@@ -96,6 +50,9 @@ function makeSnapshot() {
     },
     summary: {
       yearToDateCents: 10_000,
+      yearToDateByCurrency: [
+        { currency: "usd", amountCents: 10_000, amount: 100 },
+      ],
       lifetimeGivenCents: 10_000,
       giftCount: 1,
       activeRecurringGiftCount: 0,
@@ -119,6 +76,53 @@ function makeSnapshot() {
   } satisfies DonorPortalSnapshot;
 }
 
+type SettingsResponse = { portal: DonorPortalSnapshot } | { error: string };
+
+type SaveResponse =
+  | { saved: true; portal: DonorPortalSnapshot }
+  | { saved: true; portal: null; refreshError: string };
+
+interface SettingsTransport {
+  getStatus: number;
+  getBody: SettingsResponse;
+  getCalls: number;
+  patchBodies: unknown[];
+  patchResponse: SaveResponse;
+}
+
+function makeTransport(): SettingsTransport {
+  return {
+    getStatus: 200,
+    getBody: { portal: makeSnapshot() },
+    getCalls: 0,
+    patchBodies: [],
+    patchResponse: {
+      saved: true,
+      portal: null,
+      refreshError: "Could not refresh",
+    },
+  };
+}
+
+let transport = makeTransport();
+
+async function respond(path: string, init?: RequestInit) {
+  if (path !== "/api/donor/portal") {
+    throw new Error(`Unexpected route ${path}`);
+  }
+
+  if (init?.method === "PATCH") {
+    const body: unknown = await new Response(init.body).json();
+    transport.patchBodies.push(body);
+
+    return Response.json(transport.patchResponse);
+  }
+
+  transport.getCalls += 1;
+
+  return Response.json(transport.getBody, { status: transport.getStatus });
+}
+
 function renderSettings() {
   const queryClient = getQueryClient();
 
@@ -133,15 +137,16 @@ function renderSettings() {
 }
 
 beforeEach(() => {
-  transport.getStatus = 200;
-  transport.getBody = { portal: makeSnapshot() };
-  transport.getCalls = 0;
-  transport.patchBodies = [];
-  transport.patchResponse = {
-    saved: true,
-    portal: null,
-    refreshError: "Could not refresh",
-  };
+  vi.stubGlobal("innerWidth", 800);
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+
+  transport = makeTransport();
+  vi.stubGlobal("fetch", respond);
   const queryClient = getQueryClient();
   queryClient.clear();
   queryClient.setDefaultOptions({
@@ -153,6 +158,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   cleanup();
   getQueryClient().clear();
 });

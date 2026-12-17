@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { assert, afterEach, describe, expect, it } from "vitest";
 
 import { Checkbox } from "../../../../../../packages/ui/components/shadcn/checkbox";
 
@@ -14,7 +14,9 @@ function rootOf(name: string) {
 
   expect(root).not.toBeNull();
 
-  return root!;
+  assert.isNotNull(root);
+
+  return root;
 }
 
 describe("Checkbox root", () => {

@@ -21,8 +21,9 @@ import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import { CRM_TABLES, GRANTS, MIGRATION, POLICIES, read } from "./harness";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -91,7 +92,9 @@ function migrationBody() {
   const m = /^\s*BEGIN;\s*$([\s\S]*)^\s*COMMIT;\s*$/m.exec(read(MIGRATION));
   expect(m, "migration wraps its body in BEGIN; ... COMMIT;").not.toBeNull();
 
-  return m![1]!
+  return z
+    .string()
+    .parse(m?.[1])
     .split("\n")
     .filter(
       (line) =>
@@ -101,7 +104,7 @@ function migrationBody() {
     .join("\n");
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -141,12 +144,16 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
           (_m, i: string) => `'${[TA, TB, U][Number(i) - 1]}'`,
         ),
       );
-      staffRow = (
-        await db.query(
-          "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff' and is_active",
-          [U, TA],
-        )
-      ).rows[0]!.id as string;
+      staffRow = z
+        .object({ id: z.string() })
+        .parse(
+          (
+            await db.query(
+              "select id from authz.memberships where user_id = $1 and tenant_id = $2 and role = 'staff' and is_active",
+              [U, TA],
+            )
+          ).rows[0],
+        ).id;
       await fn();
     } finally {
       await db.query("rollback");
@@ -187,11 +194,17 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       );
       const r = await db.query(sql, sql.includes("$1") ? args : []);
 
-      return { rows: r.rows as Record<string, unknown>[], code: null };
+      return { rows: z.array(z.looseObject({})).parse(r.rows), code: null };
     } catch (error) {
+      if (error instanceof z.ZodError) {
+        throw error;
+      }
+
       return {
         rows: [],
-        code: (error as { code?: string }).code ?? String(error),
+        code:
+          z.object({ code: z.string().nullish() }).safeParse(error).data
+            ?.code ?? String(error),
       };
     } finally {
       await db.query("rollback to savepoint q");
@@ -226,12 +239,28 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       [FN.map((f) => (f.startsWith("authz.") ? f : `public.${f}`))],
     );
 
-    return Object.fromEntries(
-      r.rows.map((x: Record<string, unknown>) => [x.fn, x]),
-    ) as Record<
-      string,
-      { prosecdef: boolean; owner: string; grantees: string[] }
-    >;
+    const functions = z
+      .array(
+        z.looseObject({
+          fn: z.string(),
+          prosecdef: z.boolean(),
+          owner: z.string(),
+          grantees: z.array(z.string()),
+        }),
+      )
+      .parse(r.rows);
+
+    return Object.fromEntries(functions.map((x) => [x.fn, x]));
+  }
+
+  function requireGrant(grants: Awaited<ReturnType<typeof acl>>, fn: string) {
+    const grant = grants[fn];
+
+    if (!grant) {
+      throw new Error(`Missing EXECUTE grant for ${fn}`);
+    }
+
+    return grant;
   }
 
   async function expectExact() {
@@ -239,9 +268,14 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
     expect(Object.keys(got).sort()).toEqual([...FN].sort());
 
     for (const f of FN) {
-      expect(got[f]!.grantees, `${f} EXECUTE grantees`).toEqual(EXPECTED[f]);
-      expect(got[f]!.prosecdef, `${f} stays SECURITY DEFINER`).toBe(true);
-      expect(got[f]!.owner).toBe("postgres");
+      expect(requireGrant(got, f).grantees, `${f} EXECUTE grantees`).toEqual(
+        EXPECTED[f],
+      );
+      expect(
+        requireGrant(got, f).prosecdef,
+        `${f} stays SECURITY DEFINER`,
+      ).toBe(true);
+      expect(requireGrant(got, f).owner).toBe("postgres");
     }
   }
 
@@ -253,16 +287,27 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
         expect(Object.keys(got).sort()).toEqual([...standing].sort());
 
         for (const f of standing) {
-          expect(got[f]!.grantees, `${f} EXECUTE grantees`).toEqual(
-            EXPECTED[f],
-          );
-          expect(got[f]!.prosecdef, `${f} stays SECURITY DEFINER`).toBe(true);
-          expect(got[f]!.owner).toBe("postgres");
+          expect(
+            requireGrant(got, f).grantees,
+            `${f} EXECUTE grantees`,
+          ).toEqual(EXPECTED[f]);
+          expect(
+            requireGrant(got, f).prosecdef,
+            `${f} stays SECURITY DEFINER`,
+          ).toBe(true);
+          expect(requireGrant(got, f).owner).toBe("postgres");
         }
 
         expect(
-          (await db.query("select to_regprocedure('authz.is_super_admin()') f"))
-            .rows[0]!.f,
+          z
+            .object({ f: z.string().nullable() })
+            .parse(
+              (
+                await db.query(
+                  "select to_regprocedure('authz.is_super_admin()') f",
+                )
+              ).rows[0],
+            ).f,
         ).toBeNull();
       },
       { restore: false },
@@ -285,17 +330,21 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
   it("C2: hosted simulation, then the migration body twice: exact §1.2 sets, no error", () =>
     tx(async () => {
       await hosted(false);
-      expect((await acl())["authz.is_super_admin()"]!.grantees).toContain(
-        "anon",
-      );
+      expect(
+        requireGrant(await acl(), "authz.is_super_admin()").grantees,
+      ).toContain("anon");
       await db.query(migrationBody());
       await expectExact();
       await db.query(migrationBody());
       await expectExact();
     }));
 
-  for (const sim of [false, true]) {
-    it(`C3: ${sim ? "hosted simulation" : "plain DB"}: anon (with and without sub) and service_role get 42501 on current_user_memberships`, () =>
+  it.each([
+    ["plain DB", false],
+    ["hosted simulation", true],
+  ] as const)(
+    `C3: %s: anon (with and without sub) and service_role get 42501 on current_user_memberships`,
+    (_name, sim) =>
       tx(async () => {
         if (sim) {
           await hosted();
@@ -312,8 +361,8 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
             `${role} sub=${sub ?? "none"}`,
           ).toBe("42501");
         }
-      }));
-  }
+      }),
+  );
 
   it("C4: hosted simulation + GRANT USAGE ON SCHEMA authz TO anon: each DEFINER helper raises 42501 for anon", () =>
     tx(async () => {
@@ -329,8 +378,12 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       }
     }));
 
-  for (const sim of [false, true]) {
-    it(`C5: ${sim ? "hosted simulation" : "plain DB"}: an authenticated staff member keeps their memberships and CRM reads`, () =>
+  it.each([
+    ["plain DB", false],
+    ["hosted simulation", true],
+  ] as const)(
+    `C5: %s: an authenticated staff member keeps their memberships and CRM reads`,
+    (_name, sim) =>
       tx(async () => {
         if (sim) {
           await hosted();
@@ -379,8 +432,8 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
             rows: [{ n: t === "crm_command_logs" ? 1 : 0 }],
           });
         }
-      }));
-  }
+      }),
+  );
 
   it("C8: hosted simulation: anon counts 0 rows on the CRM tables that stand, without error", () =>
     tx(async () => {
@@ -427,12 +480,16 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       // grant too (review of pull request 2737, thread 4641188091).
       {
         expect(
-          (
-            await db.query(
-              "select has_any_column_privilege('authenticated', $1, $2) ok",
-              [`public.${t}`, privilege],
-            )
-          ).rows[0].ok,
+          z
+            .object({ ok: z.boolean() })
+            .parse(
+              (
+                await db.query(
+                  "select has_any_column_privilege('authenticated', $1, $2) ok",
+                  [`public.${t}`, privilege],
+                )
+              ).rows[0],
+            ).ok,
           `${t} ${privilege}`,
         ).toBe(false);
       }

@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import {
   ConfirmProvider,
   useConfirm,
@@ -20,20 +20,20 @@ function Harness({ action }: { action: () => Promise<void> }) {
   return (
     <button
       type="button"
-      onClick={() =>
-        void confirm({
+      onClick={() => {
+        confirm({
           title: "Delete this label?",
           confirmLabel: "Delete label",
           action,
-        })
-      }
+        }).catch(globalThis.reportError);
+      }}
     >
       Ask
     </button>
   );
 }
 
-it("keeps destructive confirmation open and blocks duplicates until its action completes", async () => {
+test("keeps destructive confirmation open and blocks duplicates until its action completes", async () => {
   let finish!: () => void;
 
   const action = vi.fn(
@@ -65,15 +65,15 @@ it("keeps destructive confirmation open and blocks duplicates until its action c
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });
 
-it("keeps a failed deletion open for retry and blocks Escape while pending", async () => {
-  let reject!: (error: Error) => void;
+test("keeps a failed deletion open for retry and blocks Escape while pending", async () => {
+  let rejectAction!: (error: Error) => void;
 
   const action = vi
     .fn()
     .mockImplementationOnce(
       () =>
-        new Promise<void>((_resolve, rejectPromise) => {
-          reject = rejectPromise;
+        new Promise<void>((_resolve, reject) => {
+          rejectAction = reject;
         }),
     )
     .mockResolvedValueOnce(undefined);
@@ -87,7 +87,7 @@ it("keeps a failed deletion open for retry and blocks Escape while pending", asy
   fireEvent.click(await screen.findByRole("button", { name: "Delete label" }));
   fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
   expect(screen.getByRole("alertdialog")).toBeTruthy();
-  reject(new Error("network failed"));
+  rejectAction(new Error("network failed"));
   await expect(screen.findByRole("alert")).resolves.toBeTruthy();
   expect(
     screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled"),

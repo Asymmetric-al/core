@@ -24,7 +24,14 @@ function fakeRun(...replies: Reply[]) {
   return { run, calls };
 }
 
-const issue = (fields: Record<string, unknown>) =>
+interface IssueRowFields {
+  number?: number | string;
+  title?: string;
+  state?: string | null;
+  pull_request?: string | null | { url: string } | readonly never[];
+}
+
+const issue = (fields: IssueRowFields) =>
   JSON.stringify({
     number: 1,
     title: "Hold",
@@ -76,7 +83,7 @@ describe("release blockers query edge cases", () => {
     expect(evaluateReleaseBlockers(result).allowed).toBe(false);
   });
 
-  it.each<[string, Record<string, unknown>]>([
+  it.each<[string, IssueRowFields]>([
     ["no state", { state: undefined }],
     ["a null state", { state: null }],
     ["an empty state", { state: "" }],
@@ -133,7 +140,9 @@ describe("assertNoReleaseBlockers", () => {
     expect(() =>
       assertNoReleaseBlockers({
         run,
-        log: (line: string) => logged.push(line),
+        log: (line: string) => {
+          logged.push(line);
+        },
         stage: "pre-push",
       }),
     ).toThrow(

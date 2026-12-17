@@ -99,7 +99,9 @@ test("actual analytics stat values and titles remain inside their cards across s
             .getAnimations()
             .map((animation) => animation.finished.catch(() => {})),
         );
-        await new Promise((done) => requestAnimationFrame(done));
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        });
       });
 
       // The page leads with three stat regions, each named by its title.

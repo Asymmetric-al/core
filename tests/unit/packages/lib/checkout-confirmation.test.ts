@@ -154,11 +154,7 @@ describe("decideCheckoutOutcome (server truth only)", () => {
     for (const status of STRIPE_PAYMENT_INTENT_STATUSES) {
       const outcome = decideCheckoutOutcome({ paymentIntentStatus: status });
 
-      if (status === "succeeded") {
-        expect(outcome.isSuccess).toBe(true);
-      } else {
-        expect(outcome.isSuccess).toBe(false);
-      }
+      expect(outcome.isSuccess).toBe(status === "succeeded");
     }
   });
 });

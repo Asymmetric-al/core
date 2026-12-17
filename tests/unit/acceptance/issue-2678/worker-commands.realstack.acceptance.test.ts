@@ -1,30 +1,61 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  readPgFailure,
+} from "./harness";
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRows,
+  readText,
+  readRow,
+  readBoolean,
+} from "../../../fixtures/pg-results";
+import { readWorkerCounts } from "./fixture-counts";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
 
+async function workerOutcome(call: Promise<QueryResult>) {
+  let result;
+
+  try {
+    result = await call;
+  } catch (error) {
+    const failure = readPgFailure(error);
+
+    return { ok: false as const, code: failure.code, message: failure.message };
+  }
+
+  return { ok: true as const, r: readRow(readColumn(result.rows[0], "r")) };
+}
+
 async function blockedOrSettled(
-  observer: pg.Client,
+  observer: Client,
   call: Promise<unknown>,
   waiter: number,
   holder: number,
   ms = 10_000,
 ) {
   let settled = false;
-  call.then(
-    () => (settled = true),
-    () => (settled = true),
-  );
+  void call
+    .finally(() => {
+      settled = true;
+    })
+    .catch(() => undefined);
   const end = Date.now() + ms;
 
   for (;;) {
@@ -34,7 +65,7 @@ async function blockedOrSettled(
 
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) {
+    if (readBoolean(readColumn(r.rows[0], "blocked"))) {
       return true;
     }
 
@@ -42,17 +73,19 @@ async function blockedOrSettled(
       throw new Error(`backend ${waiter} neither finished nor waited`);
     }
 
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
   }
 }
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2b: a worker's commands under a race (issue 2835: the stale confirm)",
   () => {
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
+    const admin = new Client({ connectionString: ADMIN_URL });
     const tenant = randomUUID();
     const staff: string[] = [];
-    const opened = new Set<pg.Client & { pid: number }>();
+    const opened = new Set<Client & { pid: number }>();
 
     async function staffLogin() {
       const user = randomUUID();
@@ -77,12 +110,14 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function worker(level: string, source: string) {
-      const party = (
-        await admin.query(
-          "insert into public.parties (tenant_id, display_name, security_level, security_level_source) values ($1, 'Worker Fen', $2, $3) returning id",
-          [tenant, level, source],
-        )
-      ).rows[0].id as string;
+      const party = readRowId(
+        (
+          await admin.query(
+            "insert into public.parties (tenant_id, display_name, security_level, security_level_source) values ($1, 'Worker Fen', $2, $3) returning id",
+            [tenant, level, source],
+          )
+        ).rows[0],
+      );
 
       await admin.query(
         "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
@@ -93,7 +128,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function session(user: string) {
-      const c = new pg.Client({ connectionString: ADMIN_URL });
+      const c = new Client({ connectionString: ADMIN_URL });
       await c.connect();
 
       try {
@@ -116,45 +151,35 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function finish(c: pg.Client & { pid: number }) {
+    async function finish(c: Client & { pid: number }) {
       await c.query("rollback").catch(() => undefined);
       await c.end().catch(() => undefined);
       opened.delete(c);
     }
 
-    const confirm = (
-      c: pg.Client,
-      party: string,
-      level: string,
-      source: string,
-    ) =>
-      c
-        .query(
+    const confirm = (c: Client, party: string, level: string, source: string) =>
+      workerOutcome(
+        c.query(
           "select public.confirm_worker_security_level($1, $2, $3, $4, 'Reviewed') as r",
           [tenant, party, level, source],
-        )
-        .then(
-          (r) => ({ ok: true as const, r: r.rows[0].r }),
-          (error: { code?: string; message?: string }) => ({
-            ok: false as const,
-            code: error.code,
-            message: error.message,
-          }),
-        );
+        ),
+      );
 
-    const lift = (c: pg.Client, party: string) =>
+    const lift = (c: Client, party: string) =>
       c.query(
         "select public.lift_worker_restriction($1, $2, 'standard', false, 'Back home') as r",
         [tenant, party],
       );
 
     const state = async (party: string) =>
-      (
-        await admin.query(
-          "select security_level, security_level_source from public.parties where id = $1",
-          [party],
-        )
-      ).rows[0];
+      readRows(
+        (
+          await admin.query(
+            "select security_level, security_level_source from public.parties where id = $1",
+            [party],
+          )
+        ).rows,
+      )[0];
 
     const audits = async (party: string) =>
       (
@@ -162,7 +187,7 @@ describe.skipIf(!ADMIN_URL)(
           "select action from public.audit_logs where tenant_id = $1 and resource_id = $2 order by created_at, id",
           [tenant, party],
         )
-      ).rows.map((row) => row.action as string);
+      ).rows.map((row) => readText(readColumn(row, "action")));
 
     beforeAll(async () => {
       await admin.connect();
@@ -224,10 +249,8 @@ describe.skipIf(!ADMIN_URL)(
             "select public.confirm_worker_security_level($1, $2, 'standard', 'unreviewed_default', 'Reviewed') as r",
             [tenant, randomUUID()],
           )
-          .then(
-            () => null,
-            (error: { code?: string; where?: string }) => error,
-          );
+          .then(() => null)
+          .catch((error: unknown) => readPgFailure(error));
 
         expect(failure?.code).toBe("P0002");
         expect(failure?.where ?? "").toContain(
@@ -285,7 +308,7 @@ describe.skipIf(!ADMIN_URL)(
       const [first, second] = [await staffLogin(), await staffLogin()];
       const party = await worker("sensitive", "unreviewed_default");
       const lifter = await session(second);
-      let confirmer: (pg.Client & { pid: number }) | undefined;
+      let confirmer: (Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
 
       try {
@@ -323,7 +346,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const create = (
-      c: pg.Client,
+      c: Client,
       fields: {
         display?: string;
         legal?: string;
@@ -334,8 +357,8 @@ describe.skipIf(!ADMIN_URL)(
         tenantId?: string;
       } = {},
     ) =>
-      c
-        .query(
+      workerOutcome(
+        c.query(
           "select public.create_worker($1, $2, $3, null, null, $4, $5, $6, $7) as r",
           [
             fields.tenantId ?? tenant,
@@ -346,29 +369,21 @@ describe.skipIf(!ADMIN_URL)(
             fields.entity ?? null,
             fields.reason ?? "New field worker",
           ],
-        )
-        .then(
-          (r) => ({
-            ok: true as const,
-            r: r.rows[0].r as Record<string, unknown>,
-          }),
-          (error: { code?: string; message?: string }) => ({
-            ok: false as const,
-            code: error.code,
-            message: error.message,
-          }),
-        );
+        ),
+      );
 
     const counts = async () =>
-      (
-        await admin.query(
-          `select (select count(*) from public.parties where tenant_id = $1)::int parties,
+      readWorkerCounts(
+        (
+          await admin.query(
+            `select (select count(*) from public.parties where tenant_id = $1)::int parties,
                   (select count(*) from public.missionaries where tenant_id = $1)::int workers,
                   (select count(*) from private.party_restricted where tenant_id = $1)::int identities,
                   (select count(*) from public.audit_logs where tenant_id = $1)::int audits`,
-          [tenant],
-        )
-      ).rows[0];
+            [tenant],
+          )
+        ).rows[0],
+      );
 
     it("create_worker with no level makes one Party and one worker with no login at standard, unreviewed, under the organization's only legal entity, with two audit rows (worker_created and worker_identity_set, written in one transaction at one time), raises the unreviewed signal, answers no legal name, and a confirm at standard clears the signal (red: no create_worker)", async () => {
       const user = await staffLogin();
@@ -384,9 +399,9 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       expect(made.ok, JSON.stringify(made)).toBe(true);
-      const answer = (made as { r: Record<string, unknown> }).r;
+      const answer = readRow(readColumn(made, "r"));
       expect(JSON.stringify(answer)).not.toContain("Legal Heron");
-      const party = answer.party_id as string;
+      const party = readText(answer.party_id);
       expect(
         (
           await admin.query(
@@ -419,23 +434,33 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         expect(
-          (
-            await c2.query(
-              "select count(*)::int n from public.unreviewed_worker_security_levels() u where u.party_id = $1",
-              [party],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await c2.query(
+                  "select count(*)::int n from public.unreviewed_worker_security_levels() u where u.party_id = $1",
+                  [party],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(1);
         await expect(
           confirm(c2, party, "standard", "unreviewed_default"),
         ).resolves.toMatchObject({ ok: true });
         expect(
-          (
-            await c2.query(
-              "select count(*)::int n from public.unreviewed_worker_security_levels() u where u.party_id = $1",
-              [party],
-            )
-          ).rows[0].n,
+          readInteger(
+            readColumn(
+              (
+                await c2.query(
+                  "select count(*)::int n from public.unreviewed_worker_security_levels() u where u.party_id = $1",
+                  [party],
+                )
+              ).rows[0],
+              "n",
+            ),
+          ),
         ).toBe(0);
         await c2.query("commit");
       } finally {
@@ -558,7 +583,7 @@ describe.skipIf(!ADMIN_URL)(
     it("two sessions: a create whose caller lost the capability in a change committed first is refused 42501 and writes nothing (red: no create_worker)", async () => {
       const user = await staffLogin();
       const before = await counts();
-      const changer = new pg.Client({ connectionString: ADMIN_URL });
+      const changer = new Client({ connectionString: ADMIN_URL });
       await changer.connect();
       const c = await session(user);
 
@@ -608,7 +633,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     async function holdingRemoval(user: string) {
-      const remover = new pg.Client({ connectionString: ADMIN_URL });
+      const remover = new Client({ connectionString: ADMIN_URL });
       await remover.connect();
       const pid = await backendPid(remover);
       await remover.query("begin");
@@ -629,7 +654,7 @@ describe.skipIf(!ADMIN_URL)(
         const user = await staffLogin();
         const party = await worker("sensitive", "unreviewed_default");
         const remover = await holdingRemoval(user);
-        let confirmer: (pg.Client & { pid: number }) | undefined;
+        let confirmer: (Client & { pid: number }) | undefined;
         let pending: Promise<unknown> | undefined;
 
         try {
@@ -679,7 +704,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const before = await counts();
       const remover = await holdingRemoval(user);
-      let creator: (pg.Client & { pid: number }) | undefined;
+      let creator: (Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
 
       try {
@@ -722,7 +747,7 @@ describe.skipIf(!ADMIN_URL)(
       const [first, second] = [await staffLogin(), await staffLogin()];
       const party = await worker("sensitive", "unreviewed_default");
       const confirmer = await session(first);
-      let lifter: (pg.Client & { pid: number }) | undefined;
+      let lifter: (Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
 
       try {
@@ -768,7 +793,7 @@ describe.skipIf(!ADMIN_URL)(
       const [first, second] = [await staffLogin(), await staffLogin()];
       const party = await worker("sensitive", "unreviewed_default");
       const one = await session(first);
-      let two: (pg.Client & { pid: number }) | undefined;
+      let two: (Client & { pid: number }) | undefined;
       let pending: Promise<unknown> | undefined;
 
       try {

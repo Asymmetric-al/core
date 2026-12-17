@@ -1,17 +1,32 @@
 // @vitest-environment jsdom
+import { supportHubQueryKeys } from "@asym/database/query-keys";
+import { supportQueries } from "../support-fixture";
+import { supportConversation } from "../support-conversation";
 
 import {
   act,
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { checkPattern, setPlatform } from "@ui-sdk/core/testing";
+import {
+  checkPattern,
+  setPlatform,
+} from "../../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  onTestFinished,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { ConversationComposer } from "../../../../../../../apps/admin/features/support-hub/components/detail/composer/ConversationComposer";
 
@@ -23,27 +38,17 @@ import type {
 import type { Editor } from "@asym/ui/components/shadcn/rich-text-editor";
 
 const state = vi.hoisted(() => ({
-  responses: [] as SupportCannedResponse[],
-  agents: [] as SupportAssignee[],
   pending: false,
   send: vi.fn(() => Promise.resolve()),
   log: vi.fn(),
   editor: null as Editor | null,
 }));
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
-  () => ({
-    useSupportCannedResponses: () => ({ data: state.responses }),
-  }),
-);
+let queries: ReturnType<typeof supportQueries>;
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({ data: state.agents }),
-  }),
-);
+function render(ui: React.ReactElement) {
+  return renderBase(ui, { wrapper: queries.wrapper });
+}
 
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/activity-log",
@@ -120,11 +125,12 @@ vi.mock(
   },
 );
 
-const conversation = {
+const conversation: SupportConversation = {
+  ...supportConversation,
   id: "conversation-1",
   externalContactName: "Maria",
   externalContactEmail: "maria@example.test",
-} as SupportConversation;
+};
 
 const agent: SupportAssignee = {
   id: "agent-1",
@@ -134,18 +140,30 @@ const agent: SupportAssignee = {
   avatarUrl: null,
 };
 
-const response = {
+const response: SupportCannedResponse = {
   id: "response-1",
+  tenantId: "tenant-1",
+  ownerAgentId: null,
+  createdAt: "2026-11-09T10:00:00Z",
+  updatedAt: "2026-11-09T10:00:00Z",
   title: "Receipt",
   shortCode: "receipt",
   bodyHtml: "<p>Here is your receipt.</p>",
   bodyText: "Here is your receipt.",
-} as SupportCannedResponse;
+};
 
 beforeEach(() => {
   vi.stubGlobal("ClipboardEvent", Event);
-  state.responses = [];
-  state.agents = [];
+  queries = supportQueries();
+  onTestFinished(() => {
+    if (queries.fetchSupport.mock.calls.length > 0) {
+      throw new Error(
+        `Unexpected composer requests: ${queries.fetchSupport.mock.calls.map(([path]) => path).join(", ")}`,
+      );
+    }
+  });
+  queries.client.setQueryData(supportHubQueryKeys.cannedResponses, []);
+  queries.client.setQueryData(supportHubQueryKeys.agents, []);
   state.pending = false;
   state.editor = null;
   state.send.mockClear();
@@ -162,22 +180,26 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
-  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  await waitFor(() => assert.isNull(screen.queryByRole("listbox")));
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-async function editorInstance() {
-  await waitFor(() => expect(state.editor).not.toBeNull());
+function editorInstance() {
+  return waitFor(() => {
+    const { editor } = state;
+    assert.isNotNull(editor);
 
-  return state.editor!;
+    return editor;
+  });
 }
 
 /** The editor behind the named textbox, holding text and focused at its end. */
 async function focusedEditorWith(name: string, html: string) {
   const textbox = await screen.findByRole("textbox", { name });
   await waitFor(() => expect(state.editor?.view.dom).toBe(textbox));
-  const editor = state.editor!;
+  const editor = state.editor;
+  assert.isNotNull(editor);
   await act(async () => {
     editor.commands.setContent(html);
     editor.commands.focus("end");
@@ -211,7 +233,9 @@ describe("Support composer editor", () => {
   it("uses canned responses that load after the editor mounts", async () => {
     const view = render(<ConversationComposer conversation={conversation} />);
     const editor = await editorInstance();
-    state.responses = [response];
+    queries.client.setQueryData(supportHubQueryKeys.cannedResponses, [
+      response,
+    ]);
     view.rerender(<ConversationComposer conversation={conversation} />);
     await act(async () => {
       editor.commands.insertContent("/receipt");
@@ -226,7 +250,7 @@ describe("Support composer editor", () => {
     await act(async () => {
       editor.commands.setContent("<p>A public reply.</p>");
     });
-    state.agents = [agent];
+    queries.client.setQueryData(supportHubQueryKeys.agents, [agent]);
     view.rerender(<ConversationComposer conversation={conversation} />);
     fireEvent.click(screen.getByRole("tab", { name: "Internal note" }));
     const noteEditor = await editorInstance();
@@ -339,7 +363,9 @@ describe("Support composer editor", () => {
     ).toBeTruthy();
 
     await act(async () => {
-      await checkPattern(list.closest('[data-slot="tabs"]')!, "tabs");
+      const tabs = list.closest('[data-slot="tabs"]');
+      assert.isNotNull(tabs);
+      await checkPattern(tabs, "tabs");
     });
   });
 
@@ -379,7 +405,7 @@ describe("Support composer editor", () => {
       editor.commands.setContent("<p>A response.</p>");
       editor.commands.setTextSelection({ from: 1, to: 12 });
     });
-    const control = screen.getByRole("button", { name: label, exact: true });
+    const control = screen.getByRole("button", { name: label });
     fireEvent.click(control);
     expect(editor.isActive(name)).toBe(true);
     expect(control.getAttribute("aria-pressed")).toBe("true");
@@ -389,13 +415,13 @@ describe("Support composer editor", () => {
   });
 
   it("inserts plain-text canned responses without interpreting markup", async () => {
-    state.responses = [
+    queries.client.setQueryData(supportHubQueryKeys.cannedResponses, [
       {
         ...response,
         bodyHtml: null,
         bodyText: "Use <receipt> & keep this text.",
       },
-    ];
+    ]);
     render(<ConversationComposer conversation={conversation} />);
     const editor = await editorInstance();
     await act(async () => {
@@ -473,9 +499,7 @@ describe("Support composer editor", () => {
     });
     expect(editor.isActive("bold")).toBe(true);
     expect(
-      screen
-        .getByRole("button", { name: "Bold", exact: true })
-        .getAttribute("aria-pressed"),
+      screen.getByRole("button", { name: "Bold" }).getAttribute("aria-pressed"),
     ).toBe("true");
   });
 });
@@ -532,7 +556,9 @@ describe("Support composer send shortcut", () => {
   });
 
   it("lets an open canned-response list take Ctrl+Enter to insert its item, without sending", async () => {
-    state.responses = [response];
+    queries.client.setQueryData(supportHubQueryKeys.cannedResponses, [
+      response,
+    ]);
     render(<ConversationComposer conversation={conversation} />);
     const editor = await focusedEditorWith("Reply message", "<p></p>");
     await act(async () => {
@@ -548,11 +574,11 @@ describe("Support composer send shortcut", () => {
 
     expect(state.send).not.toHaveBeenCalled();
     expect(editor.getText()).toBe("Here is your receipt.");
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => assert.isNull(screen.queryByRole("listbox")));
   });
 
   it("lets an open mention list take Ctrl+Enter to insert the mention, without sending", async () => {
-    state.agents = [agent];
+    queries.client.setQueryData(supportHubQueryKeys.agents, [agent]);
     render(<ConversationComposer conversation={conversation} />);
     fireEvent.click(screen.getByRole("tab", { name: "Internal note" }), {
       detail: 1,
@@ -574,6 +600,6 @@ describe("Support composer send shortcut", () => {
       type: "mention",
       attrs: { id: agent.id, label: "Morgan" },
     });
-    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => assert.isNull(screen.queryByRole("listbox")));
   });
 });

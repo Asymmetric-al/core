@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const h = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -7,14 +8,7 @@ const h = vi.hoisted(() => ({
   signOut: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Distinguish a local sign-out from a skipped session read when an expired staff cookie reaches the doorway. Neither the local scope option nor a skipped getUser is observable over HTTP.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: h.rpc,
@@ -48,7 +42,7 @@ function press(origin: string, step: string, cookie: string | null) {
       origin,
       "sec-fetch-site": "same-origin",
       "content-type": "application/x-www-form-urlencoded",
-      ...(cookie ? { cookie } : {}),
+      ...(cookie ? { cookie } : undefined),
     },
     body: new URLSearchParams({ step, csrf: "csrf" }).toString(),
   });
@@ -63,7 +57,11 @@ function expectDoorwayHeaders(response: Response) {
   expect(response.headers.get("referrer-policy")).toBe("no-referrer");
 }
 
-function staffSession(state: Record<string, unknown>) {
+function staffSession(
+  state:
+    | { state: "expired" }
+    | { state: "active"; user_id: string; session_id: string },
+) {
   h.rpc.mockImplementation(async (name: string) =>
     name === "check_staff_session"
       ? { data: state, error: null }
@@ -72,12 +70,19 @@ function staffSession(state: Record<string, unknown>) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv(
+    "http://local-db.example",
+    "fixture",
+  );
+
   h.rpc.mockReset();
   h.getUser.mockReset().mockResolvedValue({
     data: { user: { id: "00000000-0000-4000-8000-0000000000c1" } },
     error: null,
   });
   h.signOut.mockReset().mockResolvedValue({ error: null });
+
+  return restorePublicEnv;
 });
 
 describe.each(proxies)(

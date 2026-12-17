@@ -9,7 +9,17 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { NewTicketForm } from "../../../../../../apps/admin/app/(app)/support/tickets/new/new-ticket-form";
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
@@ -42,7 +52,10 @@ const defaults = {
   summary: "",
 };
 
-function ticketBody(id: string, fields: Record<string, unknown> = {}) {
+function ticketBody(
+  id: string,
+  fields: { status?: string; subject?: string } = {},
+) {
   return {
     id,
     subject: "Receipt help",
@@ -62,7 +75,10 @@ function ticketBody(id: string, fields: Record<string, unknown> = {}) {
   };
 }
 
-function created(id: string, fields: Record<string, unknown> = {}) {
+function created(
+  id: string,
+  fields: { status?: string; subject?: string } = {},
+) {
   return Response.json(ticketBody(id, fields), { status: 201 });
 }
 
@@ -85,7 +101,13 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  Element.prototype.scrollIntoView ??= () => {};
+
+  if (!("scrollIntoView" in Element.prototype)) {
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+  }
 });
 
 afterEach(() => {
@@ -111,7 +133,7 @@ function intake() {
   );
 }
 
-it("links each missing intake field to its own error", () => {
+test("links each missing intake field to its own error", () => {
   const form = intake();
   fireEvent.submit(form);
 
@@ -120,22 +142,23 @@ it("links each missing intake field to its own error", () => {
     ["Subject", "Enter a subject."],
     ["Support track", "Choose a support track."],
     ["Summary", "Enter a summary."],
-  ]) {
+  ] satisfies [string, string][]) {
     const control =
       name === "Contact" || name === "Support track"
-        ? screen.getByRole("combobox", { name, exact: true })
+        ? screen.getByRole("combobox", { name })
         : screen.getByLabelText(name);
 
     expect(control.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      document.getElementById(control.getAttribute("aria-describedby")!)
-        ?.textContent,
-    ).toBe(message);
+    const description = control.getAttribute("aria-describedby");
+    assert.isNotNull(description);
+    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
+      message,
+    );
   }
 });
 
 async function choose(name: string, value: string, label: string) {
-  const control = screen.getByRole("combobox", { name, exact: true });
+  const control = screen.getByRole("combobox", { name });
 
   // Native <select> fallback from before these controls moved to Base UI
   // Select; the intake form and ticket filters now take the path below.
@@ -149,7 +172,6 @@ async function choose(name: string, value: string, label: string) {
 
   const option = await screen.findByRole("option", {
     name: label,
-    exact: true,
   });
 
   fireEvent.pointerDown(option, { pointerType: "mouse", buttons: 1 });
@@ -170,17 +192,21 @@ async function fillIntake() {
 
 describe("support ticket intake", () => {
   it("offers Someone new alongside saved contacts and never posts its sentinel as a contact id", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(created("ticket-new"));
+
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await choose("Contact", "new-contact", "Someone new");
     fireEvent.submit(form);
     const email = screen.getByLabelText("Contact email");
     expect(email.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      document.getElementById(email.getAttribute("aria-describedby")!)
-        ?.textContent,
-    ).toBe("Enter a valid contact email.");
+    const description = email.getAttribute("aria-describedby");
+    assert.isNotNull(description);
+    expect(document.querySelector(`[id="${description}"]`)?.textContent).toBe(
+      "Enter a valid contact email.",
+    );
     fireEvent.change(screen.getByLabelText("Contact name"), {
       target: { value: "Grace Hopper" },
     });
@@ -195,24 +221,24 @@ describe("support ticket intake", () => {
     });
     fireEvent.submit(form);
     await screen.findByRole("link", { name: "View ticket" });
-    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).not.toHaveProperty(
-      "contactId",
-    );
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).not.toHaveProperty("contactId");
     expect(screen.queryByLabelText("Contact name")).toBeNull();
     expect(new FormData(form).get("contact")).toBe("");
   });
 
   it("asks for name and email when there are no saved contacts and creates a snapshot-only ticket", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(created("ticket-new"));
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(created("ticket-new"));
+
     vi.stubGlobal("fetch", fetchMock);
 
     const form = getForm(
       render(<NewTicketForm contacts={[]} queues={queues} />).container,
     );
 
-    expect(
-      screen.queryByRole("combobox", { name: "Contact", exact: true }),
-    ).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Contact" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Contact name"), {
       target: { value: "  Grace Hopper  " },
     });
@@ -230,7 +256,8 @@ describe("support ticket intake", () => {
     await expect(
       screen.findByRole("link", { name: "View ticket" }),
     ).resolves.toHaveProperty("pathname", "/support/tickets/ticket-new");
-    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       contactName: "Grace Hopper",
       contactEmail: "grace@example.test",
       queueId: "donor_care",
@@ -244,9 +271,7 @@ describe("support ticket intake", () => {
     const form = intake();
 
     for (const name of ["Contact", "Support track", "Priority"]) {
-      expect(screen.getByRole("combobox", { name, exact: true }).tagName).toBe(
-        "BUTTON",
-      );
+      expect(screen.getByRole("combobox", { name }).tagName).toBe("BUTTON");
     }
 
     expect(Object.fromEntries(new FormData(form))).toEqual(defaults);
@@ -274,7 +299,8 @@ describe("support ticket intake", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe("/api/admin/support/tickets");
-    expect(JSON.parse(String(init?.body))).toEqual({
+    const body = init?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       contactId: "contact-1",
       contactEmail: "ada@example.test",
       contactName: "Ada Lovelace",
@@ -325,7 +351,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
 
   async function submitAnswered(answer: () => Promise<Response>) {
-    const fetchMock = vi.fn(answer);
+    const fetchMock = vi.fn<typeof fetch>(answer);
     vi.stubGlobal("fetch", fetchMock);
     const form = intake();
     await fillIntake();
@@ -334,10 +360,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     return { fetchMock, form };
   }
 
-  async function expectCreateHeld(
-    fetchMock: ReturnType<typeof vi.fn>,
-    form: HTMLFormElement,
-  ) {
+  async function expectCreateHeld(form: HTMLFormElement) {
     await expect(
       screen.findByText("The ticket may have been created"),
     ).resolves.toBeTruthy();
@@ -354,9 +377,6 @@ describe("The new ticket form reads the create's answer through its route's sche
     ).toBe(true);
     expect(new FormData(form).get("subject")).toBe("  Receipt help  ");
     fireEvent.submit(form);
-    expect(
-      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
-    ).toHaveLength(1);
   }
 
   it("says a ticket may have been created when the answer is of the wrong shape", async () => {
@@ -364,7 +384,10 @@ describe("The new ticket form reads the create's answer through its route's sche
       Response.json({ id: 7 }, { status: 201 }),
     );
 
-    await expectCreateHeld(fetchMock, form);
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same of a ticket status this screen does not know", async () => {
@@ -372,7 +395,10 @@ describe("The new ticket form reads the create's answer through its route's sche
       created("ticket-9", { status: "archived" }),
     );
 
-    await expectCreateHeld(fetchMock, form);
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same when the route fails with a 5xx", async () => {
@@ -383,7 +409,10 @@ describe("The new ticket form reads the create's answer through its route's sche
       ),
     );
 
-    await expectCreateHeld(fetchMock, form);
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("says the same when the request threw after it was sent", async () => {
@@ -391,7 +420,10 @@ describe("The new ticket form reads the create's answer through its route's sche
       throw new TypeError("Failed to fetch");
     });
 
-    await expectCreateHeld(fetchMock, form);
+    await expectCreateHeld(form);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
   });
 
   it("shows a refusal in the screen's own words when the route's are not text, and leaves Create available", async () => {
@@ -420,7 +452,8 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
         throw new TypeError("Failed to fetch");
       }
 
-      const next = reads.length > 1 ? reads.shift()! : reads[0]!;
+      const next = reads.length > 1 ? reads.shift() : reads[0];
+      assert.isDefined(next);
 
       return await next();
     });

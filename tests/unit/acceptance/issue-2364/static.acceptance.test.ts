@@ -51,9 +51,10 @@ describe("#2364 static [A][S]", () => {
 
     expect(text).not.toMatch(/\bDROP\s+POLICY\b(?!\s+IF\s+EXISTS\b)/i);
 
-    const revoke = text.match(
-      /REVOKE\s+ALL(?:\s+PRIVILEGES)?\s+ON\s+(?:TABLE\s+)?public\.missionaries\s+FROM\s+([^;]+);/i,
-    );
+    const revoke =
+      /REVOKE\s+ALL(?:\s+PRIVILEGES)?\s+ON\s+(?:TABLE\s+)?public\.missionaries\s+FROM\s+([^;]+);/i.exec(
+        text,
+      );
 
     expect(
       revoke?.[1]
@@ -143,12 +144,12 @@ describe("#2364 static [A][S]", () => {
   // #2706: the real-stack file skips cleanly without an admin URL, so CI must
   // run it with one. This replaces the retired exact run string in #2250.
   it("#2364 [A][R] criteria 1-4, 11-14 run in CI: a blocking migrate step runs the real-stack file against the migrated database", () => {
-    expectRealstackStep(
-      "Verify tenant isolation (real stack)",
-      [
-        "tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts",
-      ],
-      { TENANT_GUARD_IT_ADMIN_DATABASE_URL: "${{ env.DATABASE_URL }}" },
+    const step = expectRealstackStep("Verify tenant isolation (real stack)", [
+      "tests/unit/acceptance/issue-2364/missionaries-reads.realstack.acceptance.test.ts",
+    ]);
+
+    expect(step.env?.TENANT_GUARD_IT_ADMIN_DATABASE_URL).toBe(
+      `\${{ env.DATABASE_URL }}`,
     );
   });
 });

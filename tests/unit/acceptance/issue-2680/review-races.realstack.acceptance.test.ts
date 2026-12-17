@@ -1,12 +1,19 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { describe, expect, it, test } from "vitest";
 
-import { ADMIN_URL, IN_MIGRATE_JOB, backendPid, waitsOn } from "./harness";
+import {
+  pgError,
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  backendPid,
+  waitsOn,
+} from "./harness";
+import { readRowId, readRows } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -32,18 +39,20 @@ type Fixture = {
   donorAssignment: string;
 };
 
-const outcome = (call: Promise<unknown>) =>
-  call.then(
-    () => "done",
-    (error) => {
-      const err = error as { code?: string; message?: string };
+async function outcome(call: Promise<unknown>) {
+  try {
+    await call;
 
-      return `${err.code ?? "?"} ${err.message ?? ""}`;
-    },
-  );
+    return "done";
+  } catch (error) {
+    const err = pgError(error);
+
+    return `${err.code ?? "?"} ${err.message ?? ""}`;
+  }
+}
 
 async function signIn(
-  client: pg.Client,
+  client: Client,
   user: string,
   tenant: string,
   assignment: string,
@@ -65,12 +74,12 @@ describe.skipIf(!ADMIN_URL)(
       run: (
         f: Fixture,
         post: string,
-        connections: [pg.Client, pg.Client, pg.Client],
+        connections: [Client, Client, Client],
       ) => Promise<void>,
     ) {
-      const admin = new pg.Client({ connectionString: ADMIN_URL });
-      const first = new pg.Client({ connectionString: ADMIN_URL });
-      const second = new pg.Client({ connectionString: ADMIN_URL });
+      const admin = new Client({ connectionString: ADMIN_URL });
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
 
       const f: Fixture = {
         tenant: randomUUID(),
@@ -141,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
         await admin.query("commit");
         await first.connect();
         await second.connect();
-        await run(f, submitted.rows[0].id as string, [first, second, admin]);
+        await run(f, readRowId(submitted.rows[0]), [first, second, admin]);
       } finally {
         try {
           await first.end().catch(() => undefined);
@@ -175,15 +184,17 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const reviewState = async (client: pg.Client, post: string) =>
-      (
-        await client.query(
-          "select review_state, worker_withheld from public.posts where id = $1",
-          [post],
-        )
-      ).rows[0];
+    const reviewState = async (client: Client, post: string) =>
+      readRows(
+        (
+          await client.query(
+            "select review_state, worker_withheld from public.posts where id = $1",
+            [post],
+          )
+        ).rows,
+      )[0];
 
-    const readers = async (f: Fixture, client: pg.Client, post: string) => {
+    const readers = async (f: Fixture, client: Client, post: string) => {
       const byPost = "select id from public.posts where id = $1";
       await client.query("begin; set local role anon");
       const anon = await outcome(client.query(byPost, [post]));
@@ -201,7 +212,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const ANON_REFUSED = "42501 permission denied for table posts";
 
-    const automatic = (f: Fixture, client: pg.Client) =>
+    const automatic = (f: Fixture, client: Client) =>
       client.query(
         "insert into public.publication_policies (tenant_id, ministry_assignment_id, path, mode, reason, set_by, set_by_assignment_id) values ($1, $2, 'update', 'automatic', 'Trusted writer', $3, $4)",
         [f.tenant, f.ministry, f.admin, f.adminAssignment],
@@ -218,7 +229,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const submission = submitter
           .query(SUBMIT, [f.tenant])
-          .then((r) => r.rows[0].id as string);
+          .then((r) => readRowId(r.rows[0]));
 
         submission.catch(() => undefined);
         await waitsOn(observer, submitterPid, restrictorPid);
@@ -242,7 +253,7 @@ describe.skipIf(!ADMIN_URL)(
         const restrictorPid = await backendPid(restrictor);
         await signIn(submitter, f.author, f.tenant, f.authorAssignment);
         const submitted = await submitter.query(SUBMIT, [f.tenant]);
-        const post = submitted.rows[0].id as string;
+        const post = readRowId(submitted.rows[0]);
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
 
         const restriction = outcome(

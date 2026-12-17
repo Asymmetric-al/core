@@ -1,49 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-  requestScopeOf: vi.fn(),
-  getAdminClient: vi.fn(),
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(),
-  revalidateAdminContributionsCache: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", () => ({
-  contextCapabilities: (auth: { capabilities?: string[] }) =>
-    auth.capabilities ?? [],
-  getAuthContext: mocks.getAuthContext,
-  requireAuth: mocks.requireAuth,
-  requireCapability: mocks.requireCapability,
-  requireRoleClass: vi.fn(),
-  requireTenantAdministrator: vi.fn(),
-  requestScopeOf: mocks.requestScopeOf,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: mocks.createAuditLogger,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: mocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: mocks.requestCarriesSupabaseSession,
-  }),
-);
-
-vi.mock("../../../../../packages/api/src/shared/cache-tags", () => ({
-  revalidateAdminContributionsCache: mocks.revalidateAdminContributionsCache,
-}));
-
+import { onTestFinished, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import {
   contributionActionName,
@@ -51,8 +7,65 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import type { JsonObject } from "@asym/database/types";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+const errorAnswer = z.looseObject({ error: z.string().optional() });
+
+const codeAnswer = z.looseObject({ code: z.string().optional() });
+
+const approveAnswer = z.looseObject({
+  result: z
+    .looseObject({
+      auditEventId: z.string().optional(),
+      idempotentReplay: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+const relinkAnswer = z.looseObject({
+  result: z.looseObject({ correctionId: z.string().nullish() }).optional(),
+});
+
+const reviewedRelinkAnswer = z.looseObject({
+  result: z
+    .looseObject({
+      approvalStatus: z.string().optional(),
+      correctionId: z.string().nullish(),
+      correctionRequestId: z.string().nullish(),
+    })
+    .optional(),
+});
+
+const mocks = vi.hoisted(() => ({
+  getAuthContext: vi.fn(),
+  getAdminClient: vi.fn(),
+  createRequestSessionClient: vi.fn(),
+}));
+
+vi.mock("@asym/auth/context", async (original) => ({
+  ...(await original<typeof import("@asym/auth/context")>()),
+  getAuthContext: mocks.getAuthContext,
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: mocks.getAdminClient,
+}));
+
+vi.mock(
+  "../../../../../packages/api/src/shared/request-session-client",
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
+    createRequestSessionClient: mocks.createRequestSessionClient,
+  }),
+);
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DONATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -64,40 +77,14 @@ const USER_ID = "77777777-7777-4777-8777-777777777777";
 const IDEMPOTENCY_KEY = "99999999-9999-4999-8999-999999999999";
 const STAGED_UPDATED_AT = "2026-12-01T07:15:30.123456+00:00";
 
-function makeTableChain(result: { data: unknown; error: unknown }) {
-  const chain: Record<string, unknown> = {};
-  const returnChain = () => chain;
-
-  for (const method of [
-    "select",
-    "eq",
-    "in",
-    "neq",
-    "is",
-    "order",
-    "limit",
-    "insert",
-    "update",
-  ]) {
-    chain[method] = vi.fn(returnChain);
-  }
-
-  chain.maybeSingle = vi.fn().mockResolvedValue(result);
-  chain.single = vi.fn().mockResolvedValue(result);
-  chain.then = (resolve: (v: unknown) => unknown) =>
-    Promise.resolve(result).then(resolve);
-
-  return chain;
-}
-
 function makeAdminStub(options: {
   stagedStatus?: string;
   approvalMode?: "no_approval_required" | "separation_of_duties";
-  pendingRequest?: Record<string, unknown> | null;
+  pendingRequest?: JsonObject | null;
 }) {
-  const auditInserts: Record<string, unknown>[] = [];
-  const correctionInserts: Record<string, unknown>[] = [];
-  const requestInserts: Record<string, unknown>[] = [];
+  const auditInserts: JsonObject[] = [];
+  const correctionInserts: JsonObject[] = [];
+  const requestInserts: JsonObject[] = [];
 
   const stagedRow = {
     id: STAGED_GIFT_ID,
@@ -145,144 +132,167 @@ function makeAdminStub(options: {
     intake_format: "line_based",
   };
 
-  const client = {
-    from: vi.fn((table: string) => {
-      if (table === "contribution_approval_policies") {
-        return makeTableChain({
-          data:
-            options.approvalMode === "no_approval_required"
-              ? {
-                  ownership_mode: "no_approval_required",
-                  suppressed_gates: [],
-                  stronger_approval_categories: [],
-                }
-              : null,
-          error: null,
-        });
+  const tables = new Map<string, JsonObject[]>([
+    [
+      "contribution_approval_policies",
+      options.approvalMode === "no_approval_required"
+        ? [
+            {
+              ownership_mode: "no_approval_required",
+              suppressed_gates: [],
+              stronger_approval_categories: [],
+            },
+          ]
+        : [],
+    ],
+    ["staged_gifts", [stagedRow]],
+    ["donations", [donationRow]],
+    [
+      "donors",
+      [
+        {
+          id: OLD_DONOR_ID,
+          profile_id: null,
+          name: "Alice Donor",
+          email: "alice@example.test",
+          phone: null,
+          mobile: null,
+          location: null,
+          organization: null,
+        },
+      ],
+    ],
+    [
+      "contribution_notification_policies",
+      [{ donor_relink_mode: "suppressed" }],
+    ],
+    [
+      "contribution_correction_requests",
+      options.pendingRequest ? [options.pendingRequest] : [],
+    ],
+    ["tenant_stripe_keys", []],
+    ["contribution_adjustments", []],
+    ["contribution_corrections", []],
+    ["contribution_operation_audit_events", []],
+    ["audit_logs", []],
+    ["staged_gift_allocations", []],
+    ["posted_gifts", []],
+    ["donation_crm_links", []],
+  ]);
+
+  const inserts = new Map([
+    [
+      "contribution_operation_audit_events",
+      { rows: auditInserts, id: "audit-1" },
+    ],
+    ["contribution_corrections", { rows: correctionInserts, id: "corr-1" }],
+    [
+      "contribution_correction_requests",
+      { rows: requestInserts, id: "request-1" },
+    ],
+  ]);
+
+  const read = vi.fn<typeof fetch>(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+    const name = z.string().parse(pathname.split("/").at(-1));
+
+    if (pathname.includes("/rpc/")) {
+      if (name === "mail_read_tenant_sender") {
+        return Response.json(null);
       }
 
-      if (table === "donations") {
-        return makeTableChain({ data: donationRow, error: null });
+      return Response.json({ code: "42883", message: name }, { status: 400 });
+    }
+
+    const insert = inserts.get(name);
+
+    if (init?.method === "POST" && insert) {
+      insert.rows.push(
+        await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
+      );
+
+      return Response.json({ id: insert.id });
+    }
+
+    const rows = tables.get(name);
+
+    if (!rows) {
+      throw new Error(`Unexpected contribution table ${name}`);
+    }
+
+    if (
+      new Headers(init?.headers).get("accept") ===
+      "application/vnd.pgrst.object+json"
+    ) {
+      return Response.json(rows[0] ?? null);
+    }
+
+    return Response.json(rows);
+  });
+
+  onTestFinished(() => {
+    for (const result of read.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
       }
+    }
+  });
 
-      if (table === "staged_gifts") {
-        return makeTableChain({ data: stagedRow, error: null });
-      }
-
-      if (table === "donors") {
-        return makeTableChain({
-          data: {
-            id: OLD_DONOR_ID,
-            profile_id: null,
-            name: "Alice Donor",
-            email: "alice@example.test",
-            phone: null,
-            mobile: null,
-            location: null,
-            organization: null,
-          },
-          error: null,
-        });
-      }
-
-      if (table === "contribution_operation_audit_events") {
-        const chain = makeTableChain({
-          data: [],
-          error: null,
-        });
-
-        chain.insert = vi.fn((payload: Record<string, unknown>) => {
-          auditInserts.push(payload);
-
-          return makeTableChain({
-            data: { id: "audit-1" },
-            error: null,
-          });
-        });
-
-        return chain;
-      }
-
-      if (table === "contribution_corrections") {
-        const chain = makeTableChain({
-          data: [],
-          error: null,
-        });
-
-        chain.insert = vi.fn((payload: Record<string, unknown>) => {
-          correctionInserts.push(payload);
-
-          return makeTableChain({
-            data: { id: "corr-1" },
-            error: null,
-          });
-        });
-
-        return chain;
-      }
-
-      if (table === "contribution_correction_requests") {
-        if (options.pendingRequest) {
-          return makeTableChain({
-            data: options.pendingRequest,
-            error: null,
-          });
-        }
-
-        const chain = makeTableChain({ data: [], error: null });
-
-        chain.insert = vi.fn((payload: Record<string, unknown>) => {
-          requestInserts.push(payload);
-
-          return makeTableChain({
-            data: { id: "request-1" },
-            error: null,
-          });
-        });
-
-        return chain;
-      }
-
-      if (table === "contribution_notification_policies") {
-        return makeTableChain({
-          data: {
-            donor_relink_mode: "suppressed",
-          },
-          error: null,
-        });
-      }
-
-      if (table === "tenant_stripe_keys") {
-        return makeTableChain({ data: null, error: null });
-      }
-
-      return makeTableChain({ data: [], error: null });
-    }),
-    rpc: vi.fn(async (fn: string) =>
-      fn === "mail_read_tenant_sender"
-        ? { data: null, error: null }
-        : { data: null, error: { code: "42883", message: fn } },
-    ),
-  } as unknown as AdminSupabaseClient;
+  const client = Object.assign(createFakeSupabaseClient(read), { read });
 
   return { client, auditInserts, correctionInserts, requestInserts };
 }
 
 function useSession(
-  tables: AdminSupabaseClient,
-  rpc: ReturnType<typeof vi.fn>,
+  tables: ReturnType<typeof makeAdminStub>["client"],
+  rpc: (
+    fn: string,
+    args: JsonObject,
+  ) => Promise<{ data: unknown; error: unknown }>,
 ) {
-  mocks.createRequestSessionClient.mockResolvedValue({
-    from: tables.from,
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) =>
-      fn === "approve_and_post_staged_gift" || fn === "relink_staged_gift_donor"
-        ? rpc(fn, args)
-        : { data: [], error: null },
-    ),
+  const dispatch = vi.fn<typeof fetch>(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+
+    if (!pathname.includes("/rpc/")) {
+      return await tables.read(input, init);
+    }
+
+    const fn = z.string().parse(pathname.split("/").at(-1));
+
+    if (fn === "staff_staged_gift_holds") {
+      return Response.json([]);
+    }
+
+    if (
+      fn !== "approve_and_post_staged_gift" &&
+      fn !== "relink_staged_gift_donor"
+    ) {
+      throw new Error(`Unexpected RPC ${fn}`);
+    }
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.record(z.string(), z.json()),
+    );
+
+    const { data, error } = await rpc(fn, args);
+
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
   });
+
+  onTestFinished(() => {
+    for (const result of dispatch.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected offline request", { cause: result.value });
+      }
+    }
+  });
+  mocks.createRequestSessionClient.mockResolvedValue(
+    createFakeSupabaseClient(dispatch),
+  );
 }
 
-function postAction(body: Record<string, unknown>) {
+function postAction(body: JsonObject) {
   return POST(
     new NextRequest(
       "http://localhost/api/admin/contribution-operations/actions",
@@ -306,20 +316,27 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       profileId: PROFILE_ID,
       tenantId: TENANT_ID,
       role: "admin",
-      roleClass: "staff",
-      capabilities: [
-        "admin.gifts.manage",
-        "contributions.view_detail",
-        "contributions.apply_corrections",
-        "contributions.approve_corrections",
-        "contributions.request_corrections",
+      isAuthenticated: true,
+      email: null,
+      memberships: [
+        {
+          tenantId: TENANT_ID,
+          role: "staff",
+          staffRole: "finance",
+          isActive: true,
+          isTenantAdmin: true,
+        },
       ],
+      assignment: {
+        tenantId: TENANT_ID,
+        userId: USER_ID,
+        membershipRole: "staff",
+        staffRole: "finance",
+        isTenantAdmin: true,
+        assignmentId: "assign-1",
+        revision: "1",
+      },
     });
-    mocks.requestScopeOf.mockReturnValue({
-      tenantId: TENANT_ID,
-      assignmentId: "assign-1",
-    });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(true);
   });
 
   it("advertises approve_staged_gift as available for received and needs_review gifts even with external CRM posting retired", () => {
@@ -386,7 +403,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     });
 
     expect(held.status).toBe(409);
-    expect(((await held.json()) as { error?: string }).error).toBe(
+    expect(errorAnswer.parse(await held.json()).error).toBe(
       "This gift has an open hold that blocks posting. Resolve the hold before approving and posting.",
     );
 
@@ -401,7 +418,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     });
 
     expect(forbidden.status).toBe(403);
-    expect(((await forbidden.json()) as { error?: string }).error).toBe(
+    expect(errorAnswer.parse(await forbidden.json()).error).toBe(
       "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.",
     );
     expect(mocks.getAdminClient).not.toHaveBeenCalled();
@@ -413,7 +430,6 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     });
 
     mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
-    mocks.requestCarriesSupabaseSession.mockReturnValue(false);
 
     for (const body of [
       {
@@ -443,7 +459,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       );
 
       expect(response.status).toBe(401);
-      const json = (await response.json()) as { code?: string };
+      const json = codeAnswer.parse(await response.json());
       expect(json.code).toBe("SESSION_REQUIRED");
       expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
     }
@@ -470,9 +486,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       payload: {},
     });
 
-    const body = (await response.json()) as {
-      result?: { auditEventId?: string; idempotentReplay?: boolean };
-    };
+    const body = approveAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
@@ -511,9 +525,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       payload: { donorId: NEW_DONOR_ID },
     });
 
-    const body = (await response.json()) as {
-      result?: { correctionId?: string };
-    };
+    const body = relinkAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
@@ -555,13 +567,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       payload: { donorId: NEW_DONOR_ID },
     });
 
-    const body = (await response.json()) as {
-      result?: {
-        approvalStatus?: string;
-        correctionId?: string;
-        correctionRequestId?: string;
-      };
-    };
+    const body = reviewedRelinkAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();

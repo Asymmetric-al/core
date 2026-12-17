@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
 import { ADMIN_URL, IN_MIGRATE_JOB, serviceClient } from "./wp8b-3-p3-harness";
+import { readRow, readRows } from "./postgres-result";
 
 const expand = "20261218010000_wp8b_3_p3b_2b_event_path.sql";
 let replay: Awaited<ReturnType<typeof openMailReplay>>;
@@ -20,16 +21,16 @@ afterAll(async () => {
   await replay?.close();
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migration job supplies its database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "the first event-path migration commits all readable suppressions together",
   async () => {
-    const locker = new pg.Client({ connectionString: replay.url });
-    const reader = new pg.Client({ connectionString: replay.url });
+    const locker = new Client({ connectionString: replay.url });
+    const reader = new Client({ connectionString: replay.url });
     const a = randomUUID();
     const b = randomUUID();
 
@@ -60,11 +61,13 @@ it.runIf(ADMIN_URL)(
       }
 
       const snapshot = async () =>
-        (
-          await reader.query(
-            "SELECT to_jsonb(s) AS row FROM public.email_suppressions s ORDER BY id",
-          )
-        ).rows;
+        readRows(
+          (
+            await reader.query(
+              "SELECT to_jsonb(s) AS row FROM public.email_suppressions s ORDER BY id",
+            )
+          ).rows,
+        );
 
       const original = await snapshot();
       expect(original).toHaveLength(legacy.length);
@@ -119,11 +122,13 @@ it.runIf(ADMIN_URL)(
       replay.apply(expand);
 
       const rows = async () =>
-        (
-          await reader.query(
-            "SELECT tenant_id,email,suppression_type FROM public.email_suppressions ORDER BY tenant_id,email,suppression_type",
-          )
-        ).rows;
+        readRows(
+          (
+            await reader.query(
+              "SELECT tenant_id,email,suppression_type FROM public.email_suppressions ORDER BY tenant_id,email,suppression_type",
+            )
+          ).rows,
+        );
 
       const migrated = await rows();
       expect(migrated).toHaveLength(6);
@@ -162,7 +167,7 @@ it.runIf(ADMIN_URL)(
         "SELECT private.mail_suppressions_normalize() AS counts",
       );
 
-      expect(result.rows[0].counts).toEqual({
+      expect(readRow(result.rows[0]).counts).toEqual({
         rewritten: 0,
         merged: 0,
         unreadable: 1,

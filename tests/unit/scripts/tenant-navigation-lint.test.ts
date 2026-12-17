@@ -61,7 +61,7 @@ const OFFENDING: readonly [string, string][] = [
   ["<a href>", 'export const A = () => <a href="/crm">x</a>;'],
   [
     "<a href> template",
-    "export const A = ({ id }: { id: string }) => <a href={`/donors/${id}`}>x</a>;",
+    `export const A = ({ id }: { id: string }) => <a href={\`/donors/\${id}\`}>x</a>;`,
   ],
   [
     "ButtonLink without render",
@@ -86,11 +86,11 @@ const OFFENDING: readonly [string, string][] = [
   ],
   [
     "history.pushState with the route path",
-    'export function go(pathname: string, q: string) { history.pushState(null, "", `${pathname}?${q}`); }',
+    `export function go(pathname: string, q: string) { history.pushState(null, "", \`\${pathname}?\${q}\`); }`,
   ],
   [
     "history.replaceState with the route path and the live query",
-    'import { useRoutePathname } from "@asym/auth/tenant-navigation";\nexport function useGo() { const pathname = useRoutePathname(); return () => { const query = new URLSearchParams(window.location.search); window.history.replaceState(null, "", `${pathname}?${query}`); }; }',
+    `import { useRoutePathname } from "@asym/auth/tenant-navigation";\nexport function useGo() { const pathname = useRoutePathname(); return () => { const query = new URLSearchParams(window.location.search); window.history.replaceState(null, "", \`\${pathname}?\${query}\`); }; }`,
   ],
   [
     "history.replaceState with a path followed by the live query",
@@ -151,11 +151,11 @@ const ALLOWED: readonly [string, string][] = [
   ],
   [
     "a history write from the live location",
-    'export function go(q: string) { window.history.replaceState(null, "", `${window.location.pathname}?${q}`); }',
+    `export function go(q: string) { window.history.replaceState(null, "", \`\${window.location.pathname}?\${q}\`); }`,
   ],
   [
     "the CRM list's write: the live path, with or without a query",
-    'export function go(q: string) { const address = window.location.pathname; window.history.replaceState(null, "", q ? `${address}?${q}` : address); }',
+    `export function go(q: string) { const address = window.location.pathname; window.history.replaceState(null, "", q ? \`\${address}?\${q}\` : address); }`,
   ],
   [
     "a history write of a URL from the live location, as text",

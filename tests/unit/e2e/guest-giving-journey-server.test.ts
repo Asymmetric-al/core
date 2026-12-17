@@ -5,7 +5,11 @@ import config from "../../../playwright.guest-giving.config";
 function servers() {
   const web = config.webServer;
 
-  return Array.isArray(web) ? web : web ? [web] : [];
+  if (Array.isArray(web)) {
+    return web;
+  }
+
+  return web ? [web] : [];
 }
 
 describe("AL-2681 B fix round X0: the guest-giving journeys serve the donor app from a production build", () => {

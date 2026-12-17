@@ -39,6 +39,7 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The authorized owner must record a clean proof while unauthorized runs record none. The fixture has no live reader role.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {

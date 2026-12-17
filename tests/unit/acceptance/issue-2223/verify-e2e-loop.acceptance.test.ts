@@ -4,10 +4,9 @@
  * Owned by Acceptance; implementers must not edit this file to satisfy their PR.
  * Spec: https://github.com/Asymmetric-al/core/issues/2223#issuecomment-6369083832
  */
-import { describe, expect } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
-  itPosix as it,
   json,
   LOOP,
   PASSING,
@@ -19,12 +18,14 @@ import {
 } from "./harness";
 import type { Step } from "./harness";
 
+const windows = process.platform === "win32";
+
 const line = (ok: unknown, failed: unknown[] = []) =>
   json({ ok, failed, artifacts: { reportPath: "/r/results.json" } });
 
-const PASS: Step = { exit: 0, stdout: `${line(true)}\n` };
+const PASS = { exit: 0, stdout: `${line(true)}\n` };
 
-const FAIL: Step = {
+const FAIL = {
   exit: 1,
   stdout: `${line(false, [{ test: "t", message: "m", file: "f", line: 1 }])}\n`,
 };
@@ -35,19 +36,21 @@ const loop = (steps: Step[], args?: string[], e2e?: Step[]) =>
 const VERIFY = ["run", "verify:e2e"];
 
 describe("#2223 criterion 8: attempt count is validated before any spawn", () => {
-  it.each([
-    "0",
-    "-1",
-    "+3",
-    "2.5",
-    "3abc",
-    "1e3",
-    " 3",
-    "abc",
-    "NaN",
-    "Infinity",
-    "9007199254740993",
-  ])("rejects %j: exit 1, exact message, zero bun invocations", (raw) => {
+  it
+    .skipIf(windows)
+    .each([
+      "0",
+      "-1",
+      "+3",
+      "2.5",
+      "3abc",
+      "1e3",
+      " 3",
+      "abc",
+      "NaN",
+      "Infinity",
+      "9007199254740993",
+    ])("rejects %j: exit 1, exact message, zero bun invocations", (raw) => {
     const r = loop([PASS], [raw]);
     expect(r.status, r.stderr).toBe(1);
     expect(r.stderr).toContain(
@@ -57,7 +60,7 @@ describe("#2223 criterion 8: attempt count is validated before any spawn", () =>
     expect(r.stdout).toBe("");
   });
 
-  it.each([
+  it.skipIf(windows).each([
     ["absent", undefined, 3],
     ['""', [""], 3],
     ["1", ["1"], 1],
@@ -76,42 +79,51 @@ describe("#2223 criterion 8: attempt count is validated before any spawn", () =>
 
       expect(r.stderr).toContain(`Reached max attempts (${n}) without a pass`);
       expect(r.stdout.trim().split("\n")).toEqual(
-        Array.from({ length: n }, () => FAIL.stdout!.trim()),
+        Array.from({ length: n }, () => FAIL.stdout.trim()),
       );
     },
   );
 
-  it("1000000 is accepted with no cap and stops at the first pass", () => {
-    const r = loop([FAIL, PASS], ["1000000"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.calls.loop).toHaveLength(2);
-    expect(r.stderr).toContain("Attempt 2/1000000\n");
-    expect(r.stderr).toContain(
-      "Passed on attempt 2/1000000 after 1 failed attempt(s)",
-    );
-  });
+  it.skipIf(windows)(
+    "1000000 is accepted with no cap and stops at the first pass",
+    () => {
+      const r = loop([FAIL, PASS], ["1000000"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.calls.loop).toHaveLength(2);
+      expect(r.stderr).toContain("Attempt 2/1000000\n");
+      expect(r.stderr).toContain(
+        "Passed on attempt 2/1000000 after 1 failed attempt(s)",
+      );
+    },
+  );
 });
 
 describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", () => {
-  it("exit 1 with ok:true is a failed attempt; N of them → exit 1", () => {
-    const r = loop([{ exit: 1, stdout: line(true) }], ["2"]);
-    expect(r.status).toBe(1);
-    expect(r.calls.loop).toHaveLength(2);
-    expect(r.stderr).toContain(
-      "verify:e2e exited 1 with ok=true; treating attempt as failed",
-    );
-    expect(r.stderr).toContain("Reached max attempts (2) without a pass");
-  });
+  it.skipIf(windows)(
+    "exit 1 with ok:true is a failed attempt; N of them → exit 1",
+    () => {
+      const r = loop([{ exit: 1, stdout: line(true) }], ["2"]);
+      expect(r.status).toBe(1);
+      expect(r.calls.loop).toHaveLength(2);
+      expect(r.stderr).toContain(
+        "verify:e2e exited 1 with ok=true; treating attempt as failed",
+      );
+      expect(r.stderr).toContain("Reached max attempts (2) without a pass");
+    },
+  );
 
-  it("exit 0 with ok:false is a failed attempt and is retried", () => {
-    const r = loop([{ exit: 0, stdout: line(false) }, PASS], ["3"]);
-    expect([r.status, r.calls.loop.length]).toEqual([0, 2]);
-    expect(r.stderr).toContain(
-      "verify:e2e exited 0 with ok=false; treating attempt as failed",
-    );
-  });
+  it.skipIf(windows)(
+    "exit 0 with ok:false is a failed attempt and is retried",
+    () => {
+      const r = loop([{ exit: 0, stdout: line(false) }, PASS], ["3"]);
+      expect([r.status, r.calls.loop.length]).toEqual([0, 2]);
+      expect(r.stderr).toContain(
+        "verify:e2e exited 0 with ok=false; treating attempt as failed",
+      );
+    },
+  );
 
-  it.each([
+  it.skipIf(windows).each([
     [[{ exit: 1, stdout: line(true) }, PASS], 2],
     [[FAIL, FAIL, PASS], 3],
   ])(
@@ -125,7 +137,7 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
     },
   );
 
-  it.each([undefined, ["1"], ["3"]])(
+  it.skipIf(windows).each([undefined, ["1"], ["3"]])(
     "a first-try pass (args %j) runs once, exits 0 and prints no 'Passed on attempt' line",
     (args) => {
       const r = loop([PASS], args);
@@ -135,17 +147,19 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
     },
   );
 
-  it.each([
-    "not json",
-    "42",
-    "null",
-    '"ok"',
-    json({ ok: "true" }),
-    json({ ok: 1 }),
-    json({ failed: [] }),
-    "[]",
-    json([{ ok: true }]),
-  ])(
+  it
+    .skipIf(windows)
+    .each([
+      "not json",
+      "42",
+      "null",
+      '"ok"',
+      json({ ok: "true" }),
+      json({ ok: 1 }),
+      json({ failed: [] }),
+      "[]",
+      json([{ ok: true }]),
+    ])(
     "stdout %s (unparsable, null/number/string/array or non-boolean ok) → exit 1 immediately, no retry",
     (stdout) => {
       const r = loop([{ exit: 0, stdout }, PASS], ["3"]);
@@ -154,7 +168,7 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
     },
   );
 
-  it("bun cannot be spawned → exit 1 without retrying", () => {
+  it.skipIf(windows)("bun cannot be spawned → exit 1 without retrying", () => {
     const r = run(LOOP, {}, { bun: false });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("Attempt 1/3");
@@ -163,7 +177,7 @@ describe("#2223 criterion 9: an attempt passes only when exit 0 AND ok:true", ()
 });
 
 describe("#2223 criterion 6: loop interface unchanged", () => {
-  it.each(["relative", "symlink"] as const)(
+  it.skipIf(windows).each(["relative", "symlink"] as const)(
     "main runs when invoked by a %s path (realpath main guard)",
     (via) => {
       const r = run(LOOP, { loop: [FAIL, PASS] }, { args: ["2"], via });
@@ -172,55 +186,66 @@ describe("#2223 criterion 6: loop interface unchanged", () => {
     },
   );
 
-  it("prints the top-3 failures (with trace/video) to stderr", () => {
-    const f = (n: number) => ({
-      test: `t${n}`,
-      message: `m${n}`,
-      file: "f",
-      line: n,
-      tracePath: `/t${n}.zip`,
-      videoPath: `/v${n}.webm`,
-    });
+  it.skipIf(windows)(
+    "prints the top-3 failures (with trace/video) to stderr",
+    () => {
+      const f = (n: number) => ({
+        test: `t${n}`,
+        message: `m${n}`,
+        file: "f",
+        line: n,
+        tracePath: `/t${n}.zip`,
+        videoPath: `/v${n}.webm`,
+      });
 
-    const r = loop(
-      [{ exit: 1, stdout: line(false, [1, 2, 3, 4].map(f)) }],
-      ["1"],
-    );
-
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("Failures:\n");
-
-    for (const n of [1, 2, 3]) {
-      expect(r.stderr).toContain(
-        `t${n}: m${n} | trace: /t${n}.zip | video: /v${n}.webm`,
+      const r = loop(
+        [{ exit: 1, stdout: line(false, [1, 2, 3, 4].map(f)) }],
+        ["1"],
       );
-    }
 
-    expect(r.stderr).not.toContain("t4: m4");
-  });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("Failures:\n");
 
-  it("end to end through the real wrapper: a failing E2E run is never a loop pass", () => {
-    const failing = json(
-      report([
-        spec(
-          "fails",
-          test("unexpected", [result("failed", { message: "boom" })]),
-        ),
-      ]),
-    );
+      for (const n of [1, 2, 3]) {
+        expect(r.stderr).toContain(
+          `t${n}: m${n} | trace: /t${n}.zip | video: /v${n}.webm`,
+        );
+      }
 
-    const r = loop([{ wrapper: true }], ["2"], [{ report: failing, exit: 1 }]);
-    expect(
-      [r.status, r.calls.loop.length, r.calls.e2e.length],
-      r.stderr,
-    ).toEqual([1, 2, 2]);
+      expect(r.stderr).not.toContain("t4: m4");
+    },
+  );
 
-    const ok = loop(
-      [{ wrapper: true }],
-      ["2"],
-      [{ report: json(PASSING()), exit: 0 }],
-    );
+  it.skipIf(windows)(
+    "end to end through the real wrapper: a failing E2E run is never a loop pass",
+    () => {
+      const failing = json(
+        report([
+          spec(
+            "fails",
+            test("unexpected", [result("failed", { message: "boom" })]),
+          ),
+        ]),
+      );
 
-    expect([ok.status, ok.calls.e2e.length], ok.stderr).toEqual([0, 1]);
-  });
+      const r = loop(
+        [{ wrapper: true }],
+        ["2"],
+        [{ report: failing, exit: 1 }],
+      );
+
+      expect(
+        [r.status, r.calls.loop.length, r.calls.e2e.length],
+        r.stderr,
+      ).toEqual([1, 2, 2]);
+
+      const ok = loop(
+        [{ wrapper: true }],
+        ["2"],
+        [{ report: json(PASSING()), exit: 0 }],
+      );
+
+      expect([ok.status, ok.calls.e2e.length], ok.stderr).toEqual([0, 1]);
+    },
+  );
 });

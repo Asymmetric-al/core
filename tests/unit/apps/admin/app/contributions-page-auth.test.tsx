@@ -1,20 +1,12 @@
 import { isValidElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { ReactElement, ReactNode } from "react";
-
 const { getAuthContextMock, hasContextCapabilityMock } = vi.hoisted(() => ({
   getAuthContextMock: vi.fn(),
   hasContextCapabilityMock: vi.fn(),
 }));
 
-type PageClientProps = {
-  canChooseOrganizationFunds?: boolean;
-};
-
-type PageComponent = () => Promise<ReactElement>;
-
-type AuthContextShape = {
+type PageAuth = {
   email: string | null;
   isAuthenticated: boolean;
   memberships: unknown[];
@@ -24,10 +16,9 @@ type AuthContextShape = {
   userId: string | null;
 };
 
-let Page: PageComponent;
-let pageMetadata: { title?: unknown } | undefined;
+let page: typeof import("../../../../../apps/admin/app/(app)/contributions/page");
 
-function unauthenticatedContext(): AuthContextShape {
+function unauthenticatedContext(): PageAuth {
   return {
     email: null,
     isAuthenticated: false,
@@ -39,7 +30,7 @@ function unauthenticatedContext(): AuthContextShape {
   };
 }
 
-function authenticatedContext(): AuthContextShape {
+function authenticatedContext(): PageAuth {
   return {
     email: "finance@example.com",
     isAuthenticated: true,
@@ -51,18 +42,26 @@ function authenticatedContext(): AuthContextShape {
   };
 }
 
-function assertElement(value: ReactNode): ReactElement {
-  expect(isValidElement(value)).toBe(true);
+async function renderPageClientProps() {
+  const element: unknown = await page.default();
+  expect(isValidElement(element)).toBe(true);
 
-  return value as ReactElement;
-}
+  if (
+    !isValidElement(element) ||
+    !(element.props instanceof Object) ||
+    !("children" in element.props)
+  ) {
+    throw new TypeError("Expected the contributions page with children");
+  }
 
-async function renderPageClientProps(): Promise<PageClientProps> {
-  const pageElement = assertElement(await Page());
-  const pageChildren = (pageElement.props as { children: ReactNode }).children;
-  const pageClientElement = assertElement(pageChildren);
+  const { children } = element.props;
+  expect(isValidElement(children)).toBe(true);
 
-  return pageClientElement.props as PageClientProps;
+  if (!isValidElement(children)) {
+    throw new TypeError("Expected a contributions page client");
+  }
+
+  return children.props;
 }
 
 describe("apps/admin/app/(app)/contributions/page auth gate", () => {
@@ -75,31 +74,14 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
       getAuthContext: getAuthContextMock,
       hasContextCapability: hasContextCapabilityMock,
     }));
-    vi.doMock("../../../../../packages/auth/context", () => ({
-      getAuthContext: getAuthContextMock,
-      hasContextCapability: hasContextCapabilityMock,
-    }));
-    vi.doMock(
-      "../../../../../apps/admin/app/(app)/contributions/page-client",
-      () => ({
-        default: () => null,
-      }),
-    );
-
-    const pageModule =
-      (await import("../../../../../apps/admin/app/(app)/contributions/page")) as {
-        default: unknown;
-        metadata?: { title?: unknown };
-      };
-
-    Page = pageModule.default as PageComponent;
-    pageMetadata = pageModule.metadata;
+    page =
+      await import("../../../../../apps/admin/app/(app)/contributions/page");
   });
 
   it("names the browser tab from the same title as the page heading", () => {
     // The root layout's template renders this as "Contributions | Mission
     // Control".
-    expect(pageMetadata?.title).toBe("Contributions");
+    expect(page.metadata.title).toBe("Contributions");
   });
 
   it.each([
@@ -114,12 +96,12 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
       getAuthContextMock.mockResolvedValue(auth);
       hasContextCapabilityMock.mockImplementation(
         (_context: unknown, capability: string) =>
-          (held as readonly string[]).includes(capability),
+          held.some((item) => item === capability),
       );
 
       const props = await renderPageClientProps();
 
-      expect(props.canChooseOrganizationFunds).toBe(offered);
+      expect(props).toHaveProperty("canChooseOrganizationFunds", offered);
     },
   );
 
@@ -129,6 +111,6 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
 
     const props = await renderPageClientProps();
 
-    expect(props.canChooseOrganizationFunds).toBe(false);
+    expect(props).toHaveProperty("canChooseOrganizationFunds", false);
   });
 });

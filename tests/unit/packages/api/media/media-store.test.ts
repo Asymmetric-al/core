@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { createClient } from "@supabase/supabase-js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CommandClient } from "../../../../../packages/api/src/posts/command-client";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
@@ -94,13 +94,39 @@ describe("AL-2680 WP7 4f part 1: readPublicMediaVariant reads by the tenant admi
   });
 });
 
-function installStorageTransport(fetch: typeof globalThis.fetch) {
+const transportErrors: unknown[] = [];
+
+afterEach(() => {
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected media transport",
+    );
+  }
+});
+
+function installStorageTransport(transport: typeof fetch) {
   const client = createClient<Database>(
     "https://storage.invalid",
     "unit-test",
     {
       auth: { persistSession: false, autoRefreshToken: false },
-      global: { fetch },
+      global: {
+        fetch: async (input, init) => {
+          try {
+            const url = new URL(input instanceof Request ? input.url : input);
+
+            if (url.origin !== "https://storage.invalid") {
+              throw new Error("Unexpected media origin");
+            }
+
+            return await transport(input, init);
+          } catch (error) {
+            transportErrors.push(error);
+            throw error;
+          }
+        },
+      },
     },
   );
 
@@ -150,6 +176,10 @@ describe("media storage responses", () => {
     installStorageTransport(async (input, init) => {
       const url = new URL(new Request(input, init).url);
 
+      if (init?.method !== "GET") {
+        throw new Error("Unexpected media write");
+      }
+
       if (url.pathname === "/rest/v1/media_assets") {
         const { data } = await db
           .from("media_assets")
@@ -160,7 +190,11 @@ describe("media storage responses", () => {
         return Response.json(data);
       }
 
-      if (!url.pathname.endsWith(key)) {
+      if (
+        url.pathname !==
+          `/storage/v1/object/authenticated/${MEDIA_BUCKET}/${key}` &&
+        url.pathname !== `/storage/v1/object/${MEDIA_BUCKET}/${key}`
+      ) {
         throw new Error("Unexpected media request");
       }
 
@@ -196,14 +230,24 @@ function purgeTransport(generation: unknown, staging: unknown) {
     const request = new Request(input, init);
     const { pathname } = new URL(request.url);
 
-    if (request.method === "DELETE") {
+    if (
+      request.method === "DELETE" &&
+      pathname === `/storage/v1/object/${MEDIA_BUCKET}`
+    ) {
       removed.push(await request.json());
 
       return Response.json([]);
     }
 
-    if (request.method === "HEAD") {
+    if (
+      request.method === "HEAD" &&
+      pathname.startsWith(`/storage/v1/object/${MEDIA_BUCKET}/`)
+    ) {
       return new Response(null, { status: 404 });
+    }
+
+    if (request.method !== "POST") {
+      throw new Error(`Unexpected purge method: ${request.method} ${pathname}`);
     }
 
     switch (pathname) {

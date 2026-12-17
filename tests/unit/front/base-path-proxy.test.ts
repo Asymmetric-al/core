@@ -1,5 +1,18 @@
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+
+import type { WebStudioCookieState } from "../../../packages/auth/web-studio";
+import type { ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -8,29 +21,37 @@ const ROW_A = "00000000-0000-4000-8000-000000000201";
 const ROW_A_FINANCE = "00000000-0000-4000-8000-000000000202";
 const ROW_B = "00000000-0000-4000-8000-000000000203";
 
-const state = vi.hoisted(() => ({
-  userId: null as string | null,
-  rows: [] as unknown[],
-  cookieDecision: { kind: "absent" } as unknown,
-  exchangeError: null as unknown,
-  refreshCookies: null as
-    | {
-        name: string;
-        value: string;
-        options?: Record<string, unknown>;
-      }[]
-    | null,
-  refreshHeaders: null as Record<string, string> | null,
+type RefreshCookie = {
+  name: string;
+  value: string;
+  options?: Partial<ResponseCookie>;
+};
+
+type ProxyState = {
+  userId: string | null;
+  rows: ReturnType<typeof row>[];
+  cookieDecision: WebStudioCookieState;
+  exchangeError: null;
+  refreshCookies: RefreshCookie[] | null;
+  refreshHeaders: Record<string, string> | null;
+};
+
+const state = vi.hoisted((): ProxyState => ({
+  userId: null,
+  rows: [],
+  cookieDecision: { kind: "absent" },
+  exchangeError: null,
+  refreshCookies: null,
+  refreshHeaders: null,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The callback cases need the same unprefixed request host and empty cookie store on both sides of the app base-path switch.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({ getAll: () => [] }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Base-path redirects are checked alongside code-exchange failures and refresh cookie options supplied by the SSR adapter, without issuing real sessions.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -38,17 +59,14 @@ vi.mock("@supabase/ssr", () => ({
     opts?: {
       cookies?: {
         setAll?: (
-          cookies: {
-            name: string;
-            value: string;
-            options?: Record<string, unknown>;
-          }[],
+          cookies: RefreshCookie[],
           headers?: Record<string, string>,
         ) => void;
       };
     },
   ) => ({
     auth: {
+      exchangeCodeForSession: async () => ({ error: state.exchangeError }),
       getUser: async () => {
         if (state.refreshCookies && opts?.cookies?.setAll) {
           opts.cookies.setAll(
@@ -61,18 +79,6 @@ vi.mock("@supabase/ssr", () => ({
           data: { user: state.userId ? { id: state.userId } : null },
         };
       },
-    },
-    rpc: async () => ({ data: state.rows, error: null }),
-  }),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      exchangeCodeForSession: async () => ({ error: state.exchangeError }),
-      getUser: async () => ({
-        data: { user: state.userId ? { id: state.userId } : null },
-      }),
     },
     rpc: async () => ({ data: state.rows, error: null }),
   }),
@@ -121,7 +127,7 @@ function adminProxy() {
     resolveUserRole: resolveUserRoleFromDatabase,
     tenantAddress: true,
     webStudio: {
-      readCookie: async () => state.cookieDecision as never,
+      readCookie: async () => state.cookieDecision,
     },
   });
 }
@@ -144,6 +150,7 @@ function pathOf(value: string | null) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   state.userId = USER;
   state.rows = [];
   state.cookieDecision = { kind: "absent" };
@@ -162,7 +169,9 @@ describe("proxy redirects under basePath /admin (on) and empty basePath (off)", 
 
     const onRes = await adminProxy()(req("/admin", "/care/directory?tab=open"));
     expect(onRes.status).toBe(307);
-    const onUrl = new URL(onRes.headers.get("location")!);
+    const redirect = onRes.headers.get("location");
+    assert.isNotNull(redirect);
+    const onUrl = new URL(redirect);
     expect(onUrl.pathname).toBe("/admin/login");
     expect(onUrl.searchParams.get("next")).toBe("/care/directory?tab=open");
     expect(safeNextParam(onUrl.searchParams.get("next"))).toBe(

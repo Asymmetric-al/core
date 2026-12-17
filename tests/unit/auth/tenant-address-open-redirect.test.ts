@@ -1,5 +1,18 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { isValidElement } from "react";
+import { resolveAsyncElement } from "../helpers/resolve-async-element";
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SignedInAssignments } from "../../../packages/auth/context";
+import type { ActiveAssignment } from "../../../packages/auth/principal/types";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Council round 1, A1 (AL-2675, WP2b slice A): no address that comes from a
@@ -39,7 +52,9 @@ const EVIL = [
 /** An href the browser resolves on the app's own origin, with nothing a parser strips or turns into a slash. */
 function expectSameOrigin(href: string | null | undefined) {
   expect(href).toBeTypeOf("string");
-  const value = href as string;
+  assert.isDefined(href);
+  assert.isNotNull(href);
+  const value = href;
   expect(value.startsWith("/"), value).toBe(true);
   expect(/^[/\\]{2}/.test(value), value).toBe(false);
   expect(/[\\\t\n\r]/.test(value), value).toBe(false);
@@ -57,53 +72,145 @@ function expectSameOrigin(href: string | null | undefined) {
   expect(/^[/\\]{2}/.test(decoded), `${value} decoded`).toBe(false);
 }
 
-const state = vi.hoisted(() => ({
-  signedIn: null as unknown,
-  userId: null as string | null,
-  rows: [] as unknown[],
+interface ChooserFixture {
+  signedIn: SignedInAssignments | null;
+  userId: string | null;
+  rows: unknown[];
+}
+
+const state = vi.hoisted((): ChooserFixture => ({
+  signedIn: null,
+  userId: null,
+  rows: [],
 }));
 
-vi.mock("server-only", () => ({}));
+function inRequest<T>(request: NextRequest, read: () => Promise<T>) {
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
 
-vi.mock("@asym/auth/context", () => ({
-  getSignedInAssignments: async () => state.signedIn,
-}));
-
-vi.mock("next/navigation", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next/navigation")>()),
-  redirect: (to: string) => {
-    throw Object.assign(new Error("NEXT_REDIRECT"), { to });
-  },
-}));
-
-// `redirectInTenant` reads the request's address prefix; these pages and
-// gates have none, so it is the plain redirect (council round 1, A10).
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: {
-      getUser: async () => ({
-        data: { user: state.userId ? { id: state.userId } : null },
-      }),
+  const work = createWorkStore({
+    page: request.nextUrl.pathname,
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: vi.fn<(callback: () => void) => void>(),
+      onAfterTaskError: undefined,
     },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
+  });
+
+  return workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, read),
+  );
+}
+
+const token = "fixture-access";
+
+function cookieFor(userId: string) {
+  const session = {
+    access_token: token,
+    refresh_token: "fixture-refresh",
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: userId },
+  };
+
+  return `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
+}
+
+const unexpected: string[] = [];
+
+async function provider(input: RequestInfo | URL, init?: RequestInit) {
+  const req = new Request(input, init);
+  const user = state.signedIn;
+
+  if (
+    req.headers.get("authorization") === `Bearer ${token}` &&
+    req.headers.get("apikey") === "anon-key"
+  ) {
+    if (
+      req.method === "GET" &&
+      req.url === "https://example.supabase.co/auth/v1/user"
+    ) {
+      return Response.json({ id: USER });
+    }
+
+    if (
+      state.userId &&
+      req.method === "POST" &&
+      req.url === "https://example.supabase.co/rest/v1/rpc/check_staff_session"
+    ) {
+      return Response.json({ state: "unrestricted" });
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+    ) {
+      if (state.userId) {
+        return Response.json(state.rows);
       }
 
-      return { data: state.rows, error: null };
-    },
-  }),
-}));
+      if (user?.kind === "signed_in") {
+        return Response.json(
+          user.assignments.map((row) => ({
+            id: row.assignmentId,
+            user_id: row.userId,
+            tenant_id: row.tenantId,
+            role: row.membershipRole,
+            staff_role: row.staffRole,
+            is_tenant_admin: row.isTenantAdmin,
+            updated_at: row.revision,
+          })),
+        );
+      }
+    }
+
+    if (
+      req.method === "POST" &&
+      req.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_organizations" &&
+      user?.kind === "signed_in"
+    ) {
+      return Response.json(
+        Array.from(user.organizationNames, ([tenant_id, name]) => ({
+          tenant_id,
+          name,
+        })),
+      );
+    }
+  }
+
+  unexpected.push(`${req.method} ${req.url}`);
+  throw new Error("Unexpected organization lookup");
+}
+
+function chooserRequest<T>(read: () => Promise<T>) {
+  const headers = new Headers();
+  headers.set("host", "localhost");
+  headers.set("cookie", `sb-example-auth-token=${cookieFor(USER)}`);
+
+  return inRequest(
+    new NextRequest("http://localhost/choose-organization", { headers }),
+    read,
+  );
+}
 
 const { parseTenantAddress } =
   await import("../../../packages/auth/tenant-address");
@@ -127,7 +234,7 @@ const { proxy: missionaryProxy } =
 function assignment(
   tenantId: string,
   membershipRole: "staff" | "missionary",
-  staffRole: string | null,
+  staffRole: ActiveAssignment["staffRole"],
   n: number,
 ) {
   return {
@@ -175,32 +282,40 @@ async function openChooser(
   Page: typeof AdminChooserPage,
   next: string,
 ): Promise<{ redirectedTo: string } | { hrefs: string[] }> {
-  const element = Page({ searchParams: Promise.resolve({ next }) }) as {
-    props: {
-      children: { type: (p: unknown) => Promise<unknown>; props: unknown };
-    };
-  };
-
-  const choices = element.props.children;
-
   try {
-    const rendered = (await choices.type(choices.props)) as {
-      props: {
-        children: {
-          props: { organizations: { options: { href: string }[] }[] };
-        };
-      };
-    };
+    const rendered = await resolveAsyncElement(
+      Page({ searchParams: Promise.resolve({ next }) }),
+    );
+
+    if (!isValidElement(rendered)) {
+      throw new Error("Expected the signed-in document");
+    }
+
+    const { children } = z
+      .object({ children: z.unknown() })
+      .parse(rendered.props);
+
+    if (!isValidElement(children)) {
+      throw new Error("Expected the organization chooser");
+    }
+
+    const { organizations } = z
+      .object({
+        organizations: z.array(
+          z.object({ options: z.array(z.object({ href: z.string() })) }),
+        ),
+      })
+      .parse(children.props);
 
     return {
-      hrefs: rendered.props.children.props.organizations.flatMap((o) =>
-        o.options.map((option) => option.href),
+      hrefs: organizations.flatMap((organization) =>
+        organization.options.map((option) => option.href),
       ),
     };
   } catch (error) {
-    const to = (error as { to?: string }).to;
+    if (isRedirectError(error)) {
+      const to = getURLFromRedirectError(error);
 
-    if (typeof to === "string") {
       return { redirectedTo: to };
     }
 
@@ -209,9 +324,19 @@ async function openChooser(
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
   state.signedIn = null;
   state.userId = null;
   state.rows = [];
+
+  vi.stubGlobal("fetch", provider);
+
+  return () => {
+    restorePublicEnv();
+    vi.unstubAllGlobals();
+    assert.deepEqual(unexpected.splice(0), []);
+  };
 });
 
 describe("the address grammar", () => {
@@ -241,7 +366,11 @@ describe.each([
     async (next) => {
       for (const rows of [ONE_ROW[roleClass], SEVERAL_ROWS[roleClass]]) {
         signedIn(rows);
-        const choices = await loadOrganizationChoices({ roleClass, next });
+
+        const choices = await chooserRequest(() =>
+          loadOrganizationChoices({ roleClass, next }),
+        );
+
         expect(choices.kind).toBe("ok");
 
         if (choices.kind !== "ok") {
@@ -261,7 +390,7 @@ describe.each([
     "redirects a person with one row on the app's own origin for next=%j",
     async (next) => {
       signedIn(ONE_ROW[roleClass]);
-      const opened = await openChooser(Page, next);
+      const opened = await chooserRequest(() => openChooser(Page, next));
       expect("redirectedTo" in opened).toBe(true);
 
       if ("redirectedTo" in opened) {
@@ -274,13 +403,15 @@ describe.each([
     "offers a person with several rows only addresses on the app's own origin for next=%j",
     async (next) => {
       signedIn(SEVERAL_ROWS[roleClass]);
-      const opened = await openChooser(Page, next);
+      const opened = await chooserRequest(() => openChooser(Page, next));
       expect("hrefs" in opened).toBe(true);
 
-      if ("hrefs" in opened) {
-        expect(opened.hrefs.length).toBeGreaterThan(1);
-        opened.hrefs.forEach(expectSameOrigin);
+      if (!("hrefs" in opened)) {
+        throw new Error("Expected organization choices");
       }
+
+      expect(opened.hrefs.length).toBeGreaterThan(1);
+      opened.hrefs.forEach(expectSameOrigin);
     },
   );
 });
@@ -307,8 +438,8 @@ describe.each([
       );
 
       const location = response.headers.get("location");
-      expect(location).not.toBeNull();
-      const url = new URL(location!, "http://localhost:3330");
+      assert.isNotNull(location);
+      const url = new URL(location, "http://localhost:3330");
       expect(url.origin).toBe("http://localhost:3330");
       const next = url.searchParams.get("next");
       // What sign-in returns to is only ever what safeNextParam lets through.
@@ -332,15 +463,16 @@ describe.each([
             `/login?next=${encodeURIComponent(next)}`,
             "http://localhost:3330",
           ),
+          { headers: { cookie: `sb-example-auth-token=${cookieFor(USER)}` } },
         ),
       );
 
       const location = response.headers.get("location");
-      expect(location).not.toBeNull();
-      expect(new URL(location!, "http://localhost:3330").origin).toBe(
+      assert.isNotNull(location);
+      expect(new URL(location, "http://localhost:3330").origin).toBe(
         "http://localhost:3330",
       );
-      expectSameOrigin(new URL(location!, "http://localhost:3330").pathname);
+      expectSameOrigin(new URL(location, "http://localhost:3330").pathname);
     },
   );
 });

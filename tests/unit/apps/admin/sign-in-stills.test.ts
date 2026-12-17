@@ -4,25 +4,35 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   SIGN_IN_FIELD_SHADER,
   SIGN_IN_SHADER_STILL_TIME,
 } from "../../../../packages/ui/components/auth/sign-in-shader-source";
 
-interface StillsManifest {
-  shaderSha256: string;
-  time: number;
-  background: { token: string; hex: string };
-  stills: { file: string; width: number; height: number; sha256: string }[];
-}
+const StillsManifest = z.object({
+  shaderSha256: z.string(),
+  time: z.number(),
+  background: z.object({ token: z.string(), hex: z.string() }),
+  stills: z.array(
+    z.object({
+      file: z.string(),
+      width: z.number(),
+      height: z.number(),
+      sha256: z.string(),
+    }),
+  ),
+});
 
 const repositoryRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const loginDirectory = path.join(repositoryRoot, "apps/admin/app/(auth)/login");
 
-const manifest = JSON.parse(
-  readFileSync(path.join(loginDirectory, "sign-in-stills.json"), "utf-8"),
-) as StillsManifest;
+const manifest = StillsManifest.parse(
+  JSON.parse(
+    readFileSync(path.join(loginDirectory, "sign-in-stills.json"), "utf-8"),
+  ),
+);
 
 const REGENERATE =
   "Run `bun scripts/ui/render-sign-in-stills.ts` to recapture.";

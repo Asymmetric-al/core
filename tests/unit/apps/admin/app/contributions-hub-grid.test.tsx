@@ -9,7 +9,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
@@ -19,49 +27,47 @@ import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contr
  * each observer watches and `resizePanels` reports a width for all of them,
  * as a browser would after layout.
  */
-const resizeObservers = new Set<{
-  callback: ResizeObserverCallback;
-  targets: Set<Element>;
-}>();
+const resizeObservers = new Set<StubResizeObserver>();
 
-class StubResizeObserver {
-  private readonly record: {
-    callback: ResizeObserverCallback;
-    targets: Set<Element>;
-  };
+class StubResizeObserver implements ResizeObserver {
+  readonly targets = new Set<Element>();
+  readonly notify: ResizeObserverCallback;
 
-  constructor(callback: ResizeObserverCallback) {
-    this.record = { callback, targets: new Set() };
-    resizeObservers.add(this.record);
+  constructor(notify: ResizeObserverCallback) {
+    this.notify = notify;
+    resizeObservers.add(this);
   }
 
   observe(target: Element) {
-    this.record.targets.add(target);
+    this.targets.add(target);
   }
 
   unobserve(target: Element) {
-    this.record.targets.delete(target);
+    this.targets.delete(target);
   }
 
   disconnect() {
-    this.record.targets.clear();
-    resizeObservers.delete(this.record);
+    this.targets.clear();
+    resizeObservers.delete(this);
   }
 }
 
 function resizePanels(width: number) {
   act(() => {
-    for (const record of [...resizeObservers]) {
-      const entries = [...record.targets].map((target) => ({
+    const size = [{ inlineSize: width, blockSize: 600 }];
+    const observers = [...resizeObservers];
+
+    for (const observer of observers) {
+      const entries = [...observer.targets].map((target) => ({
         target,
-        contentRect: { width, height: 600 },
+        contentRect: new DOMRectReadOnly(0, 0, width, 600),
+        borderBoxSize: size,
+        contentBoxSize: size,
+        devicePixelContentBoxSize: size,
       }));
 
       if (entries.length > 0) {
-        record.callback(
-          entries as unknown as ResizeObserverEntry[],
-          {} as ResizeObserver,
-        );
+        observer.notify(entries, observer);
       }
     }
   });
@@ -113,7 +119,7 @@ function renderHub(
     <ContributionsMainBody
       data={data}
       isLoading={false}
-      onSelectContribution={vi.fn()}
+      onSelectContribution={vi.fn<() => void>()}
       {...props}
     />,
   );
@@ -133,9 +139,12 @@ function search(value: string) {
 
 describe("Contributions hub grid", () => {
   it("shows a gift's current receipt state with the version it is for, after money went back (AL-2681)", () => {
+    const [first, second] = rows;
+    assert.isDefined(first);
+    assert.isDefined(second);
     renderHub([
       {
-        ...rows[0]!,
+        ...first,
         receiptState: {
           state: "held",
           factsVersion: 2,
@@ -145,7 +154,7 @@ describe("Contributions hub grid", () => {
           nextAttemptAt: null,
         },
       },
-      { ...rows[1]!, receiptState: null },
+      { ...second, receiptState: null },
     ]);
 
     expect(screen.getAllByText("Held · v2").length).toBeGreaterThan(0);
@@ -230,7 +239,10 @@ describe("Contributions hub grid", () => {
     }
 
     // At 1024 the four metrics sit in one row instead of two.
-    expect(cards[0]!.parentElement!.className.split(" ")).toEqual(
+    const card1 = cards[0];
+    assert.isDefined(card1);
+    assert.isNotNull(card1.parentElement);
+    expect(card1.parentElement.className.split(" ")).toEqual(
       expect.arrayContaining(["grid-cols-2", "lg:grid-cols-4"]),
     );
   });
@@ -268,7 +280,9 @@ describe("Contributions hub grid", () => {
 
     const average = within(summary)
       .getByText("Average gift")
-      .closest<HTMLElement>('[data-slot="metric-card"]')!;
+      .closest<HTMLElement>('[data-slot="metric-card"]');
+
+    assert.isNotNull(average);
 
     expect(average.dataset.state).toBe("unavailable");
     expect(within(average).queryByText("$0.00")).toBeNull();
@@ -365,7 +379,9 @@ describe("Contributions hub grid", () => {
 
     const toolbar = document.querySelector<HTMLElement>(
       '[data-slot="data-grid-panel-toolbar"]',
-    )!;
+    );
+
+    assert.isNotNull(toolbar);
 
     expect(
       within(toolbar).getByRole("button", { name: "Status" }),
@@ -408,9 +424,11 @@ describe("Contributions hub grid", () => {
         name: /^Kenji Nakamura.*General Fund/,
       }),
     ).toBeTruthy();
+    const kenji = rows[1];
+    assert.isDefined(kenji);
     expect(
       within(list).getByRole("checkbox", {
-        name: `Select contribution ${rows[1]!.id} from Kenji Nakamura`,
+        name: `Select contribution ${kenji.id} from Kenji Nakamura`,
       }),
     ).toBeTruthy();
     // Columns do not apply to cards, so the column menu steps aside.
@@ -439,7 +457,7 @@ describe("Contributions hub grid", () => {
     expect(cards).toHaveLength(10);
     expect(
       cards.map((card) =>
-        Number(card.className.match(/xl:col-span-(\d+)/)?.[1]),
+        Number(/xl:col-span-(\d+)/.exec(card.className)?.[1]),
       ),
     ).toEqual([2, 2, 2, 2, 2, 2, 3, 3, 3, 3]);
   });
@@ -455,8 +473,8 @@ describe("Contributions hub grid", () => {
     });
 
     const content = primary.closest("[data-slot='item-content']");
-    expect(content).not.toBeNull();
-    expect(content!.className.split(" ")).toContain("self-start");
+    assert.isNotNull(content);
+    expect(content.className.split(" ")).toContain("self-start");
   });
 
   it("sorts gift cards from a sort control, since cards have no headers", async () => {
@@ -532,7 +550,7 @@ describe("Contributions hub grid", () => {
   });
 
   it("offers a refresh, not a dead button, when there are no gifts yet", () => {
-    const onRefresh = vi.fn();
+    const onRefresh = vi.fn<() => void>();
     renderHub([], { onRefresh });
     // A new account is not a missed search: the unfiltered empty state says
     // nothing has arrived yet.
@@ -595,7 +613,7 @@ describe("Contributions hub grid", () => {
   });
 
   it("keeps the loaded gifts and offers a retry when older gifts fail to load", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     renderHub(rows, {
       loadIssue: { kind: "older", message: "Gateway timeout", onRetry },
     });
@@ -611,7 +629,7 @@ describe("Contributions hub grid", () => {
   });
 
   it("keeps the last loaded gifts when a refresh fails", () => {
-    const onRetry = vi.fn();
+    const onRetry = vi.fn<() => void>();
     renderHub(rows, {
       loadIssue: { kind: "refresh", message: "Gateway timeout", onRetry },
     });
@@ -627,7 +645,11 @@ describe("Contributions hub grid", () => {
   });
 
   it("opens the row menu without also opening the gift", async () => {
-    const onSelectContribution = vi.fn();
+    const onSelectContribution =
+      vi.fn<
+        Parameters<typeof ContributionsMainBody>[0]["onSelectContribution"]
+      >();
+
     renderHub(rows, { onSelectContribution });
 
     const trigger = screen.getByRole("button", {
@@ -642,9 +664,9 @@ describe("Contributions hub grid", () => {
       await screen.findByRole("menuitem", { name: "View details" }),
     );
     expect(onSelectContribution).toHaveBeenCalledOnce();
-    expect(onSelectContribution.mock.calls[0]![0].donorName).toBe(
-      "Kenji Nakamura",
-    );
+    const firstCall = onSelectContribution.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0].donorName).toBe("Kenji Nakamura");
   });
 
   it("sends receipts only for selected gifts the current filters still show", async () => {
@@ -746,9 +768,13 @@ describe("Contributions hub grid column fit", () => {
   }
 
   function donorCell(name: string) {
-    return within(grid())
+    const cell = within(grid())
       .getByRole("button", { name: new RegExp(`^${name}`) })
-      .closest("td") as HTMLElement;
+      .closest("td");
+
+    assert.isNotNull(cell);
+
+    return cell;
   }
 
   it("names the fund under the donor on a laptop-width panel, as the mobile card does", () => {
@@ -833,7 +859,7 @@ describe("Contributions hub grid column fit", () => {
       }),
     ]);
 
-    async function showColumn(name: string) {
+    async function showColumn(name: keyof typeof columnIdFor) {
       // Checkbox items may keep the menu open; only open it when closed.
       if (!screen.queryByRole("menuitemcheckbox", { name })) {
         fireEvent.click(screen.getByRole("button", { name: "View" }));
@@ -843,10 +869,10 @@ describe("Contributions hub grid column fit", () => {
       await act(async () => {
         fireEvent.click(option);
       });
-      await waitFor(() => expect(headerCell(columnIdFor[name]!)).toBeTruthy());
+      await waitFor(() => expect(headerCell(columnIdFor[name])).toBeTruthy());
     }
 
-    const columnIdFor: Record<string, string> = {
+    const columnIdFor = {
       "Donor type": "donorType",
       "Entry method": "entryMethod",
     };
@@ -862,13 +888,17 @@ describe("Contributions hub grid column fit", () => {
     await showColumn("Entry method");
 
     const cellFor = (donorName: string, columnId: string) => {
-      const row = donorCell(donorName).closest("tr")!;
+      const row = donorCell(donorName).closest("tr");
+      assert.isNotNull(row);
 
       const index = [...grid().querySelectorAll("th")].findIndex(
         (th) => th.getAttribute("data-col-id") === columnId,
       );
 
-      return row.querySelectorAll("td")[index]!.textContent;
+      const entry = row.querySelectorAll("td")[index];
+      assert.isDefined(entry);
+
+      return entry.textContent;
     };
 
     expect(cellFor("Priscilla Adeyemi", "donorType")).toBe("—");
@@ -911,7 +941,9 @@ describe("Contributions hub grid pagination", () => {
   /** Lets the table's deferred page-index bookkeeping run. */
   async function settle() {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
   }
 
@@ -924,7 +956,7 @@ describe("Contributions hub grid pagination", () => {
       <ContributionsMainBody
         data={manyRows(28)}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
     await settle();
@@ -950,7 +982,7 @@ describe("Contributions hub grid pagination", () => {
       <ContributionsMainBody
         data={manyRows(15)}
         isLoading={false}
-        onSelectContribution={vi.fn()}
+        onSelectContribution={vi.fn<() => void>()}
       />,
     );
     await settle();
@@ -960,6 +992,11 @@ describe("Contributions hub grid pagination", () => {
 });
 
 describe("Contributions hub needs-attention filter", () => {
+  const row1 = rows[0];
+  assert.isDefined(row1);
+  const row2 = rows[1];
+  assert.isDefined(row2);
+
   const groups = [
     {
       key: "critical:receipt_failed",
@@ -975,7 +1012,7 @@ describe("Contributions hub needs-attention filter", () => {
           urgency: "critical" as const,
           status: "open",
           summary: "Receipt email bounced for Priscilla Adeyemi.",
-          contributionId: rows[0]!.id,
+          contributionId: row1.id,
           donorId: null,
           firstSeenAt: "2026-10-21T12:00:00.000Z",
           lastSeenAt: "2026-10-31T08:00:00.000Z",
@@ -1009,7 +1046,7 @@ describe("Contributions hub needs-attention filter", () => {
           urgency: "high" as const,
           status: "open",
           summary: "CRM posting timed out for Kenji Nakamura.",
-          contributionId: rows[1]!.id,
+          contributionId: row2.id,
           donorId: null,
           firstSeenAt: "2026-10-21T12:00:00.000Z",
           lastSeenAt: "2026-10-31T08:00:00.000Z",
@@ -1092,8 +1129,12 @@ describe("Contributions hub needs-attention filter", () => {
     const cards = within(panel).getAllByRole("listitem");
     expect(cards).toHaveLength(2);
     // Later groups step aside below the lg breakpoint (phones and tablets)...
-    expect(cards[0]!.className.split(" ")).not.toContain("hidden");
-    expect(cards[1]!.className.split(" ")).toContain("hidden");
+    const card2 = cards[0];
+    assert.isDefined(card2);
+    expect(card2.className.split(" ")).not.toContain("hidden");
+    const card3 = cards[1];
+    assert.isDefined(card3);
+    expect(card3.className.split(" ")).toContain("hidden");
 
     // ...so there Show all stays even though the cards reach every item at
     // lg widths.

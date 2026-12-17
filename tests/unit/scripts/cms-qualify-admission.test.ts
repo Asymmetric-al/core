@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ constructed: [] as unknown[] }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Qualification can create and drop databases. Record the first pg client configuration and refuse every connection so disallowed destinations can be checked before construction.
 vi.mock("pg", () => {
   class Client {
     constructor(config: unknown) {
@@ -36,7 +37,7 @@ async function qualify(adminUrl: string) {
   vi.stubEnv("PAYLOAD_QUALIFICATION_ADMIN_URL", adminUrl);
   const { main } = await import("../../../scripts/cms/qualify-payload-pin.mjs");
 
-  return await main(["--database=r4_never_created"]);
+  await main(["--database=r4_never_created"]);
 }
 
 describe("Payload qualification admission", () => {

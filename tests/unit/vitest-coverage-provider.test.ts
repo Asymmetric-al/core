@@ -4,22 +4,32 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { expect, it } from "vitest";
+import { assert, expect, test } from "vitest";
+import { z } from "zod";
 
 const rootDir = fileURLToPath(new URL("../..", import.meta.url));
 const metrics = ["lines", "statements", "branches", "functions"] as const;
 
-type Metric = { total: number; covered: number; pct: number };
+const metricCoverage = z.object({
+  total: z.number(),
+  covered: z.number(),
+  pct: z.number(),
+});
 
-type FileCoverage = {
-  path: string;
-  statementMap: Record<string, { start: { line: number } }>;
-  fnMap: Record<string, { name: string; loc: { start: { line: number } } }>;
-  f: Record<string, number>;
-  b: Record<string, number[]>;
-};
+const sourceLocation = z.object({ start: z.object({ line: z.number() }) });
 
-it("merges isolated TypeScript execution into measured coverage and enforces thresholds", () => {
+const fileCoverage = z.object({
+  path: z.string(),
+  statementMap: z.record(z.string(), sourceLocation),
+  fnMap: z.record(
+    z.string(),
+    z.object({ name: z.string(), loc: sourceLocation }),
+  ),
+  f: z.record(z.string(), z.number()),
+  b: z.record(z.string(), z.array(z.number())),
+});
+
+test("merges isolated TypeScript execution into measured coverage and enforces thresholds", () => {
   const temporaryDirectory = mkdtempSync(
     path.join(tmpdir(), "core-vitest-coverage-"),
   );
@@ -80,9 +90,16 @@ export default {
     const result = runFixture();
     expect(result.status, result.stdout + result.stderr).toBe(0);
 
-    const coverage: Record<string, FileCoverage> = JSON.parse(
-      readFileSync(path.join(reportsDirectory, "coverage-final.json"), "utf-8"),
-    );
+    const coverage = z
+      .record(z.string(), fileCoverage)
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(reportsDirectory, "coverage-final.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     const sourcePath = path.join(
       rootDir,
@@ -94,6 +111,7 @@ export default {
       source,
       "coverage-final.json must be an Istanbul source map",
     ).toBeDefined();
+    assert.isDefined(source);
     expect(source.path).toBe(sourcePath);
     expect(
       Object.values(source.statementMap).every(
@@ -105,7 +123,8 @@ export default {
     for (const name of ["coverageLabel", "coverageDouble"]) {
       const fn = functions.find(([, definition]) => definition.name === name);
       expect(fn, name).toBeDefined();
-      expect(source.f[fn![0]], name).toBeGreaterThan(0);
+      assert.isDefined(fn);
+      expect(source.f[fn[0]], name).toBeGreaterThan(0);
     }
 
     const unexecuted = functions.find(
@@ -113,32 +132,46 @@ export default {
     );
 
     expect(unexecuted).toBeDefined();
-    expect(source.f[unexecuted![0]]).toBe(0);
+    assert.isDefined(unexecuted);
+    expect(source.f[unexecuted[0]]).toBe(0);
     const branches = Object.values(source.b).flat();
     expect(branches.some((count) => count > 0)).toBe(true);
     expect(branches).toContain(0);
 
-    const summary: Record<
-      string,
-      Record<(typeof metrics)[number], Metric>
-    > = JSON.parse(
-      readFileSync(
-        path.join(reportsDirectory, "coverage-summary.json"),
-        "utf-8",
-      ),
-    );
+    const summary = z
+      .record(
+        z.string(),
+        z.object({
+          lines: metricCoverage,
+          statements: metricCoverage,
+          branches: metricCoverage,
+          functions: metricCoverage,
+        }),
+      )
+      .parse(
+        JSON.parse(
+          readFileSync(
+            path.join(reportsDirectory, "coverage-summary.json"),
+            "utf-8",
+          ),
+        ),
+      );
 
     const unimportedPath = path.join(
       rootDir,
       "tests/fixtures/vitest-coverage/unimported.ts",
     );
 
+    assert.isDefined(summary.total);
+    const unimported = summary[unimportedPath];
+    assert.isDefined(unimported);
+
     for (const metric of metrics) {
       expect(summary.total[metric].total, metric).toBeGreaterThan(0);
       expect(summary.total[metric].covered, metric).toBeGreaterThan(0);
       expect(summary.total[metric].pct, metric).toBeLessThan(100);
-      expect(summary[unimportedPath][metric].total, metric).toBeGreaterThan(0);
-      expect(summary[unimportedPath][metric].covered, metric).toBe(0);
+      expect(unimported[metric].total, metric).toBeGreaterThan(0);
+      expect(unimported[metric].covered, metric).toBe(0);
     }
 
     const strict = runFixture({ branches: 100 });

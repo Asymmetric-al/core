@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import nodePath from "node:path";
 import { URL as NodeURL, fileURLToPath } from "node:url";
 
 import {
@@ -48,7 +48,10 @@ import {
 
 const read = (path: string) =>
   readFileSync(
-    resolve(fileURLToPath(new NodeURL("../../../../", import.meta.url)), path),
+    nodePath.resolve(
+      fileURLToPath(new NodeURL("../../../../", import.meta.url)),
+      path,
+    ),
     "utf-8",
   );
 
@@ -73,8 +76,8 @@ describe("Base UI application stacking setup", () => {
 
   it("isolates the app root and positions body for absolute Safari backdrops", () => {
     const css = read("packages/ui/styles/globals.css");
-    const body = css.match(/\bbody\s*\{([^}]+)\}/)?.[1];
-    const root = css.match(/\.app-root\s*\{([^}]+)\}/)?.[1];
+    const body = /\bbody\s*\{([^}]+)\}/.exec(css)?.[1];
+    const root = /\.app-root\s*\{([^}]+)\}/.exec(css)?.[1];
 
     expect(body).toMatch(/position:\s*relative/);
     expect(body).not.toMatch(/isolation:/);
@@ -158,8 +161,9 @@ describe.each(overlays)(
       expect(backdrop?.classList.contains("inset-0")).toBe(true);
       expect(backdrop?.classList.contains("min-h-dvh")).toBe(true);
       expect(
-        document.getElementById(popup.getAttribute("aria-describedby") ?? "")
-          ?.textContent,
+        document.querySelector(
+          `[id="${CSS.escape(popup.getAttribute("aria-describedby") ?? "")}"]`,
+        )?.textContent,
       ).toBe("Overlay details");
 
       fireEvent.click(screen.getByRole("button", { name: "Done" }));

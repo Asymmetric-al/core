@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, assert, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const tempRoots: string[] = [];
@@ -164,16 +164,16 @@ async function rm(target, options) {
 `;
       await writeFile(scriptPath, script);
 
+      const env: NodeJS.ProcessEnv = { ...isolatedGitEnv, SYNC_FAULT: fault };
+
+      if (fault === "partial-remove") {
+        env.CORE_SKILLS_SIMULATE_RENAME_EXDEV = "1";
+      }
+
       const result = spawnSync(process.execPath, [scriptPath], {
         cwd: tempRoot,
         encoding: "utf-8",
-        env: {
-          ...isolatedGitEnv,
-          SYNC_FAULT: fault,
-          ...(fault === "partial-remove"
-            ? { CORE_SKILLS_SIMULATE_RENAME_EXDEV: "1" }
-            : {}),
-        },
+        env,
       });
 
       expect(result.stderr).toContain(
@@ -184,27 +184,27 @@ async function rm(target, options) {
       expect(result.status).not.toBe(0);
       const live = path.join(tempRoot, ".agents/skills/vitest");
 
-      if (fault === "occupied") {
-        await expect(
-          readFile(path.join(live, "concurrent.txt"), "utf-8"),
-        ).resolves.toBe("preserve concurrent destination");
+      const occupied = fault === "occupied";
 
-        const backup = readdirSync(path.dirname(live)).find((name) =>
-          name.startsWith(".vitest.backup-"),
-        );
+      const original = occupied
+        ? readdirSync(path.dirname(live)).find((name) =>
+            name.startsWith(".vitest.backup-"),
+          )
+        : path.basename(live);
 
-        expect(backup).toBeDefined();
-        await expect(
-          readFile(path.join(path.dirname(live), backup!, "SKILL.md"), "utf-8"),
-        ).resolves.toBe("# Original\n");
-      } else {
-        await expect(
-          readFile(path.join(live, "SKILL.md"), "utf-8"),
-        ).resolves.toBe("# Original\n");
-        await expect(
-          readFile(path.join(live, "second.txt"), "utf-8"),
-        ).resolves.toBe("keep complete tree\n");
-      }
+      assert.isDefined(original);
+      const retained = occupied ? "concurrent.txt" : "second.txt";
+
+      const expected = occupied
+        ? "preserve concurrent destination"
+        : "keep complete tree\n";
+
+      await expect(readFile(path.join(live, retained), "utf-8")).resolves.toBe(
+        expected,
+      );
+      await expect(
+        readFile(path.join(path.dirname(live), original, "SKILL.md"), "utf-8"),
+      ).resolves.toBe("# Original\n");
     },
   );
 

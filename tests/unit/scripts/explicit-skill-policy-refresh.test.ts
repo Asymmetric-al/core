@@ -256,7 +256,11 @@ describe("native policy derived from the final frontmatter", () => {
         );
       } catch (error) {
         // Windows without Developer Mode cannot create links; Linux CI can.
-        if ((error as NodeJS.ErrnoException).code === "EPERM") {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "EPERM"
+        ) {
           return;
         }
 
@@ -281,7 +285,7 @@ describe("native policy derived from the final frontmatter", () => {
       await symlink(real, linkedRoot, "dir");
     } catch (error) {
       // Windows without Developer Mode cannot create links; Linux CI can.
-      if ((error as NodeJS.ErrnoException).code === "EPERM") {
+      if (error instanceof Error && "code" in error && error.code === "EPERM") {
         return;
       }
 
@@ -542,7 +546,7 @@ describe("staged skill entrypoint", () => {
       await symlink(outsideFile, path.join(root, "SKILL.md"), "file");
     } catch (error) {
       // Windows without Developer Mode cannot create links; Linux CI can.
-      if ((error as NodeJS.ErrnoException).code === "EPERM") {
+      if (error instanceof Error && "code" in error && error.code === "EPERM") {
         return;
       }
 

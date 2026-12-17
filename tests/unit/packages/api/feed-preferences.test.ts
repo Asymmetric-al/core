@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+import { GET, POST } from "../../../../packages/api/src/feed-preferences";
 
 /**
  * AL-2675 (WP2a sweep; plan 5.4 NX-03, WP2 exit "no route reads the token
@@ -22,8 +24,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: getAuthContextMock,
 }));
 
-import { GET, POST } from "../../../../packages/api/src/feed-preferences";
-
 interface QueryResult<T> {
   data: T | null;
   error: { message: string } | null;
@@ -36,7 +36,15 @@ interface SupabaseQueryMock {
   maybeSingle: ReturnType<typeof vi.fn>;
   select: ReturnType<typeof vi.fn>;
   single: ReturnType<typeof vi.fn>;
-  upsert: ReturnType<typeof vi.fn>;
+  upsert: Mock<(values: unknown, options: unknown) => SupabaseQueryMock>;
+}
+
+interface FeedPreferenceRow {
+  show_org_posts: boolean;
+  show_missionary_posts: boolean;
+  follow_org: boolean;
+  email_org_posts: boolean;
+  email_missionary_posts: boolean;
 }
 
 /** A chainable query; `terminal` is the method the route awaits. */
@@ -44,8 +52,7 @@ function createQuery<T>(
   result: QueryResult<T>,
   terminal?: "eq" | "limit",
 ): SupabaseQueryMock {
-  const query = {} as SupabaseQueryMock;
-  Object.assign(query, {
+  const query: SupabaseQueryMock = {
     eq:
       terminal === "eq"
         ? vi.fn().mockResolvedValue(result)
@@ -58,8 +65,10 @@ function createQuery<T>(
     maybeSingle: vi.fn().mockResolvedValue(result),
     select: vi.fn(() => query),
     single: vi.fn().mockResolvedValue(result),
-    upsert: vi.fn(() => query),
-  });
+    upsert: vi.fn<(values: unknown, options: unknown) => SupabaseQueryMock>(
+      () => query,
+    ),
+  };
 
   return query;
 }
@@ -90,7 +99,7 @@ function mockFeedPreferencesRoute(options?: {
     staffRole: null;
     isActive: true;
   }[];
-  preferences?: QueryResult<Record<string, unknown>>;
+  preferences?: QueryResult<FeedPreferenceRow>;
   link?: QueryResult<{ party_id: string }>;
   /** The resolved request: signed out, signed in with no assignment, or the donor's. */
   session?: "signed-out" | "no-assignment" | "donor";
@@ -205,7 +214,10 @@ function mockFeedPreferencesRoute(options?: {
       };
     }
 
-    return { data: [{ donor_id: donorList[0]!.id }], error: null };
+    const donorList1 = donorList[0];
+    assert.isDefined(donorList1);
+
+    return { data: [{ donor_id: donorList1.id }], error: null };
   });
 
   createClientMock.mockResolvedValue({
@@ -236,10 +248,12 @@ describe("feed preferences route", () => {
     const getResponse = await GET(createGetRequest());
     const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
+    assert.isDefined(getResponse);
     expect(getResponse.status).toBe(401);
     await expect(getResponse.json()).resolves.toEqual({
       error: "Unauthorized",
     });
+    assert.isDefined(postResponse);
     expect(postResponse.status).toBe(401);
     await expect(postResponse.json()).resolves.toEqual({
       error: "Unauthorized",
@@ -258,6 +272,7 @@ describe("feed preferences route", () => {
     const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
     for (const response of [getResponse, postResponse]) {
+      assert.isDefined(response);
       expect(response.status).toBe(401);
       await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
     }
@@ -287,6 +302,7 @@ describe("feed preferences route", () => {
 
     const response = await GET(createGetRequest());
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     expect(from).not.toHaveBeenCalledWith("profiles");
     expect(from).not.toHaveBeenCalledWith("account_links");
@@ -340,10 +356,12 @@ describe("feed preferences route", () => {
     const getResponse = await GET(getRequest);
     const postResponse = await POST(postRequest);
 
+    assert.isDefined(getResponse);
     expect(getResponse.status).toBe(200);
+    assert.isDefined(postResponse);
     expect(postResponse.status).toBe(200);
     expect(
-      getAuthContextMock.mock.calls.map(([request]) => request),
+      getAuthContextMock.mock.calls.map(([request]: unknown[]) => request),
       "tenant scoping must come from each request's own resolved auth context",
     ).toEqual([getRequest, postRequest]);
     expect(createClientMock).toHaveBeenCalledTimes(2);
@@ -392,8 +410,10 @@ describe("feed preferences route", () => {
       const getResponse = await GET(createGetRequest());
       const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
+      assert.isDefined(getResponse);
       expect(getResponse.status).toBe(200);
       await expect(getResponse.json()).resolves.toEqual(DEFAULT_RESPONSE);
+      assert.isDefined(postResponse);
       expect(postResponse.status).toBe(404);
       await expect(postResponse.json()).resolves.toEqual({
         error: "Donor not found",
@@ -413,6 +433,7 @@ describe("feed preferences route", () => {
     const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
     for (const response of [getResponse, postResponse]) {
+      assert.isDefined(response);
       expect(response.status).toBe(409);
       await expect(response.json()).resolves.toEqual({
         error: "Multiple donor records for this account",
@@ -434,10 +455,12 @@ describe("feed preferences route", () => {
       const getResponse = await GET(createGetRequest());
       const postResponse = await POST(createJsonRequest({ followOrg: true }));
 
+      assert.isDefined(getResponse);
       expect(getResponse.status).toBe(500);
       await expect(getResponse.json()).resolves.toEqual({
         error: "Failed to fetch preferences",
       });
+      assert.isDefined(postResponse);
       expect(postResponse.status).toBe(500);
       await expect(postResponse.json()).resolves.toEqual({
         error: "Failed to update preferences",
@@ -453,6 +476,7 @@ describe("feed preferences route", () => {
 
     const response = await GET(createGetRequest());
 
+    assert.isDefined(response);
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: "Failed to fetch preferences",
@@ -464,6 +488,7 @@ describe("feed preferences route", () => {
 
     const response = await GET(createGetRequest());
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual(DEFAULT_RESPONSE);
   });
@@ -473,6 +498,7 @@ describe("feed preferences route", () => {
 
     const response = await GET(createGetRequest());
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       showOrgPosts: false,
@@ -490,6 +516,7 @@ describe("feed preferences route", () => {
       createJsonRequest({ showOrgPosts: "not-a-boolean" }),
     );
 
+    assert.isDefined(response);
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
       error: "Invalid preferences payload",
@@ -521,7 +548,10 @@ describe("feed preferences route", () => {
       }),
     );
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
+    const updateTime: unknown = expect.any(String);
+
     expect(
       preferencesQuery.upsert,
       "POST donor_feed_preferences must enforce tenant scoping",
@@ -534,7 +564,7 @@ describe("feed preferences route", () => {
         follow_org: true,
         email_org_posts: true,
         email_missionary_posts: false,
-        updated_at: expect.any(String),
+        updated_at: updateTime,
       }),
       { onConflict: "donor_id,tenant_id" },
     );
@@ -552,6 +582,7 @@ describe("feed preferences route", () => {
 
     const response = await POST(createJsonRequest({ followOrg: true }));
 
+    assert.isDefined(response);
     expect(response.status).toBe(200);
     const [payload, options] = preferencesQuery.upsert.mock.calls[0] ?? [];
     expect(options).toEqual({ onConflict: "donor_id,tenant_id" });
@@ -559,8 +590,8 @@ describe("feed preferences route", () => {
       donor_id: "donor-1",
       tenant_id: TENANT_ID,
       follow_org: true,
-      updated_at: expect.any(String),
     });
+    expect(payload).toHaveProperty("updated_at", expect.any(String));
     expect(payload).not.toHaveProperty("show_org_posts");
     expect(payload).not.toHaveProperty("show_missionary_posts");
     expect(payload).not.toHaveProperty("email_org_posts");
@@ -574,6 +605,7 @@ describe("feed preferences route", () => {
 
     const response = await POST(createJsonRequest({ followOrg: true }));
 
+    assert.isDefined(response);
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
       error: "Failed to update preferences",

@@ -1,12 +1,28 @@
+import { getAdminClient } from "@asym/database/supabase/admin";
+import {
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { createHash, randomUUID } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import { leftovers, removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
+  requiredFixture,
   IN_MIGRATE_JOB,
   asCaller,
   giftIntake,
@@ -18,40 +34,190 @@ import {
 } from "./wp8a-rest1-harness";
 import type { Contact, Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { serviceClient } from "./wp8b-3-p3-harness";
-import { fixtureSessionId } from "../shared/provider-session";
+import { receiptSessionRequest } from "./wp8b-3-mail-file-fixture";
 import { GET_DONOR_RECEIPT_FILE } from "../../../../packages/api/src/receipt-files/donor-route";
 import { runReceiptFileJob } from "../../../../packages/api/src/receipt-files/render-job";
 import type {
   ReceiptFileJobClient,
   ReceiptRenderer,
 } from "../../../../packages/api/src/receipt-files/render-job";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-const h = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(() => true),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "donor-receipt-public");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "donor-receipt-service");
+});
 
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: h.getAuthContext,
-}));
+const transportFailures: unknown[] = [];
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: h.getAdminClient,
-}));
+afterEach(() => {
+  if (transportFailures.length > 0) {
+    throw new AggregateError(
+      transportFailures.splice(0),
+      "Unexpected Supabase requests",
+    );
+  }
+});
 
-vi.mock(
-  import("../../../../packages/api/src/shared/request-session-client"),
-  async (importOriginal) => ({
-    ...(await importOriginal()),
-    createRequestSessionClient: h.createRequestSessionClient,
-    requestCarriesSupabaseSession: h.requestCarriesSupabaseSession,
-  }),
-);
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+function receiptRequests(
+  service: ReturnType<typeof serviceClient>,
+  storage: ReturnType<typeof memoryBucket>["storage"],
+  login: () => Staff,
+): typeof fetch {
+  return async (input, init) => {
+    try {
+      const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+      if (origin !== FAKE_SUPABASE_URL) {
+        throw new Error("Unexpected Supabase origin");
+      }
+
+      const credentials = new Headers(init?.headers);
+      const user = login();
+
+      if (
+        credentials.get("apikey") === "donor-receipt-public" &&
+        credentials.get("authorization") === "Bearer donor-receipt-session"
+      ) {
+        return await receiptSessionRequest(
+          ADMIN_URL,
+          user,
+          "donor",
+          input,
+          init,
+        );
+      }
+
+      if (credentials.get("apikey") !== "donor-receipt-service") {
+        throw new Error(`Unexpected receipt session request ${pathname}`);
+      }
+
+      const table = /^\/rest\/v1\/([a-z_]+)$/.exec(pathname)?.[1];
+
+      if (
+        init?.method === "GET" &&
+        table &&
+        [
+          "profiles",
+          "account_links",
+          "donors",
+          "gift_receipt_facts",
+          "gift_receipt_files",
+          "funds",
+          "missionaries",
+          "parties",
+        ].includes(table)
+      ) {
+        const query = service
+          .from(table)
+          .select(readText(searchParams.get("select")));
+
+        for (const [field, value] of searchParams) {
+          if (field === "select") {
+            continue;
+          }
+
+          if (field === "limit" && /^\d+$/.test(value)) {
+            query.limit(Number.parseInt(value, 10));
+          } else if (field === "order" && /^[a-z_]+\.(asc|desc)$/.test(value)) {
+            query.order(readText(value.split(".")[0]), {
+              ascending: value.endsWith(".asc"),
+            });
+          } else if (value.startsWith("eq.")) {
+            query.eq(field, value.slice(3));
+          } else if (/^in\.\([a-zA-Z0-9_,-]+\)$/.test(value)) {
+            query.in(field, value.slice(4, -1).split(","));
+          } else {
+            throw new Error(`Unexpected receipt lookup ${field}`);
+          }
+        }
+
+        const answer =
+          credentials.get("accept") === "application/vnd.pgrst.object+json"
+            ? await query.single()
+            : await query;
+
+        return answer.error === null
+          ? Response.json(answer.data)
+          : Response.json(answer.error, { status: 400 });
+      }
+
+      const object = /^\/storage\/v1\/object\/(info\/)?gift-files\/(.+)$/.exec(
+        pathname,
+      );
+
+      if (!object || searchParams.size !== 0) {
+        throw new Error(`Unexpected receipt object ${pathname}`);
+      }
+
+      const bucket = storage.from("gift-files");
+      const key = decodeURIComponent(readText(object[2]));
+
+      if (object[1] && init?.method === "GET") {
+        const { data, error } = await bucket.info(key);
+
+        return error
+          ? Response.json(error, { status: 404 })
+          : Response.json(data);
+      }
+
+      if (init?.method === "GET") {
+        const { data, error } = await bucket.download(key);
+
+        return error
+          ? Response.json(error, { status: 404 })
+          : new Response(data);
+      }
+
+      const headers = new Headers(init?.headers);
+
+      if (
+        init?.method !== "POST" ||
+        !(init.body instanceof Uint8Array) ||
+        headers.get("content-type") !== "application/pdf" ||
+        headers.get("x-upsert") !== "false"
+      ) {
+        throw new Error("Expected a non-overwriting receipt PDF upload");
+      }
+
+      const encoded = headers.get("x-metadata");
+      const metadata: Record<string, string> = {};
+
+      if (encoded !== null) {
+        const fields = readRow(
+          JSON.parse(Buffer.from(encoded, "base64").toString("utf-8")),
+        );
+
+        for (const [name, value] of Object.entries(fields)) {
+          metadata[name] = readText(value);
+        }
+      }
+
+      const { data, error } = await bucket.upload(key, init.body, { metadata });
+
+      return error
+        ? Response.json(error, { status: 409 })
+        : Response.json({ Key: `gift-files/${data.path}` });
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the frozen receipt database",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -101,7 +267,7 @@ function memoryBucket(url: string) {
           return { data: null, error: { statusCode: "409" } };
         }
 
-        const db = new pg.Client({ connectionString: url });
+        const db = new Client({ connectionString: url });
         await db.connect();
 
         try {
@@ -159,7 +325,7 @@ const renderer: ReceiptRenderer = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b-3: a stored receipt stays byte-for-byte the same after the donor changes their name and address (plan:1140; real stack, committed fixture; the real render job, the donor's own profile command and the donor receipt route run, and only the PDF provider and Storage are stand-ins; tests/docs/adr/0010)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const bucket = memoryBucket(ADMIN_URL);
     let fx: Fixture | undefined;
     let donorLogin: Staff;
@@ -170,108 +336,20 @@ describe.skipIf(!ADMIN_URL)(
     let otherFileId: string;
     const users: string[] = [];
 
-    const adminClient = () => ({
-      ...serviceClient(ADMIN_URL),
-      storage: bucket.storage,
-    });
+    const service = serviceClient(ADMIN_URL);
 
     async function download() {
-      h.getAdminClient.mockReturnValue({ client: adminClient(), error: null });
-      h.requestCarriesSupabaseSession.mockReturnValue(true);
-      h.createRequestSessionClient.mockResolvedValue({
-        rpc: async (fn: string, args: Record<string, unknown> = {}) => {
-          const c = new pg.Client({ connectionString: ADMIN_URL });
-          await c.connect();
-
-          try {
-            await c.query("BEGIN");
-
-            const sessionId = await fixtureSessionId(
-              c,
-              "authenticated",
-              donorLogin.user,
-              donorLogin.tenant,
-            );
-
-            await c.query(
-              `SELECT set_config('request.jwt.claims', $1, true),
-                      set_config('request.jwt.claim.sub', '', true),
-                      set_config('request.headers', $2, true),
-                      set_config('app.current_tenant_id', '', true)`,
-              [
-                JSON.stringify({
-                  session_id: sessionId,
-                  sub: donorLogin.user,
-                  role: "authenticated",
-                }),
-                JSON.stringify({
-                  "x-asym-tenant": donorLogin.tenant,
-                  "x-asym-assignment": donorLogin.assignment,
-                }),
-              ],
-            );
-            await c.query("SET LOCAL ROLE authenticated");
-            const entries = Object.entries(args);
-
-            const named = entries
-              .map(([key], i) => `${key} => $${i + 1}`)
-              .join(", ");
-
-            const res = await c.query(
-              `SELECT * FROM public.${fn}(${named})`,
-              entries.map(([, value]) => value),
-            );
-
-            await c.query("COMMIT");
-
-            return { data: res.rows, error: null };
-          } catch (error) {
-            await c.query("ROLLBACK").catch(() => undefined);
-            const pgErr = error as { code?: string; message?: string };
-
-            return {
-              data: null,
-              error: {
-                code: pgErr.code ?? "P0001",
-                message: pgErr.message ?? String(error),
-              },
-            };
-          } finally {
-            await c.end();
-          }
-        },
-      });
-      h.getAuthContext.mockResolvedValue({
-        isAuthenticated: true,
-        userId: donorLogin.user,
-        email: null,
-        tenantId: donorLogin.tenant,
-        role: "donor",
-        profileId: donorLogin.user,
-        assignment: {
-          tenantId: donorLogin.tenant,
-          assignmentId: donorLogin.assignment,
-          role: "donor",
-          staffRole: null,
-          isTenantAdmin: false,
-        },
-        memberships: [
-          {
-            id: donorLogin.assignment,
-            tenantId: donorLogin.tenant,
-            role: "donor",
-            staffRole: null,
-            isActive: true,
-            isTenantAdmin: false,
-          },
-        ],
-        assignmentDenial: null,
-      });
-
       const response = await GET_DONOR_RECEIPT_FILE(
         new NextRequest(
           `https://donor.example.test/api/donor/receipt-files/${postedGiftId}`,
-          { headers: { authorization: "Bearer caller-jwt" } },
+          {
+            headers: {
+              authorization: "Bearer donor-receipt-session",
+              "x-asym-role-class": "donor",
+              "x-asym-tenant": donorLogin.tenant,
+              "x-asym-assignment": donorLogin.assignment,
+            },
+          },
         ),
         { params: Promise.resolve({ postedGiftId }) },
       );
@@ -281,7 +359,7 @@ describe.skipIf(!ADMIN_URL)(
       return {
         status: response.status,
         etag: response.headers.get("etag"),
-        length: response.headers.get("content-length"),
+        contentLength: response.headers.get("content-length"),
         bytes,
       };
     }
@@ -324,15 +402,19 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await pay(db, intake);
-      const staged = (await giftOf(db, intake.donationId))!;
+      const staged = requiredFixture(await giftOf(db, intake.donationId));
       await role(db, null);
 
-      const revision = (
-        await db.query(
-          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
-          [staged.id],
-        )
-      ).rows[0].rev;
+      const revision = readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
+              [staged.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const approved = await asCaller(
         db,
@@ -364,26 +446,34 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(posted).toHaveLength(1);
 
-      return posted[0] as {
-        posted: string;
-        file: string;
-        donor: string;
-        party: string;
+      const row = readRow(posted[0]);
+
+      return {
+        posted: readText(row.posted),
+        file: readText(row.file),
+        donor: readText(row.donor),
+        party: row.party,
       };
     }
 
     async function otherFile() {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, attempts, claim_token FROM public.gift_receipt_files WHERE id = $1",
-          [otherFileId],
-        )
-      ).rows;
+      return readRows(
+        (
+          await db.query(
+            "SELECT status, attempts, claim_token FROM public.gift_receipt_files WHERE id = $1",
+            [otherFileId],
+          )
+        ).rows,
+      );
     }
 
     beforeAll(async () => {
+      vi.stubGlobal(
+        "fetch",
+        receiptRequests(service, bucket.storage, () => donorLogin),
+      );
       await db.connect();
       await db.query("BEGIN");
 
@@ -401,8 +491,8 @@ describe.skipIf(!ADMIN_URL)(
         postedGiftId = mine.posted;
         fileId = mine.file;
         donorId = mine.donor;
-        partyId = mine.party;
-        expect(partyId).toEqual(expect.any(String));
+        partyId = readText(mine.party);
+        assert.isString(partyId);
         otherFileId = (
           await postedReceipt(fx.B, {
             email: `other-organization-${randomUUID()}@example.test`,
@@ -421,12 +511,14 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, user, partyId],
         );
 
-        const assignment = (
-          await db.query(
-            "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true) RETURNING id",
-            [user, A.tenant],
-          )
-        ).rows[0].id as string;
+        const assignment = readRowId(
+          (
+            await db.query(
+              "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true) RETURNING id",
+              [user, A.tenant],
+            )
+          ).rows[0],
+        );
 
         donorLogin = { user, assignment, tenant: A.tenant };
 
@@ -450,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
         if (fx) {
           const made = { tenants: [fx.A.tenant, fx.B.tenant], users };
           await removeTenantsAndLogins(db, made);
-          await expect(leftovers(db, made)).resolves.toEqual({});
+          assert.deepEqual(await leftovers(db, made), {});
         }
       } finally {
         await db.end();
@@ -462,24 +554,35 @@ describe.skipIf(!ADMIN_URL)(
         { status: "pending", attempts: 0, claim_token: null },
       ]);
       const claimed: string[] = [];
-      const service = adminClient();
+      const admin = getAdminClient();
+
+      if (!admin.client) {
+        throw new Error(admin.error);
+      }
 
       const client: ReceiptFileJobClient = {
-        storage: service.storage as unknown as ReceiptFileJobClient["storage"],
+        storage: admin.client.storage,
         rpc: async (fn, args) => {
           const answer = await service.rpc(fn, args);
 
           if (fn === "gift_receipt_file_claim") {
-            const rows = (answer.data as { rows?: { id: string }[] })?.rows;
+            const rows =
+              answer.data === null || answer.data === undefined
+                ? undefined
+                : readRow(answer.data).rows;
 
-            claimed.push(...(rows ?? []).map((row) => row.id));
+            if (rows !== null && rows !== undefined && !Array.isArray(rows)) {
+              throw new TypeError("Expected receipt claim rows");
+            }
+
+            claimed.push(...(rows ?? []).map(readRowId));
           }
 
-          return answer as Awaited<ReturnType<ReceiptFileJobClient["rpc"]>>;
+          return answer;
         },
       };
 
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
       await holder.connect();
       let job: Awaited<ReturnType<typeof runReceiptFileJob>>;
 
@@ -517,32 +620,42 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const issued = await receiptRows();
+      const factId: unknown = expect.any(String);
+
+      const originalAddress: unknown = expect.objectContaining({
+        line1: BEFORE.address.line1,
+      });
+
       expect(issued.facts).toEqual([
         {
-          id: expect.any(String),
+          id: factId,
           facts_version: 1,
           donor_legal_name: `${BEFORE.first} ${BEFORE.last}`,
-          donor_address: expect.objectContaining({
-            line1: BEFORE.address.line1,
-          }),
+          donor_address: originalAddress,
         },
       ]);
+      const digest: unknown = expect.stringMatching(/^[0-9a-f]{64}$/);
+
+      const size: unknown = expect.any(Number);
+
       expect(issued.files).toEqual([
         {
           id: fileId,
           status: "ready",
-          sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
-          byte_size: expect.any(Number),
+          sha256: digest,
+          byte_size: size,
           reissue_pending: false,
         },
       ]);
-      const issuedSha = issued.files[0].sha256 as string;
+      const issuedSha = readText(readRow(issued.files[0]).sha256);
 
       const first = await download();
       expect(first.status).toBe(200);
       expect(sha(first.bytes)).toBe(issuedSha);
       expect(first.etag).toBe(`"${issuedSha}"`);
-      expect(first).toHaveLength(String(issued.files[0].byte_size));
+      expect(first.contentLength).toBe(
+        String(readInteger(readRow(issued.files[0]).byte_size)),
+      );
       expect(text(first.bytes)).toContain(`${BEFORE.first} ${BEFORE.last}`);
       expect(text(first.bytes)).toContain(BEFORE.address.line1);
 

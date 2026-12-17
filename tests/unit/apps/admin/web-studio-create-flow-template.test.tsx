@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
 
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import {
+  PathnameContext,
+  SearchParamsContext,
+} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
   act,
   cleanup,
@@ -8,7 +13,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   QueryClient,
@@ -21,16 +27,34 @@ const SITE = "6a1f3c2e-0d4b-4c8a-9e7f-1b2c3d4e5f60";
 const fixture = vi.hoisted(() => ({
   push: vi.fn(),
   search: "",
+  getPreference: async () => null,
+  setPreference: async () => undefined,
+  serverFunction: async () => ({ items: [] }),
+  collections: [{ slug: "pages" }],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the Payload site configuration, account and rail preferences without a running admin server or recent-document RPC.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => ({
     ...(await importOriginal<
       typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
     >()),
+    Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
+      <a href={href} {...props}>
+        {children}
+      </a>
+    ),
+    useAuth: () => ({ user: null }),
+    usePreferences: () => ({
+      getPreference: fixture.getPreference,
+      setPreference: fixture.setPreference,
+    }),
+    useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
     useConfig: () => ({
       config: {
+        admin: { routes: { account: "/account", logout: "/logout" } },
+        collections: fixture.collections,
         routes: { api: "/api/cms", admin: "/web-studio" },
         serverURL: "",
       },
@@ -38,39 +62,39 @@ vi.mock(
   }),
 );
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-  useSearchParams: () => new URLSearchParams(fixture.search),
-  useRouter: () => ({ push: fixture.push }),
-}));
-
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
-  () => ({
-    StudioLayout: ({ children }: { children: React.ReactNode }) => (
-      <main>{children}</main>
-    ),
-  }),
-);
+const router = {
+  bfcacheId: "initial",
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  push: fixture.push,
+};
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
-  Element.prototype.scrollIntoView ??= () => {};
+  };
+
+  if (!Object.hasOwn(Element.prototype, "scrollIntoView")) {
+    Element.prototype.scrollIntoView = () => {};
+  }
 });
+
+const unexpected: string[] = [];
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   fixture.search = "";
+
+  if (unexpected.length > 0) {
+    throw new Error(unexpected.splice(0).join(", "));
+  }
 });
 
 function renderFlow(
@@ -82,15 +106,33 @@ function renderFlow(
   );
 
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") {
+    if (
+      init?.method === "POST" &&
+      url === "/api/cms/web-studio/create-from-template"
+    ) {
       return await create(url, init);
     }
 
-    if (url.includes("/site-presentations")) {
+    if (
+      (init?.method ?? "GET") === "GET" &&
+      url === "/api/cms/site-presentations?limit=100&pagination=false&depth=0"
+    ) {
       return Response.json({ docs: [{ id: SITE }] });
     }
 
-    return await directory(url);
+    if (
+      (init?.method ?? "GET") === "GET" &&
+      [
+        "/api/admin/missionaries?limit=200&offset=0",
+        "/api/admin/missionaries?limit=200&offset=200",
+        "/api/admin/funds?limit=200",
+      ].includes(url)
+    ) {
+      return await directory(url);
+    }
+
+    unexpected.push(url);
+    throw new Error(url);
   });
 
   vi.stubGlobal("fetch", fetchMock);
@@ -101,11 +143,22 @@ function renderFlow(
 
   const view = render(
     <QueryClientProvider client={client}>
-      <StandardPageFromTemplateView />
+      <AppRouterContext value={router}>
+        <PathnameContext value="/web-studio/pages/new-from-template">
+          <SearchParamsContext value={new URLSearchParams(fixture.search)}>
+            <StandardPageFromTemplateView />
+          </SearchParamsContext>
+        </PathnameContext>
+      </AppRouterContext>
     </QueryClientProvider>,
   );
 
-  const form = () => view.container.querySelector("form")!;
+  const form = () => {
+    const element = view.container.querySelector("form");
+    assert.isNotNull(element);
+
+    return element;
+  };
 
   return { create, fetchMock, form, client };
 }
@@ -122,9 +175,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     ).toEqual(["Standard page", "Missionary giving page", "Project page"]);
     fireEvent.click(screen.getByRole("option", { name: "Standard page" }));
     expect(
-      fetchMock.mock.calls.some(([url]) =>
-        String(url).includes("page-templates"),
-      ),
+      fetchMock.mock.calls.some(([url]) => url.includes("page-templates")),
     ).toBe(false);
     expect(
       screen.getByRole("link", { name: "Cancel" }).getAttribute("href"),
@@ -147,7 +198,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.submit(form());
     });
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(JSON.parse(String(create.mock.calls[0]![1]!.body))).toEqual({
+    const firstCall = create.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(JSON.parse(z.string().parse(firstCall[1]?.body))).toEqual({
       starterKey: "standard",
       site: SITE,
       title: "Spring Gala",
@@ -198,7 +251,9 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       fireEvent.submit(form());
     });
     await waitFor(() => expect(create).toHaveBeenCalledOnce());
-    expect(JSON.parse(String(create.mock.calls[0]![1]!.body))).toEqual({
+    const firstCall1 = create.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(JSON.parse(z.string().parse(firstCall1[1]?.body))).toEqual({
       starterKey: "missionary-giving",
       site: SITE,
       missionaryId: "m-201",
@@ -264,7 +319,7 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
       const ids = control.getAttribute("aria-describedby")?.split(" ") ?? [];
 
       return ids
-        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
         .join(" ");
     };
 

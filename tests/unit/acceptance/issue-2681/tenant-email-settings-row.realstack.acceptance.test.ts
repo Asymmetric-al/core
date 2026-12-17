@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
 const STORE = "packages/api/src/email/settings-store.ts";
 
-const COLUMN_TYPES: Record<string, string> = {
+const COLUMN_TYPES = {
   id: "uuid",
   tenant_id: "uuid",
   is_connected: "boolean",
@@ -26,9 +26,9 @@ const COLUMN_TYPES: Record<string, string> = {
   webhook_url: "text",
   validation_snapshot: "jsonb",
   updated_at: "timestamp with time zone",
-};
+} satisfies Record<string, keyof typeof SCRIPT_TYPES>;
 
-const SCRIPT_TYPES: Record<string, string> = {
+const SCRIPT_TYPES = {
   uuid: "string",
   text: "string",
   "timestamp with time zone": "string",
@@ -37,20 +37,28 @@ const SCRIPT_TYPES: Record<string, string> = {
   jsonb: "ResendValidationSnapshot",
 };
 
+const columnTypes = new Map(Object.entries(COLUMN_TYPES));
+
 function rowFields() {
   const body =
-    readFileSync(STORE, "utf-8").match(
-      /export interface TenantEmailSettingsRow \{([\s\S]*?)\n\}/,
+    /export interface TenantEmailSettingsRow \{([\s\S]*?)\n\}/.exec(
+      readFileSync(STORE, "utf-8"),
     )?.[1] ?? "";
 
-  return [...body.matchAll(/^\s+(\w+): ([^;]+);$/gm)].map(([, name, type]) => ({
-    name: name!,
-    type: type!.replace(/\s*\|\s*null\b/, "").trim(),
-    nullable: /\|\s*null\b/.test(type!),
-  }));
+  return [...body.matchAll(/^\s+(\w+): ([^;]+);$/gm)].map(([, name, type]) => {
+    if (name === undefined || type === undefined) {
+      throw new TypeError("Incomplete email settings field");
+    }
+
+    return {
+      name,
+      type: type.replace(/\s*\|\s*null\b/, "").trim(),
+      nullable: /\|\s*null\b/.test(type),
+    };
+  });
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -62,7 +70,14 @@ describe("the store's own declared shape", () => {
       Object.keys(COLUMN_TYPES).sort(),
     );
     expect(fields.map((f) => [f.name, f.type])).toEqual(
-      fields.map((f) => [f.name, SCRIPT_TYPES[COLUMN_TYPES[f.name]!]]),
+      fields.map((f) => {
+        const sqlType = columnTypes.get(f.name);
+
+        return [
+          f.name,
+          sqlType === undefined ? undefined : SCRIPT_TYPES[sqlType],
+        ];
+      }),
     );
   });
 });
@@ -70,7 +85,7 @@ describe("the store's own declared shape", () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 PR 2959 review, guard (passes on the base): the tenant email settings row the store reads states each column's existence, type and nullability as the database does (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -115,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(fields.map((f) => [f.name, columns.get(f.name) ?? null])).toEqual(
         fields.map((f) => [
           f.name,
-          { type: COLUMN_TYPES[f.name], nullable: f.nullable },
+          { type: columnTypes.get(f.name), nullable: f.nullable },
         ]),
       );
     });

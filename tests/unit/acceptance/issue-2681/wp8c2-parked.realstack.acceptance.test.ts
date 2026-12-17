@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 import {
   ADMIN_URL,
   ageIntake,
@@ -33,13 +41,31 @@ import {
   windowEndsIn,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
+import type { Tables } from "@asym/database/types";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -48,7 +74,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     const gift = await giftIntake(db, side);
     const queued = await enqueue(db, side, gift.donationId);
     expect(queued.ok).toBe(true);
-    const id = queued.rows[0].id as string;
+    const id = readRowId(queued.rows[0]);
     await replica(
       db,
       "update public.donation_saga_outbox set max_attempts=1 where id=$1",
@@ -68,7 +94,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
   }
 
   const read = (
-    c: pg.Client,
+    c: Client,
     who: Staff,
     limit = 50,
     before: string | null = null,
@@ -80,8 +106,18 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       limit,
     ]);
 
+  function parkedItems(row: unknown) {
+    const { items } = readCommand(row);
+
+    if (!Array.isArray(items)) {
+      throw new TypeError("Expected parked provider items");
+    }
+
+    return readRows(items);
+  }
+
   const resolve = (
-    c: pg.Client,
+    c: Client,
     who: Staff,
     id: string,
     action: string,
@@ -89,7 +125,11 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       generation?: number;
       kind?: string;
       proof?: string;
-      lines?: unknown;
+      lines?: {
+        fund_id?: string;
+        missionary_id?: string | null;
+        amount: number;
+      }[];
     } = {},
   ) =>
     asCaller(
@@ -103,7 +143,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         action,
         "Reviewed payment evidence",
         opts.proof ?? null,
-        opts.lines ? JSON.stringify(opts.lines) : null,
+        opts.lines === undefined ? null : JSON.stringify(opts.lines),
       ],
     );
 
@@ -115,12 +155,14 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     amount = 10_300,
     received?: number,
   ) {
-    const owner = (
-      await db.query(
-        "select donation_id from public.donation_saga_outbox where id=$1",
-        [op],
-      )
-    ).rows[0];
+    const owner = readRows(
+      (
+        await db.query(
+          "select donation_id from public.donation_saga_outbox where id=$1",
+          [op],
+        )
+      ).rows,
+    )[0];
 
     return await storeEvent(db, side, {
       pi,
@@ -139,7 +181,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
     await role(db, null);
     expect(result.ok, result.message).toBe(true);
 
-    return result.rows[0].r;
+    return readCommand(result.rows[0]);
   }
 
   it.each(["refund", "dispute"] as const)(
@@ -177,8 +219,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
         expect(saved.ok, saved.message).toBe(true);
 
-        const target = saved.rows[0].r.donationId;
-        const stage = (await giftOf(db, target))!.id;
+        const target = readText(readCommand(saved.rows[0]).donationId);
+        const stage = readStagedGift(await giftOf(db, target)).id;
 
         const recon = await asCaller(
           db,
@@ -202,12 +244,16 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           .toEqual([{ donation_id: target }]);
 
         const revision = async () =>
-          (
-            await db.query(
-              "select updated_at::text rev from public.staged_gifts where id=$1",
-              [stage],
-            )
-          ).rows[0].rev;
+          readText(
+            readRow(
+              (
+                await db.query(
+                  "select updated_at::text rev from public.staged_gifts where id=$1",
+                  [stage],
+                )
+              ).rows[0],
+            ).rev,
+          );
 
         const donor = await existingDonor(db, A, {
           name: "Reviewed Giver",
@@ -228,12 +274,14 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
         expect(linked.ok, linked.message).toBe(true);
 
-        const hold = (
-          await db.query(
-            "select id from public.staged_gift_holds where staged_gift_id=$1 and reason='provider_adoption_review'",
-            [stage],
-          )
-        ).rows[0].id;
+        const hold = readRowId(
+          (
+            await db.query(
+              "select id from public.staged_gift_holds where staged_gift_id=$1 and reason='provider_adoption_review'",
+              [stage],
+            )
+          ).rows[0],
+        );
 
         const cleared = await asCaller(
           db,
@@ -313,14 +361,16 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
             job.attempt,
           ]),
         ).resolves.toMatchObject({ outcome: "applied" });
-        const gift = posted.rows[0].r.posted_gift_id;
+        const gift = readText(readCommand(posted.rows[0]).posted_gift_id);
         expect(
-          (
-            await db.query(
-              "select sum(amount_delta_cents)::int cents from public.posted_gift_entries where posted_gift_id=$1",
-              [gift],
-            )
-          ).rows[0].cents,
+          readRow(
+            (
+              await db.query(
+                "select sum(amount_delta_cents)::int cents from public.posted_gift_entries where posted_gift_id=$1",
+                [gift],
+              )
+            ).rows[0],
+          ).cents,
         ).toBe(-7800);
         expect(
           (
@@ -413,7 +463,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       });
 
       expect(saved.ok, saved.message).toBe(true);
-      const target = saved.rows[0].r.donationId;
+      const target = readText(readCommand(saved.rows[0]).donationId);
       expect(
         (
           await db.query(
@@ -443,19 +493,19 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         "grant update(stripe_payment_intent_id) on public.donations to service_role",
       );
       expect(
-        (
-          await db.query(
-            "select has_any_column_privilege('service_role','public.parked_provider_resolutions','SELECT') as can_read",
-          )
-        ).rows[0].can_read,
+        readRow(
+          (
+            await db.query(
+              "select has_any_column_privilege('service_role','public.parked_provider_resolutions','SELECT') as can_read",
+            )
+          ).rows[0],
+        ).can_read,
       ).toBe(false);
 
       for (const writer of ["tenant_guard", "service_role", "postgres"]) {
-        if (writer === "tenant_guard") {
-          await enterAs(db, writer, A.tenant);
-        } else {
-          await role(db, writer === "postgres" ? null : writer);
-        }
+        await (writer === "tenant_guard"
+          ? enterAs(db, writer, A.tenant)
+          : role(db, writer === "postgres" ? null : writer));
 
         for (const reference of [pi, paymentIntent()]) {
           await expect(
@@ -512,14 +562,16 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ).toBe(true);
 
       const reconcile = async () =>
-        (
-          await asCaller(
-            db,
-            f,
-            "select public.run_local_giving_reconciliation(null) r",
-            [],
-          )
-        ).rows[0].r;
+        readRow(
+          (
+            await asCaller(
+              db,
+              f,
+              "select public.run_local_giving_reconciliation(null) r",
+              [],
+            )
+          ).rows[0],
+        ).r;
 
       await expect(reconcile()).resolves.toMatchObject({
         status: "succeeded",
@@ -549,11 +601,12 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           outcome: unknown ? "parked" : "dead_letter",
         });
 
-        const item = (await read(db, f)).rows[0].r.items.find(
-          (v: { id: string }) => v.id === op.id,
+        const item = parkedItems((await read(db, f)).rows[0]).find(
+          (v) => v.id === op.id,
         );
 
-        expect(item.generation).toBe(2);
+        const generation = readInteger(readRow(item).generation);
+        expect(generation).toBe(2);
 
         const proof = unknown
           ? (
@@ -572,7 +625,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
         const done = await resolve(db, f, op.id, "abandon", {
           proof,
-          generation: item.generation,
+          generation,
         });
 
         expect(done.ok, done.message).toBe(true);
@@ -603,7 +656,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       expect(result.ok, result.message).toBe(true);
       await expect(
-        giftOf(db, result.rows[0].r.donationId),
+        giftOf(db, readText(readCommand(result.rows[0]).donationId)),
       ).resolves.toBeDefined();
     }));
 
@@ -647,14 +700,18 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       await enterAs(db, "tenant_guard", A.tenant);
 
-      const c = (
-        await db.query(
-          "insert into public.payment_event_cases(tenant_id,kind,provenance,donation_id,legal_entity_id,provider_account_ref,livemode,payment_object_id,provider_object) values($1,'amount_mismatch','reconciliation',$2,$3,$4,false,$5,jsonb_build_object('id',$5::text,'status','succeeded','amount_received',7800,'currency','usd')) returning id",
-          [A.tenant, op.gift.donationId, A.entity, A.account, pi],
-        )
-      ).rows[0];
+      const c = readRow(
+        (
+          await db.query(
+            "insert into public.payment_event_cases(tenant_id,kind,provenance,donation_id,legal_entity_id,provider_account_ref,livemode,payment_object_id,provider_object) values($1,'amount_mismatch','reconciliation',$2,$3,$4,false,$5,jsonb_build_object('id',$5::text,'status','succeeded','amount_received',7800,'currency','usd')) returning id",
+            [A.tenant, op.gift.donationId, A.entity, A.account, pi],
+          )
+        ).rows[0],
+      );
 
-      const comparisons = await db.query(
+      const comparisons = await db.query<
+        Pick<Tables<"payment_event_cases">, "id" | "payment_object_id">
+      >(
         "insert into public.payment_event_cases(tenant_id,kind,provenance,provider_account_ref,livemode,payment_object_id,provider_object) select $1,'unmatched_payment','reconciliation',$2,false,id,jsonb_build_object('id',id,'status','succeeded','amount_received',7800,'currency','usd') from unnest($3::text[]) id returning id,payment_object_id",
         [A.tenant, A.account, [pi, paymentIntent()]],
       );
@@ -668,7 +725,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       expect(
         (
-          await resolve(db, f, c.id, "adopt", {
+          await resolve(db, f, readText(c.id), "adopt", {
             ...args,
             kind: "event_case",
             generation: 0,
@@ -680,22 +737,26 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       for (const item of comparisons.rows) {
         expect(
-          (
-            await db.query(
-              "select resolution from public.payment_event_cases where id=$1",
-              [item.id],
-            )
-          ).rows[0].resolution,
+          readRow(
+            (
+              await db.query(
+                "select resolution from public.payment_event_cases where id=$1",
+                [item.id],
+              )
+            ).rows[0],
+          ).resolution,
         ).toBe(item.payment_object_id === pi ? "adopted" : null);
       }
 
       expect(
-        (
-          await db.query(
-            "select resolution from public.payment_event_cases where id=$1",
-            [c.id],
-          )
-        ).rows[0].resolution,
+        readRow(
+          (
+            await db.query(
+              "select resolution from public.payment_event_cases where id=$1",
+              [c.id],
+            )
+          ).rows[0],
+        ).resolution,
       ).toBe("adopted");
     }));
 
@@ -724,12 +785,14 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       const result = await resolve(db, f, op.id, "adopt", args);
       expect(result.ok, result.message).toBe(true);
 
-      const holds = (
-        await db.query(
-          "select reason from public.staged_gift_holds where donation_id=$1 order by reason",
-          [result.rows[0].r.donationId],
-        )
-      ).rows;
+      const holds = readRows(
+        (
+          await db.query(
+            "select reason from public.staged_gift_holds where donation_id=$1 order by reason",
+            [readText(readCommand(result.rows[0]).donationId)],
+          )
+        ).rows,
+      );
 
       expect(holds.map((h) => h.reason)).toEqual(
         ["provider_adoption_review", "restricted_worker", "large_gift"].sort(),
@@ -748,11 +811,13 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         await recordReference(db, intake.donationId, pi);
         await ageIntake(db, intake.donationId, 8);
 
-        const op = (
-          await machine("select public.abandon_unpaid_intake($1) r", [
-            intake.donationId,
-          ])
-        ).cancel_operation_id;
+        const op = readText(
+          (
+            await machine("select public.abandon_unpaid_intake($1) r", [
+              intake.donationId,
+            ])
+          ).cancel_operation_id,
+        );
 
         await replica(
           db,
@@ -812,7 +877,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       expect((await resolve(db, f, op.id, "adopt", args)).ok).toBe(true);
       expect(
-        (await resolve(db, f, op.id, "adopt", args)).rows[0]?.r.replayed,
+        readCommand((await resolve(db, f, op.id, "adopt", args)).rows[0])
+          .replayed,
       ).toBe(true);
 
       for (const destination of [w, "invalid-uuid"]) {
@@ -858,25 +924,27 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       const first = await read(db, finance, 1);
       expect(first.ok, first.message).toBe(true);
-      const page = first.rows[0].r;
+      const page = readCommand(first.rows[0]);
+      const cursor = readRow(page.next);
       expect(page.items).toHaveLength(1);
 
       const second = await read(
         db,
         finance,
         1,
-        page.next.createdAt,
-        page.next.id,
+        readText(cursor.createdAt),
+        readRowId(cursor),
       );
 
       expect(second.ok).toBe(true);
-      expect(new Set([page.items[0].id, second.rows[0].r.items[0].id])).toEqual(
-        new Set([a.id, a2.id]),
-      );
       expect(
-        (await read(db, foreign)).rows[0].r.items.map(
-          (r: { id: string }) => r.id,
-        ),
+        new Set([
+          readRowId(parkedItems(first.rows[0])[0]),
+          readRowId(parkedItems(second.rows[0])[0]),
+        ]),
+      ).toEqual(new Set([a.id, a2.id]));
+      expect(
+        parkedItems((await read(db, foreign)).rows[0]).map(readRowId),
       ).toEqual([b.id]);
       expect((await read(db, limited)).code).toBe("42501");
       expect((await resolve(db, foreign, a.id, "abandon")).code).toBe("P0002");
@@ -894,13 +962,13 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         "select prosrc from pg_proc where oid='private.parked_work_page(uuid,timestamptz,uuid,integer)'::regprocedure",
       );
 
-      const statement = String(source.rows[0].prosrc)
+      const statement = String(readRow(source.rows[0]).prosrc)
         .replaceAll(/\bp_tenant\b/g, "$1::uuid")
         .replaceAll(/\bp_before\b/g, "$2::timestamptz")
         .replaceAll(/\bp_id\b/g, "$3::uuid")
         .replaceAll(/\bp_limit\b/g, "$4::integer");
 
-      const explained = await db.query(
+      const explained = await db.query<{ "QUERY PLAN": { Plan: Plan }[] }>(
         `explain (analyze,format json) ${statement}`,
         [A.tenant, null, null, 1],
       );
@@ -918,7 +986,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ...(plan.Plans ?? []).flatMap(nodes),
       ];
 
-      const tree = nodes(explained.rows[0]["QUERY PLAN"][0].Plan);
+      const tree = nodes(must(must(explained.rows[0])["QUERY PLAN"][0]).Plan);
 
       const candidates = tree.find(
         (node) => node["Subplan Name"] === "CTE candidates",
@@ -928,7 +996,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         "Node Type": "Limit",
         "Actual Rows": 2,
       });
-      const candidateNodes = nodes(candidates!);
+      assert.isDefined(candidates);
+      const candidateNodes = nodes(candidates);
       expect(candidateNodes.map((node) => node["Index Name"])).toEqual(
         expect.arrayContaining([
           "parked_provider_operation_page",
@@ -1001,24 +1070,28 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).ok,
       ).toBe(false);
       const paid = await evidence(A, op.id, pi);
-      const claim = await claimEvent(db, paid.id);
-      expect((await apply(db, paid.id, Number(claim.attempt))).outcome).toBe(
-        "case_evidence",
-      );
+      const paidClaim = await claimEvent(db, paid.id);
+      expect(
+        (await apply(db, paid.id, Number(paidClaim.attempt))).outcome,
+      ).toBe("case_evidence");
       const result = await resolve(db, f, op.id, "adopt", { proof: paid.id });
       expect(result.ok, result.message).toBe(true);
-      expect(result.rows[0].r.outcome).toBe("adopted");
+      expect(readCommand(result.rows[0]).outcome).toBe("adopted");
       expect(
         (await resolve(db, f, op.id, "adopt", { proof: paid.id })).ok,
       ).toBe(true);
       await expect(giftOf(db, op.gift.donationId)).resolves.toBeDefined();
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.payment_observations where event_id=$1",
-            [paid.id],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.payment_observations where event_id=$1",
+                [paid.id],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(1);
     }));
 
@@ -1049,22 +1122,28 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
         await apply(db, e.id, Number(c.attempt));
         expect(
-          (
-            await db.query(
-              "select processing_status from public.stripe_connect_events where id=$1",
-              [e.id],
-            )
-          ).rows[0].processing_status,
+          readRow(
+            (
+              await db.query(
+                "select processing_status from public.stripe_connect_events where id=$1",
+                [e.id],
+              )
+            ).rows[0],
+          ).processing_status,
         ).toBe("dead_letter");
       }
 
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.payment_event_cases where tenant_id=$1 and donation_id=$2 and kind='operation_contradiction' and resolved_at is null",
-            [A.tenant, op.gift.donationId],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.payment_event_cases where tenant_id=$1 and donation_id=$2 and kind='operation_contradiction' and resolved_at is null",
+                [A.tenant, op.gift.donationId],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(1);
       await expect(giftOf(db, op.gift.donationId)).resolves.toBeUndefined();
     }));
@@ -1107,7 +1186,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       const held = await db.query(
         "select s.amount::int cents,s.status,s.allocation_status,a.amount::int allocated,a.is_fee_cover from public.staged_gifts s join public.staged_gift_allocations a on a.staged_gift_id=s.id and a.tenant_id=s.tenant_id where s.tenant_id=$1 and s.donation_id=$2",
-        [A.tenant, ans.rows[0].r.donationId],
+        [A.tenant, readText(readCommand(ans.rows[0]).donationId)],
       );
 
       expect(held.rows).toEqual([
@@ -1120,12 +1199,16 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         },
       ]);
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.posted_gifts where tenant_id=$1",
-            [A.tenant],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.posted_gifts where tenant_id=$1",
+                [A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     }));
 
@@ -1153,8 +1236,8 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       );
       await role(db, null);
 
-      const item = (await read(db, f)).rows[0].r.items.find(
-        (row: { id: string }) => row.id === op.id,
+      const item = parkedItems((await read(db, f)).rows[0]).find(
+        (row) => row.id === op.id,
       );
 
       expect(item).toMatchObject({
@@ -1171,7 +1254,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       });
 
       expect(resolution.ok, resolution.message).toBe(true);
-      expect((await read(db, f)).rows[0].r.items).toEqual([]);
+      expect(readCommand((await read(db, f)).rows[0]).items).toEqual([]);
     }));
 
   it("adopts an unmatched signed collection into staff review on the original binding", () =>
@@ -1195,7 +1278,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       );
 
       await role(db, null);
-      const id = row.rows[0].id;
+      const id = readRowId(row.rows[0]);
       expect(
         (
           await resolve(db, f, id, "adopt", {
@@ -1206,11 +1289,13 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         ).ok,
       ).toBe(false);
       expect(
-        (
-          await db.query(
-            "select has_column_privilege('tenant_guard','public.donations','status','INSERT') as can_insert_status",
-          )
-        ).rows[0].can_insert_status,
+        readRow(
+          (
+            await db.query(
+              "select has_column_privilege('tenant_guard','public.donations','status','INSERT') as can_insert_status",
+            )
+          ).rows[0],
+        ).can_insert_status,
       ).toBe(false);
 
       const saved = await resolve(db, f, id, "adopt", {
@@ -1223,7 +1308,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       const facts = await db.query(
         "select s.amount::int cents,s.status,a.is_fee_cover,h.reason from public.staged_gifts s join public.staged_gift_allocations a on a.staged_gift_id=s.id join public.staged_gift_holds h on h.staged_gift_id=s.id where s.tenant_id=$1 and s.donation_id=$2",
-        [A.tenant, saved.rows[0].r.donationId],
+        [A.tenant, readText(readCommand(saved.rows[0]).donationId)],
       );
 
       expect(facts.rows).toEqual([
@@ -1234,7 +1319,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
           reason: "provider_adoption_review",
         },
       ]);
-      expect((await read(db, f)).rows[0].r.items).toEqual([]);
+      expect(readCommand((await read(db, f)).rows[0]).items).toEqual([]);
     }));
 
   it("requeues a dead-lettered inbound payment by generation without resetting attempts", () =>
@@ -1258,7 +1343,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       for (const generation of [2, 3]) {
         await park(generation);
-        expect((await read(db, f)).rows[0].r.items).toContainEqual(
+        expect(readCommand((await read(db, f)).rows[0]).items).toContainEqual(
           expect.objectContaining({ id: e.id, kind: "event", generation }),
         );
 
@@ -1324,7 +1409,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
 
       expect(result.ok, result.message).toBe(true);
       expect((await deliver()).case_id).toBe(original.case_id);
-      expect((await read(db, f)).rows[0].r.items).toEqual([]);
+      expect(readCommand((await read(db, f)).rows[0]).items).toEqual([]);
     }));
 
   it("keeps a different recorded payment object in contradiction instead of adopting it through the amount exception", () =>
@@ -1357,12 +1442,16 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ).toBe("55000");
       await expect(giftOf(db, op.gift.donationId)).resolves.toBeUndefined();
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.parked_provider_resolutions where tenant_id=$1",
-            [A.tenant],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.parked_provider_resolutions where tenant_id=$1",
+                [A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     }));
 
@@ -1489,7 +1578,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       throw error;
     }
 
-    const other = new pg.Client({ connectionString: ADMIN_URL });
+    const other = new Client({ connectionString: ADMIN_URL });
     await other.connect();
 
     try {

@@ -1,14 +1,33 @@
+import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
+import { z } from "zod";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { loadManifest } from "../../../../scripts/verify/field-policy-census.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readText,
+} from "../../../fixtures/pg-results";
+
+const claimList = z.array(
+  z.looseObject({ claim_id: z.string(), storage_keys: z.array(z.string()) }),
+);
+
+function purgeClaims(row: unknown) {
+  return claimList.parse(readColumn(row, "res", "claims"));
+}
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -22,7 +41,7 @@ const ROLLBACK_PATH = path.resolve(
   "supabase/migrations/rollback_20270113010000_media_purge_and_generations.sql",
 );
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => {
     expect(ADMIN_URL).not.toBe("");
@@ -30,16 +49,12 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 async function queryAs(
-  pool: pg.Pool,
+  pool: Pool,
   role: "service_role" | "authenticated" | "anon",
   sql: string,
   params: unknown[] = [],
   claims?: { sub: string; tenantId?: string },
-): Promise<{
-  rows: Record<string, unknown>[];
-  code: string | null;
-  message: string;
-}> {
+) {
   const client = await pool.connect();
 
   try {
@@ -58,22 +73,22 @@ async function queryAs(
       }
     }
 
-    const res = await client.query(sql, params);
+    const res = await client.query<{ res?: unknown }>(sql, params);
     await client.query("COMMIT");
 
     return {
-      rows: res.rows as Record<string, unknown>[],
+      rows: res.rows,
       code: null,
       message: "",
     };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
-    const pgErr = error as { code?: string; message?: string };
+    const pgErr = isRecord(error) ? error : undefined;
 
     return {
       rows: [],
-      code: pgErr.code ?? "ERR",
-      message: pgErr.message ?? String(error),
+      code: isString(pgErr?.code) ? pgErr.code : "ERR",
+      message: isString(pgErr?.message) ? pgErr.message : String(error),
     };
   } finally {
     client.release();
@@ -83,7 +98,7 @@ async function queryAs(
 describe.skipIf(!ADMIN_URL)(
   "AL-2679 Media Purge PR 1: generation fence, DB-clock bounds, 2-session races, grants, and fail-closed Down (real stack)",
   () => {
-    let pool: pg.Pool;
+    let pool: Pool;
     const tenantA = randomUUID();
     const tenantB = randomUUID();
     const userStaffA = randomUUID();
@@ -118,7 +133,7 @@ describe.skipIf(!ADMIN_URL)(
       contentHash?: string | null;
       generation?: string | null;
       masterKey?: string | null;
-      variants?: Record<string, unknown>;
+      variants?: JsonBodyObject;
       createdAt?: string;
       updatedAt?: string;
       deletedAt?: string | null;
@@ -135,14 +150,11 @@ describe.skipIf(!ADMIN_URL)(
       const gen =
         opts.generation === undefined ? randomUUID() : opts.generation;
 
+      const suffix = gen ? `/${gen}` : "";
+      const defaultKey = hash ? `${tenantId}/${hash}${suffix}` : null;
+
       const masterKey =
-        opts.masterKey === undefined
-          ? hash
-            ? gen
-              ? `${tenantId}/${hash}/${gen}`
-              : `${tenantId}/${hash}`
-            : null
-          : opts.masterKey;
+        opts.masterKey === undefined ? defaultKey : opts.masterKey;
 
       const variants =
         opts.variants ??
@@ -207,7 +219,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     beforeAll(async () => {
-      pool = new pg.Pool({ connectionString: ADMIN_URL, max: 6 });
+      pool = new Pool({ connectionString: ADMIN_URL, max: 6 });
       await seedTenant(tenantA, `mp-a-${tenantA.slice(0, 8)}`);
       await seedTenant(tenantB, `mp-b-${tenantB.slice(0, 8)}`);
       await seedUser(
@@ -339,14 +351,14 @@ describe.skipIf(!ADMIN_URL)(
         },
       ]);
 
-      const manifest = loadManifest();
+      const records = readRow(readColumn(loadManifest(), "record_types"));
 
       for (const table of [
         "media_purge_runs",
         "media_storage_generations",
         "media_purge_claims",
       ]) {
-        expect(manifest.record_types[table]).toBeDefined();
+        expect(records[table]).toBeDefined();
       }
     });
 
@@ -358,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(r1.code).toBeNull();
-      const tok1 = (r1.rows[0]!.res as { fencing_token: string }).fencing_token;
+      const tok1 = readText(readColumn(r1.rows[0], "res", "fencing_token"));
 
       const r2 = await queryAs(
         pool,
@@ -367,7 +379,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(r2.code).toBeNull();
-      const tok2 = (r2.rows[0]!.res as { fencing_token: string }).fencing_token;
+      const tok2 = readText(readColumn(r2.rows[0], "res", "fencing_token"));
       expect(tok2).not.toBe(tok1);
 
       const staleClaim = await queryAs(
@@ -464,8 +476,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(prep1.code).toBeNull();
 
-      const exp1 = (prep1.rows[0]!.res as { upload_token_expires_at: string })
-        .upload_token_expires_at;
+      const exp1 = readText(
+        readColumn(prep1.rows[0], "res", "upload_token_expires_at"),
+      );
 
       expect(new Date(exp1).getTime()).toBeGreaterThan(
         Date.now() + 2.5 * 3_600_000,
@@ -483,8 +496,9 @@ describe.skipIf(!ADMIN_URL)(
         [tenantA, uploadingFreshToken.id],
       );
 
-      const exp2 = (prep2.rows[0]!.res as { upload_token_expires_at: string })
-        .upload_token_expires_at;
+      const exp2 = readText(
+        readColumn(prep2.rows[0], "res", "upload_token_expires_at"),
+      );
 
       expect(new Date(exp2).getTime()).toBeGreaterThan(
         Date.now() + 4.5 * 3_600_000,
@@ -511,8 +525,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.open_media_purge_run(300) AS res",
       );
 
-      const token = (open.rows[0]!.res as { fencing_token: string })
-        .fencing_token;
+      const token = readText(readColumn(open.rows[0], "res", "fencing_token"));
 
       const abandoned = await queryAs(
         pool,
@@ -528,15 +541,15 @@ describe.skipIf(!ADMIN_URL)(
         [uploadingOld.id],
       );
 
-      expect(oldRow.rows[0]!.status).toBe("failed");
-      expect(oldRow.rows[0]!.failed_at).not.toBeNull();
+      expect(readColumn(oldRow.rows[0], "status")).toBe("failed");
+      expect(readColumn(oldRow.rows[0], "failed_at")).not.toBeNull();
 
       const freshRow = await pool.query(
         "SELECT status FROM public.media_assets WHERE id = $1",
         [uploadingFreshToken.id],
       );
 
-      expect(freshRow.rows[0]!.status).toBe("uploading");
+      expect(readColumn(freshRow.rows[0], "status")).toBe("uploading");
 
       const claim1 = await queryAs(
         pool,
@@ -547,11 +560,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(claim1.code).toBeNull();
 
-      const claims1 = (
-        claim1.rows[0]!.res as {
-          claims: { claim_id: string; storage_keys: string[] }[];
-        }
-      ).claims;
+      const claims1 = purgeClaims(claim1.rows[0]);
 
       const allClaimedKeys1 = claims1.flatMap((c) => c.storage_keys);
       expect(allClaimedKeys1).not.toContain(expiredHolder.masterKey);
@@ -570,14 +579,10 @@ describe.skipIf(!ADMIN_URL)(
         [token, tenantA],
       );
 
-      const claims2 = (
-        claim2.rows[0]!.res as {
-          claims: { claim_id: string; storage_keys: string[] }[];
-        }
-      ).claims;
+      const claims2 = purgeClaims(claim2.rows[0]);
 
       const sharedClaim = claims2.find((c) =>
-        c.storage_keys.includes(expiredHolder.masterKey!),
+        c.storage_keys.includes(readText(expiredHolder.masterKey)),
       );
 
       expect(sharedClaim).toBeDefined();
@@ -586,7 +591,7 @@ describe.skipIf(!ADMIN_URL)(
         pool,
         "service_role",
         "SELECT public.complete_media_purge_claim($1::uuid, $2::uuid, 'purged', NULL) AS res",
-        [token, sharedClaim!.claim_id],
+        [token, readRequiredRow(sharedClaim).claim_id],
       );
 
       expect(complete.code).toBeNull();
@@ -596,7 +601,9 @@ describe.skipIf(!ADMIN_URL)(
         [expiredHolder.id, unexpiredHolder.id],
       );
 
-      expect(holdersAfter.rows.every((r) => r.purged_at !== null)).toBe(true);
+      expect(
+        holdersAfter.rows.every((r) => readColumn(r, "purged_at") !== null),
+      ).toBe(true);
     });
 
     it("Rule 1 (2-session race): claimed generation is never reused on late-delete finalize race, and concurrent claims serialize on FOR UPDATE without double-claiming", async () => {
@@ -624,8 +631,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.open_media_purge_run(300) AS res",
       );
 
-      const token = (open.rows[0]!.res as { fencing_token: string })
-        .fencing_token;
+      const token = readText(readColumn(open.rows[0], "res", "fencing_token"));
 
       const s1 = await pool.connect();
       const s2 = await pool.connect();
@@ -639,11 +645,9 @@ describe.skipIf(!ADMIN_URL)(
           [token, tenantA],
         );
 
-        const claimed = (
-          c1.rows[0]!.res as {
-            claims: { claim_id: string; storage_keys: string[] }[];
-          }
-        ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
+        const claimed = purgeClaims(c1.rows[0]).find((c) =>
+          c.storage_keys.includes(readText(expired.masterKey)),
+        );
 
         expect(claimed).toBeDefined();
 
@@ -663,9 +667,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("COMMIT");
         const c2 = await p2;
 
-        const dup = (
-          c2.rows[0]!.res as { claims: { storage_keys: string[] }[] }
-        ).claims.find((c) => c.storage_keys.includes(expired.masterKey!));
+        const dup = purgeClaims(c2.rows[0]).find((c) =>
+          c.storage_keys.includes(readText(expired.masterKey)),
+        );
 
         expect(dup).toBeUndefined();
       } finally {
@@ -691,7 +695,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(declareStaleGen.code).toBeNull();
       expect(
-        (declareStaleGen.rows[0]!.res as { outcome: string }).outcome,
+        readText(readColumn(declareStaleGen.rows[0], "res", "outcome")),
       ).toBe("generation_claimed");
 
       const resolved = await queryAs(
@@ -701,9 +705,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenantA, uploadingNew.id, raceHash],
       );
 
-      const gen2 = (
-        resolved.rows[0]!.res as { outcome: string; generation: string }
-      ).generation;
+      const gen2 = readText(readColumn(resolved.rows[0], "res", "generation"));
 
       expect(gen2).not.toBe(gen1);
     });
@@ -749,17 +751,18 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.open_media_purge_run(300) AS res",
         );
 
-        const token = (open.rows[0]!.res as { fencing_token: string })
-          .fencing_token;
+        const token = readText(
+          readColumn(open.rows[0], "res", "fencing_token"),
+        );
 
         const claim = await tx.query(
           "SELECT public.claim_media_generation_purges($1::uuid, 50, $2::uuid) AS res",
           [token, tenantA],
         );
 
-        const claimed = (
-          claim.rows[0]!.res as { claims: { storage_keys: string[] }[] }
-        ).claims.find((c) => c.storage_keys.includes(unknownAsset.masterKey!));
+        const claimed = purgeClaims(claim.rows[0]).find((c) =>
+          c.storage_keys.includes(readText(unknownAsset.masterKey)),
+        );
 
         expect(claimed).toBeUndefined();
       } finally {
@@ -806,8 +809,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.open_media_purge_run(300) AS res",
       );
 
-      const token = (open.rows[0]!.res as { fencing_token: string })
-        .fencing_token;
+      const token = readText(readColumn(open.rows[0], "res", "fencing_token"));
 
       const failedAsset = await insertAsset({
         status: "deleted",
@@ -824,13 +826,11 @@ describe.skipIf(!ADMIN_URL)(
         [token, tenantA],
       );
 
-      const claimId = (
-        claim.rows[0]!.res as {
-          claims: { claim_id: string; storage_keys: string[] }[];
-        }
-      ).claims.find((c) =>
-        c.storage_keys.includes(failedAsset.masterKey!),
-      )!.claim_id;
+      const claimId = readRequiredRow(
+        purgeClaims(claim.rows[0]).find((c) =>
+          c.storage_keys.includes(readText(failedAsset.masterKey)),
+        ),
+      ).claim_id;
 
       const tx = await pool.connect();
 
@@ -882,7 +882,9 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      expect((d1.rows[0]!.res as { outcome: string }).outcome).toBe("declared");
+      expect(readText(readColumn(d1.rows[0], "res", "outcome"))).toBe(
+        "declared",
+      );
 
       const d2 = await queryAs(
         pool,
@@ -907,7 +909,9 @@ describe.skipIf(!ADMIN_URL)(
         ],
       );
 
-      expect((d2.rows[0]!.res as { outcome: string }).outcome).toBe("declared");
+      expect(readText(readColumn(d2.rows[0], "res", "outcome"))).toBe(
+        "declared",
+      );
 
       const stalePublish = await queryAs(
         pool,
@@ -917,7 +921,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(stalePublish.code, stalePublish.message).toBeNull();
-      expect((stalePublish.rows[0]!.res as { outcome: string }).outcome).toBe(
+      expect(readText(readColumn(stalePublish.rows[0], "res", "outcome"))).toBe(
         "mismatch",
       );
 
@@ -926,8 +930,8 @@ describe.skipIf(!ADMIN_URL)(
         [asset.id],
       );
 
-      expect(stillUploading.rows[0]!.status).toBe("uploading");
-      expect(stillUploading.rows[0]!.master_key).toBe(key2);
+      expect(readColumn(stillUploading.rows[0], "status")).toBe("uploading");
+      expect(readColumn(stillUploading.rows[0], "master_key")).toBe(key2);
 
       const validPublish = await queryAs(
         pool,
@@ -937,7 +941,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(validPublish.code, validPublish.message).toBeNull();
-      expect((validPublish.rows[0]!.res as { outcome: string }).outcome).toBe(
+      expect(readText(readColumn(validPublish.rows[0], "res", "outcome"))).toBe(
         "published",
       );
     });
@@ -956,7 +960,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenantA, randomUUID(), hashNoOrphan, keyMissing],
       );
 
-      expect((missingDecl.rows[0]!.res as { outcome: string }).outcome).toBe(
+      expect(readText(readColumn(missingDecl.rows[0], "res", "outcome"))).toBe(
         "missing",
       );
 
@@ -978,7 +982,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenantA, readyAsset.id, hashNoOrphan, keyReady],
       );
 
-      expect((readyDecl.rows[0]!.res as { outcome: string }).outcome).toBe(
+      expect(readText(readColumn(readyDecl.rows[0], "res", "outcome"))).toBe(
         "ready",
       );
 
@@ -1002,7 +1006,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenantA, deletedAsset.id, hashNoOrphan, keyTerm],
       );
 
-      expect((termDecl.rows[0]!.res as { outcome: string }).outcome).toBe(
+      expect(readText(readColumn(termDecl.rows[0], "res", "outcome"))).toBe(
         "terminal",
       );
 
@@ -1048,10 +1052,7 @@ describe.skipIf(!ADMIN_URL)(
         [tenantA, retryAsset.id, retryHash],
       );
 
-      const resolvedRes = resolved.rows[0]!.res as {
-        outcome: string;
-        generation?: string;
-      };
+      const resolvedRes = readRow(readColumn(resolved.rows[0], "res"));
 
       expect(resolvedRes.generation).toBe(genA);
 
@@ -1092,8 +1093,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.open_media_purge_run(300) AS res",
       );
 
-      const token = (open.rows[0]!.res as { fencing_token: string })
-        .fencing_token;
+      const token = readText(readColumn(open.rows[0], "res", "fencing_token"));
 
       const claims = await queryAs(
         pool,
@@ -1102,11 +1102,7 @@ describe.skipIf(!ADMIN_URL)(
         [token, tenantA],
       );
 
-      const claimed = (
-        claims.rows[0]!.res as {
-          claims: { claim_id: string; storage_keys: string[] }[];
-        }
-      ).claims;
+      const claimed = purgeClaims(claims.rows[0]);
 
       expect(claimed.some((c) => c.storage_keys.includes(keyA))).toBe(true);
     });
@@ -1163,8 +1159,9 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.open_media_purge_run(300) AS res",
         );
 
-        const token = (open.rows[0]!.res as { fencing_token: string })
-          .fencing_token;
+        const token = readText(
+          readColumn(open.rows[0], "res", "fencing_token"),
+        );
 
         const res = await queryAs(
           pool,
@@ -1173,13 +1170,11 @@ describe.skipIf(!ADMIN_URL)(
           [token, tenantNote3],
         );
 
-        const payload = res.rows[0]!.res as {
-          claims: { storage_keys: string[] }[];
-        };
+        const claims = purgeClaims(res.rows[0]);
 
-        expect(payload.claims).toHaveLength(1);
-        expect(payload.claims[0]!.storage_keys).toContain(
-          freshEligible.masterKey!,
+        expect(claims).toHaveLength(1);
+        expect(readRequiredRow(claims[0]).storage_keys).toContain(
+          readText(freshEligible.masterKey),
         );
       } finally {
         await pool.query(
@@ -1227,8 +1222,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.open_media_purge_run(300) AS res",
       );
 
-      const token = (open.rows[0]!.res as { fencing_token: string })
-        .fencing_token;
+      const token = readText(readColumn(open.rows[0], "res", "fencing_token"));
 
       const claimRes = await queryAs(
         pool,
@@ -1237,22 +1231,18 @@ describe.skipIf(!ADMIN_URL)(
         [token, tenantA],
       );
 
-      const claims = (
-        claimRes.rows[0]!.res as {
-          claims: { claim_id: string; storage_keys: string[] }[];
-        }
-      ).claims;
+      const claims = purgeClaims(claimRes.rows[0]);
 
       const purgedClaim = claims.find((c) =>
-        c.storage_keys.includes(purgedFailed.masterKey!),
-      )!;
+        c.storage_keys.includes(readText(purgedFailed.masterKey)),
+      );
 
       expect(purgedClaim).toBeDefined();
       await queryAs(
         pool,
         "service_role",
         "SELECT public.complete_media_purge_claim($1::uuid, $2::uuid, 'purged', NULL)",
-        [token, purgedClaim.claim_id],
+        [token, readRequiredRow(purgedClaim).claim_id],
       );
 
       await expect(
@@ -1272,8 +1262,8 @@ describe.skipIf(!ADMIN_URL)(
         [purgedFailed.id],
       );
 
-      expect(delPurged.rows[0]!.status).toBe("deleted");
-      expect(delPurged.rows[0]!.purged_at).not.toBeNull();
+      expect(readColumn(delPurged.rows[0], "status")).toBe("deleted");
+      expect(readColumn(delPurged.rows[0], "purged_at")).not.toBeNull();
     });
 
     it("Fix round Note 9: open_media_purge_run records a superseded running run as failed with failure_code, never completed", async () => {
@@ -1283,7 +1273,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.open_media_purge_run(300) AS res",
       );
 
-      const run1Id = (open1.rows[0]!.res as { run_id: string }).run_id;
+      const run1Id = readText(readColumn(open1.rows[0], "res", "run_id"));
 
       await queryAs(
         pool,
@@ -1296,9 +1286,11 @@ describe.skipIf(!ADMIN_URL)(
         [run1Id],
       );
 
-      expect(run1.rows[0]!.status).toBe("failed");
-      expect(run1.rows[0]!.finished_at).not.toBeNull();
-      expect(run1.rows[0]!.failure_code).toBe("superseded_while_running");
+      expect(readColumn(run1.rows[0], "status")).toBe("failed");
+      expect(readColumn(run1.rows[0], "finished_at")).not.toBeNull();
+      expect(readColumn(run1.rows[0], "failure_code")).toBe(
+        "superseded_while_running",
+      );
     });
 
     it("Fix round Note 5: declare_media_finalize refuses variant keys outside <tenant_id>/<content_hash>", async () => {
@@ -1333,28 +1325,34 @@ describe.skipIf(!ADMIN_URL)(
       expect(badVariant.code).toBe("22023");
     });
 
-    async function rpc<T>(
-      statement: string,
-      params: unknown[] = [],
-    ): Promise<T> {
+    async function rpc(statement: string, params: unknown[] = []) {
       const result = await queryAs(pool, "service_role", statement, params);
       expect(result.code, result.message).toBeNull();
 
-      return result.rows[0]!.res as T;
+      return readRequiredRow(result.rows[0]).res;
     }
 
+    const runRecord = z.looseObject({
+      run_id: z.string(),
+      fencing_token: z.string(),
+    });
+
+    const purgeBatch = z.looseObject({ claims: claimList });
+    const finalizeResult = z.looseObject({ outcome: z.string() });
+
     const openRun = () =>
-      rpc<{ run_id: string; fencing_token: string }>(
-        "SELECT public.open_media_purge_run(300) AS res",
+      rpc("SELECT public.open_media_purge_run(300) AS res").then((result) =>
+        runRecord.parse(result),
       );
 
-    type Claim = { claim_id: string; storage_keys: string[] };
+    type Claim = z.infer<typeof claimList>[number];
 
     const claimGenerations = (token: string, limit: number) =>
-      rpc<{ claims: Claim[] }>(
-        "SELECT public.claim_media_generation_purges($1, $2, $3) AS res",
-        [token, limit, tenantB],
-      );
+      rpc("SELECT public.claim_media_generation_purges($1, $2, $3) AS res", [
+        token,
+        limit,
+        tenantB,
+      ]).then((result) => purgeBatch.parse(result));
 
     const complete = (token: string, claim: Claim, failed = false) =>
       rpc("SELECT public.complete_media_purge_claim($1, $2, $3, $4) AS res", [
@@ -1373,10 +1371,11 @@ describe.skipIf(!ADMIN_URL)(
       const current = await insertAsset({ status: "uploading" });
 
       const publishLegacy = (id: string) =>
-        rpc<{ outcome: string }>(
-          "SELECT public.publish_media_finalize($1,$2,$3,now()) AS res",
-          [tenantA, id, legacy.hash],
-        );
+        rpc("SELECT public.publish_media_finalize($1,$2,$3,now()) AS res", [
+          tenantA,
+          id,
+          legacy.hash,
+        ]).then((result) => finalizeResult.parse(result));
 
       expect((await publishLegacy(legacy.id)).outcome).toBe("published");
       expect((await publishLegacy(legacy.id)).outcome).toBe("ready");
@@ -1395,13 +1394,17 @@ describe.skipIf(!ADMIN_URL)(
       const asset = await insertAsset({ status: "uploading" });
 
       const publish = (key: string) =>
-        rpc<{ outcome: string }>(
-          "SELECT public.publish_media_finalize($1,$2,$3,now(),$4) AS res",
-          [tenantA, asset.id, asset.hash, key],
-        );
+        rpc("SELECT public.publish_media_finalize($1,$2,$3,now(),$4) AS res", [
+          tenantA,
+          asset.id,
+          asset.hash,
+          key,
+        ]).then((result) => finalizeResult.parse(result));
 
-      expect((await publish(asset.masterKey!)).outcome).toBe("published");
-      expect((await publish(asset.masterKey!)).outcome).toBe("ready");
+      expect((await publish(readText(asset.masterKey))).outcome).toBe(
+        "published",
+      );
+      expect((await publish(readText(asset.masterKey))).outcome).toBe("ready");
 
       const overtaken = await publish(
         `${tenantA}/${asset.hash}/${randomUUID()}`,
@@ -1413,7 +1416,7 @@ describe.skipIf(!ADMIN_URL)(
           tenantA,
           asset.id,
           asset.hash,
-        ]),
+        ]).then((result) => finalizeResult.parse(result)),
       ).resolves.toEqual({ outcome: "mismatch", status: "ready" });
     });
 
@@ -1424,7 +1427,7 @@ describe.skipIf(!ADMIN_URL)(
         generation: null,
       });
 
-      const key = asset.masterKey!;
+      const key = readText(asset.masterKey);
       await pool.query(
         "UPDATE public.media_storage_generations SET created_at=clock_timestamp()-interval '1 day' WHERE master_key=$1",
         [key],
@@ -1432,10 +1435,10 @@ describe.skipIf(!ADMIN_URL)(
       const nextKey = `${key}/${randomUUID()}`;
       expect(
         (
-          await rpc<{ outcome: string }>(
+          await rpc(
             "SELECT public.declare_media_finalize($1,$2,$3,$4,'{}'::jsonb,'image/jpeg',1000,320,240,now()) AS res",
             [tenantB, asset.id, asset.hash, nextKey],
-          )
+          ).then((result) => finalizeResult.parse(result))
         ).outcome,
       ).toBe("declared");
 
@@ -1449,9 +1452,15 @@ describe.skipIf(!ADMIN_URL)(
 
         if (claim) {
           await rm(object, { force: true });
-          await expect(readFile(object)).rejects.toMatchObject({
-            code: "ENOENT",
-          });
+        }
+
+        const reads = await Promise.allSettled(claim ? [readFile(object)] : []);
+
+        expect(reads).toMatchObject(
+          claim ? [{ status: "rejected", reason: { code: "ENOENT" } }] : [],
+        );
+
+        if (claim) {
           await complete(run.fencing_token, claim);
         }
 
@@ -1530,7 +1539,7 @@ describe.skipIf(!ADMIN_URL)(
       const next = await openRun();
       const fresh = await claimGenerations(next.fencing_token, 1);
       expect(fresh.claims).toHaveLength(1);
-      expect(fresh.claims[0]!.storage_keys).toContain(freshKey);
+      expect(readRequiredRow(fresh.claims[0]).storage_keys).toContain(freshKey);
     });
 
     it("round 2: a finisher blocked behind takeover cannot overwrite the superseded history", async () => {
@@ -1546,28 +1555,39 @@ describe.skipIf(!ADMIN_URL)(
         await finisher.query("SET LOCAL ROLE service_role");
         await finisher.query("SET LOCAL statement_timeout='10s'");
 
-        const pid = (await finisher.query("SELECT pg_backend_pid() AS pid"))
-          .rows[0].pid;
+        const pid = readInteger(
+          readColumn(
+            (await finisher.query("SELECT pg_backend_pid() AS pid")).rows[0],
+            "pid",
+          ),
+        );
 
-        const finishing = finisher
-          .query(
-            "SELECT public.finish_media_purge_run($1,'completed','{}',null)",
-            [run.fencing_token],
-          )
-          .then(
-            () => "completed",
-            (error: { code: string }) => error.code,
-          );
+        const finishing = (async () => {
+          try {
+            await finisher.query(
+              "SELECT public.finish_media_purge_run($1,'completed','{}',null)",
+              [run.fencing_token],
+            );
+
+            return "completed";
+          } catch (error) {
+            return isRecord(error) ? error.code : undefined;
+          }
+        })();
 
         await expect
-          .poll(
-            async () =>
-              (
-                await pool.query(
-                  "SELECT cardinality(pg_blocking_pids($1)) AS blockers",
-                  [pid],
-                )
-              ).rows[0].blockers,
+          .poll(async () =>
+            readInteger(
+              readColumn(
+                (
+                  await pool.query(
+                    "SELECT cardinality(pg_blocking_pids($1)) AS blockers",
+                    [pid],
+                  )
+                ).rows[0],
+                "blockers",
+              ),
+            ),
           )
           .toBeGreaterThan(0);
         await opener.query("COMMIT");
@@ -1622,10 +1642,14 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(failedClaim).toBeDefined();
       expect(
-        claims.filter((c) => inflowKeys.has(c.storage_keys[0]!)).length,
+        claims.filter(
+          (c) =>
+            c.storage_keys[0] !== undefined &&
+            inflowKeys.has(c.storage_keys[0]),
+        ).length,
       ).toBeGreaterThanOrEqual(40);
 
-      await complete(run.fencing_token, failedClaim!);
+      await complete(run.fencing_token, readRequiredRow(failedClaim));
       expect(
         (
           await pool.query(
@@ -1654,7 +1678,7 @@ describe.skipIf(!ADMIN_URL)(
         generation: null,
       });
 
-      const key = lost.masterKey!;
+      const key = readText(lost.masterKey);
       expect(key).toBe(`${tenantB}/${hash}`);
       await pool.query(
         "UPDATE public.media_storage_generations SET created_at=clock_timestamp()-interval '1 day' WHERE master_key=$1",
@@ -1662,10 +1686,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const declare = (assetId: string, masterKey: string) =>
-        rpc<{ outcome: string }>(
+        rpc(
           "SELECT public.declare_media_finalize($1,$2,$3,$4,'{}'::jsonb,'image/jpeg',1000,320,240,now()) AS res",
           [tenantB, assetId, hash, masterKey],
-        );
+        ).then((result) => finalizeResult.parse(result));
 
       expect((await declare(lost.id, `${key}/${randomUUID()}`)).outcome).toBe(
         "declared",
@@ -1678,7 +1702,7 @@ describe.skipIf(!ADMIN_URL)(
       ).claims.find((c) => c.storage_keys.includes(key));
 
       expect(firstClaim).toBeDefined();
-      await complete(first.fencing_token, firstClaim!);
+      await complete(first.fencing_token, readRequiredRow(firstClaim));
 
       const earlier = await insertAsset({
         tenantId: tenantB,
@@ -1697,10 +1721,10 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual([{ state: "active", claimed_at: null }]);
       expect(
         (
-          await rpc<{ outcome: string }>(
+          await rpc(
             "SELECT public.publish_media_finalize($1,$2,$3,now()) AS res",
             [tenantB, earlier.id, hash],
-          )
+          ).then((result) => finalizeResult.parse(result))
         ).outcome,
       ).toBe("published");
 

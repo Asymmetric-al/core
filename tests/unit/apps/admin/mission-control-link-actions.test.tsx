@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 
+import { MCProvider } from "@asym/lib/mission-control/context";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TileCard } from "../../../../apps/admin/features/mission-control/components/tiles/tile-card";
 
-import type { Tile } from "@asym/lib/mission-control/types";
+import type { ReactElement } from "react";
+import type { Role, Tile } from "@asym/lib/mission-control/types";
 
 const tile: Tile = {
   id: "sign",
@@ -22,20 +24,32 @@ const tile: Tile = {
 
 // Tile shortcuts and features are filtered by the viewer's role; an admin
 // sees them all unless a test sets another role.
-const viewer = vi.hoisted(() => ({ role: "admin" }));
+function renderCard(card: ReactElement, role: Role = "admin") {
+  vi.stubGlobal("fetch", async (path: string) => {
+    if (path !== "/api/auth/session") {
+      throw new Error("Unexpected Mission Control request");
+    }
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ role: viewer.role }),
-}));
+    return Response.json({ user: null });
+  });
+
+  return render(
+    <MCProvider
+      initialState={{ role, user: null, tenant: null, capabilities: [] }}
+    >
+      {card}
+    </MCProvider>,
+  );
+}
 
 afterEach(() => {
   cleanup();
-  viewer.role = "admin";
+  vi.unstubAllGlobals();
 });
 
 describe("Mission Control navigation actions", () => {
   it("offers each tile quick action as a single named navigation target", () => {
-    render(<TileCard tile={tile} />);
+    renderCard(<TileCard tile={tile} />);
     const action = screen.getByRole("link", { name: "Open documents" });
     expect(action.getAttribute("href")).toBe("/sign/documents");
     expect(
@@ -45,7 +59,7 @@ describe("Mission Control navigation actions", () => {
   });
 
   it("links each destination once per directory card", () => {
-    render(
+    renderCard(
       <TileCard
         tile={{
           ...tile,
@@ -66,7 +80,7 @@ describe("Mission Control navigation actions", () => {
   });
 
   it("omits the shortcut footer when the only shortcut repeats the module link", () => {
-    const { container } = render(
+    const { container } = renderCard(
       <TileCard
         tile={{
           ...tile,
@@ -82,7 +96,7 @@ describe("Mission Control navigation actions", () => {
   });
 
   it("shows every distinct shortcut destination in a named group", () => {
-    render(
+    renderCard(
       <TileCard
         tile={{
           ...tile,
@@ -108,14 +122,14 @@ describe("Mission Control navigation actions", () => {
   });
 
   it("never truncates module purpose text", () => {
-    render(<TileCard tile={tile} />);
+    renderCard(<TileCard tile={tile} />);
     expect(screen.getByText("Manage document packets.").className).not.toMatch(
       /line-clamp-[1-9]/,
     );
   });
 
   it("keeps feature separators attached to the preceding feature when wrapping", () => {
-    render(
+    renderCard(
       <TileCard tile={{ ...tile, inside: "Packets · Templates · Audit" }} />,
     );
     const features = screen.getByText("Packets · Templates · Audit");
@@ -129,12 +143,11 @@ describe("Mission Control navigation actions", () => {
       roleInside: [{ label: "Eve", roles: ["admin"] }],
     };
 
-    render(<TileCard tile={admin} />);
+    renderCard(<TileCard tile={admin} />);
     expect(screen.getByText(/Email delivery\s·\sEve/)).toBeTruthy();
     cleanup();
 
-    viewer.role = "finance";
-    render(<TileCard tile={admin} />);
+    renderCard(<TileCard tile={admin} />, "finance");
     expect(screen.getByText(/Email delivery/)).toBeTruthy();
     expect(screen.queryByText(/Eve/)).toBeNull();
   });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   buildContributionActionAvailability,
@@ -381,10 +381,9 @@ describe("admin/contribution-operations/inline-actions", () => {
       (entry) => entry.actionType === "approve_staged_gift",
     );
 
-    expect(approveEntry).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/not awaiting finance review/i),
-    });
+    assert.isDefined(approveEntry);
+    expect(approveEntry.available).toBe(false);
+    expect(approveEntry.blockedReason).toMatch(/not awaiting finance review/i);
   });
 
   it("promotes approve_staged_gift when awaiting review", () => {
@@ -426,14 +425,14 @@ describe("admin/contribution-operations/inline-actions", () => {
       available: false,
       blockedReason: "Receipts cannot be sent for gifts in the older format.",
     });
-    expect(
-      failedPost.entries.find(
-        (entry) => entry.actionType === "approve_staged_gift",
-      ),
-    ).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/not awaiting finance review/i),
-    });
+
+    const failedApprove = failedPost.entries.find(
+      (entry) => entry.actionType === "approve_staged_gift",
+    );
+
+    assert.isDefined(failedApprove);
+    expect(failedApprove.available).toBe(false);
+    expect(failedApprove.blockedReason).toMatch(/not awaiting finance review/i);
 
     const settled = buildInlineContributionActions({
       availability: buildContributionActionAvailability({

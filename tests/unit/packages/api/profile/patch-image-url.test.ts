@@ -1,20 +1,46 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { PATCH } from "../../../../../packages/api/src/profile";
+import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
+import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
 
-type Row = Record<string, unknown>;
+type Row = Record<string, Json | undefined>;
 
-const m = vi.hoisted(() => ({
-  ctx: {} as Row,
-  rows: {} as Record<string, Row | null>,
-  writes: [] as { table: string; values: Row }[],
-  sessionRpc: vi.fn(),
-}));
+const m = vi.hoisted(() => {
+  const ctx: Partial<ReturnType<typeof profileContext>> = {};
+
+  const rows: Record<string, Row | null> = {};
+  const writes: { table: string; values: Row }[] = [];
+
+  return {
+    ctx,
+    rows,
+    writes,
+    sessionRpc: vi.fn<
+      (
+        name: string,
+        args: {
+          p_profile_patch?: Row | null;
+          p_missionary_patch?: Row | null;
+        },
+      ) => Promise<{ data: { avatar_url: string }; error: null }>
+    >(),
+  };
+});
 
 /** Reads return m.rows[table]; updates are recorded in m.writes. */
 function fakeSession() {
   return {
-    rpc(name: string, args: Row = {}) {
+    rpc(
+      name: string,
+      args: {
+        p_profile_patch?: Row | null;
+        p_missionary_patch?: Row | null;
+      } = {},
+    ) {
       if (name === "missionary_own_workspace_record") {
         return {
           select: () => ({
@@ -34,8 +60,8 @@ function fakeSession() {
       }
 
       if (name === "update_own_profile") {
-        const profilePatch = (args.p_profile_patch ?? {}) as Row;
-        const missionaryPatch = (args.p_missionary_patch ?? {}) as Row;
+        const profilePatch = args.p_profile_patch ?? {};
+        const missionaryPatch = args.p_missionary_patch ?? {};
 
         if (Object.keys(profilePatch).length > 0) {
           m.writes.push({ table: "profiles", values: profilePatch });
@@ -60,19 +86,22 @@ function fakeSession() {
       if (table === "field_policies") {
         const filters: Record<string, string> = {};
 
-        const byRecord: Record<string, readonly string[]> = {
-          profiles: ["email", "first_name", "last_name", "avatar_url"],
-          missionaries: [
-            "phone",
-            "location",
-            "tagline",
-            "bio",
-            "cover_url",
-            "social_links",
+        const byRecord = new Map<string, readonly string[]>([
+          ["profiles", ["email", "first_name", "last_name", "avatar_url"]],
+          [
+            "missionaries",
+            [
+              "phone",
+              "location",
+              "tagline",
+              "bio",
+              "cover_url",
+              "social_links",
+            ],
           ],
-        };
+        ]);
 
-        const chain: Row = {
+        const chain = {
           select: () => chain,
           eq: (col: string, val: string) => {
             filters[col] = val;
@@ -80,7 +109,7 @@ function fakeSession() {
             return chain;
           },
           is: async () => ({
-            data: (byRecord[filters.record_type ?? ""] ?? []).map(
+            data: (byRecord.get(filters.record_type ?? "") ?? []).map(
               (field_key) => ({
                 record_type: filters.record_type ?? "",
                 field_key,
@@ -109,17 +138,30 @@ function fakeSession() {
         return { data: values ? null : (m.rows[table] ?? null), error: null };
       };
 
-      const q: Row = {
-        select: () => q,
-        eq: () => q,
-        update: (v: Row) => ((values = v), q),
-        single: async () => result(),
-        maybeSingle: async () => result(),
-        then: (ok: (v: unknown) => unknown) =>
-          Promise.resolve(result()).then(ok),
-      };
+      class ProfileQuery extends SupabaseQuery<ReturnType<typeof result>> {
+        select() {
+          return this;
+        }
+        eq() {
+          return this;
+        }
+        update(changes: Row) {
+          values = changes;
 
-      return q;
+          return this;
+        }
+        async single() {
+          return result();
+        }
+        async maybeSingle() {
+          return result();
+        }
+        protected result() {
+          return Promise.resolve(result());
+        }
+      }
+
+      return new ProfileQuery();
     },
   };
 }
@@ -133,7 +175,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: async () => fakeSession(),
   }),
 );
@@ -150,11 +194,6 @@ vi.mock(
   },
 );
 
-import { PATCH } from "../../../../../packages/api/src/profile";
-import { checkProfileImageUrl } from "../../../../../packages/api/src/profile/image-url";
-
-import type * as ImageUrl from "../../../../../packages/api/src/profile/image-url";
-
 const ORIGIN = "https://proj.supabase.co";
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "cccccccc-0000-4000-8000-00000000000c";
@@ -167,9 +206,9 @@ const own = (purpose: string) =>
 const STORED_AVATAR = "https://images.unsplash.com/photo-1?w=400";
 const STORED_COVER = `${ORIGIN}/storage/v1/object/public/profiles/covers/${U}-1.webp`;
 
-async function patch(body: Row, role = "missionary") {
+function profileContext(role: string) {
   // AL-2675: the class is read from the membership the request acts under.
-  m.ctx = {
+  return {
     userId: U,
     tenantId: T,
     profileId: "p-1",
@@ -184,6 +223,10 @@ async function patch(body: Row, role = "missionary") {
     isAuthenticated: true,
     memberships: membershipsForRole(role, T),
   };
+}
+
+async function patch(body: Row, role = "missionary") {
+  m.ctx = profileContext(role);
 
   const res = await PATCH(
     // Typed as the browser sends it: the shared JSON reader refuses an
@@ -198,7 +241,9 @@ async function patch(body: Row, role = "missionary") {
     }),
   );
 
-  return { status: res.status, body: (await res.json()) as Row };
+  const payload: unknown = await res.json();
+
+  return { status: res.status, body: payload };
 }
 
 const written = (table: string) =>
@@ -263,7 +308,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     );
 
     expect(donorBad.status).toBe(400);
-    expect(donorBad.body.error).toBeTypeOf("string");
+    expect(donorBad.body).toHaveProperty("error", expect.any(String));
     expect(m.sessionRpc).not.toHaveBeenCalled();
     expect(m.writes).toEqual([]);
 
@@ -277,7 +322,7 @@ describe("PATCH /api/profile image URLs (#2406)", () => {
     );
 
     expect(staffBad.status).toBe(400);
-    expect(staffBad.body.error).toBeTypeOf("string");
+    expect(staffBad.body).toHaveProperty("error", expect.any(String));
     expect(checkProfileImageUrl).toHaveBeenCalledWith(
       "https://evil.example/x.webp",
       {

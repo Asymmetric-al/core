@@ -1,12 +1,9 @@
+import "../helpers/isolated-next-config";
 import { safeNextParam } from "@asym/auth/demo-login";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { legacyRedirects as staffForwards } from "../../../apps/admin/lib/legacy-redirects";
 import { legacyRedirects as workspaceForwards } from "../../../apps/missionary/lib/legacy-redirects";
-
-vi.mock("../../../scripts/load-workspace-env.mjs", () => ({
-  loadWorkspaceEnvironment: () => ({}),
-}));
 
 type Forward = { source: string; destination: string };
 
@@ -14,16 +11,18 @@ const T = "00000000-0000-0000-0000-000000000001";
 
 const WHOLE_SUBTREE = /^(.*?)\/:\w+[*+]$/;
 
-const REVIEWED_EXACT_ALIASES: Record<string, readonly string[]> = {
-  staff: ["/mc", "/mc/"],
-  workspace: [
-    "/ministry-updates",
-    "/:prefix/ministry-updates",
-    "/email-studio",
-    "/:prefix/email-studio",
-  ],
-  donor: [],
-};
+const REVIEWED_EXACT_ALIASES = new Map(
+  Object.entries({
+    staff: ["/mc", "/mc/"],
+    workspace: [
+      "/ministry-updates",
+      "/:prefix/ministry-updates",
+      "/email-studio",
+      "/:prefix/email-studio",
+    ],
+    donor: [],
+  }),
+);
 
 const REVIEWED_MIDDLEWARE_ALIASES = ["/web-studio/organization/x"];
 
@@ -117,10 +116,7 @@ function landingOf(
   );
 }
 
-function unseenSubtreeForwards(
-  rows: readonly Forward[],
-  base: string = "",
-): string[] {
+function unseenSubtreeForwards(rows: readonly Forward[], base = ""): string[] {
   const unseen: string[] = [];
 
   for (const row of rows) {
@@ -202,7 +198,7 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
     ],
   ] as const)(
     "the guard catches a new subtree forward %s, which the return-address check does not see through (N4 1b, issue 2877 item 7)",
-    (_shape, forward) => {
+    (_description, forward) => {
       expect(unseenSubtreeForwards([forward])).not.toEqual([]);
     },
   );
@@ -218,7 +214,7 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
     ],
   ] as const)(
     "the guard fails on %s, which it cannot expand (fix round R8)",
-    (_shape, forward) => {
+    (_description, forward) => {
       expect(() => unseenSubtreeForwards([forward])).toThrow(/cannot expand/);
     },
   );
@@ -248,9 +244,10 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
           continue;
         }
 
-        expect(REVIEWED_EXACT_ALIASES[app], `${app}: ${row.source}`).toContain(
-          namedSource(row.source),
-        );
+        expect(
+          REVIEWED_EXACT_ALIASES.get(app),
+          `${app}: ${row.source}`,
+        ).toContain(namedSource(row.source));
         expect(
           safeNextParam(landing(row.destination)),
           `${app}: ${row.source} -> ${row.destination}`,

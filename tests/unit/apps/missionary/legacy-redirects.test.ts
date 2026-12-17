@@ -1,11 +1,28 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { compile, match } from "next/dist/compiled/path-to-regexp";
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 
 import { legacyRedirects } from "../../../../apps/missionary/lib/legacy-redirects";
 
+const params = z.record(z.string(), z.string());
+
+const { compile, match } = z
+  .object({
+    compile: z.function({
+      input: [z.string()],
+      output: z.function({ input: [params], output: z.string() }),
+    }),
+    match: z.function({
+      input: [z.string()],
+      output: z.function({
+        input: [z.string()],
+        output: z.union([z.literal(false), z.object({ params })]),
+      }),
+    }),
+  })
+  .parse(await import("next/dist/compiled/path-to-regexp"));
 /**
  * Council round 1, A11: the retired update pages answer a real 308 again.
  * Under the tenant address they had become pages that redirected while
@@ -18,9 +35,9 @@ const TENANT = "00000000-0000-0000-0000-000000000001";
 /** Where Next.js sends `pathname`, by the first redirect whose source matches. */
 function redirectFor(pathname: string) {
   for (const redirect of legacyRedirects) {
-    const matched = match<Record<string, string>>(redirect.source)(pathname);
+    const matched = match(redirect.source)(pathname);
 
-    if (matched) {
+    if (matched !== false) {
       return {
         to: compile(redirect.destination)(matched.params),
         permanent: redirect.permanent,

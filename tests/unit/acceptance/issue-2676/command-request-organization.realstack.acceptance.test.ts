@@ -1,10 +1,21 @@
 import { fixtureSessionId } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
+import {
+  readColumn,
+  readInteger,
+  readRequiredRow,
+  readRow,
+  readRows,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const REFUSAL_MESSAGE =
   "tenant_guard: request tenant scope is required and must match command tenant";
@@ -20,7 +31,7 @@ const REQUIRED_CAPABILITIES = [
 type Outcome = {
   code: string | null;
   message: string;
-  rows: Record<string, unknown>[];
+  rows: ReturnType<typeof readRows>;
 };
 
 type Fixture = {
@@ -168,7 +179,7 @@ const ENTRY_POINTS: readonly EntrySpec[] = [
   },
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -176,7 +187,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2676: every human command requires the request organization (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(() => db.connect());
 
@@ -248,12 +259,15 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
         f.mTargetBVersion = String(
-          (
-            await db.query(
-              "select updated_at::text as at from authz.memberships where id = $1",
-              [f.mTargetB],
-            )
-          ).rows[0]!.at,
+          readColumn(
+            (
+              await db.query(
+                "select updated_at::text as at from authz.memberships where id = $1",
+                [f.mTargetB],
+              )
+            ).rows[0],
+            "at",
+          ),
         );
 
         await db.query(
@@ -314,12 +328,14 @@ describe.skipIf(!ADMIN_URL)(
     async function invoke(
       role: "authenticated" | "tenant_guard",
       sub: string,
-      headers: Record<string, string>,
+      headers: { "x-asym-tenant"?: string; "x-asym-assignment"?: string },
       sql: string,
       params: unknown[],
       keepOnSuccess: boolean,
     ): Promise<Outcome> {
       await db.query("savepoint cmdorg_call");
+
+      let rows: unknown[];
 
       try {
         const sessionId = await fixtureSessionId(
@@ -339,37 +355,34 @@ describe.skipIf(!ADMIN_URL)(
             Object.keys(headers).length > 0 ? JSON.stringify(headers) : "",
           ],
         );
-        const res = await db.query(sql, params);
+        rows = (await db.query(sql, params)).rows;
         await db.query("reset role");
 
-        if (keepOnSuccess) {
-          await db.query(
-            `select set_config('request.jwt.claims', '', true),
+        await db.query(
+          keepOnSuccess
+            ? `select set_config('request.jwt.claims', '', true),
                     set_config('request.headers', '', true),
-                    set_config('app.current_tenant_id', '', true)`,
-          );
-          await db.query("release savepoint cmdorg_call");
-        } else {
-          await db.query("rollback to savepoint cmdorg_call");
-          await db.query("release savepoint cmdorg_call");
-        }
-
-        return {
-          code: null,
-          message: "",
-          rows: res.rows as Record<string, unknown>[],
-        };
+                    set_config('app.current_tenant_id', '', true)`
+            : "rollback to savepoint cmdorg_call",
+        );
+        await db.query("release savepoint cmdorg_call");
       } catch (error) {
         await db.query("rollback to savepoint cmdorg_call");
         await db.query("release savepoint cmdorg_call");
-        const err = error as { code?: string; message?: string };
+        const err = isRecord(error) ? error : undefined;
 
         return {
-          code: err.code ?? "UNKNOWN",
-          message: err.message ?? String(error),
+          code: readText(err?.code ?? "UNKNOWN"),
+          message: readText(err?.message ?? String(error)),
           rows: [],
         };
       }
+
+      return {
+        code: null,
+        message: "",
+        rows: readRows(rows),
+      };
     }
 
     async function captureState(f: Fixture) {
@@ -386,37 +399,45 @@ describe.skipIf(!ADMIN_URL)(
         [f.tenantA, f.tenantB],
       );
 
-      const targetMembership = (
-        await db.query(
-          `select role::text, staff_role::text, is_tenant_admin, is_active, revoked_at
+      const targetMembership = readRows(
+        (
+          await db.query(
+            `select role::text, staff_role::text, is_tenant_admin, is_active, revoked_at
              from authz.memberships where id = $1`,
-          [f.mTargetB],
-        )
-      ).rows[0];
+            [f.mTargetB],
+          )
+        ).rows,
+      )[0];
 
-      const targetInvitation = (
-        await db.query(
-          "select status, revoked_at from public.membership_invitations where id = $1",
-          [f.invB],
-        )
-      ).rows[0];
+      const targetInvitation = readRows(
+        (
+          await db.query(
+            "select status, revoked_at from public.membership_invitations where id = $1",
+            [f.invB],
+          )
+        ).rows,
+      )[0];
 
-      const targetAsset = (
-        await db.query(
-          "select status, deleted_at, purge_after from public.media_assets where id = $1",
-          [f.assetB],
-        )
-      ).rows[0];
+      const targetAsset = readRows(
+        (
+          await db.query(
+            "select status, deleted_at, purge_after from public.media_assets where id = $1",
+            [f.assetB],
+          )
+        ).rows,
+      )[0];
 
-      const targetSourceCode = (
-        await db.query(
-          "select label, is_active from public.giving_source_codes where id = $1",
-          [f.sourceCodeB],
-        )
-      ).rows[0];
+      const targetSourceCode = readRows(
+        (
+          await db.query(
+            "select label, is_active from public.giving_source_codes where id = $1",
+            [f.sourceCodeB],
+          )
+        ).rows,
+      )[0];
 
       return {
-        counts: counts.rows[0],
+        counts: readRows(counts.rows)[0],
         targetMembership,
         targetInvitation,
         targetAsset,
@@ -438,7 +459,7 @@ describe.skipIf(!ADMIN_URL)(
           [f.mDualB],
         );
 
-        const list = caps.rows[0]!.caps as string[];
+        const list = readStrings(readColumn(caps.rows[0], "caps"));
 
         for (const capability of REQUIRED_CAPABILITIES) {
           expect(list).toContain(capability);
@@ -480,20 +501,28 @@ describe.skipIf(!ADMIN_URL)(
         await expect(captureState(f)).resolves.toEqual(before);
       }
 
-      it("(a) refuses x-asym-tenant: A with B's assignment named through public and tenant_guard and writes nothing", () =>
-        withFixture((f) =>
+      it("(a) refuses x-asym-tenant: A with B's assignment named through public and tenant_guard and writes nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefusedBothSchemas(f, "a", [
             { "x-asym-tenant": f.tenantA, "x-asym-assignment": f.mDualB },
           ]),
-        ));
+        );
+      });
 
-      it("(b) refuses x-asym-tenant: A with no assignment header through public and tenant_guard and writes nothing", () =>
-        withFixture((f) =>
+      it("(b) refuses x-asym-tenant: A with no assignment header through public and tenant_guard and writes nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefusedBothSchemas(f, "b", [{ "x-asym-tenant": f.tenantA }]),
-        ));
+        );
+      });
 
-      it("(c) refuses missing or blank x-asym-tenant with B's assignment named and with none through public and tenant_guard and writes nothing", () =>
-        withFixture((f) =>
+      it("(c) refuses missing or blank x-asym-tenant with B's assignment named and with none through public and tenant_guard and writes nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefusedBothSchemas(f, "c", [
             { "x-asym-assignment": f.mDualB },
             {},
@@ -502,15 +531,19 @@ describe.skipIf(!ADMIN_URL)(
             { "x-asym-tenant": "   ", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "   " },
           ]),
-        ));
+        );
+      });
 
-      it("(d) refuses malformed x-asym-tenant with B's assignment named and with none through public and tenant_guard and writes nothing", () =>
-        withFixture((f) =>
+      it("(d) refuses malformed x-asym-tenant with B's assignment named and with none through public and tenant_guard and writes nothing", () => {
+        expect.hasAssertions();
+
+        return withFixture((f) =>
           expectRefusedBothSchemas(f, "d", [
             { "x-asym-tenant": "not-a-uuid", "x-asym-assignment": f.mDualB },
             { "x-asym-tenant": "not-a-uuid" },
           ]),
-        ));
+        );
+      });
 
       it("(e) serves x-asym-tenant: B through public and tenant_guard", () =>
         withFixture(async (f) => {
@@ -612,7 +645,7 @@ describe.skipIf(!ADMIN_URL)(
           "select pg_get_functiondef('tenant_guard.begin_human_command(uuid,text)'::regprocedure) as def",
         );
 
-        const def = defResult.rows[0]!.def;
+        const def = readRequiredRow(defResult.rows[0]).def;
         const refusalIdx = def.indexOf(REFUSAL_MESSAGE);
         const enterMarker = "PERFORM tenant_guard.enter(v_ctx.tenant_id);";
         const enterIdx = def.indexOf(enterMarker);
@@ -659,7 +692,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(single.code, single.message).toBeNull();
-        expect(single.rows[0]!.result).toMatchObject({
+        expect(readColumn(single.rows[0], "result")).toMatchObject({
           actor_id: f.uDual,
           assignment_id: f.mDualB,
           tenant_id: f.tenantB,
@@ -713,10 +746,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(issued1.code, issued1.message).toBeNull();
 
-        const token1 = issued1.rows[0]!.result as {
-          selector: string;
-          verifier: string;
-        };
+        const token1 = readRow(readColumn(issued1.rows[0], "result"));
 
         const issued2 = await invoke(
           "authenticated",
@@ -729,10 +759,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(issued2.code, issued2.message).toBeNull();
 
-        const token2 = issued2.rows[0]!.result as {
-          selector: string;
-          verifier: string;
-        };
+        const token2 = readRow(readColumn(issued2.rows[0], "result"));
 
         const acceptNoHeaders = await invoke(
           "authenticated",
@@ -744,7 +771,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(acceptNoHeaders.code, acceptNoHeaders.message).toBeNull();
-        expect(acceptNoHeaders.rows[0]!.result).toMatchObject({
+        expect(readColumn(acceptNoHeaders.rows[0], "result")).toMatchObject({
           tenant_id: f.tenantB,
         });
 
@@ -770,7 +797,9 @@ describe.skipIf(!ADMIN_URL)(
           [invitee2],
         );
 
-        expect(invitee2Memberships.rows[0]!.n).toBe(0);
+        expect(readInteger(readColumn(invitee2Memberships.rows[0], "n"))).toBe(
+          0,
+        );
 
         const acceptOwnTenant = await invoke(
           "authenticated",
@@ -782,7 +811,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(acceptOwnTenant.code, acceptOwnTenant.message).toBeNull();
-        expect(acceptOwnTenant.rows[0]!.result).toMatchObject({
+        expect(readColumn(acceptOwnTenant.rows[0], "result")).toMatchObject({
           tenant_id: f.tenantB,
         });
       }));

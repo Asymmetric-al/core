@@ -4,6 +4,9 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import packageJson from "../../../package.json" with { type: "json" };
+import lock from "../../../skills-lock.json" with { type: "json" };
+
 const repoRoot = process.cwd();
 const skillName = "grill-for-unknowns";
 
@@ -71,18 +74,6 @@ describe("grill-for-unknowns skill", () => {
   });
 
   it("keeps pinned provenance, explicit-only discovery, and shared routing", () => {
-    const lock = JSON.parse(readRepoFile("skills-lock.json")) as {
-      skills: Record<
-        string,
-        {
-          source?: string;
-          sourceType?: string;
-          skillPath?: string;
-          computedHash?: string;
-        }
-      >;
-    };
-
     const skill = readSkillFile("docs/ai/skills", "SKILL.md");
 
     const provenance = readSkillFile(
@@ -92,10 +83,6 @@ describe("grill-for-unknowns skill", () => {
 
     const skillRouting = readRepoFile("docs/ai/rules/agent-skill-routing.md");
     const askMatt = readRepoFile("docs/ai/skills/ask-matt/SKILL.md");
-
-    const packageJson = JSON.parse(readRepoFile("package.json")) as {
-      scripts: Record<string, string>;
-    };
 
     expect(skill).toContain(`\nname: ${skillName}\n`);
     expect(skill).toContain("version: 0.1.3");

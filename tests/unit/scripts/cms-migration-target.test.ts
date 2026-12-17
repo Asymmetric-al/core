@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import { assertCmsMigrationTarget } from "../../../scripts/cms/lib/migration-target.mjs";
 
@@ -26,7 +26,9 @@ const CA_ENV = {
 /** The second certificate of the two-CA fixture: another CA, valid now. */
 const OTHER_CA_PEM = readFileSync(caFixture("two-cas.crt"), "utf-8").match(
   /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g,
-)![1]!;
+)?.[1];
+
+assert.isDefined(OTHER_CA_PEM);
 
 const pooled =
   "postgresql://cms_owner.fixture:fake-password@aws-0-us-east-1.pooler.supabase.com:5432/postgres";
@@ -189,7 +191,9 @@ describe("CMS migration target", () => {
         ...hosted,
         databaseUrl: `postgresql://cms_owner.fixture:fake-password@${host}:5432/postgres?sslmode=verify-full`,
       }),
-    ).toThrow();
+    ).toThrow(
+      /does not allow database routing overrides|does not match the approved Supabase project/,
+    );
   });
 
   // Review L2: the CMS target check uses the one check, not routing keys only.
@@ -204,7 +208,7 @@ describe("CMS migration target", () => {
         ...hosted,
         databaseUrl: `postgresql://cms_owner.fixture:fake-password@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=verify-full${extra}`,
       }),
-    ).toThrow();
+    ).toThrow("does not allow database routing overrides");
   });
 
   it("validates direct Supabase database hosts", () => {

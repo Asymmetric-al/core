@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -14,8 +14,9 @@ import {
   migration,
 } from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
+import { readColumn, readText, readRow } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -62,8 +63,8 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest 2a, fix round F6 of pull request 2859, WP5 rest 2b and 2c (D-18: parts B's and C's files join the cycle): on a scratch database built to just before 20261127060000, each file's committed check is valid and false before the file, true after it; its Down restores every function, comment and grant the file changed, changes only the rows the file changed, and leaves the check false; and the file applies again",
   () => {
     const name = `acc2678rest2_${randomUUID().replaceAll("-", "")}`;
-    const admin = new pg.Client({ connectionString: ADMIN_URL });
-    let db: pg.Client;
+    const admin = new Client({ connectionString: ADMIN_URL });
+    let db: Client;
     let url = "";
     let created = false;
 
@@ -99,10 +100,10 @@ describe.skipIf(!ADMIN_URL)(
     const catchUp = (version: string) => {
       for (const f of readdirSync(MIG)
         .filter(
-          (f) =>
-            /^\d{14}_.+\.sql$/.test(f) &&
-            f.slice(0, 14) >= FIRST &&
-            f.slice(0, 14) < version,
+          (file) =>
+            /^\d{14}_.+\.sql$/.test(file) &&
+            file.slice(0, 14) >= FIRST &&
+            file.slice(0, 14) < version,
         )
         .sort()) {
         if (!applied.has(`${MIG}/${f}`)) {
@@ -112,9 +113,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const committed = async (file: string) =>
-      Object.values(
-        (await db.query(checkSql(file))).rows[0] as Record<string, unknown>,
-      )[0];
+      Object.values(readRow((await db.query(checkSql(file))).rows[0]))[0];
 
     const snapshot = async () => ({
       functions: (
@@ -176,7 +175,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(committed(file)).resolves.toBe(true);
     };
 
-    beforeAll(async () => {
+    async function prepareMigrationDatabase() {
       const target = new URL(ADMIN_URL);
       target.pathname = `/${name}`;
       url = target.toString();
@@ -195,9 +194,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
       }
 
-      db = new pg.Client({ connectionString: url });
+      db = new Client({ connectionString: url });
       await db.connect();
-    }, 900_000);
+    }
+
+    beforeAll(prepareMigrationDatabase, 900_000);
 
     afterAll(async () => {
       try {
@@ -214,6 +215,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("20261127060000 (the Party lock): the check, the file, the Down (the saga, the atomic writer and the claim with its comment restored, the two helpers dropped) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2_party_lock");
     }, 300_000);
 
@@ -221,17 +223,15 @@ describe.skipIf(!ADMIN_URL)(
       const tenant = randomUUID();
       const party = randomUUID();
 
-      const ids = Object.fromEntries(
-        [
-          "corrected",
-          "blankEmail",
-          "text",
-          "phoneBefore",
-          "nbspEmail",
-          "hasEmail",
-          "notAdded",
-        ].map((key) => [key, randomUUID()]),
-      ) as Record<string, string>;
+      const ids = {
+        corrected: randomUUID(),
+        blankEmail: randomUUID(),
+        text: randomUUID(),
+        phoneBefore: randomUUID(),
+        nbspEmail: randomUUID(),
+        hasEmail: randomUUID(),
+        notAdded: randomUUID(),
+      };
 
       await db.query(
         "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2678 rest2', 'acc2678-rest2-' || $1::text)",
@@ -243,13 +243,13 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const rows: [string, string | null, string | null, string][] = [
-        [ids.corrected!, null, "+256 700 000 001", "email"],
-        [ids.blankEmail!, "", null, "email"],
-        [ids.text!, null, null, "text"],
-        [ids.phoneBefore!, null, "+256 700 000 002", "phone"],
-        [ids.nbspEmail!, " ", "+256 700 000 003", "email"],
-        [ids.hasEmail!, "kept@example.test", null, "email"],
-        [ids.notAdded!, null, null, "email"],
+        [ids.corrected, null, "+256 700 000 001", "email"],
+        [ids.blankEmail, "", null, "email"],
+        [ids.text, null, null, "text"],
+        [ids.phoneBefore, null, "+256 700 000 002", "phone"],
+        [ids.nbspEmail, " ", "+256 700 000 003", "email"],
+        [ids.hasEmail, "kept@example.test", null, "email"],
+        [ids.notAdded, null, null, "email"],
       ];
 
       for (const [id, email, phone, preferred] of rows) {
@@ -274,8 +274,12 @@ describe.skipIf(!ADMIN_URL)(
               [tenant],
             )
           ).rows.map((r) => [
-            Object.keys(ids).find((key) => ids[key] === r.id),
-            r.preferred_contact,
+            readText(
+              Object.entries(ids).find(
+                ([, value]) => value === readColumn(r, "id"),
+              )?.[0],
+            ),
+            readColumn(r, "preferred_contact"),
           ]),
         );
 
@@ -285,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
             "select resource_id from public.audit_logs where tenant_id = $1 and action = 'donor_preferred_contact_corrected' order by resource_id",
             [tenant],
           )
-        ).rows.map((r) => r.resource_id as string);
+        ).rows.map((r) => readText(readColumn(r, "resource_id")));
 
       await upAndDown("_wp5_rest2_add_partner_digest", {
         afterUp: async () => {
@@ -299,7 +303,7 @@ describe.skipIf(!ADMIN_URL)(
             notAdded: "email",
           });
           await expect(audited()).resolves.toEqual(
-            [ids.corrected!, ids.blankEmail!, ids.nbspEmail!].sort(),
+            [ids.corrected, ids.blankEmail, ids.nbspEmail].sort(),
           );
           await db.query(
             "update public.donors set preferred_contact = 'text' where id = $1",
@@ -321,38 +325,47 @@ describe.skipIf(!ADMIN_URL)(
     }, 300_000);
 
     it("20261127060200 (the assignment-key race): the check, the file, the Down (the four functions and three comments restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2_assignment_key_race");
     }, 300_000);
 
     it("20261127090000 (part B, the stale confirm's entry): the check, the file, the Down (the command and its wrapper dropped) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_confirm_level");
     }, 300_000);
 
     it("20261127090100 (part B, create_worker): the check, the file, the Down (the command, its wrapper and private.insert_worker dropped, tenant_guard's grant on its schema as before) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_create_worker");
     }, 300_000);
 
     it("20261127090200 (part B, issue 2835's items of 28 November): the check, the file, the Down (the claim's text and comment, and the two key triggers' comments, restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_claim_and_key_order");
     }, 300_000);
 
     it("20261127090300 (part B, worker invitations): the check, the file, the Down (the acceptance's text and comment restored, the invite command, its wrapper and the helper dropped, the column with its key, check, index and five field_policies rows removed) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_worker_invitations");
     }, 300_000);
 
     it("20261127090400 (part B, Care's worker names): the check, the file, the Down (the reader's text and comment restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2b_care_worker_names");
     }, 300_000);
 
     it("20261127120000 (part C, the workspace entries): the check, the file, the Down (the resolver and the eight entries dropped) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2c_workspace");
     }, 300_000);
 
     it("20261127120100 (part C, the commands' placement): the check, the file, the Down (own_ministry's and add_partner's texts and comments restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2c_command_placement");
     }, 300_000);
 
     it("20261127120200 (part C, issue 2835 item 10): the check, the file, the Down (the confirm's text and comment restored) and the file again", async () => {
+      expect.hasAssertions();
       await upAndDown("_wp5_rest2c_confirm_not_found");
     }, 300_000);
 

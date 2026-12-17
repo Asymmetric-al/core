@@ -1,23 +1,51 @@
+import "../helpers/isolated-next-config";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ withEve: vi.fn((config) => config) }));
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { z } from "zod";
 
-vi.mock("@next/env", () => ({ loadEnvConfig: vi.fn() }));
+async function checkService() {
+  const root = await mkdtemp(path.join(tmpdir(), "eve-config-"));
+  const project = path.join(root, ".vercel");
+  const output = path.join(root, "output");
 
-vi.mock("@payloadcms/next/withPayload", () => ({
-  withPayload: (config: unknown) => config,
-}));
+  try {
+    await mkdir(output);
+    await writeFile(path.join(output, "builds.json"), "[]");
+    await mkdir(project);
+    await writeFile(path.join(project, "project.json"), "{}");
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
 
-vi.mock("@sentry/nextjs/config", () => ({
-  withSentryConfig: (config: unknown) => config,
-}));
+    const { default: configure, nextConfig } =
+      await import("../../../apps/admin/next.config");
 
-vi.mock(
-  "../../../apps/admin/node_modules/eve/dist/src/public/next/index.js",
-  () => ({
-    withEve: mocks.withEve,
-  }),
-);
+    cwd.mockRestore();
+    await configure("phase-production-build", { defaultConfig: nextConfig });
+
+    const config = z
+      .object({
+        services: z.object({
+          eve: z.object({
+            buildCommand: z.string(),
+            framework: z.literal("eve"),
+          }),
+        }),
+      })
+      .parse(
+        JSON.parse(await readFile(path.join(output, "config.json"), "utf-8")),
+      );
+
+    return config.services.eve.buildCommand.replace(
+      /^cd '(?:[^']|'\\'')+' && export EVE_INTERNAL_BUILD_OUTPUT_DIRECTORY='(?:[^']|'\\'')+' && export EVE_INTERNAL_HOST_BUILD_OUTPUT_DIRECTORY='(?:[^']|'\\'')+' && /u,
+      "",
+    );
+  } finally {
+    vi.restoreAllMocks();
+    await rm(root, { recursive: true, force: true });
+  }
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -30,12 +58,7 @@ describe("admin Eve service builds", () => {
     vi.stubEnv("VERCEL_ENV", "preview");
     vi.stubEnv("VERCEL_TARGET_ENV", "preview");
 
-    await import("../../../apps/admin/next.config");
-
-    expect(mocks.withEve).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ eveBuildCommand: "bun run build:service" }),
-    );
+    await expect(checkService()).resolves.toBe("bun run build:service");
   });
 
   it.each([
@@ -55,12 +78,7 @@ describe("admin Eve service builds", () => {
       vi.stubEnv("VERCEL_TARGET_ENV", environment.VERCEL_TARGET_ENV);
       vi.stubEnv("CORE_EVE_BUILD_MODE", "artifacts");
 
-      await import("../../../apps/admin/next.config");
-
-      expect(mocks.withEve).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ eveBuildCommand: "bun run build:service" }),
-      );
+      await expect(checkService()).resolves.toBe("bun run build:service");
     },
   );
 });

@@ -1,3 +1,8 @@
+import {
+  readBoolean,
+  readColumn,
+  readRows,
+} from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
 import type pg from "pg";
@@ -11,7 +16,7 @@ async function prepareProviderSession(
 ) {
   const session = randomUUID();
 
-  const result = await admin.query<{ recorded: boolean }>(
+  const result = await admin.query(
     `with provider as (
        insert into auth.sessions(id,user_id,created_at)
        select $1, id, clock_timestamp() from auth.users where id=$2 returning id
@@ -29,7 +34,10 @@ async function prepareProviderSession(
     [session, user, tenant && uuid.test(tenant) ? tenant : null],
   );
 
-  return { session, recorded: result.rows[0]!.recorded };
+  return {
+    session,
+    recorded: readBoolean(readColumn(result.rows[0], "recorded")),
+  };
 }
 
 export async function createProviderSession(
@@ -56,15 +64,16 @@ export async function fixtureSessionId(
   userId?: string | null,
   proofTenant?: string,
 ) {
-  if (
-    (role !== "authenticated" && role !== "tenant_guard") ||
-    !userId ||
-    !uuid.test(userId)
-  ) {
-    return undefined;
-  }
+  const eligible =
+    (role === "authenticated" || role === "tenant_guard") &&
+    userId !== null &&
+    userId !== undefined &&
+    userId !== "" &&
+    uuid.test(userId);
 
-  return (await prepareProviderSession(admin, userId, proofTenant)).session;
+  return eligible
+    ? (await prepareProviderSession(admin, userId, proofTenant)).session
+    : undefined;
 }
 
 export async function proveOnlyProviderSession(
@@ -72,12 +81,12 @@ export async function proveOnlyProviderSession(
   user: string,
   tenant: string,
 ) {
-  const result = await admin.query<{ recorded: boolean }>(
+  const result = await admin.query(
     "select public.record_staff_proof($1,(select id from auth.sessions where user_id=$1),$2,'password') as recorded",
     [user, tenant],
   );
 
-  if (!result.rows[0]?.recorded) {
+  if (readRows(result.rows)[0]?.recorded !== true) {
     throw new Error("Could not prove the fixture login");
   }
 }

@@ -9,6 +9,6 @@ export function useAuth() {
       email: "avery@example.test",
       avatar_url: null,
     },
-    signOut: async () => {},
+    signOut: async () => undefined,
   };
 }

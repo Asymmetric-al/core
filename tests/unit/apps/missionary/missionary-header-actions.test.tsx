@@ -1,27 +1,36 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-
-vi.mock("@asym/ui/components/shadcn/sidebar", () => ({
-  SidebarTrigger: () => <button type="button">Toggle sidebar</button>,
-}));
-
+import { afterEach, expect, test, vi } from "vitest";
 import { AppHeader } from "../../../../apps/missionary/components/app-header";
 
-afterEach(cleanup);
+import { SidebarProvider } from "@asym/ui/components/shadcn/sidebar";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 // Account, help and sign-out live in the sidebar's account menu, so the bar
 // holds only the sidebar toggle, where you are and search.
-it("keeps the workspace bar to the toggle, the current section and search", () => {
+test("keeps the workspace bar to the toggle, the current section and search", () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+
   const view = render(
-    <AppHeader
-      sectionLabel="Partners"
-      navigation={<button type="button">Search</button>}
-    />,
+    <SidebarProvider>
+      <AppHeader
+        sectionLabel="Partners"
+        navigation={<button type="button">Search</button>}
+      />
+    </SidebarProvider>,
   );
 
-  expect(view.getByRole("button", { name: "Toggle sidebar" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "Toggle Sidebar" })).toBeTruthy();
   expect(view.getByText("Partners")).toBeTruthy();
   expect(view.getByRole("button", { name: "Search" })).toBeTruthy();
 
@@ -30,7 +39,7 @@ it("keeps the workspace bar to the toggle, the current section and search", () =
   }
 });
 
-it("names the account pages too, so the bar and search know where you are", async () => {
+test("names the account pages too, so the bar and search know where you are", async () => {
   const { getNavItems } =
     await import("../../../../apps/missionary/components/navigation-items");
 

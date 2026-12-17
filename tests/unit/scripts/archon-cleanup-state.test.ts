@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   confirmedCleanup,
   hasUnconfirmedCleanup,
@@ -74,7 +74,7 @@ describe("durable cleanup confirmation", () => {
   });
 });
 
-it.each([
+test.each([
   { ...cleanup.receiptReference, path: "relative/cleanup-state.json" },
   { ...cleanup.receiptReference, bytes: 0 },
   { ...cleanup.receiptReference, bytes: 1.5 },
@@ -92,7 +92,7 @@ it.each([
   },
 );
 
-it("rejects ambiguous receipt sources", () => {
+test("rejects ambiguous receipt sources", () => {
   expect(
     confirmedCleanup(
       { ...cleanup, receipt: { labels } },
@@ -101,7 +101,7 @@ it("rejects ambiguous receipt sources", () => {
   ).toBe(false);
 });
 
-it("retains inline original evidence while permitting fully confirmed cleanup", () => {
+test("retains inline original evidence while permitting fully confirmed cleanup", () => {
   const inline = {
     runId: cleanup.runId,
     issue: cleanup.issue,

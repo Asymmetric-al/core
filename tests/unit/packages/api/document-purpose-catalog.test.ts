@@ -55,6 +55,23 @@ function cloneContract(purposeId: string): DocumentPurposeContract {
   return structuredClone(getDocumentPurposeContract(purposeId));
 }
 
+function thrownBy<ThrownError>(
+  action: () => void,
+  errorType: new (...args: never[]) => ThrownError,
+): ThrownError {
+  try {
+    action();
+  } catch (error) {
+    if (error instanceof errorType) {
+      return error;
+    }
+
+    throw error;
+  }
+
+  return expect.unreachable(`${errorType.name} must be thrown`);
+}
+
 describe("the launch purpose catalog", () => {
   it("contains exactly the eleven launch purposes", () => {
     expect(Object.keys(DOCUMENT_PURPOSE_CATALOG).sort()).toEqual(
@@ -193,22 +210,28 @@ describe("the launch purpose catalog", () => {
   });
 
   it("assigns official policies exactly: archive output, protected review, identity policy", () => {
-    for (const purposeId of DOCUMENT_PURPOSE_IDS) {
-      const contract = getDocumentPurposeContract(purposeId);
+    const contracts = DOCUMENT_PURPOSE_IDS.map((purposeId) =>
+      getDocumentPurposeContract(purposeId),
+    );
 
-      if (contract.lane === "official_tax") {
-        expect(contract.output_policy).toBe("accessible-archive-v1");
-        expect(contract.review_floor).toBe("protected");
-        expect(contract.identity_policy.public_reference).not.toBe("none");
-        expect(contract.required_blocks).toContain("official_block@1");
-        expect(contract.case_registry.length).toBeGreaterThan(0);
-      } else {
-        expect(contract.output_policy).toBe("accessible-v1");
-        expect(contract.identity_policy.public_reference).toBe("none");
-        expect(contract.required_blocks).not.toContain("official_block@1");
-        expect(contract.optional_blocks).not.toContain("official_block@1");
-        expect(contract.optional_blocks).not.toContain("signer_block@1");
-      }
+    for (const contract of contracts.filter(
+      (candidate) => candidate.lane === "official_tax",
+    )) {
+      expect(contract.output_policy).toBe("accessible-archive-v1");
+      expect(contract.review_floor).toBe("protected");
+      expect(contract.identity_policy.public_reference).not.toBe("none");
+      expect(contract.required_blocks).toContain("official_block@1");
+      expect(contract.case_registry.length).toBeGreaterThan(0);
+    }
+
+    for (const contract of contracts.filter(
+      (candidate) => candidate.lane !== "official_tax",
+    )) {
+      expect(contract.output_policy).toBe("accessible-v1");
+      expect(contract.identity_policy.public_reference).toBe("none");
+      expect(contract.required_blocks).not.toContain("official_block@1");
+      expect(contract.optional_blocks).not.toContain("official_block@1");
+      expect(contract.optional_blocks).not.toContain("signer_block@1");
     }
 
     // Canadian receipts additionally carry the protected signer block.
@@ -292,11 +315,21 @@ describe("catalog validation fail-closed behavior", () => {
 
   it("rejects unknown case, block, fixture, gate, and evidence references", () => {
     const contract = cloneContract("us.contribution_acknowledgment.single@1");
-    (contract.case_registry as string[]).push("us.invented_case@1");
-    (contract.required_blocks as string[]).push("hologram@1");
-    (contract.fixture_pack.required_fixtures as string[]).push("vibes");
-    (contract.release_evidence as string[]).push("handshake");
-    (contract.launch.gates as string[]).push("trust_me_flag");
+    Object.assign(contract, {
+      case_registry: [...contract.case_registry, "us.invented_case@1"],
+    });
+    Object.assign(contract, {
+      required_blocks: [...contract.required_blocks, "hologram@1"],
+    });
+    Object.assign(contract.fixture_pack, {
+      required_fixtures: [...contract.fixture_pack.required_fixtures, "vibes"],
+    });
+    Object.assign(contract, {
+      release_evidence: [...contract.release_evidence, "handshake"],
+    });
+    Object.assign(contract.launch, {
+      gates: [...contract.launch.gates, "trust_me_flag"],
+    });
 
     const codes = validateDocumentPurposeContract(
       "us.contribution_acknowledgment.single@1",
@@ -311,7 +344,10 @@ describe("catalog validation fail-closed behavior", () => {
 
   it("rejects a required/optional block collision and protected-block exposure", () => {
     const collided = cloneContract("us.contribution_acknowledgment.single@1");
-    (collided.optional_blocks as string[]).push("official_block@1");
+    collided.optional_blocks = [
+      ...collided.optional_blocks,
+      "official_block@1",
+    ];
 
     const collidedCodes = validateDocumentPurposeContract(
       "us.contribution_acknowledgment.single@1",
@@ -322,7 +358,7 @@ describe("catalog validation fail-closed behavior", () => {
     expect(collidedCodes).toContain("protected_block_exposed");
 
     const leaked = cloneContract("custom.business_document@1");
-    (leaked.required_blocks as string[]).push("official_block@1");
+    leaked.required_blocks = [...leaked.required_blocks, "official_block@1"];
     expect(
       validateDocumentPurposeContract("custom.business_document@1", leaked).map(
         (item) => item.code,
@@ -332,7 +368,10 @@ describe("catalog validation fail-closed behavior", () => {
 
   it("rejects an approved data view that exposes forbidden facts", () => {
     const contract = cloneContract("tribute.notification@1");
-    (contract.approved_data_view.fields as string[]).push("gift_amount");
+    contract.approved_data_view = {
+      ...contract.approved_data_view,
+      fields: [...contract.approved_data_view.fields, "gift_amount"],
+    };
 
     expect(
       validateDocumentPurposeContract("tribute.notification@1", contract).map(
@@ -347,7 +386,7 @@ describe("catalog validation fail-closed behavior", () => {
       ...contract.fixture_pack,
       required_fixtures: ["ordinary"],
     };
-    contract.release_evidence = [] as never;
+    contract.release_evidence = [];
 
     const codes = validateDocumentPurposeContract(
       "giving.summary.informational@1",
@@ -390,16 +429,15 @@ describe("catalog validation fail-closed behavior", () => {
   });
 
   it("rejects tenant-authored fields on a contract", () => {
-    const contract = cloneContract("custom.business_document@1") as Record<
-      string,
-      unknown
-    >;
+    const contract = {
+      ...cloneContract("custom.business_document@1"),
+      tenant_id: "tenant-1",
+    };
 
-    contract.tenant_id = "tenant-1";
     expect(
       validateDocumentPurposeContract(
         "custom.business_document@1",
-        contract as never,
+        contract,
       ).map((item) => item.code),
     ).toContain("unknown_field");
   });
@@ -414,13 +452,14 @@ describe("purpose lookup and the assertion seam", () => {
       getDocumentPurposeContract("custom.business_document@2"),
     ).toThrow(UnknownDocumentPurposeError);
 
-    try {
+    const lookUpUnknown = () => {
       getDocumentPurposeContract("nope@1");
-      expect.unreachable("unknown purpose must throw");
-    } catch (error) {
-      expect(error).toBeInstanceOf(UnknownDocumentPurposeError);
-      expect((error as Error).message).not.toContain("falling back");
-    }
+    };
+
+    expect(lookUpUnknown).toThrow(UnknownDocumentPurposeError);
+    expect(
+      thrownBy(lookUpUnknown, UnknownDocumentPurposeError).message,
+    ).not.toContain("falling back");
   });
 
   it("accepts the exact code-owned contract and rejects any tenant mutation of an official purpose", () => {
@@ -433,15 +472,14 @@ describe("purpose lookup and the assertion seam", () => {
     const tampered = cloneContract("ca.official_receipt.individual_cash@1");
     tampered.forbidden_facts = { deny_set_version: 1, facts: [] };
 
-    try {
-      assertDocumentPurposeContract(tampered);
-      expect.unreachable("tampered official contract must throw");
-    } catch (error) {
-      expect(error).toBeInstanceOf(DocumentPurposeContractError);
-      expect(
-        (error as DocumentPurposeContractError).issues.map((item) => item.code),
-      ).toContain("official_purpose_tampered");
-    }
+    const assertTampered = () => assertDocumentPurposeContract(tampered);
+
+    expect(assertTampered).toThrow(DocumentPurposeContractError);
+    expect(
+      thrownBy(assertTampered, DocumentPurposeContractError).issues.map(
+        (item) => item.code,
+      ),
+    ).toContain("official_purpose_tampered");
   });
 
   it("rejects a tenant-invented official purpose contract outright", () => {
@@ -457,43 +495,34 @@ describe("purpose lookup and the assertion seam", () => {
 
 describe("malformed contracts fail closed with issues, never a crash", () => {
   it("treats null fields as missing and reports broken nested shapes", () => {
-    const nullNested = cloneContract("custom.business_document@1") as Record<
-      string,
-      unknown
-    >;
+    const nullNested = cloneContract("custom.business_document@1");
 
-    nullNested.identity_policy = null;
+    Object.assign(nullNested, { identity_policy: null });
     expect(
       validateDocumentPurposeContract(
         "custom.business_document@1",
-        nullNested as never,
+        nullNested,
       ).map((item) => item.code),
     ).toContain("missing_field");
 
-    const gatelessLaunch = cloneContract("pledge.statement@1") as Record<
-      string,
-      unknown
-    >;
+    const gatelessLaunch = cloneContract("pledge.statement@1");
 
-    gatelessLaunch.launch = { state: "supported_after_gates" };
+    Object.assign(gatelessLaunch, {
+      launch: { state: "supported_after_gates" },
+    });
     expect(
-      validateDocumentPurposeContract(
-        "pledge.statement@1",
-        gatelessLaunch as never,
-      ).map((item) => item.code),
+      validateDocumentPurposeContract("pledge.statement@1", gatelessLaunch).map(
+        (item) => item.code,
+      ),
     ).toContain("invalid_field_shape");
 
-    const stringRegistry = cloneContract("pledge.statement@1") as Record<
-      string,
-      unknown
-    >;
+    const stringRegistry = cloneContract("pledge.statement@1");
 
-    stringRegistry.case_registry = "not-an-array";
+    Object.assign(stringRegistry, { case_registry: "not-an-array" });
     expect(
-      validateDocumentPurposeContract(
-        "pledge.statement@1",
-        stringRegistry as never,
-      ).map((item) => item.code),
+      validateDocumentPurposeContract("pledge.statement@1", stringRegistry).map(
+        (item) => item.code,
+      ),
     ).toContain("invalid_field_shape");
   });
 
@@ -512,22 +541,16 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
   });
 
   it("keeps the assertion seam typed for malformed input instead of crashing", () => {
-    const broken = cloneContract("us.qcd.acknowledgment@1") as Record<
-      string,
-      unknown
-    >;
+    const broken = cloneContract("us.qcd.acknowledgment@1");
 
-    broken.identity_policy = null;
-    broken.locale_policy = { fallback: "fail_closed" };
+    Object.assign(broken, { identity_policy: null });
+    Object.assign(broken, { locale_policy: { fallback: "fail_closed" } });
 
-    try {
-      assertDocumentPurposeContract(broken as never);
-      expect.unreachable("malformed contract must throw the typed error");
-    } catch (error) {
-      expect(error).toBeInstanceOf(DocumentPurposeContractError);
-      expect(
-        (error as DocumentPurposeContractError).issues.length,
-      ).toBeGreaterThan(0);
-    }
+    const assertBroken = () => assertDocumentPurposeContract(broken);
+
+    expect(assertBroken).toThrow(DocumentPurposeContractError);
+    expect(
+      thrownBy(assertBroken, DocumentPurposeContractError).issues.length,
+    ).toBeGreaterThan(0);
   });
 });

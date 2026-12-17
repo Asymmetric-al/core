@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -10,17 +10,24 @@ import {
   fixtureIds,
   fixtureSql,
   migration,
+  readPgFailure,
 } from "./harness";
 import { expectSecondDonorRefused } from "../shared/donor-party";
+import {
+  readColumn,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const WRITER = "public.donor_party_for_insert(uuid,uuid,text,text)";
 const NBSP = "\u00A0";
 
-async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
+async function tx<T>(db: Client, fn: () => Promise<T>) {
   await db.query("begin");
 
   try {
@@ -30,7 +37,7 @@ async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   }
 }
 
-async function failure(db: pg.Client, sql: string, args: unknown[] = []) {
+async function failure(db: Client, sql: string, args: unknown[] = []) {
   await db.query("savepoint failure");
 
   try {
@@ -41,7 +48,7 @@ async function failure(db: pg.Client, sql: string, args: unknown[] = []) {
   } catch (error) {
     await db.query("rollback to savepoint failure");
 
-    return (error as { code?: string }).code ?? "?";
+    return readPgFailure(error).code ?? "?";
   }
 }
 
@@ -62,10 +69,14 @@ function donorInsertColumns(body: string) {
     ...body.matchAll(
       /insert\s+into\s+(?:public\s*\.\s*)?donors\s*\(([^)]*)\)/gi,
     ),
-  ].map((m) => m[1]!.split(",").map((c) => c.trim().toLowerCase()));
+  ].map((m) =>
+    readText(m[1])
+      .split(",")
+      .map((c) => c.trim().toLowerCase()),
+  );
 }
 
-it("the external-identifier checks carry private.normalize_safety_text's removal and whitespace classes exactly, as 20261126010000 writes them (red: no migration)", () => {
+test("the external-identifier checks carry private.normalize_safety_text's removal and whitespace classes exactly, as 20261126010000 writes them (red: no migration)", () => {
   const classes = (file: string) => {
     const text = readFileSync(migration(file), "utf-8");
 
@@ -85,7 +96,7 @@ it("the external-identifier checks carry private.normalize_safety_text's removal
 describe.skipIf(!ADMIN_URL)(
   "AL-2678 WP5 rest (brief invariants 1-4, 8 and 11; rulings WP5 part 2 Q8, Q15, Q-C, Q1 (b)): one Party writer for every donor writer, the saga's legacy-only lookups, the one catch-up of account links, and blank as the safety normalizer means it",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     beforeAll(() => db.connect());
 
@@ -111,12 +122,15 @@ describe.skipIf(!ADMIN_URL)(
 
     const count = async (table: string, tenant: string) =>
       Number(
-        (
-          await db.query(
-            `select count(*) n from public.${table} where tenant_id = $1`,
-            [tenant],
-          )
-        ).rows[0].n,
+        readColumn(
+          (
+            await db.query(
+              `select count(*) n from public.${table} where tenant_id = $1`,
+              [tenant],
+            )
+          ).rows[0],
+          "n",
+        ),
       );
 
     const gift = (tenant: string, profile: string) =>
@@ -170,7 +184,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const donorParty = async (tenant: string, profile: string) =>
       (
-        await db.query(
+        await db.query<{ party_id: string; display_name: string | null }>(
           "select d.party_id, p.display_name from public.donors d left join public.parties p on p.id = d.party_id where d.tenant_id = $1 and d.profile_id = $2",
           [tenant, profile],
         )
@@ -204,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(r.rows).toHaveLength(1);
-      const [w] = r.rows;
+      const w = readRow(r.rows[0]);
       expect(w.prosecdef).toBe(true);
       expect(w.owner).toBe("postgres");
       expect(w.proconfig).toEqual(['search_path=""']);
@@ -218,7 +232,10 @@ describe.skipIf(!ADMIN_URL)(
           where n.nspname not in ('pg_catalog', 'information_schema') and p.prosrc ~* 'insert\\s+into\\s+(public\\s*\\.\\s*)?donors'`,
       );
 
-      const writers = r.rows.map((row) => row.fn as string).sort();
+      const writers = r.rows
+        .map((row) => readText(readColumn(row, "fn")))
+        .sort();
+
       expect(
         writers.filter((w) =>
           /^(atomic_create_donation_with_audit|begin_donation_saga)\(/.test(w),
@@ -228,11 +245,11 @@ describe.skipIf(!ADMIN_URL)(
 
       const omitting = r.rows
         .filter((row) =>
-          donorInsertColumns(row.prosrc as string).some(
+          donorInsertColumns(readText(readColumn(row, "prosrc"))).some(
             (columns) => !columns.includes("party_id"),
           ),
         )
-        .map((row) => row.fn);
+        .map((row) => readColumn(row, "fn"));
 
       expect(omitting).toEqual([]);
     });
@@ -269,8 +286,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const fresh = await newPerson(`${NBSP}${NBSP}`, "Gift Full");
         await gift(id.TA, fresh);
+        const partyId: unknown = expect.any(String);
+
         await expect(donorParty(id.TA, fresh)).resolves.toEqual([
-          { party_id: expect.any(String), display_name: "Gift Full" },
+          { party_id: partyId, display_name: "Gift Full" },
         ]);
         await gift(id.TA, fresh);
         await expect(count("parties", id.TA)).resolves.toBe(parties + 2);
@@ -302,12 +321,14 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, name, email],
           );
 
-          return (
-            await db.query(
-              "select id, display_name from public.parties where id = $1",
-              [made.rows[0].id],
-            )
-          ).rows[0];
+          return readRow(
+            (
+              await db.query(
+                "select id, display_name from public.parties where id = $1",
+                [readRowId(made.rows[0])],
+              )
+            ).rows[0],
+          );
         };
 
         const first = await call("  Jo   Guest ", "jo@example.test");
@@ -420,7 +441,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(fixtureSql(id));
         const giver = await newPerson("After Part One", null);
         await gift(id.TA, giver);
-        const giverParty = (await donorParty(id.TA, giver))[0]!.party_id;
+
+        const giverParty = readColumn(
+          (await donorParty(id.TA, giver))[0],
+          "party_id",
+        );
 
         const both = await newPerson("Two Parties", null);
         await gift(id.TA, both);
@@ -446,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const linkOf = async (user: string) =>
           (
-            await db.query(
+            await db.query<{ party_id: string; linked_via: string }>(
               "select party_id, linked_via from public.account_links where tenant_id = $1 and user_id = $2",
               [id.TA, user],
             )
@@ -473,6 +498,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F2: a guest, then the same person signed in after claiming the guest's gift, gives through either legacy writer: each call is 42883 and nothing is written (D-18, AL-2681 WP8b: both writers are dropped; at the base the signed-in gift found the claimed donor through the account link and wrote no twin)", () =>
       tx(db, async () => {
+        expect.hasAssertions();
         await db.query(fixtureSql(id));
         await droppedFor(id.TA, null);
         const person = await newPerson("Claimer", null);
@@ -485,6 +511,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F2: after the key refuses a second donor, both retired gift writers still return 42883 and write nothing for the linked login", () =>
       tx(db, async () => {
+        expect.hasAssertions();
         await db.query(fixtureSql(id));
         const party = randomUUID();
         await db.query(
@@ -545,6 +572,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two first gifts of one signed-in person through the dropped begin_donation_saga, one after the other, are each 42883 and write nothing (D-18, AL-2681 WP8b; the two-session race of the Party writer's lock is now wp8a-rest1-sessions' 'two first gifts of one unlinked login at once', through the line-based intake)", () =>
       tx(db, async () => {
+        expect.hasAssertions();
         await db.query(fixtureSql(id));
         const person = await newPerson("Racing giver", null);
         await droppedFor(id.TA, person);

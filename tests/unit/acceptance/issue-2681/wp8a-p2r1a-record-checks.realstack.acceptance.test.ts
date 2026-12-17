@@ -1,7 +1,8 @@
+import type { Json, Tables } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -28,8 +29,9 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Fixture, Intake } from "./wp8a-p2r1a-harness";
+import { readInteger, readRow } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -37,7 +39,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1a: the provider-operation record, attacks and checks (real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -82,16 +84,16 @@ describe.skipIf(!ADMIN_URL)(
 
     async function guardInsertOutbox(
       intake: Intake,
-      columns: Record<string, unknown>,
-      paramsFor?: (operationId: string) => unknown,
+      columns: Partial<Tables<"donation_saga_outbox">>,
+      paramsFor?: (operationId: string) => Json,
     ) {
-      const operationId = (columns.id as string) ?? randomUUID();
+      const operationId = columns.id ?? randomUUID();
 
       const params = paramsFor
         ? paramsFor(operationId)
         : requestParams(operationId, intake.donationId, intake.amount);
 
-      const base: Record<string, unknown> = {
+      const base = {
         id: operationId,
         tenant_id: intake.side.tenant,
         donation_id: intake.donationId,
@@ -107,7 +109,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const merged = { ...base, ...columns };
       const names = Object.keys(merged);
-      const values = names.map((n) => merged[n]);
+      const values = Object.values(merged);
       await grant(db, GUARD_TEST_GRANTS);
       await enterAs(db, "tenant_guard", intake.side.tenant);
 
@@ -385,12 +387,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(gift.ok ? "ok" : refusal(gift)).toBe("ok");
         await role(db, null);
         expect(
-          (
-            await db.query(
-              "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
-              [legacy.outbox_id],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "SELECT count(*)::int AS n FROM public.donation_saga_outbox WHERE id = $1",
+                  [legacy.outbox_id],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(0);
       }));
 
@@ -698,16 +704,18 @@ describe.skipIf(!ADMIN_URL)(
             "23514 donations_legacy_header_check",
         });
 
-        const notNull = (
-          await db.query(
-            `SELECT string_agg(attrelid::regclass || '.' || attname, ',' ORDER BY attrelid::regclass::text, attname) AS cols
+        const notNull = readRow(
+          (
+            await db.query(
+              `SELECT string_agg(attrelid::regclass || '.' || attname, ',' ORDER BY attrelid::regclass::text, attname) AS cols
                FROM pg_attribute
               WHERE attnotnull AND NOT attisdropped
                 AND ((attrelid = 'public.donation_saga_outbox'::regclass
                       AND attname IN ('kind', 'status', 'outcome_unknown', 'max_attempts', 'attempt_count'))
                   OR (attrelid = 'public.donations'::regclass AND attname = 'intake_format'))`,
-          )
-        ).rows[0].cols;
+            )
+          ).rows[0],
+        ).cols;
 
         expect(notNull).toBe(
           "donation_saga_outbox.attempt_count,donation_saga_outbox.kind,donation_saga_outbox.max_attempts,donation_saga_outbox.outcome_unknown,donation_saga_outbox.status,donations.intake_format",
@@ -727,13 +735,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("C9 (finding 6; narrowed by R1b, record :1062): a provider-row check or the legacy check whose clauses the NULL matrix above does not each refuse is written '<kind test> OR (<predicate>) IS TRUE', so a NULL in any clause refuses; the attempts and window checks leave this form test because the matrix refuses a NULL in each of their clauses (max_attempts and attempt_count; first_sent_at), and the ten others stay (D-18, AL-2681 rest PR 1: the park reason's two checks join them in the same form, twelve)", async () => {
       const defs = (
-        await db.query(
+        await db.query<{ conname: string; def: string }>(
           `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
             WHERE conrelid = 'public.donation_saga_outbox'::regclass AND contype = 'c'
               AND conname NOT IN ('donation_saga_outbox_amount_check', 'donation_saga_outbox_kind_check', 'donation_saga_outbox_status_check')
             ORDER BY conname COLLATE "C"`,
         )
-      ).rows as { conname: string; def: string }[];
+      ).rows;
 
       expect(defs.map((d) => d.conname)).toEqual([
         "donation_saga_outbox_attempts_check",
@@ -752,14 +760,12 @@ describe.skipIf(!ADMIN_URL)(
         "donation_saga_outbox_window_check",
       ]);
 
-      const provenByTheMatrix = [
+      const provenByTheMatrix = new Set([
         "donation_saga_outbox_attempts_check",
         "donation_saga_outbox_window_check",
-      ];
+      ]);
 
-      const sampled = defs.filter(
-        (d) => !provenByTheMatrix.includes(d.conname),
-      );
+      const sampled = defs.filter((d) => !provenByTheMatrix.has(d.conname));
 
       expect(sampled).toHaveLength(12);
 

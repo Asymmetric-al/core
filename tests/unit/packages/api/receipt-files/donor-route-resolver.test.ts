@@ -1,6 +1,18 @@
+import { serverEnv } from "@asym/env";
+import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { ROLE_CLASS_HEADER } from "../../../../../packages/auth/request-headers";
 
@@ -32,37 +44,17 @@ const WORKER_ONLY = [
 
 const DONOR_ONLY = [row("66666666-6666-4666-8666-666666666666", "donor", null)];
 
-const h = vi.hoisted(() => ({
-  createServerClient: vi.fn(),
-  createClient: vi.fn(),
-  getSupabasePublicConfig: vi.fn(),
-  adminFrom: vi.fn(),
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "donor-receipt-fixture");
+});
+
+const h = {
+  adminFrom: vi.fn<(name: string) => void>(),
+  sessionRpc:
+    vi.fn<(name: string, args: JsonObject) => { data: JsonObject[] }>(),
   adminRpc: vi.fn(),
   adminStorage: vi.fn(),
-  sessionRpc: vi.fn(),
-}));
-
-vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
-
-vi.mock("@supabase/supabase-js", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  createClient: h.createClient,
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: h.getSupabasePublicConfig,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      from: h.adminFrom,
-      rpc: h.adminRpc,
-      storage: { from: h.adminStorage },
-    },
-    error: null,
-  }),
-}));
+};
 
 function callerClient(input: {
   rows: ReturnType<typeof row>[];
@@ -75,48 +67,106 @@ function callerClient(input: {
     ],
   }).from("profiles");
 
-  return {
-    auth: {
-      getUser: async (token?: string) =>
-        token === TOKEN
-          ? {
-              data: { user: { id: USER, email: "pat@example.test" } },
-              error: null,
-            }
-          : { data: { user: null }, error: { message: "no session" } },
-    },
-    from: (table: string) => {
-      if (table !== "profiles") {
-        throw new Error(`unexpected table ${table}`);
+  return vi.fn<typeof fetch>(async (source, init) => {
+    const request = new Request(source, init);
+    const { pathname, searchParams } = new URL(request.url);
+    const token = request.headers.get("authorization");
+
+    if (
+      new URL(request.url).origin !==
+      (token === "Bearer donor-receipt-fixture"
+        ? serverEnv.NEXT_PUBLIC_SUPABASE_URL
+        : process.env.NEXT_PUBLIC_SUPABASE_URL)
+    ) {
+      throw new Error("Unexpected database destination");
+    }
+
+    if (token === `Bearer ${TOKEN}`) {
+      if (request.method === "GET" && pathname === "/auth/v1/user") {
+        return Response.json({ id: USER, email: "pat@example.test" });
       }
 
-      return profiles;
-    },
-    rpc: async (fn: string, args?: Record<string, unknown>) =>
-      fn === "current_user_assignments"
-        ? { data: input.rows, error: null }
-        : h.sessionRpc(fn, args),
-  };
+      if (
+        request.method === "GET" &&
+        pathname === "/rest/v1/profiles" &&
+        searchParams.get("user_id") === `eq.${USER}` &&
+        searchParams.get("select") === "id"
+      ) {
+        const { data, error } = await profiles
+          .select("id")
+          .eq("user_id", USER)
+          .single();
+
+        return Response.json(error ?? data, {
+          status: error === null ? 200 : 406,
+        });
+      }
+
+      if (
+        request.method === "POST" &&
+        pathname === "/rest/v1/rpc/current_user_assignments"
+      ) {
+        return Response.json(input.rows);
+      }
+
+      if (
+        request.method === "POST" &&
+        pathname === "/rest/v1/rpc/donor_own_receipt_file_download" &&
+        request.headers.get("x-asym-tenant") === TENANT &&
+        request.headers.get("x-asym-assignment") === DONOR_ONLY[0]?.id &&
+        request.headers.get("apikey") === "anon-key"
+      ) {
+        const args = z
+          .strictObject({ p_posted_gift_id: z.literal(GIFT) })
+          .parse(await request.json());
+
+        return Response.json(
+          h.sessionRpc("donor_own_receipt_file_download", args).data,
+        );
+      }
+
+      throw new Error(`Unexpected donor request ${pathname}`);
+    }
+
+    if (token !== "Bearer donor-receipt-fixture") {
+      throw new Error(`Unexpected credential on ${pathname}`);
+    }
+
+    if (pathname.startsWith("/rest/v1/rpc/")) {
+      h.adminRpc(pathname);
+    }
+
+    if (pathname.startsWith("/storage/v1/")) {
+      h.adminStorage(pathname);
+    }
+
+    if (pathname.startsWith("/rest/v1/")) {
+      h.adminFrom(pathname);
+    }
+
+    throw new Error(`Unexpected admin request ${pathname}`);
+  });
 }
 
 function adminReads() {
-  return h.adminFrom.mock.calls.map(([table]) => String(table));
+  return h.adminFrom.mock.calls.map(([table]) => table);
 }
 
 async function throughDonorProxy() {
   const { proxy } = await import("../../../../../apps/donor/proxy");
 
-  const response = await proxy({
-    headers: new Headers({ authorization: `Bearer ${TOKEN}` }),
-    nextUrl: new URL(URL_OF_GIFT),
-    cookies: { getAll: () => [], set: vi.fn(), get: vi.fn() },
-  } as never);
+  const response = await proxy(
+    new NextRequest(URL_OF_GIFT, {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    }),
+  );
 
   const names = response.headers.get("x-middleware-override-headers");
   expect(names, "the donor proxy hands the request on").not.toBeNull();
+  assert.isNotNull(names);
   const forwarded = new Headers();
 
-  for (const name of names!.split(",")) {
+  for (const name of names.split(",")) {
     const value = response.headers.get(`x-middleware-request-${name}`);
 
     if (value !== null) {
@@ -128,31 +178,51 @@ async function throughDonorProxy() {
 }
 
 async function download(caller: ReturnType<typeof callerClient>) {
-  h.createClient.mockReturnValue(caller);
-  h.createServerClient.mockReturnValue(caller);
+  vi.stubGlobal("fetch", caller);
   const headers = await throughDonorProxy();
   expect(headers.get(ROLE_CLASS_HEADER)).toBe("donor");
 
   const { GET } =
     await import("../../../../../apps/donor/app/api/donor/receipt-files/[postedGiftId]/route");
 
-  return await GET(new NextRequest(URL_OF_GIFT, { headers }), {
+  const { client } = getAdminClient();
+  assert.isNotNull(client);
+  const tables = vi.spyOn(client, "from");
+  const storage = vi.spyOn(client.storage, "from");
+  const rpc = vi.spyOn(client, "rpc");
+
+  const response = await GET(new NextRequest(URL_OF_GIFT, { headers }), {
     params: Promise.resolve({ postedGiftId: GIFT }),
   });
+
+  expect(tables.mock.calls.map(([table]) => table)).toEqual(adminReads());
+  expect(storage).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+
+  for (const result of caller.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error(`Unexpected receipt request: ${String(result.value)}`, {
+        cause: result.value,
+      });
+    }
+  }
+
+  return response;
 }
 
 beforeEach(() => {
   vi.stubEnv("E2E_AUTH_BYPASS", "");
-  h.getSupabasePublicConfig.mockReturnValue({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  });
-  h.sessionRpc.mockResolvedValue({ data: [], error: null });
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
+
+  h.sessionRpc.mockReturnValue({ data: [] });
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -184,7 +254,7 @@ describe("AL-2681 RC1-7 the donor receipt-file route through the real resolver",
     await expect(response.json()).resolves.toEqual({
       error: "Receipt file not found.",
     });
-    expect(h.sessionRpc).toHaveBeenCalledWith(
+    expect(h.sessionRpc).toHaveBeenCalledExactlyOnceWith(
       "donor_own_receipt_file_download",
       { p_posted_gift_id: GIFT },
     );
@@ -194,7 +264,7 @@ describe("AL-2681 RC1-7 the donor receipt-file route through the real resolver",
   });
 
   it("refuses a bookmarked PDF of the donor's own gift while its successor is pending, before any Storage access", async () => {
-    h.sessionRpc.mockResolvedValue({
+    h.sessionRpc.mockReturnValue({
       data: [
         {
           file_state: "reissuing",
@@ -209,7 +279,6 @@ describe("AL-2681 RC1-7 the donor receipt-file route through the real resolver",
           expected_projection_digests: [],
         },
       ],
-      error: null,
     });
 
     const response = await download(
@@ -217,7 +286,14 @@ describe("AL-2681 RC1-7 the donor receipt-file route through the real resolver",
     );
 
     expect(response.status).toBe(409);
-    expect((await response.json()).code).toBe("receipt_awaiting_safe_reissue");
+    await expect(response.json()).resolves.toHaveProperty(
+      "code",
+      "receipt_awaiting_safe_reissue",
+    );
+    expect(h.sessionRpc).toHaveBeenCalledExactlyOnceWith(
+      "donor_own_receipt_file_download",
+      { p_posted_gift_id: GIFT },
+    );
     expect(adminReads()).toEqual([]);
     expect(h.adminRpc).not.toHaveBeenCalled();
     expect(h.adminStorage).not.toHaveBeenCalled();

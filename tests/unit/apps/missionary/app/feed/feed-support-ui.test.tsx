@@ -1,52 +1,10 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { PublishedFeedPane } from "../../../../../../apps/missionary/app/feed/feed-support-ui";
-
-const omitMotionProps = (props: Record<string, unknown>) => {
-  const {
-    animate,
-    exit,
-    initial,
-    transition,
-    whileHover,
-    whileTap,
-    ...domProps
-  } = props;
-
-  return domProps;
-};
-
-vi.mock("@asym/lib/motion", () => ({
-  motion: new Proxy(
-    {},
-    {
-      get:
-        (_target, tag: string) =>
-        ({
-          children,
-          ...props
-        }: React.PropsWithChildren<Record<string, unknown>>) =>
-          React.createElement(tag, omitMotionProps(props), children),
-    },
-  ),
-}));
-
-vi.mock("@asym/ui/components/shadcn/button", () => ({
-  Button: ({
-    children,
-    ...props
-  }: React.PropsWithChildren<
-    React.ButtonHTMLAttributes<HTMLButtonElement>
-  >) => (
-    <button type="button" {...props}>
-      {children}
-    </button>
-  ),
-}));
 
 afterEach(() => {
   cleanup();

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { WEB_STUDIO_COLLECTION_CONFIGS } from "../../../../apps/admin/src/cms-ui/web-studio/collections/config";
 
@@ -42,10 +42,15 @@ describe("Web Studio breadcrumb section labels", () => {
         ...readFileSync(file, "utf-8").matchAll(
           /sectionLabel=["']([^"']+)["']/g,
         ),
-      ].map((match) => ({
-        file: path.relative(studioDir, file),
-        label: match[1]!,
-      })),
+      ].map((match) => {
+        const label = match[1];
+        assert.isDefined(label);
+
+        return {
+          file: path.relative(studioDir, file),
+          label,
+        };
+      }),
     );
 
     expect(literals.length).toBeGreaterThan(0);

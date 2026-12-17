@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import NextLink from "next/link";
 import {
   act,
   cleanup,
@@ -9,8 +10,31 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { useEffect } from "react";
+import {
+  afterEach,
+  assert,
+  beforeAll,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
+import {
+  AuthProvider,
+  ConfigProvider,
+  PreferencesProvider,
+  RouterAdapterContext,
+  ServerFunctionsProvider,
+  useAuth,
+} from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import {
+  holdDocumentUpdate,
+  readPinnedPost,
+} from "./web-studio-pinned-preference";
 import {
   QueryClient,
   QueryClientProvider,
@@ -18,13 +42,27 @@ import {
 import { WebStudioDashboardView } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/WebStudioDashboardView";
 import { YourDocuments } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/your-documents";
 
-import type { DashboardDocument } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/dashboard-documents";
+import { dashboardRequest } from "./web-studio-dashboard-payload";
+import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import type {
+  DashboardDocument,
+  DashboardDocumentsPage,
+  DocumentsTab,
+} from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/dashboard-documents";
 
 const fixture = vi.hoisted(() => ({
-  initialDocuments: vi.fn(),
-  serverFunction: vi.fn(),
+  initialDocuments:
+    vi.fn<(input: { type: DocumentsTab }) => Promise<DashboardDocumentsPage>>(),
+  serverFunction:
+    vi.fn<
+      (call: {
+        name: string;
+        args: { type: DocumentsTab; page: number; limit: number };
+      }) => Promise<DashboardDocumentsPage>
+    >(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Payload imports DocumentHeader/Tabs/Tab/index.css before Vitest can collect this dashboard test, so the registry supplies both initial pages while browser reads stay pending.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js",
   () => ({
@@ -34,74 +72,190 @@ vi.mock(
   }),
 );
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/dashboard/load-dashboard-data",
-  () => ({ loadWebStudioDashboardData: async () => ({}) }),
-);
+const request = await dashboardRequest();
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/dashboard/web-studio-dashboard",
-  () => ({
-    WebStudioDashboard: (props: React.ComponentProps<typeof YourDocuments>) => (
-      <YourDocuments {...props} />
-    ),
+const config = createClientConfig({
+  config: request.payload.config,
+  i18n: request.i18n,
+  importMap: {},
+  user: true,
+});
+
+const permissions = {
+  collections: {
+    pages: { read: { permission: true, where: { tenant: 1 } } },
+    media: { read: true },
+    tenants: {},
+  },
+};
+
+const collections = ["pages", "media", "tenants", "payload-preferences"].map(
+  (slug): (typeof config.collections)[number] => ({
+    slug,
+    admin: slug === "payload-preferences" ? { group: false } : {},
+    _sanitized: true,
+    fields: [],
+    labels: { singular: slug, plural: slug },
+    timestamps: true,
+    authorship: { createdBy: false, updatedBy: false },
+    upload: { staticDir: undefined, uploadInstructions: { useInAdmin: false } },
   }),
 );
 
-vi.mock(
-  "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    useServerFunctions: () => ({ serverFunction: fixture.serverFunction }),
-    useAuth: () => ({
-      user: { id: 1 },
-      // Tenant-scoped reads stay objects in Payload's sanitized permissions.
-      permissions: {
-        collections: {
-          pages: { read: { permission: true, where: { tenant: 1 } } },
-          media: { read: true },
-          tenants: {},
+const unexpectedCalls: Error[] = [];
+
+function unexpectedClientCall(detail?: unknown): never {
+  const error = new Error("Unexpected dashboard operation", { cause: detail });
+  unexpectedCalls.push(error);
+  throw error;
+}
+
+const activityCall = z.strictObject({
+  name: z.literal("get-activity-widget-docs"),
+  args: z.strictObject({
+    type: z.enum(["pinned", "recents"]),
+    page: z.number().int().positive(),
+    limit: z.literal(5),
+    excludedCollections: z
+      .tuple([z.literal("tenants"), z.literal("payload-preferences")])
+      .optional(),
+  }),
+});
+
+function readDocuments(call: unknown) {
+  const parsed = activityCall.safeParse(call);
+
+  if (!parsed.success) {
+    return unexpectedClientCall(call);
+  }
+
+  return fixture.serverFunction(parsed.data);
+}
+
+function Providers({ children }: React.PropsWithChildren) {
+  return (
+    <RouterAdapterContext
+      value={{
+        Link: NextLink,
+        pathname: "/web-studio",
+        params: {},
+        searchParams: new URLSearchParams(),
+        router: {
+          back: unexpectedClientCall,
+          push: unexpectedClientCall,
+          replace: unexpectedClientCall,
+          refresh: unexpectedClientCall,
         },
-      },
-    }),
-    useConfig: () => ({
-      config: {
-        routes: { api: "/api/cms", admin: "/web-studio" },
-        serverURL: "",
-        collections: [
-          { slug: "pages", admin: {} },
-          { slug: "media", admin: {} },
-          { slug: "tenants", admin: {} },
-          { slug: "payload-preferences", admin: { group: false } },
-        ],
-      },
-    }),
-  }),
-);
+      }}
+    >
+      <ConfigProvider
+        config={{
+          ...config,
+          admin: {
+            ...config.admin,
+            routes: { ...config.admin.routes, account: "/account" },
+          },
+          routes: { ...config.routes, api: "/api/cms", admin: "/web-studio" },
+          serverURL: "",
+          collections,
+        }}
+      >
+        <ServerFunctionsProvider serverFunction={readDocuments}>
+          <AuthProvider user={request.user}>
+            <PreferencesProvider>{children}</PreferencesProvider>
+          </AuthProvider>
+        </ServerFunctionsProvider>
+      </ConfigProvider>
+    </RouterAdapterContext>
+  );
+}
 
-vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
-  Link: ({ href, children, ...props }: React.ComponentProps<"a">) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
+function LoadPermissions() {
+  const { refreshPermissions } = useAuth();
+
+  useEffect(() => {
+    refreshPermissions().catch(unexpectedClientCall);
+  }, [refreshPermissions]);
+
+  return null;
+}
 
 beforeAll(() => {
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}
     disconnect() {}
-  } as unknown as typeof ResizeObserver;
+  };
 });
+
+let renderDocuments: ReturnType<typeof render>["rerender"];
+
+beforeEach(async () => {
+  const bootstrap = new Map([
+    ["/api/cms/users/me", Response.json({ user: request.user })],
+    ["/api/cms/access", Response.json(permissions)],
+  ]);
+
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const response = bootstrap.get(url);
+
+    if (!response || (init?.method ?? "GET") !== "GET") {
+      return unexpectedClientCall(url);
+    }
+
+    bootstrap.delete(url);
+
+    return response;
+  });
+
+  const view = await act(async () =>
+    render(<LoadPermissions />, { wrapper: Providers }),
+  );
+
+  if (bootstrap.size > 0) {
+    throw new Error("Payload did not load the dashboard user and permissions");
+  }
+
+  renderDocuments = view.rerender;
+  vi.stubGlobal("fetch", unexpectedClientCall);
+});
+
+function stubPins(
+  handler: (url: string, init?: RequestInit) => Promise<Response>,
+  writable = false,
+) {
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(url).toBe("/api/cms/payload-preferences/pinned-documents");
+    expect(writable ? ["GET", "POST"] : ["GET"]).toContain(
+      init?.method ?? "GET",
+    );
+
+    return await handler(url, init);
+  });
+
+  vi.stubGlobal("fetch", fetchMock);
+  onTestFinished(() => {
+    expect(
+      fetchMock.mock.settledResults.filter(
+        (result) => result.type !== "fulfilled",
+      ),
+    ).toEqual([]);
+  });
+}
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
   vi.unstubAllGlobals();
+
+  if (unexpectedCalls.length > 0) {
+    throw new AggregateError(
+      unexpectedCalls.splice(0),
+      "Unexpected dashboard operations",
+    );
+  }
 });
 
-const PINNED: DashboardDocument[] = [
+const PINNED: [DashboardDocument, DashboardDocument] = [
   {
     id: 7,
     collectionSlug: "pages",
@@ -180,8 +334,7 @@ function setup({
 
     if (init?.method === "POST") {
       await savePin;
-      stored = (JSON.parse(String(init.body)) as { value: { items: [] } }).value
-        .items;
+      stored = readPinnedPost(init).value.items;
 
       return Response.json({});
     }
@@ -189,13 +342,13 @@ function setup({
     return Response.json({ value: { items: stored } });
   });
 
-  vi.stubGlobal("fetch", fetchMock);
+  stubPins(fetchMock, true);
 
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
-  render(
+  renderDocuments(
     <QueryClientProvider client={client}>
       <YourDocuments />
     </QueryClientProvider>,
@@ -204,7 +357,7 @@ function setup({
   return { fetchMock, stored: () => stored };
 }
 
-it("lists pinned documents with Studio names and the lists' status words (D-18: WP6 part 2b retires the giving-pages collection; navigation keeps a Studio name)", async () => {
+test("lists pinned documents with Studio names and the lists' status words (D-18: WP6 part 2b retires the giving-pages collection; navigation keeps a Studio name)", async () => {
   setup();
   const region = screen.getByRole("region", { name: "Your documents" });
 
@@ -215,22 +368,28 @@ it("lists pinned documents with Studio names and the lists' status words (D-18: 
   const page = within(list).getByRole("link", { name: "Year-End Giving" });
   expect(page.getAttribute("href")).toBe("/web-studio/collections/pages/7");
   const rows = within(list).getAllByRole("listitem");
-  expect(within(rows[0]!).getByText("Changed")).toBeTruthy();
-  expect(within(rows[1]!).getByText("Navigation")).toBeTruthy();
-  expect(within(rows[1]!).getByText("Published")).toBeTruthy();
+  const row = rows[0];
+  assert.isDefined(row);
+  expect(within(row).getByText("Changed")).toBeTruthy();
+  const row1 = rows[1];
+  assert.isDefined(row1);
+  expect(within(row1).getByText("Navigation")).toBeTruthy();
+  const row2 = rows[1];
+  assert.isDefined(row2);
+  expect(within(row2).getByText("Published")).toBeTruthy();
   expect(fixture.serverFunction).toHaveBeenCalledWith({
     name: "get-activity-widget-docs",
     args: { limit: 5, page: 1, type: "pinned" },
   });
 });
 
-it("names the tab list after the card heading", async () => {
+test("names the tab list after the card heading", async () => {
   setup();
   await screen.findByRole("list", { name: "Pinned documents" });
   expect(screen.getByRole("tablist", { name: "Your documents" })).toBeTruthy();
 });
 
-it("unpins through Payload's pinned-documents preference and refreshes", async () => {
+test("unpins through Payload's pinned-documents preference and refreshes", async () => {
   const { stored } = setup();
   fireEvent.click(
     await screen.findByRole("button", { name: "Unpin Year-End Giving" }),
@@ -241,14 +400,14 @@ it("unpins through Payload's pinned-documents preference and refreshes", async (
   await waitFor(() =>
     expect(
       fixture.serverFunction.mock.calls.filter(
-        ([call]) => (call as { args: { type: string } }).args.type === "pinned",
+        ([call]) => call.args.type === "pinned",
       ).length,
     ).toBeGreaterThan(1),
   );
 });
 
-it("keeps focus on Unpin while it saves, then hands it to the next row", async () => {
-  const save = Promise.withResolvers<void>();
+test("keeps focus on Unpin while it saves, then hands it to the next row", async () => {
+  const save = holdDocumentUpdate();
   setup({ savePin: save.promise });
 
   const unpin = await screen.findByRole("button", {
@@ -274,7 +433,7 @@ it("keeps focus on Unpin while it saves, then hands it to the next row", async (
   );
 });
 
-it("hands focus to the previous row, then the tab panel when the list empties", async () => {
+test("hands focus to the previous row, then the tab panel when the list empties", async () => {
   setup();
 
   const last = await screen.findByRole("button", {
@@ -297,7 +456,7 @@ it("hands focus to the previous row, then the tab panel when the list empties", 
   );
 });
 
-it("switches to the user's recently viewed documents", async () => {
+test("switches to the user's recently viewed documents", async () => {
   setup();
   await screen.findByRole("list", { name: "Pinned documents" });
   fireEvent.click(screen.getByRole("tab", { name: "Recently viewed" }));
@@ -318,23 +477,75 @@ it("switches to the user's recently viewed documents", async () => {
   });
 });
 
-it("shows the two access-checked initial pages while browser reads are pending", async () => {
-  const pendingRead = Promise.withResolvers<unknown>();
-  fixture.serverFunction.mockReturnValue(pendingRead.promise);
+test("shows the two access-checked initial pages while browser reads are pending", async () => {
+  fixture.serverFunction.mockReturnValue(
+    new Promise<DashboardDocumentsPage>(() => {}),
+  );
   fixture.initialDocuments.mockImplementation(async ({ type }) => {
     const items = type === "pinned" ? PINNED : VIEWED;
 
     return { items, page: 1, totalDocs: items.length };
   });
-  const req = { user: { id: 1 } };
+  const req = await dashboardRequest();
+  const { payload, i18n } = req;
+
+  const unexpected = (): never => {
+    throw new Error("Unexpected dashboard server operation");
+  };
 
   const page = await WebStudioDashboardView({
-    initPageResult: { req, cookies: new Map(), permissions: {} },
+    clientConfig: createClientConfig({
+      config: payload.config,
+      i18n,
+      importMap: {},
+      user: true,
+    }),
+    viewType: "dashboard",
+    payload,
+    i18n,
+    server: {
+      forbidden: unexpected,
+      getCookies: unexpected,
+      getHeaders: () => req.headers,
+      notFound: unexpected,
+      permanentRedirect: unexpected,
+      redirect: unexpected,
+      setCookie: unexpected,
+      unauthorized: unexpected,
+    },
+    initPageResult: {
+      req,
+      cookies: new Map(),
+      permissions: {},
+      translations: i18n.translations,
+      languageOptions: [],
+      visibleEntities: {
+        collections: ["pages", "navigation", "media"],
+        globals: [],
+      },
+    },
     importMap: {},
-  } as never);
+  });
 
+  const navigation = vi.fn(async (url: string, init?: RequestInit) => {
+    expect(url).toBe("/api/cms/payload-preferences/web-studio.navCollapsed");
+    expect(init?.method ?? "GET").toBe("GET");
+
+    return Response.json({});
+  });
+
+  vi.stubGlobal("fetch", navigation);
+  onTestFinished(() => {
+    expect(navigation.mock.settledResults.map((result) => result.type)).toEqual(
+      ["fulfilled"],
+    );
+  });
   const client = new QueryClient();
-  render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
+  renderDocuments(
+    <QueryClientProvider client={client}>{page}</QueryClientProvider>,
+  );
+
+  expect(fixture.initialDocuments).toHaveBeenCalledTimes(2);
 
   for (const type of ["pinned", "recents"]) {
     expect(fixture.initialDocuments).toHaveBeenCalledWith(
@@ -348,13 +559,14 @@ it("shows the two access-checked initial pages while browser reads are pending",
   expect(screen.queryByRole("link", { name: "Year-End Giving" })).toBeNull();
 
   client.removeQueries({
-    predicate: (query) => query.queryKey.includes("pinned"),
+    predicate: (query: { queryKey: readonly unknown[] }) =>
+      query.queryKey.includes("pinned"),
   });
   fireEvent.click(screen.getByRole("tab", { name: "Pinned" }));
   expect(screen.queryByRole("link", { name: "Year-End Giving" })).toBeNull();
 });
 
-it("explains where pinning happens when nothing is pinned", async () => {
+test("explains where pinning happens when nothing is pinned", async () => {
   setup({ pinned: [], storedPins: [] });
   const title = await screen.findByText("No pinned documents");
   expect(
@@ -363,26 +575,26 @@ it("explains where pinning happens when nothing is pinned", async () => {
   // One short line, so an empty list never pushes Collections down.
   const note = title.closest('[data-slot="your-documents-empty"]');
   expect(note).not.toBeNull();
-  expect(note!.querySelector('[data-slot="empty"]')).toBeNull();
+  assert.isNotNull(note);
+  expect(note.querySelector('[data-slot="empty"]')).toBeNull();
   // No picker button that could fail: pins are made from each document.
   expect(screen.queryByRole("button", { name: /Pin documents/ })).toBeNull();
 });
 
-it("shows only what the access-checked read returns, never a stored pin", async () => {
+test("shows only what the access-checked read returns, never a stored pin", async () => {
   fixture.serverFunction.mockImplementation(async () => ({
     items: [],
     page: 1,
     totalDocs: 0,
   }));
-  vi.stubGlobal(
-    "fetch",
+  stubPins(
     vi.fn(async () =>
       Response.json({
         value: { items: [{ id: "other-9", collectionSlug: "pages" }] },
       }),
     ),
   );
-  render(
+  renderDocuments(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -401,7 +613,7 @@ it("shows only what the access-checked read returns, never a stored pin", async 
   expect(region.innerHTML).not.toContain("other-9");
 });
 
-it("shows an inline error with Retry when the lists cannot load", async () => {
+test("shows an inline error with Retry when the lists cannot load", async () => {
   setup({ failLoad: true });
   const alert = await screen.findByRole("alert");
   expect(within(alert).getByText("Couldn't load documents")).toBeTruthy();
@@ -417,13 +629,15 @@ async function pressRetryAfterFailedLoad() {
   const alert = await screen.findByRole("alert");
   const retry = within(alert).getByRole("button", { name: "Retry" });
 
-  const retried = Promise.withResolvers<{
-    items: DashboardDocument[];
-    page: number;
-    totalDocs: number;
-  }>();
+  let deliver: (page: DashboardDocumentsPage) => void;
+  let fail: (error: Error) => void;
 
-  fixture.serverFunction.mockReturnValueOnce(retried.promise);
+  const pending = new Promise<DashboardDocumentsPage>((resolve, reject) => {
+    deliver = resolve;
+    fail = reject;
+  });
+
+  fixture.serverFunction.mockReturnValueOnce(pending);
   retry.focus();
   fireEvent.click(retry);
   // Busy but still on screen, so focus stays on the button just pressed.
@@ -431,10 +645,16 @@ async function pressRetryAfterFailedLoad() {
   expect(retry.isConnected).toBe(true);
   expect(document.activeElement).toBe(retry);
 
-  return { retry, retried };
+  return {
+    retry,
+    retried: {
+      resolve: (page: DashboardDocumentsPage) => deliver(page),
+      reject: (error: Error) => fail(error),
+    },
+  };
 }
 
-it("keeps focus on Retry while a failed load retries, then hands it to the documents", async () => {
+test("keeps focus on Retry while a failed load retries, then hands it to the documents", async () => {
   const { retry, retried } = await pressRetryAfterFailedLoad();
   await act(async () =>
     retried.resolve({ items: PINNED, page: 1, totalDocs: PINNED.length }),
@@ -444,7 +664,7 @@ it("keeps focus on Retry while a failed load retries, then hands it to the docum
   expect(document.activeElement).toBe(within(list).getAllByRole("link")[0]);
 });
 
-it("keeps focus on Retry when the retry fails again", async () => {
+test("keeps focus on Retry when the retry fails again", async () => {
   const { retry, retried } = await pressRetryAfterFailedLoad();
   await act(async () => retried.reject(new Error("offline")));
   await waitFor(() =>
@@ -455,9 +675,9 @@ it("keeps focus on Retry when the retry fails again", async () => {
   expect(screen.getByText("Couldn't load documents")).toBeTruthy();
 });
 
-it("moves back to the last page when unpinning empties the current one", async () => {
+test("moves back to the last page when unpinning empties the current one", async () => {
   let pinned: DashboardDocument[] = Array.from({ length: 6 }, (_, index) => ({
-    ...PINNED[0]!,
+    ...PINNED[0],
     id: index + 1,
     title: `Doc ${index + 1}`,
     href: `/web-studio/collections/pages/${index + 1}`,
@@ -483,13 +703,10 @@ it("moves back to the last page when unpinning empties the current one", async (
       };
     },
   );
-  vi.stubGlobal(
-    "fetch",
+  stubPins(
     vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
-        stored = (
-          JSON.parse(String(init.body)) as { value: { items: typeof stored } }
-        ).value.items;
+        stored = readPinnedPost(init).value.items;
         pinned = pinned.filter((doc) =>
           stored.some((pin) => pin.id === doc.id),
         );
@@ -499,8 +716,9 @@ it("moves back to the last page when unpinning empties the current one", async (
 
       return Response.json({ value: { items: stored } });
     }),
+    true,
   );
-  render(
+  renderDocuments(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -537,7 +755,7 @@ it("moves back to the last page when unpinning empties the current one", async (
   });
 });
 
-it("keeps Previous on a page another session emptied", async () => {
+test("keeps Previous on a page another session emptied", async () => {
   // Page 2 had pins when it was opened; they were unpinned elsewhere.
   let total = 6;
   fixture.serverFunction.mockImplementation(
@@ -547,7 +765,7 @@ it("keeps Previous on a page another session emptied", async () => {
       }
 
       const docs = Array.from({ length: total }, (_, index) => ({
-        ...PINNED[0]!,
+        ...PINNED[0],
         id: index + 1,
         title: `Doc ${index + 1}`,
       }));
@@ -561,11 +779,8 @@ it("keeps Previous on a page another session emptied", async () => {
       };
     },
   );
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ value: { items: [] } })),
-  );
-  render(
+  stubPins(vi.fn(async () => Response.json({ value: { items: [] } })));
+  renderDocuments(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -607,7 +822,7 @@ function renderPages({
   loadPage: () => Promise<void>;
 }) {
   const docs = Array.from({ length: total }, (_, index) => ({
-    ...PINNED[0]!,
+    ...PINNED[0],
     id: index + 1,
     title: `Doc ${index + 1}`,
     href: `/web-studio/collections/pages/${index + 1}`,
@@ -634,11 +849,8 @@ function renderPages({
       };
     },
   );
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ value: { items: [] } })),
-  );
-  render(
+  stubPins(vi.fn(async () => Response.json({ value: { items: [] } })));
+  renderDocuments(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -649,8 +861,8 @@ function renderPages({
   );
 }
 
-it("keeps the page, pager and focus on screen while the next page loads", async () => {
-  const pageTwo = Promise.withResolvers<void>();
+test("keeps the page, pager and focus on screen while the next page loads", async () => {
+  const pageTwo = holdDocumentUpdate();
   renderPages({ total: 7, loadPage: () => pageTwo.promise });
   const status = await screen.findByText("Page 1 of 2");
   const next = screen.getByRole("button", { name: "Next page" });
@@ -680,8 +892,8 @@ it("keeps the page, pager and focus on screen while the next page loads", async 
   expect(next.hasAttribute("disabled")).toBe(false);
 });
 
-it("never shows one tab's documents under the other while it loads", async () => {
-  const recents = Promise.withResolvers<void>();
+test("never shows one tab's documents under the other while it loads", async () => {
+  const recents = holdDocumentUpdate();
   renderPages({ total: 2, loadPage: () => recents.promise });
   await screen.findByRole("link", { name: "Doc 1" });
   fireEvent.click(screen.getByRole("tab", { name: "Recently viewed" }));
@@ -691,7 +903,7 @@ it("never shows one tab's documents under the other while it loads", async () =>
   await within(panel).findByRole("link", { name: /Clinic photo/ });
 });
 
-it("moves focus to Retry when the next page fails to load", async () => {
+test("moves focus to Retry when the next page fails to load", async () => {
   renderPages({
     total: 7,
     loadPage: () => Promise.reject(new Error("offline")),

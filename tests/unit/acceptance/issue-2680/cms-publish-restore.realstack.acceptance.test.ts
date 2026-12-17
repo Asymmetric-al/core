@@ -11,6 +11,14 @@ import {
 import type { CmsStack } from "../issue-2679/cms-harness";
 import { createRealPgSupabaseClient } from "./pg-supabase-adapter";
 import type { RealPgSessionSpec } from "./pg-supabase-adapter";
+import {
+  readColumn,
+  readInteger,
+  readOptionalColumn,
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
 
@@ -31,6 +39,7 @@ vi.mock(
   () => import("../../../../apps/admin/payload.config"),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The delete race needs two cookie-scoped Postgres sessions with lock probes between calls. A live Supabase Auth session cannot run those probes.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(
     (
@@ -82,8 +91,9 @@ vi.mock("@supabase/ssr", () => ({
 
         return {
           ...client,
-          rpc: async (fn: string, params?: Record<string, unknown>) => {
-            const res = await origRpc(fn, params);
+          rpc: async (...args: Parameters<typeof origRpc>) => {
+            const [fn] = args;
+            const res = await origRpc(...args);
 
             if (fn === "web_studio_publish_hold") {
               await afterBefore();
@@ -128,7 +138,7 @@ type AdminQuery = {
   query: (
     sql: string,
     params: unknown[],
-  ) => Promise<{ rows: Record<string, unknown>[] }>;
+  ) => Promise<{ rows: { release_id: string | null }[] }>;
 };
 
 async function liveReleaseId(
@@ -144,7 +154,7 @@ async function liveReleaseId(
     [tenantId, siteId, docKind, docId],
   );
 
-  return (res.rows[0]?.release_id as string | undefined) ?? null;
+  return res.rows[0]?.release_id ?? null;
 }
 
 describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS live-head delete refusal (real stack)", () => {
@@ -199,14 +209,14 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       page?: { docId: string; versionId: string; slug: string };
       navigation?: { docId: string; updatedAt: string };
     }) => {
-      const spec = SESSION_SPECS.get(opts.sessionToken)!;
+      const spec = readRequiredRow(SESSION_SPECS.get(opts.sessionToken));
 
-      const caller = createRealPgSupabaseClient(ADMIN_URL!, {
+      const caller = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
         session: spec,
       });
 
-      const service = createRealPgSupabaseClient(ADMIN_URL!, {
+      const service = createRealPgSupabaseClient(ADMIN_URL, {
         role: "service_role",
       });
 
@@ -230,7 +240,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       });
 
       expect(reqRes.error, JSON.stringify(reqRes.error)).toBeNull();
-      const intentId = (reqRes.data as { intent_id: string }).intent_id;
+      const intentId = readText(readColumn(reqRes.data, "intent_id"));
 
       const fulRes = await service.rpc("fulfil_site_publish", {
         p_intent_id: intentId,
@@ -284,7 +294,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
     afterAll(async () => {
       SESSION_SPECS.clear();
 
-      if (s?.admin) {
+      if (s?.admin !== undefined) {
         for (const tenantId of [A, B]) {
           await s.admin
             .query("delete from public.audit_logs where tenant_id = $1", [
@@ -326,7 +336,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         }
 
         for (const p of [publisherA, editorNoPublishA, staffB]) {
-          if (p) {
+          if (p !== undefined) {
             await s.admin
               .query("delete from auth.users where id = $1", [p.id])
               .catch(() => undefined);
@@ -340,7 +350,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
     it("#2839 #2: restoring a published version restores as draft while published version and Core release stay unchanged", async () => {
       const pageSlug = `restore-draft-${randomUUID().slice(0, 8)}`;
 
-      const page = await s.service.serviceCreate(s.payload as never, {
+      const page = await s.service.serviceCreate(s.payload, {
         collection: "pages",
         data: {
           tenant: A,
@@ -360,7 +370,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
 
       expect(publishedVersions.rows).toHaveLength(1);
-      const publishedVersionId = publishedVersions.rows[0].id as string;
+      const publishedVersionId = readRowId(publishedVersions.rows[0]);
 
       await publishRealHead({
         sessionToken: "pub-a",
@@ -373,16 +383,18 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         },
       });
 
-      const headBefore = (
-        await s.admin.query(
-          "select status, release_id, head_revision from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'",
-          [A, SITE_A, page.id],
-        )
-      ).rows[0] as {
-        status: string;
-        release_id: string;
-        head_revision: string | number;
-      };
+      const headBefore = readRequiredRow(
+        (
+          await s.admin.query<{
+            status: string;
+            release_id: string | null;
+            head_revision: string;
+          }>(
+            "select status, release_id, head_revision from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'",
+            [A, SITE_A, page.id],
+          )
+        ).rows[0],
+      );
 
       expect(headBefore.status).toBe("live");
       expect(headBefore.release_id).toBeTruthy();
@@ -400,7 +412,9 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         ),
       });
 
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
 
       const restored = await s.payload.restoreVersion({
         collection: "pages",
@@ -422,8 +436,12 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         [publishedVersionId],
       );
 
-      expect(stillPublished.rows[0].version__status).toBe("published");
-      expect(stillPublished.rows[0].version_title).toBe("Published Title");
+      expect(readColumn(stillPublished.rows[0], "version__status")).toBe(
+        "published",
+      );
+      expect(readColumn(stillPublished.rows[0], "version_title")).toBe(
+        "Published Title",
+      );
 
       const latestVersion = await s.admin.query(
         "select id, version__status, version_title from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc",
@@ -431,25 +449,29 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       );
 
       expect(latestVersion.rows).toHaveLength(1);
-      expect(latestVersion.rows[0].version__status).toBe("draft");
-      expect(latestVersion.rows[0].version_title).toBe("Published Title");
+      expect(readColumn(latestVersion.rows[0], "version__status")).toBe(
+        "draft",
+      );
+      expect(readColumn(latestVersion.rows[0], "version_title")).toBe(
+        "Published Title",
+      );
 
       const headAfter = (
-        await s.admin.query(
+        await s.admin.query<{
+          status: string;
+          release_id: string | null;
+          head_revision: string;
+        }>(
           "select status, release_id, head_revision from public.site_release_heads where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'",
           [A, SITE_A, page.id],
         )
-      ).rows[0] as {
-        status: string;
-        release_id: string;
-        head_revision: string | number;
-      };
+      ).rows[0];
 
       expect(headAfter).toEqual(headBefore);
     });
 
     it("R4: enforces live-head delete refusal via real site_release_heads RLS across publisher of A, non-publisher of A, and staff of B", async () => {
-      const { hasLiveSiteHead } =
+      const { hasLiveSiteHead, openCoreSession } =
         await import("../../../../apps/admin/src/cms/tenancy/core-session");
 
       const livePageA = await s.page(A, SITE_A, {
@@ -464,19 +486,23 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         slug: `live-page-b-${randomUUID().slice(0, 8)}`,
       });
 
-      const vA = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
-          [livePageA.id],
-        )
-      ).rows[0].id as string;
+      const vA = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+            [livePageA.id],
+          )
+        ).rows[0],
+      );
 
-      const vB = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
-          [livePageB.id],
-        )
-      ).rows[0].id as string;
+      const vB = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+            [livePageB.id],
+          )
+        ).rows[0],
+      );
 
       await publishRealHead({
         sessionToken: "pub-a",
@@ -485,11 +511,11 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         page: {
           docId: livePageA.id,
           versionId: vA,
-          slug: String(livePageA.slug),
+          slug: readText(livePageA.slug),
         },
         navigation: {
           docId: liveNavA.id,
-          updatedAt: String(liveNavA.updatedAt),
+          updatedAt: readText(liveNavA.updatedAt),
         },
       });
       await publishRealHead({
@@ -499,7 +525,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         page: {
           docId: livePageB.id,
           versionId: vB,
-          slug: String(livePageB.slug),
+          slug: readText(livePageB.slug),
         },
       });
 
@@ -578,12 +604,19 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       expect(singleNavNoPubA.ok).toBe(false);
       expect(singleNavNoPubA.status).toBe(409);
 
+      const bSession = await openCoreSession(await reqPubB());
+
+      if (!bSession) {
+        throw new Error("Missing publisher B session");
+      }
+
+      expect(bSession.tenantId).toBe(
+        readRequiredRow(SESSION_SPECS.get("pub-b")).tenantId,
+      );
+
       const bSessionReadingA = await hasLiveSiteHead(
         {
-          client: createRealPgSupabaseClient(ADMIN_URL!, {
-            role: "authenticated",
-            session: SESSION_SPECS.get("pub-b")!,
-          }) as never,
+          client: bSession.client,
           tenantId: A,
         },
         "page",
@@ -629,9 +662,9 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
       expect(noSession.ok).toBe(false);
 
-      const callerA = createRealPgSupabaseClient(ADMIN_URL!, {
+      const callerA = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
-        session: SESSION_SPECS.get("pub-a")!,
+        session: readRequiredRow(SESSION_SPECS.get("pub-a")),
       });
 
       const wPage = await callerA.rpc("withdraw_site_release", {
@@ -694,9 +727,9 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
 
       expect(afterWithdrawNavByPublisher.ok).toBe(true);
 
-      const callerB = createRealPgSupabaseClient(ADMIN_URL!, {
+      const callerB = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
-        session: SESSION_SPECS.get("pub-b")!,
+        session: readRequiredRow(SESSION_SPECS.get("pub-b")),
       });
 
       const wPageB = await callerB.rpc("withdraw_site_release", {
@@ -739,51 +772,45 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         [page.id],
       );
 
-      const v1 = versions1.rows[0].id as string;
+      const v1 = readRowId(versions1.rows[0]);
 
-      const okRead = await s.service.readPublishDocuments(s.payload as never, {
+      const okRead = await s.service.readPublishDocuments(s.payload, {
         tenantId: A,
         siteId: SITE_A,
         page: { docId: page.id, versionId: v1 },
-        navigation: { docId: nav.id, updatedAt: String(nav.updatedAt) },
+        navigation: { docId: nav.id, updatedAt: readText(nav.updatedAt) },
       });
 
       expect(okRead.ok).toBe(true);
 
-      await s.service.serviceUpdate(s.payload as never, {
+      await s.service.serviceUpdate(s.payload, {
         collection: "pages",
         id: page.id,
         data: { title: "V2" },
         draft: true,
       });
 
-      const movedPage = await s.service.readPublishDocuments(
-        s.payload as never,
-        {
-          tenantId: A,
-          siteId: SITE_A,
-          page: { docId: page.id, versionId: v1 },
-        },
-      );
+      const movedPage = await s.service.readPublishDocuments(s.payload, {
+        tenantId: A,
+        siteId: SITE_A,
+        page: { docId: page.id, versionId: v1 },
+      });
 
       expect(movedPage).toEqual({ ok: false, reason: "page_version_moved" });
 
-      const movedNav = await s.service.readPublishDocuments(
-        s.payload as never,
-        {
-          tenantId: A,
-          siteId: SITE_A,
-          navigation: { docId: nav.id, updatedAt: "2020-01-01T00:00:00.000Z" },
-        },
-      );
+      const movedNav = await s.service.readPublishDocuments(s.payload, {
+        tenantId: A,
+        siteId: SITE_A,
+        navigation: { docId: nav.id, updatedAt: "2020-01-01T00:00:00.000Z" },
+      });
 
       expect(movedNav).toEqual({ ok: false, reason: "navigation_moved" });
 
-      await s.service.serviceDelete(s.payload as never, {
+      await s.service.serviceDelete(s.payload, {
         collection: "pages",
         id: page.id,
       });
-      await s.service.serviceDelete(s.payload as never, {
+      await s.service.serviceDelete(s.payload, {
         collection: "navigation",
         id: nav.id,
       });
@@ -796,17 +823,17 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           [pageId],
         );
 
-        return res.rows[0].n as number;
+        return readInteger(readColumn(res.rows[0], "n"));
       };
 
       const readHeadState = async (pageId: string): Promise<string | null> => {
-        const res = await s.admin.query(
+        const res = await s.admin.query<{ status: string }>(
           `select status from public.site_release_heads
             where tenant_id = $1 and site_id = $2 and doc_kind = 'page' and doc_id = $3 and locale = 'en'`,
           [A, SITE_A, pageId],
         );
 
-        return (res.rows[0]?.status as string | undefined) ?? null;
+        return res.rows[0]?.status ?? null;
       };
 
       const waitForBlockedShareLock = async (deadlineMs: number) => {
@@ -821,11 +848,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
                 and query ilike '%from cms.pages%'`,
           );
 
-          if ((res.rows[0].n as number) > 0) {
+          if (readInteger(readColumn(res.rows[0], "n")) > 0) {
             return;
           }
 
-          await new Promise((resolve) => setTimeout(resolve, 25));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
+          });
         }
 
         throw new Error(
@@ -838,27 +867,26 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         slug: `n6-order-a-${randomUUID().slice(0, 8)}`,
       });
 
-      const vOrderA = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
-          [pageOrderA.id],
-        )
-      ).rows[0].id as string;
+      const vOrderA = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+            [pageOrderA.id],
+          )
+        ).rows[0],
+      );
 
       const tokenA = `n6-a-${randomUUID().slice(0, 8)}`;
-      SESSION_SPECS.set(tokenA, SESSION_SPECS.get("pub-a")!);
+      SESSION_SPECS.set(tokenA, readRequiredRow(SESSION_SPECS.get("pub-a")));
       SESSION_HOOKS.set(tokenA, {
         calls: 0,
         onAfterBeforeDelete: async () => {
-          const verify = await s.service.readPublishDocuments(
-            s.payload as never,
-            {
-              tenantId: A,
-              siteId: SITE_A,
-              page: { docId: pageOrderA.id, versionId: vOrderA },
-              verifySourceLock: true,
-            },
-          );
+          const verify = await s.service.readPublishDocuments(s.payload, {
+            tenantId: A,
+            siteId: SITE_A,
+            page: { docId: pageOrderA.id, versionId: vOrderA },
+            verifySourceLock: true,
+          });
 
           expect(verify.ok).toBe(true);
           await publishRealHead({
@@ -868,7 +896,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
             page: {
               docId: pageOrderA.id,
               versionId: vOrderA,
-              slug: String(pageOrderA.slug),
+              slug: readText(pageOrderA.slug),
             },
           });
         },
@@ -902,22 +930,24 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         slug: `n6-order-b-${randomUUID().slice(0, 8)}`,
       });
 
-      const vOrderB = (
-        await s.admin.query(
-          "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
-          [pageOrderB.id],
-        )
-      ).rows[0].id as string;
+      const vOrderB = readRowId(
+        (
+          await s.admin.query(
+            "select id from cms._pages_v where parent_id = $1 and latest = true limit 1",
+            [pageOrderB.id],
+          )
+        ).rows[0],
+      );
 
       const tokenB = `n6-b-${randomUUID().slice(0, 8)}`;
-      SESSION_SPECS.set(tokenB, SESSION_SPECS.get("pub-a")!);
+      SESSION_SPECS.set(tokenB, readRequiredRow(SESSION_SPECS.get("pub-a")));
 
-      const callerA = createRealPgSupabaseClient(ADMIN_URL!, {
+      const callerA = createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
-        session: SESSION_SPECS.get("pub-a")!,
+        session: readRequiredRow(SESSION_SPECS.get("pub-a")),
       });
 
-      const serviceClient = createRealPgSupabaseClient(ADMIN_URL!, {
+      const serviceClient = createRealPgSupabaseClient(ADMIN_URL, {
         role: "service_role",
       });
 
@@ -931,7 +961,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
             p_site_id: SITE_A,
             p_page_doc_id: pageOrderB.id,
             p_page_version_id: vOrderB,
-            p_page_slug: String(pageOrderB.slug),
+            p_page_slug: readText(pageOrderB.slug),
             p_subject_kind: "standard",
             p_ministry_assignment_id: null,
             p_fund_id: null,
@@ -946,8 +976,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           });
 
           expect(reqRes.error, JSON.stringify(reqRes.error)).toBeNull();
-          openedIntentId = (reqRes.data as { intent_id: string }).intent_id;
-          probePromise = s.service.readPublishDocuments(s.payload as never, {
+          openedIntentId = readText(readColumn(reqRes.data, "intent_id"));
+          probePromise = s.service.readPublishDocuments(s.payload, {
             tenantId: A,
             siteId: SITE_A,
             page: { docId: pageOrderB.id, versionId: vOrderB },
@@ -974,13 +1004,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         expect(bulkResB.ok).toBe(false);
         expect(bulkResB.status).toBe(409);
         expect(probePromise).not.toBeNull();
-        expect((await probePromise!).ok).toBe(true);
+        await expect(probePromise).resolves.toMatchObject({ ok: true });
 
         const fulfilRes = await serviceClient.rpc("fulfil_site_publish", {
           p_intent_id: openedIntentId,
           p_page_doc_id: pageOrderB.id,
           p_page_version_id: vOrderB,
-          p_page_slug: String(pageOrderB.slug),
+          p_page_slug: readText(pageOrderB.slug),
           p_page_body: { title: "N6 Order B", blocks: [] },
           p_page_media_asset_ids: [],
           p_page_referenced_worker_ids: [],
@@ -1021,7 +1051,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
       await expect(readHeadState(pageOrderA.id)).resolves.toBe("withdrawn");
 
       const tokenW = `n6-w-${randomUUID().slice(0, 8)}`;
-      SESSION_SPECS.set(tokenW, SESSION_SPECS.get("pub-a")!);
+      SESSION_SPECS.set(tokenW, readRequiredRow(SESSION_SPECS.get("pub-a")));
       SESSION_HOOKS.set(tokenW, {
         calls: 0,
         onAfterBeforeDelete: async () => {
@@ -1032,7 +1062,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
             page: {
               docId: pageOrderA.id,
               versionId: vOrderA,
-              slug: String(pageOrderA.slug),
+              slug: readText(pageOrderA.slug),
             },
           });
         },
@@ -1074,14 +1104,15 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         p_doc_id: pageOrderB.id,
         p_locale: "en",
         p_reason: "Prepare withdrawn-head republish bulk delete race, order B",
-        p_expected_release_id: liveOrderB.rows[0]?.release_id ?? null,
+        p_expected_release_id:
+          readOptionalColumn(liveOrderB.rows[0], "release_id") ?? null,
       });
 
       expect(wOrderB.error, JSON.stringify(wOrderB.error)).toBeNull();
       await expect(readHeadState(pageOrderB.id)).resolves.toBe("withdrawn");
 
       const tokenWB = `n6-wb-${randomUUID().slice(0, 8)}`;
-      SESSION_SPECS.set(tokenWB, SESSION_SPECS.get("pub-a")!);
+      SESSION_SPECS.set(tokenWB, readRequiredRow(SESSION_SPECS.get("pub-a")));
       let republishProbe: Promise<{ ok: boolean }> | null = null;
       let republishIntentId = "";
       SESSION_HOOKS.set(tokenWB, {
@@ -1092,7 +1123,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
             p_site_id: SITE_A,
             p_page_doc_id: pageOrderB.id,
             p_page_version_id: vOrderB,
-            p_page_slug: String(pageOrderB.slug),
+            p_page_slug: readText(pageOrderB.slug),
             p_subject_kind: "standard",
             p_ministry_assignment_id: null,
             p_fund_id: null,
@@ -1107,8 +1138,8 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
           });
 
           expect(reqRes.error, JSON.stringify(reqRes.error)).toBeNull();
-          republishIntentId = (reqRes.data as { intent_id: string }).intent_id;
-          republishProbe = s.service.readPublishDocuments(s.payload as never, {
+          republishIntentId = readText(readColumn(reqRes.data, "intent_id"));
+          republishProbe = s.service.readPublishDocuments(s.payload, {
             tenantId: A,
             siteId: SITE_A,
             page: { docId: pageOrderB.id, versionId: vOrderB },
@@ -1135,13 +1166,13 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
         expect(bulkResWB.ok).toBe(false);
         expect(bulkResWB.status).toBe(409);
         expect(republishProbe).not.toBeNull();
-        expect((await republishProbe!).ok).toBe(true);
+        await expect(republishProbe).resolves.toMatchObject({ ok: true });
 
         const republished = await serviceClient.rpc("fulfil_site_publish", {
           p_intent_id: republishIntentId,
           p_page_doc_id: pageOrderB.id,
           p_page_version_id: vOrderB,
-          p_page_slug: String(pageOrderB.slug),
+          p_page_slug: readText(pageOrderB.slug),
           p_page_body: { title: "N6 Order B", blocks: [] },
           p_page_media_asset_ids: [],
           p_page_referenced_worker_ids: [],
@@ -1178,7 +1209,7 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
             pageId,
           ),
         });
-        await s.service.serviceDelete(s.payload as never, {
+        await s.service.serviceDelete(s.payload, {
           collection: "pages",
           id: pageId,
         });

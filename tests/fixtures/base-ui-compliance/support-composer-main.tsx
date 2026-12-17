@@ -29,7 +29,7 @@ const agent: SupportAssignee = {
   title: "Donor care",
 };
 
-const conversation = {
+const conversation: SupportConversation = {
   id: "conversation-composer",
   tenantId: "00000000-0000-0000-0000-000000000001",
   inboxId: "inbox-care",
@@ -59,7 +59,7 @@ const conversation = {
   slaPolicyId: null,
   createdAt: STAMP,
   updatedAt: STAMP,
-} as unknown as SupportConversation;
+};
 
 // What the composer's hooks read, seeded so the page makes no request until
 // a send: the spec answers the requests from there on.
@@ -79,7 +79,13 @@ client.setQueryData(
   conversation,
 );
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(
   <QueryClientProvider client={client}>
     <SupportFailureRecoveryProvider>
       <main className="mx-auto flex max-w-2xl flex-col gap-4 p-4">

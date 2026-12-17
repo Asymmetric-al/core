@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
@@ -23,8 +23,19 @@ function Wrapper({ children }: { children: React.ReactNode }) {
   return <QueryProvider>{children}</QueryProvider>;
 }
 
-function pagedFetch(pages: Record<string, unknown>[]) {
-  return vi.fn(async (input: RequestInfo | URL) => {
+function pagedFetch(
+  pages: {
+    configured: boolean;
+    missing: string[];
+    mode: string;
+    rows: { id: string }[];
+    hasMore: boolean;
+    nextCursor: string | null;
+    report?: { totalRows: number };
+    totalCount: number;
+  }[],
+) {
+  return vi.fn(async (input: string | URL) => {
     const url = new URL(String(input), "http://localhost");
     const page = url.searchParams.get("after") === "cursor-2" ? 1 : 0;
 

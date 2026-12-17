@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -26,27 +26,36 @@ import {
 } from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
 import { CONTRIBUTION_RECEIPT_RESEND_EVENT } from "../../../../packages/api/src/workflows/events";
 import { receiptResendPickupArgs } from "../../../../packages/api/src/workflows/receipt-resend-pickup";
+import { readRow, readStagedGift, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-function named(schema: string, fn: string, args: Record<string, unknown>) {
+type StaffArgs = ReturnType<
+  typeof approveStagedGiftArgs | typeof relinkStagedGiftDonorArgs
+>;
+
+type WorkerArgs = ReturnType<typeof receiptResendPickupArgs> & {
+  p_tenant_id?: string;
+};
+
+function named(schema: string, fn: string, args: StaffArgs | WorkerArgs) {
   const keys = Object.keys(args);
 
   return {
     sql: `SELECT ${schema}.${fn}(${keys
       .map((key, index) => `${key} => $${index + 1}`)
       .join(", ")}) AS r`,
-    params: keys.map((key) => args[key]),
+    params: Object.values(args),
   };
 }
 
 describe.skipIf(!ADMIN_URL)(
   "the commands the gift action route and the receipt resend worker call accept the arguments the product builds (real stack, two organizations)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -60,21 +69,13 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function asStaff(
-      who: Staff,
-      fn: string,
-      args: Record<string, unknown>,
-    ) {
+    async function asStaff(who: Staff, fn: string, args: StaffArgs) {
       const call = named("public", fn, args);
 
       return await asCaller(db, who, call.sql, call.params);
     }
 
-    async function asWorker(
-      schema: string,
-      fn: string,
-      args: Record<string, unknown>,
-    ) {
+    async function asWorker(schema: string, fn: string, args: WorkerArgs) {
       const call = named(schema, fn, args);
 
       await role(db, null);
@@ -97,20 +98,24 @@ describe.skipIf(!ADMIN_URL)(
 
       const intake = await giftIntake(db, side, { lines: [{ amount: 7500 }] });
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-      return { donationId: intake.donationId, giftId: gift.id as string };
+      return { donationId: intake.donationId, giftId: gift.id };
     }
 
     async function revisionOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0]!.rev as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id = $1",
+              [giftId],
+            )
+          ).rows[0],
+        ).rev,
+      );
     }
 
     async function approve(side: Side, who: Staff, giftId: string) {
@@ -158,22 +163,20 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(queued.outcome).toBe("queued");
 
-      return queued.dispatch_request_id as string;
+      return readText(queued.dispatch_request_id);
     }
 
     async function ledgerRow(id: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, dispatch_attempts, event_ids FROM public.workflow_dispatch_requests WHERE id = $1",
-          [id],
-        )
-      ).rows[0] as {
-        status: string;
-        dispatch_attempts: number;
-        event_ids: string[];
-      };
+      return readRow(
+        (
+          await db.query(
+            "SELECT status, dispatch_attempts, event_ids FROM public.workflow_dispatch_requests WHERE id = $1",
+            [id],
+          )
+        ).rows[0],
+      );
     }
 
     it("approve_and_post_staged_gift posts a gift of the caller's organization with the route's arguments and refuses the other organization's gift", () =>
@@ -196,7 +199,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(forged.ok).toBe(false);
         expect(forged.code).toBe("42501");
 
-        expect((await giftOf(db, giftB.donationId))!.status).not.toBe("posted");
+        expect(
+          readStagedGift(await giftOf(db, giftB.donationId)).status,
+        ).not.toBe("posted");
         outcomeOf(await approve(B, financeB, giftB.giftId));
       }));
 
@@ -236,7 +241,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const moved = outcomeOf(await relink(donorA));
         expect(moved.correction_id).toEqual(expect.any(String));
-        expect((await giftOf(db, giftA.donationId))!.donor_id).toBe(donorA);
+        expect(
+          readStagedGift(await giftOf(db, giftA.donationId)).donor_id,
+        ).toBe(donorA);
       }));
 
     it("record_workflow_dispatch_outcome takes the worker's pickup arguments as the worker's role: a freshly queued row is dispatched with one attempt, a second pickup changes nothing, and the other organization's row is refused", () =>
@@ -257,7 +264,7 @@ describe.skipIf(!ADMIN_URL)(
           await postedGift(B, financeB),
         );
 
-        expect(await ledgerRow(rowA)).toMatchObject({
+        await expect(ledgerRow(rowA)).resolves.toMatchObject({
           status: "pending",
           dispatch_attempts: 0,
         });
@@ -278,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(
           message: undefined,
         });
         expect(outcomeOf(first).outcome).toBe("recorded");
-        expect(await ledgerRow(rowA)).toEqual({
+        await expect(ledgerRow(rowA)).resolves.toEqual({
           status: "dispatched",
           dispatch_attempts: 1,
           event_ids: [`${CONTRIBUTION_RECEIPT_RESEND_EVENT}:${rowA}`],
@@ -305,7 +312,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(crossOrg.ok).toBe(false);
         expect(crossOrg.code).toBe("42501");
-        expect(await ledgerRow(rowB)).toMatchObject({
+        await expect(ledgerRow(rowB)).resolves.toMatchObject({
           status: "pending",
           dispatch_attempts: 0,
         });

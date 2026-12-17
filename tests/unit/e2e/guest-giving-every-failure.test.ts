@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 const SPEC = "tests/e2e/guest-giving.spec.ts";
 
@@ -20,11 +20,18 @@ describe("AL-2671: one run of the guest-giving journeys reports every failure", 
   it("runs the Level 1 journeys without serial mode, which skips every journey after the first failure, and keeps Level 2 serial", () => {
     const spec = readFileSync(SPEC, "utf-8");
 
-    const modes = [
-      ...spec.matchAll(/test\.describe\.configure\(\s*\{([^}]*)\}\s*\)/g),
-    ]
-      .map((match) => match[1]!.replaceAll(/\s+/g, " ").trim())
-      .filter((body) => body.includes("mode"));
+    const modes: string[] = [];
+
+    for (const [, options] of spec.matchAll(
+      /test\.describe\.configure\(\s*\{([^}]*)\}\s*\)/g,
+    )) {
+      assert.isDefined(options);
+      const body = options.replaceAll(/\s+/g, " ").trim();
+
+      if (body.includes("mode")) {
+        modes.push(body);
+      }
+    }
 
     expect(modes).toEqual(['mode: LEVEL_2 ? "serial" : "default"']);
     expect(spec).not.toMatch(/test\.describe\.serial\(/);

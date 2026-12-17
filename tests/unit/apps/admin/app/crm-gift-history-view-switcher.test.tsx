@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -34,13 +34,13 @@ function renderSwitcher(input: {
     <GiftHistoryViewSwitcher
       views={input.views}
       activeViewId={input.activeViewId}
-      onApplyView={vi.fn()}
-      onSaveCurrentAs={vi.fn()}
-      onRename={vi.fn()}
-      onDuplicate={vi.fn()}
-      onSetDefault={vi.fn()}
-      onResetToSaved={vi.fn()}
-      onDelete={vi.fn()}
+      onApplyView={vi.fn<() => void>()}
+      onSaveCurrentAs={vi.fn<() => void>()}
+      onRename={vi.fn<() => void>()}
+      onDuplicate={vi.fn<() => void>()}
+      onSetDefault={vi.fn<() => void>()}
+      onResetToSaved={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
     />,
   );
 }

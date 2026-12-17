@@ -19,6 +19,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "../../../packages/ui/components/shadcn/resizable";
+import { isText } from "../../../packages/ui/lib/guards";
 import { ThemeProvider } from "../../../packages/ui/lib/theme-provider";
 import { cn } from "../../../packages/ui/lib/utils";
 import "virtual:base-ui-styles";
@@ -41,32 +42,41 @@ function MapObservation() {
   });
 
   useEffect(() => {
-    if (!map || !isLoaded) {
-      return;
+    let unsubscribe: (() => void) | undefined;
+
+    if (map && isLoaded) {
+      const update = () => {
+        if (!map.isStyleLoaded()) {
+          return;
+        }
+
+        const color =
+          map.getPaintProperty("offline-points", "circle-color") ?? "";
+
+        if (!isText(color)) {
+          throw new TypeError(
+            "Expected a literal circle color for offline-points",
+          );
+        }
+
+        setView({
+          zoom: map.getZoom(),
+          style: map.getStyle().name ?? "",
+          circleColor: color,
+          features: map.queryRenderedFeatures({ layers: ["offline-points"] })
+            .length,
+        });
+      };
+
+      map.on("idle", update);
+      update();
+
+      unsubscribe = () => {
+        map.off("idle", update);
+      };
     }
 
-    const update = () => {
-      if (!map.isStyleLoaded()) {
-        return;
-      }
-
-      setView({
-        zoom: map.getZoom(),
-        style: map.getStyle().name ?? "",
-        circleColor: String(
-          map.getPaintProperty("offline-points", "circle-color") ?? "",
-        ),
-        features: map.queryRenderedFeatures({ layers: ["offline-points"] })
-          .length,
-      });
-    };
-
-    map.on("idle", update);
-    update();
-
-    return () => {
-      map.off("idle", update);
-    };
+    return unsubscribe;
   }, [map, isLoaded]);
 
   return (
@@ -180,7 +190,13 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(
   <ThemeProvider
     attribute="class"
     defaultTheme="system"

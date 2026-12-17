@@ -92,12 +92,12 @@ function App() {
           List view
         </Button>
         <Button
-          onClick={() =>
+          onClick={() => {
             toast.message("Unrelated task update", {
               id: "kanban-fixture-unrelated",
               duration: Infinity,
-            })
-          }
+            });
+          }}
         >
           Show unrelated notice
         </Button>
@@ -156,9 +156,9 @@ function App() {
 
             return true;
           }}
-          onEditTask={() => {}}
-          onCompleteTask={() => {}}
-          onDeleteTask={() => {}}
+          onEditTask={() => undefined}
+          onCompleteTask={() => undefined}
+          onDeleteTask={() => undefined}
         />
       ) : (
         <section aria-label="Task list">
@@ -178,4 +178,10 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+const root = document.querySelector("#root");
+
+if (!root) {
+  throw new Error("Fixture root is missing");
+}
+
+createRoot(root).render(<App />);

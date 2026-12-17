@@ -1,4 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isValidElement } from "react";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { ADDRESS_PREFIX_HEADER } from "../../../packages/auth/request-headers";
+import { isString } from "../helpers/workflow-values";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveAsyncElement } from "../helpers/resolve-async-element";
 
@@ -18,18 +23,27 @@ const SCOPE = {
   tenantId: TENANT,
   assignmentId: "assignment-1",
   addressPrefix: `/${TENANT}`,
+  sessionSignal: null,
 };
 
-const state = vi.hoisted(() => ({
-  auth: null as unknown,
+interface ShellState {
+  auth: typeof SIGNED_IN | { isAuthenticated: false; userId: null } | null;
+  allowed: boolean;
+  scope: typeof SCOPE | null;
+  pathname: string;
+}
+
+const state = vi.hoisted((): ShellState => ({
+  auth: null,
   allowed: true,
-  scope: null as unknown,
+  scope: null,
   pathname: "/",
 }));
 
-vi.mock("server-only", () => ({}));
-
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "" }));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The missionary root layout imports compiled fonts. Vitest has no Next font transform when exercising the workspace gate.
+vi.mock("next/font/local", () => ({
+  default: ({ variable }: { variable: string }) => ({ variable }),
+}));
 
 // The shell's reads take their request scope from the real `requestScopeOf`
 // (slice B, AL-2675); only the session and the role check are stubbed.
@@ -39,58 +53,82 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   hasAnyContextRole: () => state.allowed,
 }));
 
-vi.mock("@asym/auth/tenant-server", () => ({
-  readDocumentScope: async () => state.scope,
-  redirectInTenant: async (to: string) => {
-    throw Object.assign(new Error("NEXT_REDIRECT"), { to });
-  },
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the proxy pathname and optional tenant prefix with an empty cookie jar so the real scope reader and redirects can run outside a Next request.
 vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-asym-pathname": state.pathname }),
+  headers: async () => {
+    const headers = new Headers({ "x-asym-pathname": state.pathname });
+
+    if (state.scope) {
+      headers.set(ADDRESS_PREFIX_HEADER, state.scope.addressPrefix);
+    }
+
+    return headers;
+  },
+  cookies: async () => ({ getAll: () => [], set: vi.fn() }),
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({ url: "https://example.supabase.co" }),
-}));
+const unexpected: string[] = [];
+const pending = new Set<string>();
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
+async function shellFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const method = init?.method ?? "GET";
+  const address = input instanceof Request ? input.url : input;
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    rpc: async () => ({
-      data: [{ id: TENANT, name: "Fixture tenant", slug: "fixture" }],
-      error: null,
-    }),
-    from: () => ({
-      select: () => ({
-        eq: () => ({ maybeSingle: async () => ({ data: null }) }),
-      }),
-    }),
-  }),
-}));
+  if (!URL.canParse(address)) {
+    unexpected.push("invalid URL");
+    throw new TypeError("Invalid tenant shell URL");
+  }
 
-vi.mock("@asym/lib/mission-control/bootstrap", () => ({
-  createMCBootstrapState: (input: unknown) => input,
-}));
+  const url = new URL(address);
+
+  if (url.origin === "https://example.supabase.co") {
+    if (
+      method === "POST" &&
+      url.pathname === "/rest/v1/rpc/current_tenant_shell" &&
+      !url.search &&
+      pending.delete(url.pathname)
+    ) {
+      return Response.json([
+        { id: TENANT, name: "Fixture tenant", slug: "fixture" },
+      ]);
+    }
+
+    if (
+      method === "GET" &&
+      url.pathname === "/rest/v1/profiles" &&
+      url.searchParams.get("select") ===
+        "email,first_name,last_name,avatar_url" &&
+      url.searchParams.get("user_id") === "eq.user-1" &&
+      url.searchParams.size === 2 &&
+      pending.delete(url.pathname)
+    ) {
+      return Response.json([]);
+    }
+  }
+
+  unexpected.push(`${method} ${url.pathname}`);
+  throw new Error("Unexpected tenant shell request");
+}
 
 const SIGNED_IN = {
   isAuthenticated: true,
   userId: "user-1",
   tenantId: TENANT,
   role: "staff",
+  assignment: {
+    tenantId: TENANT,
+    assignmentId: SCOPE.assignmentId,
+    membershipRole: "staff",
+    staffRole: null,
+  },
 };
 
-async function redirectOf(run: () => Promise<unknown>): Promise<string> {
+async function redirectOf<T>(run: () => Promise<T>): Promise<string> {
   try {
     await run();
   } catch (error) {
-    const to = (error as { to?: string }).to;
-
-    if (typeof to === "string") {
-      return to;
+    if (isRedirectError(error)) {
+      return getURLFromRedirectError(error);
     }
 
     throw error;
@@ -100,10 +138,25 @@ async function redirectOf(run: () => Promise<unknown>): Promise<string> {
 }
 
 beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
+  pending.clear();
+  vi.stubGlobal("fetch", shellFetch);
   state.auth = SIGNED_IN;
   state.allowed = true;
   state.scope = SCOPE;
   state.pathname = "/care";
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected shell requests: ${unexpected.splice(0).join(", ")}`,
+    );
+  }
 });
 
 describe("Mission Control's tenant shell", () => {
@@ -123,7 +176,10 @@ describe("Mission Control's tenant shell", () => {
     const { getTenantShell } =
       await import("../../../apps/admin/lib/admin-access");
 
+    pending.add("/rest/v1/profiles");
+    pending.add("/rest/v1/rpc/current_tenant_shell");
     expect((await getTenantShell("/care")).scope).toEqual(SCOPE);
+    expect(pending.size).toBe(0);
   });
 
   it("sends a signed-out person to sign-in and a person without access to /no-access", async () => {
@@ -146,11 +202,7 @@ describe("Mission Control's tenant shell", () => {
 function findElement(
   node: unknown,
   type: unknown,
-): ReactElement<Record<string, unknown>> | null {
-  if (!node || typeof node !== "object") {
-    return null;
-  }
-
+): ReactElement<{ workspace?: ReactNode }> | null {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
@@ -163,13 +215,15 @@ function findElement(
     return null;
   }
 
-  const element = node as ReactElement<Record<string, unknown>>;
-
-  if (element.type === type) {
-    return element;
+  if (!isValidElement<{ workspace?: ReactNode }>(node)) {
+    return null;
   }
 
-  for (const value of Object.values(element.props ?? {})) {
+  if (node.type === type) {
+    return node;
+  }
+
+  for (const value of Object.values(node.props)) {
     const found = findElement(value, type);
 
     if (found) {
@@ -180,16 +234,14 @@ function findElement(
   return null;
 }
 
-async function missionaryWorkspace(): Promise<{
-  run: () => Promise<ReactElement>;
-}> {
+async function missionaryWorkspace() {
   const { default: RootLayout } =
     await import("../../../apps/missionary/app/layout");
 
   const { MissionaryLayoutShell } =
     await import("../../../apps/missionary/app/_providers/missionary-layout-shell");
 
-  const tree = RootLayout({ children: (<p>page</p>) as ReactNode });
+  const tree = RootLayout({ children: <p>page</p> });
   const shell = findElement(tree, MissionaryLayoutShell);
 
   if (!shell) {
@@ -197,10 +249,18 @@ async function missionaryWorkspace(): Promise<{
   }
 
   return {
-    run: async () =>
-      (await resolveAsyncElement(
-        shell.props.workspace as ReactNode,
-      )) as ReactElement,
+    run: async () => {
+      const rendered = await resolveAsyncElement(shell.props.workspace);
+
+      if (
+        !isValidElement<{ scope?: unknown }>(rendered) ||
+        isString(rendered.type)
+      ) {
+        throw new Error("Expected a workspace component");
+      }
+
+      return { type: rendered.type, props: rendered.props };
+    },
   };
 }
 
@@ -208,9 +268,7 @@ describe("the missionary workspace's gate", () => {
   it("does no auth work on an account screen, and loads a new document if the workspace shows there", async () => {
     state.pathname = "/login";
     const rendered = await (await missionaryWorkspace()).run();
-    expect((rendered.type as { name?: string }).name).toBe(
-      "ReloadAcrossSegment",
-    );
+    expect(rendered.type.name).toBe("ReloadAcrossSegment");
   });
 
   it("sends a signed-out person to sign-in, keeping the page", async () => {
@@ -242,7 +300,7 @@ describe("the missionary workspace's gate", () => {
   it("renders the page in its document scope otherwise", async () => {
     state.pathname = `/${TENANT}/tasks`;
     const rendered = await (await missionaryWorkspace()).run();
-    expect((rendered.type as { name?: string }).name).toBe("TenantDocument");
-    expect((rendered.props as { scope: unknown }).scope).toEqual(SCOPE);
+    expect(rendered.type.name).toBe("TenantDocument");
+    expect(rendered.props.scope).toEqual(SCOPE);
   });
 });

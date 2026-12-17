@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
 
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import type { CmsStack, Person } from "./cms-harness";
+import { readRowId } from "../../../fixtures/pg-results";
 
 vi.mock(
   "@payload-config",
   () => import("../../../../apps/admin/payload.config"),
 );
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -56,7 +57,7 @@ describe.skipIf(!ADMIN_URL)(
       await s?.cleanup();
     }, 120_000);
 
-    const asA = (extra: Record<string, unknown> = {}) => ({
+    const asA = <T extends object>(extra: T) => ({
       overrideAccess: false,
       user: editor,
       ...extra,
@@ -97,7 +98,7 @@ describe.skipIf(!ADMIN_URL)(
               asA({
                 collection: "pages",
                 draft: true,
-                id: version.rows[0].id,
+                id: readRowId(version.rows[0]),
               }),
             ),
           ),
@@ -116,6 +117,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each([...NON_PAGE_FIRST_SEGMENTS].sort())(
       "%s, which the TypeScript parser refuses, is refused on create, update and historical version restore at the slug field",
       async (slug) => {
+        expect.assertions(3);
         await refusedAtTheSlug(slug);
       },
     );
@@ -137,6 +139,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("every name the database parser refuses is refused on create, update and historical version restore at the slug field", async () => {
+      expect.hasAssertions();
+
       for (const slug of databaseRefuses) {
         await refusedAtTheSlug(slug);
       }

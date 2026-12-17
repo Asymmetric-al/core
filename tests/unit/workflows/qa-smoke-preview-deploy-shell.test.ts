@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   FORK_ONLY_SHA,
@@ -81,7 +81,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "replay/migrations",
       ["replay/payload", "fingerprint", "rebuild", "gates", "record-heads"],
-      true,
     ],
     [
       "replay payload failed",
@@ -94,7 +93,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "replay/payload",
       ["fingerprint", "rebuild", "gates", "record-heads"],
-      true,
     ],
     [
       "fingerprint failed",
@@ -106,7 +104,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "fingerprint",
       ["rebuild", "gates", "record-heads"],
-      true,
     ],
     [
       "rebuild failed",
@@ -117,7 +114,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "rebuild",
       ["gates", "record-heads"],
-      true,
     ],
     [
       "gates failed",
@@ -127,7 +123,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "gates",
       ["record-heads"],
-      false,
     ],
     [
       "gates skipped",
@@ -137,7 +132,6 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "none",
       ["gates", "record-heads"],
-      false,
     ],
     [
       "record-heads failed",
@@ -146,11 +140,10 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       },
       "record-heads",
       [],
-      false,
     ],
   ])(
-    "reports FAIL, names the failed step and skipped steps, and never claims rebuilt on pre-rebuild failure when %s",
-    (_label, override, expectedFailed, expectedNotRun, forbidRebuilt) => {
+    "reports FAIL, names the failed step and skipped steps, and never claims a successful rebuild when %s",
+    (_label, override, expectedFailed, expectedNotRun) => {
       const { status, stderr, body } = runPreviewComment({
         JOB_STATUS: "failure",
         VERCEL_ENV_READY: "",
@@ -174,15 +167,12 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       expect(body).toMatch(/Database rehearsal: FAIL/);
       expect(body).toContain(`failed: ${expectedFailed}`);
 
-      if (expectedNotRun.length > 0) {
-        expect(body).toContain(`did not run: ${expectedNotRun.join(", ")}`);
-      } else {
-        expect(body).toContain("did not run: none");
-      }
-
-      if (forbidRebuilt) {
-        expect(body).not.toMatch(/\brebuilt\b/i);
-      }
+      expect(body).toContain(
+        expectedNotRun.length > 0
+          ? `did not run: ${expectedNotRun.join(", ")}`
+          : "did not run: none",
+      );
+      expect(body).not.toMatch(/\brebuilt\b/i);
 
       expect(body).not.toContain("DATABASE REHEARSAL PASS");
       expect(body).not.toMatch(/Database rehearsal: PASS/);
@@ -191,15 +181,15 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
 
   it
     .skipIf(process.platform === "win32")
-    .each(
-      PRE_DB_SETUP_STEPS.map(([, , envKey, label]) => [label, envKey] as const),
-    )(
+    .each(PRE_DB_SETUP_STEPS.map((entry) => [entry[3], entry[2]] as const))(
     "names blocking pre-DB setup step %s as failed and lists all six database steps as not run",
     (label, envKey) => {
       const setupOverrides: Record<string, string> = {};
       let failedReached = false;
 
-      for (const [, , key] of PRE_DB_SETUP_STEPS) {
+      for (const entry of PRE_DB_SETUP_STEPS) {
+        const key = entry[2];
+
         if (key === envKey) {
           setupOverrides[key] = "failure";
           failedReached = true;
@@ -431,7 +421,9 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
       writeFileSync(outputFile, "");
 
       try {
-        const result = spawnSync("bash", ["-c", String(smokeStep!.run)], {
+        assert.isDefined(smokeStep?.run);
+
+        const result = spawnSync("bash", ["-c", smokeStep.run], {
           encoding: "utf-8",
           env: {
             PATH: process.env.PATH ?? "",

@@ -1,10 +1,25 @@
+import { createServerClient } from "@supabase/ssr";
+import { AuthClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
-const getAdminClientMock = vi.fn();
+const auditResponse = z.looseObject({
+  auditHistory: z.array(
+    z.looseObject({ id: z.string(), tenantId: z.string().optional() }),
+  ),
+});
+
 const getAuthContextMock = vi.fn();
 const requireRoleMock = vi.fn();
-const createAuditLoggerMock = vi.fn();
 const loadEveGovernanceAdminViewMock = vi.fn();
 const createAdminEveAuditIdentityMock = vi.fn();
 const createEveAuditStoreMock = vi.fn();
@@ -12,7 +27,86 @@ const createSessionEveAuditStoreMock = vi.fn();
 const loadRecentEveAuditEventsMock = vi.fn();
 const traceEveAuditEventMock = vi.fn();
 const setEveKillSwitchMock = vi.fn();
-const sessionFromMock = vi.fn();
+
+function hasMethod<T extends object, K extends keyof T>(
+  prototype: unknown,
+  instance: T,
+  name: K,
+): prototype is Pick<T, K> {
+  if (
+    prototype === null ||
+    typeof prototype !== "object" ||
+    typeof instance[name] !== "function"
+  ) {
+    return false;
+  }
+
+  const method = Object.getOwnPropertyDescriptor(prototype, name);
+
+  return method
+    ? method.value === instance[name]
+    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
+}
+
+function observeSession() {
+  const client = createServerClient("http://127.0.0.1:54321", "test-anon-key", {
+    cookies: { getAll: () => [] },
+  });
+
+  const prototype = Reflect.getPrototypeOf(client);
+
+  if (
+    !hasMethod(prototype, client, "from") ||
+    !hasMethod(prototype, client, "rpc")
+  ) {
+    throw new Error("Session methods unavailable");
+  }
+
+  return {
+    from: vi.spyOn(prototype, "from"),
+    rpc: vi.spyOn(prototype, "rpc"),
+  };
+}
+
+let observed: ReturnType<typeof observeSession>;
+const transport = vi.fn<typeof fetch>();
+const observeAuth = () => vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+let auth: ReturnType<typeof observeAuth>;
+let auditRead: ((params: URLSearchParams) => Response) | undefined;
+let tenant: string;
+let assignment: string;
+
+function adminClients() {
+  return auth.mock.contexts.filter(
+    (client) =>
+      z
+        .object({
+          headers: z.object({ apikey: z.literal("governance-fixture") }),
+        })
+        .safeParse(client).success,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  const issued =
+    observed.from.mock.calls.length + observed.rpc.mock.calls.length;
+
+  vi.restoreAllMocks();
+
+  if (issued !== transport.mock.calls.length) {
+    throw new Error("Governance client opened an unexpected query");
+  }
+
+  const failed = transport.mock.settledResults.filter(
+    (result) => result.type !== "fulfilled",
+  );
+
+  if (failed.length > 0) {
+    throw new Error("Unexpected offline request", { cause: failed });
+  }
+});
 
 /** AL-2675 (WP2c): the shared operator check, on the caller's own session client. */
 const operatorRpcMock = vi.fn();
@@ -26,15 +120,32 @@ const NOT_AN_OPERATOR = {
 };
 
 const AN_OPERATOR = { data: { operator_id: "user_1" }, error: null };
-let operatorSession: { data: unknown; error: unknown } = AN_OPERATOR;
+let operatorSession: typeof AN_OPERATOR | typeof NOT_AN_OPERATOR = AN_OPERATOR;
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ rpc: operatorRpcMock, from: sessionFromMock }),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Provide the operator cookie store for the governance handlers outside Next.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [
+      {
+        name: "__Host-sb-127-auth-token",
+        value: JSON.stringify({
+          access_token: "session",
+          refresh_token: "fixture-refresh",
+          expires_at: 4_102_444_800,
+          user: { id: "user_1" },
+        }),
+      },
+    ],
+  }),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "governance-fixture");
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
@@ -45,10 +156,6 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireCapability: requireRoleMock,
   requireTenantAdministrator: requireRoleMock,
   requireRoleClass: requireRoleMock,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: createAuditLoggerMock,
 }));
 
 vi.mock("../../../../packages/api/src/eve/governance/store", async () => {
@@ -89,14 +196,17 @@ vi.mock("../../../../packages/api/src/eve/governance/control", async () => {
 
 /** A signed-in request: it carries the Supabase session cookie (review WC3). */
 function createRequest(method = "GET", body?: unknown): NextRequest {
+  const headers = new Headers({ cookie: "__Host-sb-127-auth-token=session" });
+
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest(
     "https://admin.example.test/api/admin/eve/governance",
     {
       body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {
-        cookie: "__Host-sb-127-auth-token=session",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
+      headers,
       method,
     },
   );
@@ -105,10 +215,61 @@ function createRequest(method = "GET", body?: unknown): NextRequest {
 describe("Eve governance admin route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAdminClientMock.mockReturnValue({
-      client: { from: vi.fn() },
-      error: null,
+    auth = observeAuth();
+    observed = observeSession();
+    tenant = "tenant_1";
+    assignment = "assignment_1";
+    auditRead = undefined;
+    transport.mockImplementation(async (input, init) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+
+      if (
+        url.origin !== "http://127.0.0.1:54321" ||
+        request.headers.get("apikey") !== "test-anon-key" ||
+        request.headers.get("authorization") !== "Bearer session" ||
+        request.headers.get("x-asym-tenant") !== tenant ||
+        request.headers.get("x-asym-assignment") !== assignment
+      ) {
+        throw new Error("Unexpected governance scope");
+      }
+
+      if (
+        request.method === "GET" &&
+        url.pathname === "/rest/v1/eve_audit_events" &&
+        auditRead
+      ) {
+        return auditRead(url.searchParams);
+      }
+
+      if (
+        request.method !== "POST" ||
+        ![
+          "/rest/v1/rpc/platform_operator_session",
+          "/rest/v1/rpc/read_eve_governance_view_for_operator",
+        ].includes(url.pathname)
+      ) {
+        throw new Error(`Unexpected governance request ${url.pathname}`);
+      }
+
+      const fn = url.pathname.slice("/rest/v1/rpc/".length);
+      const args = z.record(z.string(), z.json()).parse(await request.json());
+
+      if (fn === "platform_operator_session" && Object.keys(args).length > 0) {
+        throw new Error("Operator check expects no arguments");
+      }
+
+      const reply: unknown = await operatorRpcMock(fn, args);
+
+      const { data, error } = z
+        .object({ data: z.json(), error: z.json() })
+        .parse(reply);
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 403,
+      });
     });
+    vi.stubGlobal("fetch", transport);
     getAuthContextMock.mockResolvedValue({
       userId: "user_1",
       email: "admin@example.com",
@@ -127,7 +288,6 @@ describe("Eve governance admin route", () => {
       profileId: "profile_1",
       isAuthenticated: true,
     });
-    createAuditLoggerMock.mockReturnValue({});
     operatorSession = AN_OPERATOR;
     operatorRpcMock.mockImplementation(async (fn: string) => {
       if (fn === "read_eve_governance_view_for_operator") {
@@ -220,29 +380,40 @@ describe("Eve governance admin route", () => {
     const response = await GET(createRequest());
 
     expect(response.status).toBe(200);
-    expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
+    expect(observed.rpc).toHaveBeenCalledWith("platform_operator_session");
     expect(requireRoleMock).toHaveBeenCalledOnce();
+    const from: unknown = expect.any(Function);
+    const sessionClient: unknown = expect.objectContaining({ from });
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
-      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
+      sessionClient,
       tenantId: "tenant_1",
     });
+
+    const expectedAuth: unknown = expect.objectContaining({
+      userId: "user_1",
+      tenantId: "tenant_1",
+      profileId: "profile_1",
+    });
+
     expect(loadRecentEveAuditEventsMock).toHaveBeenCalledWith({
-      auth: expect.objectContaining({
-        userId: "user_1",
-        tenantId: "tenant_1",
-        profileId: "profile_1",
-      }),
-      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
+      auth: expectedAuth,
+      sessionClient,
       tenantId: "tenant_1",
     });
-    expect(getAdminClientMock).not.toHaveBeenCalled();
+    expect(adminClients()).toEqual([]);
     expect(traceEveAuditEventMock).not.toHaveBeenCalled();
+
+    const expectedSystem: unknown = expect.objectContaining({
+      releaseEnabled: false,
+    });
+
+    const requestId: unknown = expect.any(String);
     await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
         auditHistory: [],
-        system: expect.objectContaining({ releaseEnabled: false }),
+        system: expectedSystem,
         recentRuns: [],
-        requestId: expect.any(String),
+        requestId,
       }),
     );
   });
@@ -305,29 +476,19 @@ describe("Eve governance admin route", () => {
     ];
 
     /** `eve_audit_events` holding both tenants' rows, filtered as PostgREST would. */
-    function auditTable() {
-      return {
-        from: vi.fn((table: string) => {
-          expect(table).toBe("eve_audit_events");
-          let rows: Record<string, unknown>[] = [...ROWS];
+    function auditTable(params: URLSearchParams) {
+      const tenantFilter = params.get("tenant_id");
+      const actorFilter = params.get("actor_profile_id");
+      const limit = z.string().regex(/^\d+$/).parse(params.get("limit"));
 
-          const builder = {
-            select: () => builder,
-            eq: (column: string, value: unknown) => {
-              rows = rows.filter((row) => row[column] === value);
+      const rows = ROWS.filter(
+        (row) =>
+          (tenantFilter === null || tenantFilter === `eq.${row.tenant_id}`) &&
+          (actorFilter === null ||
+            actorFilter === `eq.${row.actor_profile_id}`),
+      );
 
-              return builder;
-            },
-            order: () => builder,
-            limit: async (count: number) => ({
-              data: rows.slice(0, count),
-              error: null,
-            }),
-          };
-
-          return builder;
-        }),
-      };
+      return Response.json(rows.slice(0, Number(limit)));
     }
 
     beforeEach(async () => {
@@ -338,8 +499,9 @@ describe("Eve governance admin route", () => {
       loadRecentEveAuditEventsMock.mockImplementation(
         actual.loadRecentEveAuditEvents,
       );
-      const table = auditTable();
-      sessionFromMock.mockImplementation(table.from);
+      tenant = TENANT_A;
+      assignment = "assignment_a";
+      auditRead = auditTable;
       getAuthContextMock.mockResolvedValue({
         userId: "user_1",
         email: "operator@example.com",
@@ -401,17 +563,17 @@ describe("Eve governance admin route", () => {
 
       const response = await GET(createRequest());
 
+      expect(observed.from).toHaveBeenCalledExactlyOnceWith("eve_audit_events");
       expect(response.status).toBe(200);
 
-      const body = (await response.json()) as {
-        auditHistory: { id: string; tenantId?: string }[];
-      };
+      const body: unknown = await response.json();
+      const { auditHistory } = auditResponse.parse(body);
 
-      expect(
-        body.auditHistory.map((event) => [event.id, event.tenantId]),
-      ).toEqual([["00000000-0000-4000-8000-0000000000e1", TENANT_A]]);
+      expect(auditHistory.map((event) => [event.id, event.tenantId])).toEqual([
+        ["00000000-0000-4000-8000-0000000000e1", TENANT_A],
+      ]);
       expect(JSON.stringify(body)).not.toContain(TENANT_B);
-      expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
+      expect(observed.rpc).toHaveBeenCalledWith("platform_operator_session");
     });
 
     it("PATCH by a confirmed operator returns tenant A's history and no event of tenant B", async () => {
@@ -428,20 +590,19 @@ describe("Eve governance admin route", () => {
       );
 
       expect(response.status).toBe(200);
-      expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
-      expect(operatorRpcMock).toHaveBeenCalledWith(
+      expect(observed.rpc).toHaveBeenCalledWith("platform_operator_session");
+      expect(observed.rpc).toHaveBeenCalledWith(
         "read_eve_governance_view_for_operator",
         { p_tenant_id: TENANT_A },
       );
       expect(setEveKillSwitchMock).toHaveBeenCalledOnce();
 
-      const body = (await response.json()) as {
-        auditHistory: { id: string; tenantId?: string }[];
-      };
+      const body: unknown = await response.json();
+      const { auditHistory } = auditResponse.parse(body);
 
-      expect(
-        body.auditHistory.map((event) => [event.id, event.tenantId]),
-      ).toEqual([["00000000-0000-4000-8000-0000000000e1", TENANT_A]]);
+      expect(auditHistory.map((event) => [event.id, event.tenantId])).toEqual([
+        ["00000000-0000-4000-8000-0000000000e1", TENANT_A],
+      ]);
       expect(JSON.stringify(body)).not.toContain(TENANT_B);
     });
   });
@@ -497,25 +658,31 @@ describe("Eve governance admin route", () => {
     const response = await POST(createRequest("POST"));
 
     expect(response.status).toBe(201);
+    const from: unknown = expect.any(Function);
+    const sessionClient: unknown = expect.objectContaining({ from });
     expect(loadEveGovernanceAdminViewMock).toHaveBeenCalledWith({
-      sessionClient: expect.objectContaining({ from: expect.any(Function) }),
+      sessionClient,
       tenantId: "tenant_1",
     });
     expect(createAdminEveAuditIdentityMock).toHaveBeenCalledWith(
       expect.objectContaining({ profileId: "profile_1" }),
     );
+
+    const expectedEvent: unknown = expect.objectContaining({
+      action: "audit.tracer.verify",
+      identity: { verified: true, tenantId: "tenant_1" },
+      result: "succeeded",
+    });
+
     expect(traceEveAuditEventMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        event: expect.objectContaining({
-          action: "audit.tracer.verify",
-          identity: { verified: true, tenantId: "tenant_1" },
-          result: "succeeded",
-        }),
+        event: expectedEvent,
       }),
     );
+    const requestId: unknown = expect.any(String);
     await expect(response.json()).resolves.toEqual({
       auditEvent: {},
-      requestId: expect.any(String),
+      requestId,
     });
   });
 
@@ -565,7 +732,7 @@ describe("Eve governance admin route", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(operatorRpcMock).toHaveBeenCalledWith(
+    expect(observed.rpc).toHaveBeenCalledWith(
       "read_eve_governance_view_for_operator",
       { p_tenant_id: "tenant_1" },
     );
@@ -581,13 +748,17 @@ describe("Eve governance admin route", () => {
         identity: { verified: true, tenantId: "tenant_1" },
       }),
     );
+
+    const expectedMutation: unknown = expect.objectContaining({
+      switchKey: "github_actions",
+      enabled: true,
+    });
+
+    const requestId: unknown = expect.any(String);
     await expect(response.json()).resolves.toEqual(
       expect.objectContaining({
-        mutation: expect.objectContaining({
-          switchKey: "github_actions",
-          enabled: true,
-        }),
-        requestId: expect.any(String),
+        mutation: expectedMutation,
+        requestId,
       }),
     );
   });

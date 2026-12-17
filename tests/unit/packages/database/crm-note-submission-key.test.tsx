@@ -1,9 +1,10 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { isString } from "../../helpers/workflow-values";
 import { useCreateLinkedCrmNote } from "../../../../packages/database/hooks/admin-crm-detail";
 import { useAdminCrmNotesGrid } from "../../../../packages/database/hooks/admin-crm-notes";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -38,9 +39,13 @@ beforeEach(() => {
         return Response.json(LIST);
       }
 
+      if (!isString(init.body)) {
+        throw new TypeError("Expected a JSON request body");
+      }
+
       posted.push({
         key: new Headers(init.headers).get("idempotency-key"),
-        body: JSON.parse(String(init.body)),
+        body: JSON.parse(init.body),
       });
       const next = replies.shift();
 
@@ -68,7 +73,7 @@ const saved = () =>
 
 const lost = () => Promise.reject(new TypeError("Failed to fetch"));
 
-async function attempt(run: () => Promise<unknown>) {
+async function attempt<Result>(run: () => Promise<Result>) {
   await act(async () => {
     await run().catch(() => undefined);
   });

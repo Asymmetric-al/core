@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 
 import { createTenantFixture, removeTenantFixture } from "./fixtures";
 import type { TenantFixture } from "./fixtures";
@@ -39,14 +39,14 @@ describeLive("the Data API row cap", (stack) => {
   });
 
   afterAll(async () => {
-    if (db) {
-      const problems = b ? await removeTenantFixture(db, b) : [];
+    if (db !== undefined) {
+      const problems = b === undefined ? [] : await removeTenantFixture(db, b);
       await db.end();
       expect(problems, "fixture cleanup").toEqual([]);
     }
   });
 
-  it("returns at most the declared max_rows, as the hosted Data API does", async () => {
+  test("returns at most the declared max_rows, as the hosted Data API does", async () => {
     const { data, count, error } = await serviceClient(stack)
       .from("donors")
       .select("id", { count: "exact" })

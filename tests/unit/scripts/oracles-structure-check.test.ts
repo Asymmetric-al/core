@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { contractDigest } from "../../../scripts/lib/openspec-contracts.mjs";
 import {
@@ -128,7 +129,7 @@ function repository(overrides: Files = {}, removed: string[] = []) {
   const root = mkdtempSync(path.join(os.tmpdir(), "oracle-structure-"));
   roots.push(root);
 
-  const files: Files = {
+  const files = {
     "openspec/specs/money/spec.md": SPEC,
     "openspec/contracts/money.md": `# money normative contract clauses\n\n${contractSection(CONTRACT_ID, "Units Stay Exact", CONTRACT_BODY)}\n${contractSection(UNBOUND_ID, "Proposed Only", UNBOUND_BODY)}`,
     "docs/adr/0001-units.md":
@@ -149,11 +150,11 @@ function repository(overrides: Files = {}, removed: string[] = []) {
     ...overrides,
   };
 
-  for (const file of removed) {
-    delete files[file];
-  }
-
   for (const [file, content] of Object.entries(files)) {
+    if (removed.includes(file)) {
+      continue;
+    }
+
     const target = path.join(root, file);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
@@ -167,7 +168,8 @@ const withAuthority = (authority: string) =>
     "packages/p/tests/oracles/money.oracle.ts": ORACLE({ authority }),
   });
 
-const problemsOf = async (root: string) => (await verifyOracles(root)).problems;
+const problemsOf = async (root: string) =>
+  z.array(z.string()).parse((await verifyOracles(root)).problems);
 
 describe("a law's citation must lead to accepted text that still holds its quote", () => {
   it("passes an oracle whose citation, companion and owned file all resolve", async () => {
@@ -635,8 +637,11 @@ describe("the companion file carries the prose the comment ban keeps out of the 
 });
 
 describe("the gap ledger is checked for form and for laws that exist", () => {
-  const ledger = (entry: Record<string, unknown>) =>
-    JSON.stringify({ version: 1, gaps: [entry] });
+  const ledger = (
+    gap: Partial<Omit<typeof entry, "replacement">> & {
+      replacement?: string | null;
+    },
+  ) => JSON.stringify({ version: 1, gaps: [gap] });
 
   const entry = {
     key: "src/money.ts#parse:binary-swap:x",
@@ -1012,7 +1017,7 @@ describe("the structure check's exit status", () => {
         "  law: {",
         '    statement: "For every amount, the units survive a parse.",',
         authLine,
-        "    limits: `Listed currencies only.${EXTRA}`,",
+        `    limits: \`Listed currencies only.\${EXTRA}\`,`,
         "  },",
         '  owns: ["src/money.ts#parse"],',
         "  histories: { model: () => 0, resolve: () => 0, reached: () => 0, driver: () => 0, check: () => 0 },",
@@ -1023,9 +1028,13 @@ describe("the structure check's exit status", () => {
     const validResult = await verifyOracles(valid);
 
     expect(validResult.problems).toEqual([]);
-    expect(validResult.files[0]?.properties[0]?.limits).toBe(
-      "Listed currencies only. Excludes NaN.",
-    );
+    expect(
+      z
+        .array(
+          z.object({ properties: z.array(z.object({ limits: z.string() })) }),
+        )
+        .parse(validResult.files)[0]?.properties[0]?.limits,
+    ).toBe("Listed currencies only. Excludes NaN.");
 
     const dynamic = repository({
       "packages/p/tests/oracles/money.oracle.ts": [
@@ -1035,7 +1044,7 @@ describe("the structure check's exit status", () => {
         "  law: {",
         '    statement: "For every amount, the units survive a parse.",',
         authLine,
-        "    limits: `Listed currencies only.${runtimeNote()}`,",
+        `    limits: \`Listed currencies only.\${runtimeNote()}\`,`,
         "  },",
         '  owns: ["src/money.ts#parse"],',
         "  histories: { model: () => 0, resolve: () => 0, reached: () => 0, driver: () => 0, check: () => 0 },",

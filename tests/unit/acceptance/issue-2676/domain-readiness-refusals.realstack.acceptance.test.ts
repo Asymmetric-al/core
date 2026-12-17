@@ -1,6 +1,17 @@
 import { randomBytes } from "node:crypto";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import {
   codeOf,
@@ -26,8 +37,14 @@ import { verifyDomainProbe } from "../../../../packages/auth/domain-probe";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
 
 import type pg from "pg";
+import {
+  readColumn,
+  readRequiredRow,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -114,16 +131,17 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function readOf(org: Org) {
-      const row = await w.inTx<{
-        result: { domains: Record<string, unknown>[] };
-      }>(
+      const row = await w.inTx(
         s1,
         (c) => w.asStaff(c, org),
         "select public.read_tenant_domain_onboarding($1) as result",
         [org.tenantId],
       );
 
-      return row.result.domains.find((domain) => domain.host === org.host);
+      const domains = readColumn(row, "result", "domains");
+      assert(Array.isArray(domains));
+
+      return readRows(domains).find((domain) => domain.host === org.host);
     }
 
     async function latestRefusalsAt(org: Org) {
@@ -261,14 +279,16 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
 
       const evidence = await observer.query<{
-        evidence: Record<string, unknown>;
+        evidence: unknown;
       }>(
         "select evidence from public.site_domain_proof_evidence where tenant_id=$1 and proof_step='activation'",
         [org.tenantId],
       );
 
-      expect(evidence.rows[0]!.evidence).toHaveProperty("refusals_observed_at");
-      expect(evidence.rows[0]!.evidence).not.toHaveProperty(
+      expect(readRequiredRow(evidence.rows[0]).evidence).toHaveProperty(
+        "refusals_observed_at",
+      );
+      expect(readRequiredRow(evidence.rows[0]).evidence).not.toHaveProperty(
         "sign_in_ready_observed_at",
       );
     });
@@ -352,7 +372,11 @@ describe.skipIf(!ADMIN_URL)(
 
           return "";
         } catch (error) {
-          return String((error as Error).message);
+          if (!isRecord(error)) {
+            throw error;
+          }
+
+          return readText(error.message);
         }
       };
 
@@ -415,7 +439,7 @@ describe.skipIf(!ADMIN_URL)(
         [stampA, stampB],
       );
 
-      expect(order.rows[0]!.earlier).toBe(true);
+      expect(readRequiredRow(order.rows[0]).earlier).toBe(true);
       await w.record(s2, org, [FAIL_REFUSALS], stampB);
       await expect(
         codeOf(w.record(s1, org, [PASS_REFUSALS], stampA)),
@@ -498,9 +522,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const first = await Promise.race([
         pending,
-        new Promise<string>((resolve) =>
-          setTimeout(() => resolve("still waiting"), 9000),
-        ),
+        new Promise<string>((resolve) => {
+          setTimeout(() => resolve("still waiting"), 9000);
+        }),
       ]);
 
       const waited = Date.now() - started;
@@ -511,11 +535,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(waited).toBeLessThan(RECORD_DEADLINE_MS);
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
       expect(
-        (
-          await observer.query(
-            "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
-          )
-        ).rows[0]!.config,
+        readColumn(
+          (
+            await observer.query(
+              "select pg_catalog.array_to_string(p.proconfig, ',') as config from pg_catalog.pg_proc as p where p.oid = 'public.record_domain_check(bigint,timestamptz,text,uuid,uuid,jsonb)'::regprocedure",
+            )
+          ).rows[0],
+          "config",
+        ),
       ).toBe('search_path="",lock_timeout=5s');
     }, 30_000);
   },

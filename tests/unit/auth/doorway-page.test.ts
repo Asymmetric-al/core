@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { renderDoorway } from "../../../packages/api/src/auth/doorway-page";
 
@@ -21,7 +21,9 @@ function tokensOf(block: string): Record<string, string> {
   const found: Record<string, string> = {};
 
   for (const [, name, value] of block.matchAll(/--([a-z-]+):\s*([^;}]+)/g)) {
-    found[name!] = value!.trim();
+    assert.isDefined(name);
+    assert.isDefined(value);
+    found[name] = value.trim();
   }
 
   return Object.fromEntries(TOKENS.map((name) => [name, found[name] ?? ""]));
@@ -34,13 +36,22 @@ function shared(selector: string): Record<string, string> {
   );
 
   const blocks = [...css.matchAll(/^([^\s{][^{]*)\{([\s\S]*?)^\}/gm)].filter(
-    ([, head, body]) =>
-      head!.trim() === selector && body!.includes("--background:"),
+    ([, head, body]) => {
+      assert.isDefined(head);
+      assert.isDefined(body);
+
+      return head.trim() === selector && body.includes("--background:");
+    },
   );
 
   expect(blocks).toHaveLength(1);
 
-  return tokensOf(blocks[0]![2]!);
+  const [block] = blocks;
+  assert.isDefined(block);
+  const body = block[2];
+  assert.isDefined(body);
+
+  return tokensOf(body);
 }
 
 const page = (error?: string) =>
@@ -60,8 +71,28 @@ const page = (error?: string) =>
     "nonce",
   );
 
+function capture(pattern: RegExp, source: string, index = 1): string {
+  const match = pattern.exec(source);
+  assert.isNotNull(match, pattern.source);
+  const value = match[index];
+  assert.isDefined(value, pattern.source);
+
+  return value;
+}
+
 const style = (html: string) =>
-  /<style nonce="nonce">([\s\S]*?)<\/style>/.exec(html)![1]!;
+  capture(/<style nonce="nonce">([\s\S]*?)<\/style>/, html);
+
+const passwordInput = (html: string) =>
+  capture(/<input type="password"[^>]*>/, html, 0);
+
+const lightTokens = (css: string) =>
+  tokensOf(capture(/^:root\{([^}]*)\}/, css));
+
+const darkTokens = (css: string) =>
+  tokensOf(
+    capture(/@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}\}/, css),
+  );
 
 function linear(channel: number): number {
   return channel <= 0.04045
@@ -70,10 +101,12 @@ function linear(channel: number): number {
 }
 
 function luminance(oklch: string): number {
-  const [l, c, h] = /oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/
-    .exec(oklch)!
-    .slice(1)
-    .map(Number) as [number, number, number];
+  const match = /oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/.exec(oklch);
+  assert.isNotNull(match, oklch);
+  const [l, c, h] = match.slice(1).map(Number);
+  assert.isDefined(l);
+  assert.isDefined(c);
+  assert.isDefined(h);
 
   const a = c * Math.cos((h * Math.PI) / 180);
   const b = c * Math.sin((h * Math.PI) / 180);
@@ -94,25 +127,29 @@ function luminance(oklch: string): number {
     value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055,
   );
 
-  return (
-    0.2126 * linear(srgb[0]!) +
-    0.7152 * linear(srgb[1]!) +
-    0.0722 * linear(srgb[2]!)
-  );
+  const [red, green, blue] = srgb;
+  assert.isDefined(red);
+  assert.isDefined(green);
+  assert.isDefined(blue);
+
+  return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
 }
 
 function contrast(left: string, right: string): number {
   const [high, low] = [luminance(left), luminance(right)].sort((x, y) => y - x);
 
-  return (high! + 0.05) / (low! + 0.05);
+  assert.isDefined(high);
+  assert.isDefined(low);
+
+  return (high + 0.05) / (low + 0.05);
 }
 
 describe("AL-2671 N4 2b (issue 2877 item 25): the link page", () => {
   it("ties an error to the password field: the field is marked invalid and described by the hint and the error", () => {
     const html = page("That password can’t be used.");
-    const input = /<input type="password"[^>]*>/.exec(html)![0];
+    const input = passwordInput(html);
     expect(input).toContain('aria-invalid="true"');
-    const described = /aria-describedby="([^"]+)"/.exec(input)![1]!.split(" ");
+    const described = capture(/aria-describedby="([^"]+)"/, input).split(" ");
     expect(described).toHaveLength(2);
 
     for (const id of described) {
@@ -126,22 +163,17 @@ describe("AL-2671 N4 2b (issue 2877 item 25): the link page", () => {
 
   it("describes a password field without an error by its hint alone, and never marks it invalid", () => {
     const html = page();
-    const input = /<input type="password"[^>]*>/.exec(html)![0];
+    const input = passwordInput(html);
     expect(input).not.toContain("aria-invalid");
-    const described = /aria-describedby="([^"]+)"/.exec(input)![1]!;
+    const described = capture(/aria-describedby="([^"]+)"/, input);
     expect(described.split(" ")).toHaveLength(1);
     expect(html).toContain(`<p id="${described}">At least 8 characters.</p>`);
   });
 
   it("uses the shared Maia semantic tokens of packages/ui for light and dark, and shows keyboard focus with the ring token", () => {
     const css = style(page());
-    const light = /^:root\{([^}]*)\}/.exec(css)![1]!;
-
-    const dark =
-      /@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}\}/.exec(css)![1]!;
-
-    expect(tokensOf(light)).toEqual(shared(":root"));
-    expect(tokensOf(dark)).toEqual({
+    expect(lightTokens(css)).toEqual(shared(":root"));
+    expect(darkTokens(css)).toEqual({
       ...shared(".dark"),
       radius: shared(":root").radius,
     });
@@ -179,31 +211,28 @@ describe("AL-2671 N4 2c item zero: the link page's contrast and focus", () => {
     const text = tokenOf(rule(css, ".error"), "color");
     expect(border).toBeTruthy();
     expect(text).toBeTruthy();
-    const light = tokensOf(/^:root\{([^}]*)\}/.exec(css)![1]!);
+    assert.isDefined(border);
+    assert.isDefined(text);
 
-    const dark = tokensOf(
-      /@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}\}/.exec(css)![1]!,
-    );
-
-    for (const theme of [light, dark]) {
-      expect(
-        contrast(theme[border!]!, theme.background!),
-        border,
-      ).toBeGreaterThanOrEqual(3);
-      expect(
-        contrast(theme[text!]!, theme.background!),
-        text,
-      ).toBeGreaterThanOrEqual(4.5);
+    for (const theme of [lightTokens(css), darkTokens(css)]) {
+      const borderColor: string | undefined = theme[border];
+      const textColor: string | undefined = theme[text];
+      const background = theme.background;
+      assert.isDefined(borderColor);
+      assert.isDefined(textColor);
+      assert.isDefined(background);
+      expect(contrast(borderColor, background), border).toBeGreaterThanOrEqual(
+        3,
+      );
+      expect(contrast(textColor, background), text).toBeGreaterThanOrEqual(4.5);
     }
   });
 
   it("puts focus on the password field when the page carries an error, and only then (item 37)", () => {
-    const refusedInput = /<input type="password"[^>]*>/.exec(
-      page("That password can’t be used."),
-    )![0];
+    const refusedInput = passwordInput(page("That password can’t be used."));
 
     expect(refusedInput).toMatch(/ autofocus(?=[ >])/);
-    const cleanInput = /<input type="password"[^>]*>/.exec(page())![0];
+    const cleanInput = passwordInput(page());
     expect(cleanInput).not.toContain("autofocus");
   });
 });

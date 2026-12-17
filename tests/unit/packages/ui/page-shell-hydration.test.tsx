@@ -1,23 +1,29 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
-
-const motionPreference = vi.hoisted(() => ({ reduce: false }));
-
-vi.mock("@asym/lib/motion", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/lib/motion")>();
-
-  return { ...actual, useReducedMotion: () => motionPreference.reduce };
-});
-
+import { afterAll, expect, test, vi } from "vitest";
 import { PageShell } from "../../../../packages/ui/components/primitives/page-shell";
 
-afterEach(() => {
-  motionPreference.reduce = false;
+import { useReducedMotion } from "@asym/lib/motion";
+
+const preference = vi.hoisted(() => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("window", { matchMedia: () => media });
+
+  return media;
 });
 
+afterAll(() => vi.unstubAllGlobals());
+
+function PreferenceProbe() {
+  const reduced = useReducedMotion();
+
+  return String(reduced);
+}
+
 function html(reduce: boolean) {
-  motionPreference.reduce = reduce;
+  preference.matches = reduce;
+  preference.dispatchEvent(new Event("change"));
+  expect(renderToString(<PreferenceProbe />)).toBe(String(reduce));
 
   return renderToString(
     <PageShell
@@ -31,6 +37,6 @@ function html(reduce: boolean) {
 
 // The server can't know the visitor's motion preference, so the first client
 // render must match whatever the server sent.
-it("renders the page header identically with and without reduced motion", () => {
+test("renders the page header identically with and without reduced motion", () => {
   expect(html(true)).toBe(html(false));
 });

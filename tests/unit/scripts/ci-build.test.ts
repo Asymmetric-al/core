@@ -9,7 +9,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   failedAppsRecordPath,
@@ -24,6 +25,28 @@ import {
   resolveTurboBin,
 } from "../../../scripts/verify/ci-build.mjs";
 
+const buildStepSchema = z.object({
+  label: z.string(),
+  command: z.string(),
+  args: z.array(z.string()),
+  env: z.record(z.string(), z.string()).optional(),
+});
+
+const turboDryRunSchema = z.object({
+  tasks: z.array(
+    z.object({
+      taskId: z.string(),
+      resolvedTaskDefinition: z.object({
+        outputs: z.array(z.string()),
+      }),
+    }),
+  ),
+});
+
+const packageJsonSchema = z.object({
+  scripts: z.record(z.string(), z.string()),
+});
+
 describe("ci-build command planning", () => {
   it.each(["linux", "win32"])(
     "captures a product app's production bundle in its own build on %s",
@@ -37,7 +60,10 @@ describe("ci-build command planning", () => {
         env: { CORE_EVE_BUILD_MODE: "artifacts" },
       });
       expect(
-        getSharedPackageBuildSteps({ platform, apps }).flatMap((s) => s.args),
+        z
+          .array(buildStepSchema)
+          .parse(getSharedPackageBuildSteps({ platform, apps }))
+          .flatMap((s) => s.args),
       ).not.toContain("--analyze");
     },
   );
@@ -63,12 +89,7 @@ describe("ci-build command planning", () => {
       { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
     );
 
-    const { tasks } = JSON.parse(output) as {
-      tasks: {
-        taskId: string;
-        resolvedTaskDefinition: { outputs: string[] };
-      }[];
-    };
+    const { tasks } = turboDryRunSchema.parse(JSON.parse(output));
 
     for (const app of apps) {
       const task = tasks.find(({ taskId }) => taskId === `${app.filter}#build`);
@@ -109,8 +130,8 @@ describe("ci-build command planning", () => {
       "utf-8",
     );
 
-    const packageJson = JSON.parse(
-      readFileSync(path.resolve("package.json"), "utf-8"),
+    const packageJson = packageJsonSchema.parse(
+      JSON.parse(readFileSync(path.resolve("package.json"), "utf-8")),
     );
 
     expect(ciBuildSource).toContain("repairWorkspaceLinks(REPO_ROOT)");
@@ -125,8 +146,8 @@ describe("ci-build command planning", () => {
   });
 
   it("routes app package build scripts through ci-build link repair", () => {
-    const packageJson = JSON.parse(
-      readFileSync(path.resolve("package.json"), "utf-8"),
+    const packageJson = packageJsonSchema.parse(
+      JSON.parse(readFileSync(path.resolve("package.json"), "utf-8")),
     );
 
     expect(packageJson.scripts["build:strict"]).toBe(
@@ -187,10 +208,12 @@ describe("ci-build command planning", () => {
   });
 
   it("builds shared packages without Turbo on Windows", () => {
-    const steps = getSharedPackageBuildSteps({
-      platform: "win32",
-      turboBin: "node_modules/.bin/turbo.cmd",
-    });
+    const steps = z.array(buildStepSchema).parse(
+      getSharedPackageBuildSteps({
+        platform: "win32",
+        turboBin: "node_modules/.bin/turbo.cmd",
+      }),
+    );
 
     expect(steps).toContainEqual({
       label: "api",
@@ -206,12 +229,8 @@ describe("ci-build command planning", () => {
         "build",
       ],
     });
-    expect(steps).toContainEqual(
-      expect.objectContaining({
-        label: "ui",
-        args: expect.arrayContaining(["packages/ui"]),
-      }),
-    );
+    const uiStep = steps.find((step) => step.label === "ui");
+    expect(uiStep?.args).toContain("packages/ui");
     expect(steps.flatMap((step) => step.args)).not.toContain(
       "node_modules/.bin/turbo.cmd",
     );
@@ -329,14 +348,16 @@ describe("ci-build command planning", () => {
       nextDir: "apps/factory-console/.next",
       defaultBuild: false,
     });
-    expect(
-      getSharedPackageBuildSteps({
-        platform: "linux",
-        strict: true,
-        turboBin: "node_modules/.bin/turbo",
-        apps: [console],
-      })[0]!.args,
-    ).toEqual([
+
+    const entry = getSharedPackageBuildSteps({
+      platform: "linux",
+      strict: true,
+      turboBin: "node_modules/.bin/turbo",
+      apps: [console],
+    })[0];
+
+    assert.isDefined(entry);
+    expect(entry.args).toEqual([
       "run",
       "build",
       "--filter=@asym/factory-console^...",
@@ -411,7 +432,9 @@ describe("Next lock clean-up", () => {
       writeFileSync(path.join(root, file), "");
     }
 
-    const found = findStaleNextLockFiles(root)
+    const found = z
+      .array(z.string())
+      .parse(findStaleNextLockFiles(root))
       .map((file) => path.relative(root, file).split(path.sep).join("/"))
       .sort();
 
@@ -423,7 +446,8 @@ describe("Next lock clean-up", () => {
 });
 
 describe("prerender diagnostics after a failed CI build", () => {
-  const donor = getRequestedApps(["--app", "donor"])[0]!;
+  const donor = getRequestedApps(["--app", "donor"])[0];
+  assert.isDefined(donor);
   const github = { GITHUB_ACTIONS: "true", RUNNER_TEMP: "/runner/tmp" };
 
   it("rebuilds an app with --debug-prerender through the CI env wrapper", () => {
@@ -490,7 +514,9 @@ describe("prerender diagnostics after a failed CI build", () => {
     for (const platform of ["linux", "win32"]) {
       for (const strict of [false, true]) {
         expect(
-          getAppBuildStep(donor, { platform, strict }).args.join(" "),
+          buildStepSchema
+            .parse(getAppBuildStep(donor, { platform, strict }))
+            .args.join(" "),
         ).not.toContain("debug-prerender");
       }
     }

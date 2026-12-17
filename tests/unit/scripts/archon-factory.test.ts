@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
-import { evaluateEligibility } from "../../../scripts/archon-factory/pack/.shared/eligibility";
+import {
+  evaluateEligibility,
+  isRecord,
+} from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import type {
   EligibilityInput,
   WorkItem,
@@ -187,20 +190,24 @@ describe("Archon trusted eligibility", () => {
     },
   );
 
-  it.each(["self", "cycle", "malformed"])(
+  it.each([
+    ["self", "self-dependency"],
+    ["cycle", "cyclic-dependency"],
+    ["malformed", "malformed-dependency"],
+  ])(
     "limits a %s hard dependency blocker to affected work",
-    (shape) => {
+    (scenario, expectedCode) => {
       const first = item("core#1");
       const other = item("core#9");
       first.dependencies = [
         {
           kind: "implementation",
-          targetId: shape === "self" ? first.id : other.id,
+          targetId: scenario === "self" ? first.id : other.id,
           requires: "integrated",
         },
       ];
 
-      if (shape === "cycle") {
+      if (scenario === "cycle") {
         other.dependencies = [
           {
             kind: "implementation",
@@ -210,7 +217,7 @@ describe("Archon trusted eligibility", () => {
         ];
       }
 
-      if (shape === "malformed") {
+      if (scenario === "malformed") {
         other.dependencies = [{ kind: "unknown" } as never];
       }
 
@@ -220,13 +227,7 @@ describe("Archon trusted eligibility", () => {
       ]);
       expect(
         result.blocked[0]?.reasons.some(
-          (reason) =>
-            reason.code ===
-            (shape === "self"
-              ? "self-dependency"
-              : shape === "cycle"
-                ? "cyclic-dependency"
-                : "malformed-dependency"),
+          (reason) => reason.code === expectedCode,
         ),
       ).toBe(true);
     },
@@ -268,7 +269,22 @@ describe("Archon trusted eligibility", () => {
 
   it("requires own admission observations rather than inherited clearances", () => {
     const work = item("core#1");
-    work.admission = Object.create(work.admission);
+
+    function inheritedClearances(
+      value: unknown,
+    ): value is WorkItem["admission"] {
+      return (
+        isRecord(value) &&
+        value.hold === "clear" &&
+        value.owner === "clear" &&
+        value.sharedArea === "clear" &&
+        value.resources === "clear"
+      );
+    }
+
+    const inherited: unknown = Object.create(work.admission);
+    assert(inheritedClearances(inherited));
+    work.admission = inherited;
     expect(evaluateEligibility(input([work])).eligible).toEqual([]);
   });
 
@@ -293,7 +309,9 @@ describe("Archon trusted eligibility", () => {
     expect(evaluateEligibility(input([work, prerequisite])).eligible).toEqual(
       [],
     );
-    prerequisite.evidence[0]!.condition = "integrated";
+    const evidence1 = prerequisite.evidence[0];
+    assert.isDefined(evidence1);
+    evidence1.condition = "integrated";
     prerequisite.dependencies = [
       { kind: "dispatch", targetId: "core#10", requires: "dispatch-ready" },
     ];
@@ -457,7 +475,7 @@ describe("Samson selection validation", () => {
     });
   });
 
-  it.each([0, 99, -1, Infinity, NaN, 1.5])(
+  it.each([0, 99, -1, Number.POSITIVE_INFINITY, Number.NaN, 1.5])(
     "rejects fabricated or invalid aging bonus %s",
     (agingBonus) => {
       const proposal = selection();
@@ -546,7 +564,7 @@ describe("Samson selection validation", () => {
   });
 
   it.each([
-    { nowMs: NaN },
+    { nowMs: Number.NaN },
     { agingIntervalMs: 0 },
     { agingIntervalMs: -1 },
     { maxAgingBonus: Infinity },

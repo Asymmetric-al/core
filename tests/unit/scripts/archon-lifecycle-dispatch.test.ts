@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { webhookSources } from "../../../scripts/archon-factory/installation/install-logic.mjs";
 import {
@@ -18,22 +18,18 @@ import {
   planSweep,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
+import type {
+  ClaimPlan,
+  ControlPlan,
+  SettlementPlan,
+  WorkItem,
+  WorkItemDocument as Doc,
+} from "./archon-workitem-fixtures";
+
 // Interface I6: every round start (admit's r1, record's successor, the sweep's
 // re-fire) is keyed `${assignment}:r${round+1}:v${revision}`. Archon's webhook
 // dedup is durable, so a refused or failed claim must leave the item in a state
 // whose next fire gets a NEW key.
-
-type WorkItemValue = Record<string, unknown> & {
-  issue: number;
-  assignment: { owner: string; profileDigest: string; policyRevision: string };
-};
-
-type Doc = {
-  name: string;
-  revision: number;
-  value: WorkItemValue;
-  lease: { runId: string; live: boolean } | null;
-};
 
 const T0 = "2026-11-11T09:00:00.000Z";
 const T1 = "2026-11-11T10:00:00.000Z";
@@ -41,7 +37,7 @@ const ASSIGNMENT = "a12-0123456789ab";
 const POLICY = "c".repeat(64);
 const RUNNING = { v: 1, intake: "open", mode: "run", mergeHold: false };
 
-function assign(overrides: Record<string, unknown> = {}) {
+function assign() {
   return createAssignment({
     issue: 12,
     assignmentId: ASSIGNMENT,
@@ -53,12 +49,11 @@ function assign(overrides: Record<string, unknown> = {}) {
     reason: "Only eligible issue",
     by: "selector:run-0",
     now: T0,
-    ...overrides,
   });
 }
 
 const doc = (
-  value: WorkItemValue,
+  value: WorkItem,
   revision = 1,
   lease: Doc["lease"] = null,
 ): Doc => ({ name: "core/issues/12", revision, value, lease });
@@ -85,13 +80,11 @@ describe("deliveryKey", () => {
   });
 
   it.each([undefined, -1, 1.5, "10"])("refuses the revision %j", (revision) => {
-    expect(() => deliveryKey(assign(), revision as unknown as number)).toThrow(
-      /revision/,
-    );
+    expect(() => deliveryKey(assign(), revision)).toThrow(/revision/);
   });
 
   it("keys record's successor on the revision its finish write produced", () => {
-    const active = planClaim(waitingAfterRound3(), {
+    const active: ClaimPlan = planClaim(waitingAfterRound3(), {
       runId: "run-4",
       assignmentId: ASSIGNMENT,
       policyRevision: POLICY,
@@ -100,7 +93,7 @@ describe("deliveryKey", () => {
 
     const claimed = doc(active.value, 11, { runId: "run-4", live: true });
 
-    const finish = planFinish(claimed, {
+    const finish: SettlementPlan = planFinish(claimed, {
       runId: "run-4",
       now: T1,
       outcome: "continue",
@@ -117,8 +110,8 @@ describe("a refused claim leaves the item with a new dispatch key", () => {
   const refuse = (
     item: Doc,
     code: string,
-    extra: Record<string, unknown> = {},
-  ) =>
+    extra: { assignmentId?: string } = {},
+  ): ControlPlan =>
     planClaimRefusal(item, {
       runId: "run-4",
       assignmentId: ASSIGNMENT,
@@ -132,6 +125,7 @@ describe("a refused claim leaves the item with a new dispatch key", () => {
     const item = waitingAfterRound3();
     const burned = deliveryKey(item.value, item.revision);
     const plan = refuse(item, "factory-stopped");
+    assert.isDefined(plan.ifRevision);
     const after = doc(plan.value, plan.ifRevision + 1, item.lease);
     expect({
       ifRevision: plan.ifRevision,
@@ -154,6 +148,7 @@ describe("a refused claim leaves the item with a new dispatch key", () => {
   it("marks a pending item whose first round was refused", () => {
     const pending = doc(assign(), 1);
     const plan = refuse(pending, "conflict");
+    assert.isDefined(plan.ifRevision);
     expect(deliveryKey(plan.value, plan.ifRevision + 1)).toBe(
       "a12-0123456789ab:r1:v2",
     );
@@ -235,7 +230,7 @@ describe("planSweep", () => {
     const item = waitingAfterRound3();
     const first = planSweep(item, { factory: RUNNING, reservations: {} });
 
-    const marker = planClaimRefusal(item, {
+    const marker: ControlPlan = planClaimRefusal(item, {
       runId: "run-4",
       assignmentId: ASSIGNMENT,
       code: "factory-stopped",
@@ -243,6 +238,7 @@ describe("planSweep", () => {
       now: T1,
     });
 
+    assert.isDefined(marker.ifRevision);
     const after = doc(marker.value, marker.ifRevision + 1, item.lease);
     const second = planSweep(after, { factory: RUNNING, reservations: {} });
     expect([first.deliveryId, second.deliveryId]).toEqual([
@@ -254,7 +250,7 @@ describe("planSweep", () => {
   it("re-fires under a new key after a hold is released", () => {
     const item = waitingAfterRound3();
 
-    const held = planControl(item, {
+    const held: ControlPlan = planControl(item, {
       action: "hold",
       requestId: "req-hold-0001",
       by: "ops",
@@ -263,7 +259,7 @@ describe("planSweep", () => {
 
     const heldDoc = doc(held.value, 11, item.lease);
 
-    const released = planControl(heldDoc, {
+    const released: ControlPlan = planControl(heldDoc, {
       action: "release",
       requestId: "req-release-0001",
       by: "ops",
@@ -310,6 +306,17 @@ describe("planSweep", () => {
   });
 });
 
+type WebhookFetch = (
+  url: string | URL,
+  init: {
+    headers: Record<
+      "webhook-id" | "webhook-signature" | "webhook-timestamp",
+      string
+    >;
+    body: string;
+  },
+) => Promise<Response>;
+
 describe("fireRound", () => {
   const SIGNING_KEY = Buffer.alloc(32, 9);
   const SECRET = `whsec_${SIGNING_KEY.toString("base64")}`;
@@ -320,7 +327,10 @@ describe("fireRound", () => {
   };
 
   it("delivers the round to the deliver source keyed by assignment, round and revision", async () => {
-    const fetchImpl = vi.fn(async () => Response.json({ receiptId: "r-1" }));
+    const fetchImpl = vi.fn<WebhookFetch>(async () =>
+      Response.json({ receiptId: "r-1" }),
+    );
+
     const item = waitingAfterRound3();
 
     const verifyIdentity = vi.fn(async () => ({
@@ -344,10 +354,9 @@ describe("fireRound", () => {
       expectedDigest: item.value.assignment.profileDigest,
     });
 
-    const [url, init] = fetchImpl.mock.calls[0] as unknown as [
-      string,
-      RequestInit & { headers: Record<string, string> },
-    ];
+    const [delivery] = fetchImpl.mock.calls;
+    assert.isDefined(delivery);
+    const [url, init] = delivery;
 
     const timestamp = init.headers["webhook-timestamp"];
 
@@ -355,12 +364,13 @@ describe("fireRound", () => {
       .update(`a12-0123456789ab:r4:v10.${timestamp}.${init.body}`)
       .digest("base64");
 
+    const body: unknown = JSON.parse(init.body);
     expect({
       ok: fired.ok,
       deliveryId: fired.deliveryId,
       url,
       id: init.headers["webhook-id"],
-      body: JSON.parse(String(init.body)),
+      body,
       signature: init.headers["webhook-signature"],
     }).toEqual({
       ok: true,
@@ -403,10 +413,13 @@ describe("delivery lanes", () => {
   });
 
   it("starts a round on the lane the work item records", async () => {
-    const fetchImpl = vi.fn(async () => Response.json({ receiptId: "r-1" }));
+    const fetchImpl = vi.fn<WebhookFetch>(async () =>
+      Response.json({ receiptId: "r-1" }),
+    );
+
     const item = waitingAfterRound3();
 
-    const fire = (value: Record<string, unknown>) =>
+    const fire = (value: WorkItem) =>
       fireRound({
         config: { ...config, limits: { admittedIssues: 2 } },
         value,
@@ -430,7 +443,10 @@ describe("delivery lanes", () => {
   });
 
   it("starts an issue without a recorded lane on its fixed lane", async () => {
-    const fetchImpl = vi.fn(async () => Response.json({ receiptId: "r-1" }));
+    const fetchImpl = vi.fn<WebhookFetch>(async () =>
+      Response.json({ receiptId: "r-1" }),
+    );
+
     const item = waitingAfterRound3();
 
     const fired = await fireRound({
@@ -487,29 +503,33 @@ describe("delivery lanes", () => {
       source.sourceInstanceId.startsWith("core-factory-deliver"),
     );
 
-    expect(
-      deliver.map((source) => [
-        source.sourceInstanceId,
-        source.config.bindings[0].resource,
-        source.config.bindings[0].capacity,
-        source.config.bindings[0].overlap,
-        source.config.bindings[0].launch.workflowName,
-      ]),
-    ).toEqual([
-      [
-        "core-factory-deliver-1",
-        "core-factory:delivery-1",
-        1,
-        "queue",
-        "core-deliver",
-      ],
-      [
-        "core-factory-deliver-2",
-        "core-factory:delivery-2",
-        1,
-        "queue",
-        "core-deliver",
-      ],
+    expect(deliver).toMatchObject([
+      {
+        sourceInstanceId: "core-factory-deliver-1",
+        config: {
+          bindings: [
+            {
+              resource: "core-factory:delivery-1",
+              capacity: 1,
+              overlap: "queue",
+              launch: { workflowName: "core-deliver" },
+            },
+          ],
+        },
+      },
+      {
+        sourceInstanceId: "core-factory-deliver-2",
+        config: {
+          bindings: [
+            {
+              resource: "core-factory:delivery-2",
+              capacity: 1,
+              overlap: "queue",
+              launch: { workflowName: "core-deliver" },
+            },
+          ],
+        },
+      },
     ]);
     expect(sources.map((source) => source.sourceInstanceId)).toEqual([
       "core-factory-select",

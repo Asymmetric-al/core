@@ -1,59 +1,8 @@
 import { globSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import path from "node:path";
 
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-  resolveDonorPortalContext: vi.fn(),
-  findOwnDonor: vi.fn(),
-  touched: [] as string[],
-  drafts: [] as [string, unknown][],
-}));
-
-vi.mock(
-  import("../../../../packages/api/src/shared/queries"),
-  async (original) => ({ ...(await original()), findOwnDonor: h.findOwnDonor }),
-);
-
-vi.mock("next/cache", () => ({
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-  revalidateTag: vi.fn(),
-}));
-
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: h.getAuthContext,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: h.getAdminClient,
-}));
-
-vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
-  resolveDonorPortalContext: h.resolveDonorPortalContext,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<typeof SessionModule>()),
-    createRequestSessionClient: async () => postsClient(),
-  }),
-);
-
-vi.mock("@asym/database/supabase/post-interactions", () => ({
-  fetchUserPostInteractions: vi.fn(async () => []),
-  toUserPostInteractionSets: () => ({
-    likedPostIds: new Set(),
-    prayedPostIds: new Set(),
-    firedPostIds: new Set(),
-  }),
-}));
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as donationsGET } from "../../../../packages/api/src/donations";
 import {
   POST as billingPOST,
@@ -67,8 +16,42 @@ import {
   PATCH as postPATCH,
   DELETE as postDELETE,
 } from "../../../../packages/api/src/posts/post";
+import { FEED_POST_SELECT } from "../../../../packages/api/src/posts/select";
 
-import type * as SessionModule from "../../../../packages/api/src/shared/request-session-client";
+const h = vi.hoisted(() => {
+  const lookups: [string, string, unknown][] = [];
+
+  return {
+    getAuthContext: vi.fn(),
+    getAdminClient: vi.fn(),
+    resolveDonorPortalContext: vi.fn<
+      (
+        client: unknown,
+        profile: string,
+        tenant: string,
+      ) => Promise<{
+        profile: { id: string; display_name: string };
+        donor: { id: string; stripe_customer_id: string | null };
+      }>
+    >(),
+    lookups,
+    touched: [] as string[],
+    drafts: [] as [string, unknown][],
+  };
+});
+
+vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getAuthContext: h.getAuthContext,
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: h.getAdminClient,
+}));
+
+vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
+  resolveDonorPortalContext: h.resolveDonorPortalContext,
+}));
 
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "00000000-0000-4000-8000-0000000000aa";
@@ -117,47 +100,6 @@ function throwingClient() {
   );
 }
 
-function postsClient() {
-  const query: Record<string, unknown> = {};
-  const returnQuery = () => query;
-
-  Object.assign(query, {
-    select: vi.fn(returnQuery),
-    order: vi.fn(returnQuery),
-    range: vi.fn(returnQuery),
-    or: vi.fn(returnQuery),
-    eq: vi.fn((column: string, value: unknown) => {
-      h.drafts.push([column, value]);
-
-      return query;
-    }),
-    then: (resolve: (value: unknown) => unknown) =>
-      resolve({ data: [], error: null }),
-  });
-
-  const placed = {
-    select: () => ({
-      maybeSingle: async () => ({
-        data: { id: "worker-missionary" },
-        error: null,
-      }),
-    }),
-  };
-
-  return {
-    from: vi.fn(() => query),
-    rpc: vi.fn((fn: string) => {
-      h.touched.push(`session.rpc.${fn}`);
-
-      if (fn === "donor_own_donations") {
-        return Promise.resolve({ data: [], error: null });
-      }
-
-      return placed;
-    }),
-  };
-}
-
 function watchedRequest(url: string, method = "POST") {
   const request = new NextRequest(url, {
     method,
@@ -166,7 +108,7 @@ function watchedRequest(url: string, method = "POST") {
       authorization: "Bearer fixture",
       cookie: "sb-a=b",
     },
-    ...(method === "GET" ? {} : { body: "{}" }),
+    body: method === "GET" ? undefined : "{}",
   });
 
   for (const reader of ["text", "json", "arrayBuffer", "blob", "formData"]) {
@@ -181,8 +123,147 @@ function watchedRequest(url: string, method = "POST") {
   return request;
 }
 
+const unexpected: string[] = [];
+const database = "https://database.example.test";
+let access: "billing" | "gifts" | "drafts" | "none" = "none";
+
+async function sessionRead(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const resource = url.pathname.slice("/rest/v1/".length);
+  const params = url.searchParams;
+  const verb = request.method;
+
+  const expected = (values: Record<string, string>) =>
+    params.size === Object.keys(values).length &&
+    Object.entries(values).every(([key, value]) => params.get(key) === value);
+
+  if (
+    url.origin !== database ||
+    !url.pathname.startsWith("/rest/v1/") ||
+    request.headers.get("authorization") !== "Bearer fixture" ||
+    request.headers.get("x-asym-tenant") !== TENANT ||
+    request.headers.get("x-asym-assignment") !==
+      "00000000-0000-4000-8000-0000000000b1"
+  ) {
+    throw new Error("Expected scoped caller session");
+  }
+
+  if (access === "billing" && verb === "GET") {
+    if (
+      resource === "account_links" &&
+      expected({
+        select: "party_id",
+        tenant_id: `eq.${TENANT}`,
+        user_id: "eq.user-donor",
+      })
+    ) {
+      h.touched.push("session.from.account_links");
+      h.lookups.push(
+        [resource, "tenant_id", params.get("tenant_id")?.slice(3)],
+        [resource, "user_id", params.get("user_id")?.slice(3)],
+      );
+
+      return Response.json([{ party_id: "party-1" }]);
+    }
+
+    if (
+      resource === "donors" &&
+      expected({
+        select: "id",
+        tenant_id: `eq.${TENANT}`,
+        party_id: "eq.party-1",
+        limit: "2",
+      })
+    ) {
+      h.touched.push("session.from.donors");
+      h.lookups.push(
+        [resource, "tenant_id", params.get("tenant_id")?.slice(3)],
+        [resource, "party_id", params.get("party_id")?.slice(3)],
+      );
+
+      return Response.json([{ id: "donor-1" }]);
+    }
+  }
+
+  if (access === "gifts") {
+    if (
+      resource === "rpc/donor_own_donations" &&
+      verb === "POST" &&
+      params.size === 0 &&
+      (await request.text()) === JSON.stringify({ p_limit: 20, p_offset: 0 })
+    ) {
+      h.touched.push("session.rpc.donor_own_donations");
+
+      return Response.json([]);
+    }
+
+    if (
+      resource === "field_policies" &&
+      verb === "GET" &&
+      ["donations", "missionaries"].some((record) =>
+        expected({
+          select:
+            "record_type,field_key,surface,tenant_id,visible,editable,exportable,sensitivity_category",
+          record_type: `eq.${record}`,
+          surface: "eq.donor",
+          tenant_id: "is.null",
+        }),
+      )
+    ) {
+      return Response.json([]);
+    }
+  }
+
+  if (access === "drafts") {
+    if (
+      resource === "rpc/missionary_own_workspace_record" &&
+      verb === "POST" &&
+      expected({ select: "id" })
+    ) {
+      return Response.json({ id: "worker-missionary" });
+    }
+
+    if (
+      resource === "posts" &&
+      verb === "GET" &&
+      expected({
+        select: FEED_POST_SELECT.replaceAll(" ", ""),
+        tenant_id: `eq.${TENANT}`,
+        status: "eq.draft",
+        order: "created_at.desc",
+        offset: "0",
+        limit: "10",
+        ministry_assignment_id: "eq.worker-missionary",
+        author_user_id: "eq.user-missionary",
+      })
+    ) {
+      h.drafts.push(["author_user_id", params.get("author_user_id")?.slice(3)]);
+
+      return Response.json([]);
+    }
+  }
+
+  throw new Error(`Unexpected ${verb} ${url.pathname}${url.search}`);
+}
+
 beforeEach(() => {
+  access = "none";
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", database);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await sessionRead(input, init);
+      } catch (error) {
+        unexpected.push(String(error));
+
+        throw error;
+      }
+    },
+  );
   h.touched.length = 0;
+  h.lookups.length = 0;
   h.drafts.length = 0;
   h.getAdminClient.mockReset();
   h.getAdminClient.mockReturnValue({
@@ -190,6 +271,15 @@ beforeEach(() => {
     error: null,
   });
   h.getAuthContext.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  if (unexpected.length > 0) {
+    throw new Error(unexpected.splice(0).join(", "));
+  }
 });
 
 describe.each([
@@ -220,10 +310,6 @@ describe.each([
       profile: { id: PROFILE, display_name: "Donor" },
       donor: { id: "donor-1", stripe_customer_id: null },
     });
-    h.findOwnDonor.mockResolvedValue({
-      status: "found",
-      donor: { id: "donor-1" },
-    });
   });
 
   it.each(["staff", "missionary"] as const)(
@@ -232,19 +318,24 @@ describe.each([
       h.getAuthContext.mockResolvedValue(context(role));
       const response = await call();
       expect(response.status, `${route} requires a donor membership`).toBe(403);
-      await expect(response.json()).resolves.toMatchObject({
-        error: expect.stringContaining("requires a donor membership"),
-      });
+
+      const error: unknown = expect.stringContaining(
+        "requires a donor membership",
+      );
+
+      await expect(response.json()).resolves.toMatchObject({ error });
       expect(
         h.touched,
         "no gift lookup, body read or service-key client use",
       ).toEqual([]);
       expect(h.resolveDonorPortalContext).toHaveBeenCalledTimes(0);
-      expect(h.findOwnDonor).not.toHaveBeenCalled();
+      expect(h.lookups).toEqual([]);
     },
   );
 
   it("serves the donor after looking up their account", async () => {
+    access = "billing";
+
     const adminClient = throwingClient();
     h.getAdminClient.mockReturnValue({ client: adminClient, error: null });
     h.getAuthContext.mockResolvedValue(context("donor"));
@@ -252,23 +343,20 @@ describe.each([
     expect(response.status, `donor reaches ${route}`).toBe(status);
     await expect(response.text()).resolves.toContain(content);
 
-    if (route.startsWith("billing")) {
-      expect(h.findOwnDonor).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ userId: "user-donor", tenantId: TENANT }),
-      );
-      expect(h.getAdminClient).not.toHaveBeenCalled();
-
-      return;
-    }
-
+    expect(h.lookups).toEqual([
+      ["account_links", "tenant_id", TENANT],
+      ["account_links", "user_id", "user-donor"],
+      ["donors", "tenant_id", TENANT],
+      ["donors", "party_id", "party-1"],
+    ]);
+    expect(h.getAdminClient).not.toHaveBeenCalled();
     expect(
       h.resolveDonorPortalContext.mock.calls.map(([, profile, tenant]) => [
         profile,
         tenant,
       ]),
       "the account lookup uses the caller's profile and tenant",
-    ).toEqual([[PROFILE, TENANT]]);
+    ).toEqual(route.startsWith("billing") ? [] : [[PROFILE, TENANT]]);
     expect(
       h.resolveDonorPortalContext.mock.calls.every(
         ([client]) => client === adminClient,
@@ -314,9 +402,9 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     const app = "apps/donor/app";
 
     const scanned = globSync("**/route.{ts,tsx,js,jsx}", {
-      cwd: resolve(import.meta.dirname, "../../../..", app),
+      cwd: path.resolve(import.meta.dirname, "../../../..", app),
       followSymlinks: true,
-    }).map((route) => route.split(sep).join("/"));
+    }).map((route) => route.split(path.sep).join("/"));
 
     expect(scanned, "the scan must find the donor posts list route").toContain(
       "api/posts/route.ts",
@@ -361,7 +449,7 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
 
   it("GET /api/posts?status=draft refuses a staff-only membership with 403", async () => {
     h.getAdminClient.mockReturnValue({
-      client: postsClient(),
+      client: throwingClient(),
       error: null,
     });
     h.getAuthContext.mockResolvedValue(context("staff"));
@@ -386,6 +474,7 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   ] as const)(
     "guard: a donor membership passes the gate of %s",
     async (_route, call) => {
+      access = "gifts";
       h.getAuthContext.mockResolvedValue(context("donor"));
       const response = await call();
       expect([401, 403]).not.toContain(response.status);
@@ -396,9 +485,10 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
 
   it("guard: a missionary reads its own drafts (AL-2680: on the caller's own token, by the author's login)", async () => {
     h.getAdminClient.mockReturnValue({
-      client: postsClient(),
+      client: throwingClient(),
       error: null,
     });
+    access = "drafts";
     h.getAuthContext.mockResolvedValue(context("missionary"));
 
     const response = await postsGET(
@@ -413,7 +503,7 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
 
   it("guard: a donor asking for drafts gets 403", async () => {
     h.getAdminClient.mockReturnValue({
-      client: postsClient(),
+      client: throwingClient(),
       error: null,
     });
     h.getAuthContext.mockResolvedValue(context("donor"));

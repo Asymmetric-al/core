@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -9,7 +9,8 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { afterEach, expect, test, vi } from "vitest";
 
 // Use the admin workspace's public client export so the preferences mock and
 // router context share Payload's bundled module identity with Bun's linker.
@@ -17,7 +18,10 @@ import { RouterAdapterContext } from "../../../apps/admin/node_modules/@payloadc
 import { webStudioRefusalDigest } from "../../../apps/admin/src/cms/auth/web-studio-refusal";
 import { StudioNavRail } from "../../../apps/admin/src/cms-ui/web-studio/shell/studio-nav-rail";
 
-import type { LinkAdapterProps } from "../../../apps/admin/node_modules/@payloadcms/ui/dist/providers/RouterAdapter/index.js";
+import type {
+  LinkAdapterProps,
+  RouterAdapterRouter,
+} from "../../../apps/admin/node_modules/@payloadcms/ui/dist/providers/RouterAdapter/index.js";
 
 const STORED_TITLE = "Stored title from another organization";
 const STUDIO_SLUGS = ["pages", "navigation", "media"];
@@ -36,11 +40,10 @@ type ActivityItem = {
 };
 
 const fixture = vi.hoisted(() => ({
-  pathname: "/web-studio",
   items: [] as ActivityItem[],
   collections: undefined as { slug: string }[] | undefined,
   serverFunctionMissing: false,
-  getPreference: vi.fn(async (key: string): Promise<unknown> => {
+  getPreference: vi.fn(async (key: string) => {
     if (key === "web-studio.navCollapsed") {
       return { collapsed: false };
     }
@@ -59,12 +62,27 @@ const fixture = vi.hoisted(() => ({
     return null;
   }),
   setPreference: vi.fn(),
-  serverFunction: vi.fn(async (_call: unknown): Promise<unknown> => null),
+  serverFunction: vi.fn(
+    async (_call: {
+      name: string;
+      args: {
+        type: string;
+        limit: number;
+        page: number;
+        excludedCollections: string[];
+      };
+    }): Promise<{
+      items: ActivityItem[];
+      page: number;
+      totalDocs: number;
+    } | null> => null,
+  ),
   permissions: undefined as unknown,
-  push: vi.fn(),
+  push: vi.fn<RouterAdapterRouter["push"]>(),
   replace: vi.fn(),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The rail must reconcile stale cross-organization preferences with a separate recent-document response, including a missing server function, without starting Payload.
 vi.mock(
   "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => {
@@ -90,8 +108,6 @@ vi.mock(
   },
 );
 
-vi.mock("next/navigation", () => ({ usePathname: () => fixture.pathname }));
-
 function configured() {
   return [...STUDIO_SLUGS, ...OTHER_SLUGS].map((slug) => ({ slug }));
 }
@@ -101,7 +117,6 @@ function quarterlyUpdate(): ActivityItem {
 }
 
 function resetFixture() {
-  fixture.pathname = "/web-studio";
   fixture.permissions = undefined;
   fixture.items = [quarterlyUpdate()];
   fixture.collections = configured();
@@ -131,27 +146,27 @@ function NativeLink({ href, children, ...props }: LinkAdapterProps) {
 }
 
 function renderRail(pathname: string) {
-  fixture.pathname = pathname;
-
   return render(
-    <RouterAdapterContext
-      value={{
-        Link: NativeLink,
-        pathname,
-        params: {},
-        searchParams: new URLSearchParams(),
-        router: {
-          push: fixture.push,
-          replace: fixture.replace,
-          refresh: vi.fn(),
-          back: vi.fn(),
-          forward: vi.fn(),
-          prefetch: vi.fn(),
-        },
-      }}
-    >
-      <StudioNavRail />
-    </RouterAdapterContext>,
+    <PathnameContext value={pathname}>
+      <RouterAdapterContext
+        value={{
+          Link: NativeLink,
+          pathname,
+          params: {},
+          searchParams: new URLSearchParams(),
+          router: {
+            push: fixture.push,
+            replace: fixture.replace,
+            refresh: vi.fn<() => void>(),
+            back: vi.fn<() => void>(),
+            forward: vi.fn(),
+            prefetch: vi.fn(),
+          },
+        }}
+      >
+        <StudioNavRail />
+      </RouterAdapterContext>
+    </PathnameContext>,
   );
 }
 
@@ -164,7 +179,9 @@ async function settle(container: HTMLElement) {
 
   for (let turn = 0; turn < 5; turn += 1) {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
     });
   }
 }
@@ -174,7 +191,7 @@ function expectAbsent(container: HTMLElement, title: string) {
   expect(screen.queryAllByText(title)).toEqual([]);
 }
 
-it("offers the same enabled sections on mobile and closes after Payload navigation (D-18: WP6 part 2b removes the Missionaries hub)", async () => {
+test("offers the same enabled sections on mobile and closes after Payload navigation (D-18: WP6 part 2b removes the Missionaries hub)", async () => {
   renderRail("/web-studio/collections/pages");
 
   fireEvent.click(
@@ -239,7 +256,7 @@ it("offers the same enabled sections on mobile and closes after Payload navigati
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("reads recent documents through the access-checked server function, never a stored title (D-18: WP6 part 2b's collections and its login collection, principal-links)", async () => {
+test("reads recent documents through the access-checked server function, never a stored title (D-18: WP6 part 2b's collections and its login collection, principal-links)", async () => {
   fixture.items = [
     quarterlyUpdate(),
     { id: 3, collectionSlug: "principal-links", title: "editor@example.org" },
@@ -267,7 +284,7 @@ it("reads recent documents through the access-checked server function, never a s
   });
 });
 
-it("keeps a switched-off collection's documents out of the rail", async () => {
+test("keeps a switched-off collection's documents out of the rail", async () => {
   vi.stubEnv("CMS_WEB_STUDIO_NATIVE_MEDIA", "false");
   fixture.items = [
     { id: 5, collectionSlug: "media", title: "Retired banner" },
@@ -294,7 +311,7 @@ it("keeps a switched-off collection's documents out of the rail", async () => {
   });
 });
 
-it("asks once with an empty exclusion list when Payload's config lists no collections", async () => {
+test("asks once with an empty exclusion list when Payload's config lists no collections", async () => {
   fixture.collections = undefined;
   renderRail("/web-studio");
 
@@ -305,7 +322,7 @@ it("asks once with an empty exclusion list when Payload's config lists no collec
   });
 });
 
-it.each([
+test.each([
   [
     "a refusal",
     () =>
@@ -331,7 +348,7 @@ it.each([
   },
 );
 
-it("shows no recent documents without a server function", async () => {
+test("shows no recent documents without a server function", async () => {
   fixture.serverFunctionMissing = true;
   const { container } = renderRail("/web-studio");
 
@@ -341,7 +358,7 @@ it("shows no recent documents without a server function", async () => {
   expectAbsent(container, STORED_TITLE);
 });
 
-it("keeps recent documents as named navigation links and preserves Payload navigation", async () => {
+test("keeps recent documents as named navigation links and preserves Payload navigation", async () => {
   renderRail("/web-studio");
   const documentLink = await screen.findByTitle("Quarterly update");
   expect(documentLink.tagName).toBe("A");
@@ -362,7 +379,7 @@ it("keeps recent documents as named navigation links and preserves Payload navig
   ).toBeTruthy();
 });
 
-it("keeps collapsed section controls as named links with one navigation and stable focus", async () => {
+test("keeps collapsed section controls as named links with one navigation and stable focus", async () => {
   renderRail("/web-studio/collections/pages");
   await screen.findByTitle("Quarterly update");
   fireEvent.click(
@@ -389,7 +406,7 @@ it("keeps collapsed section controls as named links with one navigation and stab
   );
 });
 
-it("offers no Administration list, even to a reader of the Site and login collections (D-18: WP6 part 2b retires the Users and Organizations lists)", async () => {
+test("offers no Administration list, even to a reader of the Site and login collections (D-18: WP6 part 2b retires the Users and Organizations lists)", async () => {
   fixture.permissions = {
     collections: {
       "principal-links": { read: { permission: true, where: { id: "a" } } },
@@ -410,7 +427,7 @@ it("offers no Administration list, even to a reader of the Site and login collec
   ).toBeNull();
 });
 
-it("leaves administration out for users who cannot read it", async () => {
+test("leaves administration out for users who cannot read it", async () => {
   fixture.permissions = { collections: { tenants: { read: false } } };
   renderRail("/web-studio");
   await screen.findByTitle("Quarterly update");
@@ -418,7 +435,7 @@ it("leaves administration out for users who cannot read it", async () => {
   expect(screen.queryByRole("link", { name: "Organizations" })).toBeNull();
 });
 
-it("names the collapse toggle by its next action without a contradictory pressed state", async () => {
+test("names the collapse toggle by its next action without a contradictory pressed state", async () => {
   renderRail("/web-studio");
   await screen.findByTitle("Quarterly update");
 
@@ -436,7 +453,7 @@ it("names the collapse toggle by its next action without a contradictory pressed
   expect(expand.hasAttribute("aria-pressed")).toBe(false);
 });
 
-it("names a recent document Payload titles by its id as the lists do", async () => {
+test("names a recent document Payload titles by its id as the lists do", async () => {
   fixture.items = [
     quarterlyUpdate(),
     { id: 18, collectionSlug: "pages", title: "18" },

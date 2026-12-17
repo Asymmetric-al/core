@@ -1,138 +1,82 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-const { agentsMock, inboxesMock, labelsMock, routeStateMock, setStateMock } =
-  vi.hoisted(() => ({
-    agentsMock: { current: [] as { id: string; name: string }[] },
-    inboxesMock: { current: [] as { id: string; name: string }[] },
-    labelsMock: { current: [] as { id: string; name: string }[] },
-    routeStateMock: {
-      current: {
-        from: "2026-04-01T00:00:00.000Z",
-        to: "2026-05-01T00:00:00.000Z",
-        groupBy: "day" as const,
-        businessHoursOnly: false,
-        scopeKind: "inbox" as "inbox" | "team",
-        scopeId: "",
-      },
-    },
-    setStateMock: vi.fn(),
-  }));
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportTeams: () => ({
-      data: [{ id: "team-1", name: "Care team" }],
-      isReady: true,
-      isLoading: false,
-      isError: false,
-    }),
-    useSupportAgents: () => ({
-      data: agentsMock.current,
-      isError: false,
-      isLoading: false,
-      isReady: true,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportInboxes: () => ({
-      data: inboxesMock.current,
-      isError: false,
-      isLoading: false,
-      isReady: true,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({
-    useSupportLabels: () => ({
-      data: labelsMock.current,
-      isError: false,
-      isLoading: false,
-      isReady: true,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/report-state",
-  () => ({
-    useSupportReportRouteState: () => ({
-      state: routeStateMock.current,
-      setState: setStateMock,
-      resetState: vi.fn(),
-      range: {
-        from: routeStateMock.current.from,
-        to: routeStateMock.current.to,
-      },
-      scope: {
-        kind: routeStateMock.current.scopeKind,
-        id: routeStateMock.current.scopeId || null,
-      },
-      request: vi.fn(),
-    }),
-  }),
-);
-
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReportScopeSelect } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportScopeSelect";
 
-describe("ReportScopeSelect", () => {
-  beforeEach(() => {
-    inboxesMock.current = [{ id: "inbox-1", name: "General Inbox" }];
-    agentsMock.current = [];
-    labelsMock.current = [];
-    routeStateMock.current = {
-      from: "2026-04-01T00:00:00.000Z",
-      to: "2026-05-01T00:00:00.000Z",
-      groupBy: "day",
-      businessHoursOnly: false,
-      scopeKind: "inbox",
-      scopeId: "",
-    };
-    setStateMock.mockReset();
-  });
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
+function showScopes(
+  scopeKind: string,
+  scopeId: string,
+  control: React.ReactElement,
+) {
+  const { client, wrapper } = supportQueries();
+  client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.labels, []);
+  client.setQueryData(keys.inboxes, [{ id: "inbox-1", name: "General Inbox" }]);
+  client.setQueryData(keys.teams, [{ id: "team-1", name: "Care team" }]);
+  const updated = vi.fn<(next: { searchParams: URLSearchParams }) => void>();
+  render(
+    <NuqsTestingAdapter
+      searchParams={{
+        scopeKind,
+        scopeId,
+        from: "2026-04-01T00:00:00.000Z",
+        to: "2026-05-01T00:00:00.000Z",
+      }}
+      onUrlUpdate={updated}
+      hasMemory
+    >
+      {control}
+    </NuqsTestingAdapter>,
+    { wrapper },
+  );
+
+  return updated;
+}
+
+describe("ReportScopeSelect", () => {
   afterEach(() => {
     cleanup();
   });
 
   it("keeps supported linked scopes and their target", () => {
-    routeStateMock.current.scopeKind = "team";
-    routeStateMock.current.scopeId = "team-1";
-    render(<ReportScopeSelect kinds={["all", "team"]} />);
+    const updated = showScopes(
+      "team",
+      "team-1",
+      <ReportScopeSelect kinds={["all", "team"]} />,
+    );
+
     expect(
       screen.getByRole("combobox", { name: "Team", exact: true }),
     ).toBeTruthy();
-    expect(setStateMock).not.toHaveBeenCalled();
+    expect(updated).not.toHaveBeenCalled();
   });
 
   it("persists All when a linked scope is unsupported by the report", async () => {
-    routeStateMock.current.scopeKind = "team";
-    routeStateMock.current.scopeId = "team-1";
-    render(<ReportScopeSelect kinds={["all", "inbox", "agent"]} />);
-    await waitFor(() =>
-      expect(setStateMock).toHaveBeenCalledWith({
-        scopeKind: "all",
-        scopeId: "",
-      }),
+    const updated = showScopes(
+      "team",
+      "team-1",
+      <ReportScopeSelect kinds={["all", "inbox", "agent"]} />,
     );
+
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce());
+    const params = updated.mock.calls[0]?.[0].searchParams;
+    expect(params?.has("scopeKind")).toBe(false);
+    expect(params?.has("scopeId")).toBe(false);
+    expect(
+      screen.getByRole("combobox", { name: "Scope" }).textContent,
+    ).toContain("All");
     expect(
       screen.queryByRole("combobox", { name: "Team", exact: true }),
     ).toBeNull();
   });
 
   it("offers actual teams rather than silently using all conversations", () => {
-    routeStateMock.current.scopeKind = "team";
-    render(<ReportScopeSelect />);
+    showScopes("team", "", <ReportScopeSelect />);
     expect(
       screen.getByRole("combobox", { name: "Team", exact: true }),
     ).toBeTruthy();
@@ -140,15 +84,17 @@ describe("ReportScopeSelect", () => {
   });
 
   it("persists the visible fallback scope when route state has no scope id", async () => {
-    render(<ReportScopeSelect />);
+    const updated = showScopes("inbox", "", <ReportScopeSelect />);
 
     await waitFor(() => {
-      expect(setStateMock).toHaveBeenCalledWith({ scopeId: "inbox-1" });
+      expect(updated.mock.calls[0]?.[0].searchParams.get("scopeId")).toBe(
+        "inbox-1",
+      );
     });
   });
 
   it("names the scope controls and shows the display label before opening the popup", () => {
-    render(<ReportScopeSelect />);
+    showScopes("inbox", "", <ReportScopeSelect />);
     expect(
       screen.getByRole("combobox", { name: "Scope" }).textContent,
     ).toContain("Inbox");

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   connectResendSchema,
@@ -31,14 +32,12 @@ describe("apps/admin/app/(app)/settings/integrations/resend/resend-form-schema",
       replyToEmail: "also-bad",
     });
 
-    expect(parsed.success).toBe(false);
-
-    if (!parsed.success) {
-      expect(parsed.error.flatten().fieldErrors.apiKey).toBeTruthy();
-      expect(parsed.error.flatten().fieldErrors.fromEmail).toBeTruthy();
-      expect(parsed.error.flatten().fieldErrors.fromName).toBeTruthy();
-      expect(parsed.error.flatten().fieldErrors.replyToEmail).toBeTruthy();
-    }
+    assert.isFalse(parsed.success);
+    const { fieldErrors } = z.flattenError(parsed.error);
+    expect(fieldErrors.apiKey).toBeTruthy();
+    expect(fieldErrors.fromEmail).toBeTruthy();
+    expect(fieldErrors.fromName).toBeTruthy();
+    expect(fieldErrors.replyToEmail).toBeTruthy();
   });
 
   it("maps a blank reply-to email to undefined in the connect payload", () => {

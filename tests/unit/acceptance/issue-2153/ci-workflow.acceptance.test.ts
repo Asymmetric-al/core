@@ -9,27 +9,38 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-
+import { z } from "zod";
 import * as W from "../issue-2158/workflow-yaml";
 
 const CI = ".github/workflows/ci.yml";
 const ID = "acceptance-tests";
 const doc = () => W.parseWorkflowSource(readFileSync(CI, "utf-8"));
 const jobs = () => W.workflowJobs(doc(), CI);
-const job = () => jobs()[ID]!;
-const gate = () => jobs()["ci-gate"]!;
+
+function requiredJob(id: string) {
+  const value = jobs()[id];
+
+  if (!value) {
+    throw new Error(`Missing CI job ${id}`);
+  }
+
+  return value;
+}
+
+const job = () => requiredJob(ID);
+const gate = () => requiredJob("ci-gate");
 const OUTCOMES = ["success", "failure", "skipped", "cancelled"];
 
 /** ci-gate `needs` and CI_RESULTS keys at 4e31ff33. */
-const BASE_KEYS: Record<string, string> = {
-  ...{ plan: "compilation-plan", format: "format", integrity: "integrity" },
-  ...{
-    lint: "lint",
-    typecheck: "typecheck",
-    unit: "test-unit",
-    build: "build",
-  },
-};
+const BASE_KEYS = {
+  plan: "compilation-plan",
+  format: "format",
+  integrity: "integrity",
+  lint: "lint",
+  typecheck: "typecheck",
+  unit: "test-unit",
+  build: "build",
+} satisfies Record<string, string>;
 
 const res = (id: string) => `\${{ needs.${id}.result }}`;
 const forks = W.EVENT_SCENARIOS.filter((s) => s.fork);
@@ -73,7 +84,12 @@ describe("#2153 criterion 1: a check named exactly acceptance-tests runs the sui
   });
 
   it("package.json test:acceptance is the fail-closed runner, never --passWithNoTests", () => {
-    const pkg = JSON.parse(readFileSync("package.json", "utf-8"));
+    const pkg = z
+      .looseObject({
+        scripts: z.looseObject({ "test:acceptance": z.string() }),
+      })
+      .parse(JSON.parse(readFileSync("package.json", "utf-8")));
+
     expect(pkg.scripts["test:acceptance"]).toBe(
       "node scripts/verify/acceptance-tests.mjs",
     );
@@ -136,7 +152,7 @@ describe("#2153 criterion 4: hosted runner, no secrets/vars/permissions", () => 
 
     for (const id of ["build", "test-unit"]) {
       expect(jobs()[id], `required correctness job ${id}`).toBeDefined();
-      expect(jobs()[id]!["runs-on"]).toBe("ubuntu-latest");
+      expect(requiredJob(id)["runs-on"]).toBe("ubuntu-latest");
     }
   });
 });
@@ -146,8 +162,13 @@ describe("#2153 criterion 5: ci-gate fails closed unless acceptance-tests succee
     const needs = [...Object.values(BASE_KEYS), ID].sort();
     expect(W.needsList(gate()).sort()).toEqual(needs);
     const step = W.findCiGateResultsStep(gate());
-    const parsed = JSON.parse(String(step?.env?.CI_RESULTS));
-    const base = Object.entries(BASE_KEYS).map(([k, id]) => [k, res(id)]);
+    const parsed: unknown = JSON.parse(z.string().parse(step?.env?.CI_RESULTS));
+
+    const base = Object.entries(BASE_KEYS).map(([k, id]): [string, string] => [
+      k,
+      res(id),
+    ]);
+
     const want = { ...Object.fromEntries(base), acceptance: res(ID) };
     expect(parsed).toStrictEqual(want);
   });

@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
@@ -33,13 +35,14 @@ import {
   tryClaim,
   work,
 } from "./wp8a-p2r2a-harness";
-import type { Outcome, Side } from "./wp8a-p2r2a-harness";
+import type { Outcome, PaymentEvent, Side } from "./wp8a-p2r2a-harness";
 import { runWorker } from "./wp8a-p2r2a-worker";
 import {
   createStripeProviderFake,
   loseAfterActing,
   succeed,
 } from "../../../fixtures/stripe-provider-fake";
+import { readCommand, readRow, readRowId, readText } from "./postgres-result";
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -54,7 +57,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -62,7 +65,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R2a: the apply, the operation match and contradictions (TP4 :280; real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -75,7 +78,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`enqueue refused: ${r.code} ${r.message}`);
       }
 
-      return { intake, operationId: r.rows[0]!.id as string };
+      return { intake, operationId: readRowId(r.rows[0]) };
     }
 
     async function setRequest(operationId: string, sql: string) {
@@ -100,12 +103,14 @@ describe.skipIf(!ADMIN_URL)(
     const intakeRef = async (donationId: string) => {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT stripe_payment_intent_id, status FROM public.donations WHERE id = $1",
-          [donationId],
-        )
-      ).rows[0] as { stripe_payment_intent_id: string | null; status: string };
+      return readRow(
+        (
+          await db.query(
+            "SELECT stripe_payment_intent_id, status FROM public.donations WHERE id = $1",
+            [donationId],
+          )
+        ).rows[0],
+      );
     };
 
     it("C5 (rebase 10.3 row 11; ruling Q-B): a crash between the provider's answer and the report: the success event names the request, the apply records the reference and makes one gift, and the withheld report then links; in a second run the worker instead reclaims, the fake replays and the request links, and the event then applies; either way one object and one gift", () =>
@@ -118,7 +123,8 @@ describe.skipIf(!ADMIN_URL)(
 
         const run = await runWorker(db, first.operationId, fake, {
           beforeReport: async () => {
-            const object = fake.objects()[0]!;
+            const [object] = fake.objects();
+            assert.isDefined(object);
             expect(object.metadata).toMatchObject(
               metadataOf(first.operationId, first.intake.donationId),
             );
@@ -134,7 +140,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        const object = fake.objects()[0]!.id;
+        const [providerObject] = fake.objects();
+        assert.isDefined(providerObject);
+        const object = providerObject.id;
         expect(applied).toMatchObject({
           outcome: "applied",
           status: "completed",
@@ -164,7 +172,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(crashed).toMatchObject({ sent: true, attempt: 1 });
         await expireLease(db, second.operationId);
         const reclaimed = await runWorker(db, second.operationId, replaying);
-        const replayed = replaying.objects()[0]!;
+        const [replayed] = replaying.objects();
+        assert.isDefined(replayed);
         expect(reclaimed).toMatchObject({
           attempt: 2,
           report: {
@@ -188,7 +197,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(replaying.objects()).toHaveLength(1);
         const rows = await moneyRows(db, fx.A.tenant);
-        expect(rows.gifts.map((g) => g.donation_id).sort()).toEqual(
+        expect(rows.gifts.map((g) => readText(g.donation_id)).sort()).toEqual(
           [first.intake.donationId, second.intake.donationId].sort(),
         );
         expect(rows.observations).toHaveLength(2);
@@ -201,7 +210,7 @@ describe.skipIf(!ADMIN_URL)(
         const other = await requested(fx.B);
         const pi = paymentIntent();
 
-        const cases: [string, Record<string, unknown>, string][] = [
+        const cases: [string, { asym_operation?: string }, string][] = [
           ["none", {}, "no_operation"],
           [
             "upper-case",
@@ -232,14 +241,17 @@ describe.skipIf(!ADMIN_URL)(
             reason,
           ]);
           expect(JSON.stringify(await moneyRows(db, fx.A.tenant))).toBe(before);
+
+          const unmatched: unknown = expect.objectContaining({
+            outcome: "unmatched",
+            reason,
+            attempt: 1,
+          });
+
           await expect(eventRow(db, e.id)).resolves.toMatchObject({
             processing_status: "failed",
             lease_expires_at: null,
-            processing_outcome: expect.objectContaining({
-              outcome: "unmatched",
-              reason,
-              attempt: 1,
-            }),
+            processing_outcome: unmatched,
           });
           await expect(syncLease(db, fx.A)).resolves.toBeNull();
           await expect(claimEvent(db, e.id)).resolves.toMatchObject({
@@ -336,7 +348,7 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "contradiction",
             reason,
           });
-          got.push(`${label}: ${r.outcome} ${r.reason}`);
+          got.push(`${label}: ${readText(r.outcome)} ${readText(r.reason)}`);
         };
 
         const sent = async (status = "sending") => {
@@ -352,7 +364,7 @@ describe.skipIf(!ADMIN_URL)(
         const byMatch =
           (
             q: Awaited<ReturnType<typeof requested>>,
-            event: Record<string, unknown> = {},
+            event: PaymentEvent = {},
             metadata = metadataOf(q.operationId, q.intake.donationId),
           ) =>
           async () => ({
@@ -573,12 +585,12 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ sent: true, attempt: 1 });
         await expireLease(db, q.operationId);
 
-        const parked = (await tryClaim(db, q.operationId)).rows[0]!
-          .r as Outcome;
+        const parked = readCommand((await tryClaim(db, q.operationId)).rows[0]);
 
         expect(parked).toMatchObject({ outcome: "parked" });
         const before = await moneyRows(db, fx.A.tenant);
-        const object = fake.objects()[0]!;
+        const [object] = fake.objects();
+        assert.isDefined(object);
 
         const e = await storeEvent(db, fx.A, {
           pi: object.id,

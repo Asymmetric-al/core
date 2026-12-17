@@ -1,8 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import React, { useRef } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 // Loaded by path: tests may not import app modules statically.
 const { UnsavedChangesBar } =
@@ -27,7 +27,7 @@ function Page({ dirty }: { dirty: boolean }) {
 
 afterEach(cleanup);
 
-it("hands focus back to the page when saving or discarding removes the bar", async () => {
+test("hands focus back to the page when saving or discarding removes the bar", async () => {
   const view = render(<Page dirty />);
   screen.getByRole("button", { name: "Save changes" }).focus();
   view.rerender(<Page dirty={false} />);
@@ -36,7 +36,7 @@ it("hands focus back to the page when saving or discarding removes the bar", asy
   );
 });
 
-it("leaves focus alone when it was elsewhere", async () => {
+test("leaves focus alone when it was elsewhere", async () => {
   const view = render(
     <>
       <input aria-label="Tagline" />
@@ -52,11 +52,13 @@ it("leaves focus alone when it was elsewhere", async () => {
       <Page dirty={false} />
     </>,
   );
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await new Promise((resolve) => {
+    requestAnimationFrame(resolve);
+  });
   expect(document.activeElement).toBe(tagline);
 });
 
-it("does not take focus back from where the page moved it before the frame", async () => {
+test("does not take focus back from where the page moved it before the frame", async () => {
   render(
     <p tabIndex={-1} data-testid="notice">
       Your giving page is unavailable in this account.
@@ -68,6 +70,8 @@ it("does not take focus back from where the page moved it before the frame", asy
   // The page answers the lost focus first, as when read access ends.
   const notice = screen.getByTestId("notice");
   notice.focus();
-  await new Promise((resolve) => requestAnimationFrame(resolve));
+  await new Promise((resolve) => {
+    requestAnimationFrame(resolve);
+  });
   expect(document.activeElement).toBe(notice);
 });

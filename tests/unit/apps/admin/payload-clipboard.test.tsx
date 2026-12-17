@@ -17,9 +17,19 @@ import {
   PayloadClipboardReset,
 } from "../../../../apps/admin/src/cms-ui/web-studio/shell/payload-clipboard";
 
-const navigation = vi.hoisted(() => ({ pathname: "/web-studio/organization" }));
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
-vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
+declare const jsdom: {
+  cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
+
+function guard(pathname = "/web-studio/organization") {
+  return (
+    <PathnameContext.Provider value={pathname}>
+      <PayloadClipboardGuard />
+    </PathnameContext.Provider>
+  );
+}
 
 const root = process.cwd();
 const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
@@ -27,14 +37,14 @@ const MARK = "asym_clipboard_reset";
 const COPIED = '{"type":"blocks"}';
 
 function signOut(signOutOnServer = async () => ({ ok: true })) {
-  const redirect = vi.fn();
+  const redirect = vi.fn<(url: string) => void>();
 
   return {
     redirect,
     result: signOutClientSession({
       signOutOnServer,
-      logger: { warn: vi.fn() },
-      notify: vi.fn(),
+      logger: { warn: vi.fn<() => void>() },
+      notify: vi.fn<() => void>(),
       redirect,
     }),
   };
@@ -42,7 +52,7 @@ function signOut(signOutOnServer = async () => ({ ok: true })) {
 
 beforeEach(() => {
   localStorage.clear();
-  document.cookie = `${MARK}=; Path=/; Max-Age=0`;
+  jsdom.cookieJar.setCookieSync(`${MARK}=; Path=/; Max-Age=0`, document.URL);
 });
 
 afterEach(() => {
@@ -103,7 +113,7 @@ describe("Payload's copy-and-paste store is emptied at each change of person or 
 
 describe("Payload's copy-and-paste store never passes from one person to the next (WP6 rest, pull request 2, fix round F1)", () => {
   it("is emptied in the document that signs out, from any screen of the admin app, before the sign-in page loads, and the sign-out still finishes", async () => {
-    render(<PayloadClipboardGuard />);
+    render(guard());
     localStorage.setItem(PAYLOAD_CLIPBOARD_KEY, COPIED);
     const { redirect, result } = signOut();
     await expect(result).resolves.toEqual({ ok: true, redirected: true });
@@ -112,7 +122,7 @@ describe("Payload's copy-and-paste store never passes from one person to the nex
   });
 
   it("is kept when the server refuses the sign-out, since the person is still signed in", async () => {
-    render(<PayloadClipboardGuard />);
+    render(guard());
     localStorage.setItem(PAYLOAD_CLIPBOARD_KEY, COPIED);
     const { result } = signOut(async () => ({ ok: false }));
     expect((await result).ok).toBe(false);
@@ -121,8 +131,8 @@ describe("Payload's copy-and-paste store never passes from one person to the nex
 
   it("is emptied when a page opens in a browser that a sign-out or an arrival marked, and the mark is then removed; it renders nothing", () => {
     localStorage.setItem(PAYLOAD_CLIPBOARD_KEY, COPIED);
-    document.cookie = `${MARK}=1; Path=/`;
-    const { container } = render(<PayloadClipboardGuard />);
+    jsdom.cookieJar.setCookieSync(`${MARK}=1; Path=/`, document.URL);
+    const { container } = render(guard());
     expect(localStorage.getItem(PAYLOAD_CLIPBOARD_KEY)).toBeNull();
     expect(document.cookie).not.toContain(MARK);
     expect(container.innerHTML).toBe("");
@@ -130,30 +140,27 @@ describe("Payload's copy-and-paste store never passes from one person to the nex
 
   it("is kept, inside one person's session, when no mark is there", () => {
     localStorage.setItem(PAYLOAD_CLIPBOARD_KEY, COPIED);
-    render(<PayloadClipboardGuard />);
+    render(guard());
     expect(localStorage.getItem(PAYLOAD_CLIPBOARD_KEY)).toBe(COPIED);
   });
 
   it("is emptied when a sign-in or an organization choice completes in this document, whatever was copied since the page loaded (round 2, G1)", () => {
-    render(<PayloadClipboardGuard />);
+    render(guard());
     localStorage.setItem(PAYLOAD_CLIPBOARD_KEY, COPIED);
     runSessionChangeCleanups();
     expect(localStorage.getItem(PAYLOAD_CLIPBOARD_KEY)).toBeNull();
   });
 
   it("is emptied when a navigation inside the document arrives with the mark, as the organization choice's redirect does, and a later copy survives later navigations (WP7 item zero, #2839)", () => {
-    navigation.pathname = "/web-studio/organization";
-    const view = render(<PayloadClipboardGuard />);
+    const view = render(guard());
     localStorage.setItem(PAYLOAD_CLIPBOARD_KEY, COPIED);
-    document.cookie = `${MARK}=1; Path=/`;
-    navigation.pathname = "/web-studio";
-    view.rerender(<PayloadClipboardGuard />);
+    jsdom.cookieJar.setCookieSync(`${MARK}=1; Path=/`, document.URL);
+    view.rerender(guard("/web-studio"));
     expect(localStorage.getItem(PAYLOAD_CLIPBOARD_KEY)).toBeNull();
     expect(document.cookie).not.toContain(MARK);
 
     localStorage.setItem(PAYLOAD_CLIPBOARD_KEY, COPIED);
-    navigation.pathname = "/web-studio/collections/pages";
-    view.rerender(<PayloadClipboardGuard />);
+    view.rerender(guard("/web-studio/collections/pages"));
     expect(localStorage.getItem(PAYLOAD_CLIPBOARD_KEY)).toBe(COPIED);
   });
 

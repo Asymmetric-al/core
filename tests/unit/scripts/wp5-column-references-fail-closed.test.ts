@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { repositoryGitEnvironment } from "../../../scripts/git/environment.mjs";
 import {
@@ -147,7 +148,10 @@ const body = (statement: string) =>
     "",
   ].join("\n");
 
-const findings = (text: string, columns: object | null = CATALOG) =>
+const findings = (
+  text: string,
+  columns: Record<string, string[]> | null = CATALOG,
+) =>
   scanText("function.sql", text, { columns }).map(
     (finding: Finding) => `${finding.kind}@${finding.line} ${finding.table}`,
   );
@@ -190,7 +194,7 @@ const E_FORMS: Escape[] = [
     form: "\\c taken literally",
     prefix: "E",
     encode: (code) => {
-      const char = String.fromCharCode(code);
+      const char = String.fromCodePoint(code);
 
       return /[bfnrtuUx0-7]/.test(char) ? null : `\\${char}`;
     },
@@ -224,13 +228,17 @@ const literal = (escape: Escape, content: string) =>
 const identifier = (escape: Escape, content: string) =>
   `U&"${content}"${escape.uescape ? ` UESCAPE '${escape.uescape}'` : ""}`;
 
+function codeUnitAt(text: string, index: number) {
+  return text.charAt(index).codePointAt(0) ?? Number.NaN;
+}
+
 const spelled = (
   name: string,
   position: number,
   escape: Escape,
   shift: number,
 ) => {
-  const encoded = escape.encode(name.charCodeAt(position) + shift);
+  const encoded = escape.encode(codeUnitAt(name, position) + shift);
 
   return encoded === null
     ? null
@@ -304,8 +312,8 @@ function escapedColumnReads(shift: number) {
           continue;
         }
 
-        const head = first.encode(column.charCodeAt(0) + shift);
-        const tail = last.encode(column.charCodeAt(column.length - 1) + shift);
+        const head = first.encode(codeUnitAt(column, 0) + shift);
+        const tail = last.encode(codeUnitAt(column, column.length - 1) + shift);
 
         if (head === null || tail === null) {
           continue;
@@ -321,8 +329,12 @@ function escapedColumnReads(shift: number) {
     }
 
     for (let split = 1; split < column.length; split += 1) {
-      const rest = `${E_FORMS[0]!.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
-      const unicodeRest = `${U_FORMS[0]!.encode(column.charCodeAt(split) + shift)}${column.slice(split + 1)}`;
+      const e_form = E_FORMS[0];
+      assert.isDefined(e_form);
+      const rest = `${e_form.encode(codeUnitAt(column, split) + shift)}${column.slice(split + 1)}`;
+      const u_form = U_FORMS[0];
+      assert.isDefined(u_form);
+      const unicodeRest = `${u_form.encode(codeUnitAt(column, split) + shift)}${column.slice(split + 1)}`;
       execute.push(
         {
           label: `${table}.${column}, E'' continued after ${split} characters, octal in the continuation`,
@@ -435,8 +447,10 @@ function unsupportedReads() {
         label: `${table}.${column}, a plain literal with a backslash under standard_conforming_strings off`,
         table,
         text: fn(
-          `EXECUTE 'SELECT ${column.slice(0, -1)}\\${column
-            .charCodeAt(column.length - 1)
+          `EXECUTE 'SELECT ${column.slice(0, -1)}\\${codeUnitAt(
+            column,
+            column.length - 1,
+          )
             .toString(8)
             .padStart(3, "0")} FROM public.${table}';`,
           " SET standard_conforming_strings TO 'off'",
@@ -613,8 +627,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
 
   it("leaves a plain literal's backslash alone under the server's standard_conforming_strings, and an E'' or U&'' continuation decodes only in its own mode", () => {
     for (const { column, table } of RETIRED_COLUMNS) {
-      const octal = `\\${column
-        .charCodeAt(column.length - 1)
+      const octal = `\\${codeUnitAt(column, column.length - 1)
         .toString(8)
         .padStart(3, "0")}`;
 
@@ -800,7 +813,8 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
   });
 
   it("does not count a call written inside a comment, and counts one inside a string literal by that literal's own text", () => {
-    const target = RETIRED_SIGNATURES[3]!;
+    const target = RETIRED_SIGNATURES[3];
+    assert.isDefined(target);
     expect(
       callArities(
         "-- PERFORM public.missionary_directory(p, p, p);\n/* public.missionary_directory(p, p, p) */",
@@ -839,9 +853,9 @@ function derivedVariants() {
       const exists = (inner: string) =>
         `PERFORM 1 FROM public.${table} d WHERE EXISTS (${inner});`;
 
-      const add = (list: Variant[], shape: string, text: string) =>
+      const add = (list: Variant[], form: string, text: string) =>
         list.push({
-          label: `${table}.${c}, ${shape}, ${correlation}`,
+          label: `${table}.${c}, ${form}, ${correlation}`,
           table,
           text: fn(text),
         });
@@ -927,10 +941,11 @@ function derivedVariants() {
         "a LATERAL body's y(kept_id) hides it, so the read is the outer table's",
         `PERFORM 1 FROM public.${table} AS d, LATERAL (SELECT ${c} FROM (SELECT 1 AS ${c}) AS y(kept_id)${where}) AS x;`,
       );
+      const precedingColumns = table === "profiles" ? 10 : 2;
       add(
         readers,
         "the retired table itself takes a column alias list",
-        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT t.renamed FROM public.${table} AS t(${Array.from({ length: c === "role" ? 9 : table === "profiles" ? 10 : 2 }, (_, i) => `a${i}`).join(", ")}, renamed)${where});`,
+        `PERFORM 1 FROM public.parties AS d WHERE EXISTS (SELECT t.renamed FROM public.${table} AS t(${Array.from({ length: c === "role" ? 9 : precedingColumns }, (_, i) => `a${i}`).join(", ")}, renamed)${where});`,
       );
       add(
         keepers,
@@ -1071,7 +1086,7 @@ describe("WP5 scanner decisions that require a complete expression or relation",
   it.each(RETIRED_SIGNATURES)(
     "reads the reconstructed constant call to $name and refuses mismatched brackets",
     (target) => {
-      const args = Array(target.nargs).fill("p").join(", ");
+      const args = Array.from({ length: target.nargs }, () => "p").join(", ");
       const sql = `EXECUTE format('SELECT ${target.schema}.%I(${args})', '${target.name}');`;
       expect(callArities(sql, target.schema, target.name)).toContain(
         target.nargs,
@@ -1278,7 +1293,14 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
     );
 
     const judged = (text: string) => {
-      const { stale, unallowed } = evaluate(scanText(seedPath, text), entry);
+      const { stale, unallowed } = z
+        .object({
+          stale: z.array(z.unknown()),
+          unallowed: z.array(
+            z.object({ line: z.number(), kind: z.string(), table: z.string() }),
+          ),
+        })
+        .parse(evaluate(scanText(seedPath, text), entry));
 
       return {
         stale: stale.length,
@@ -1376,13 +1398,14 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
             ["routine.sql", fn(sql)],
             ["upsert.ts", `const q = \`${sql}\`;`],
           ]) {
-            expect(scanText(file, source, { columns }), source).toContainEqual(
-              expect.objectContaining({
-                table: "profiles",
-                kind: "sql-write",
-                uses: expect.arrayContaining([use]),
-              }),
+            const uses = scanText(file, source, { columns }).flatMap(
+              (finding: Finding & { uses?: string[] }) =>
+                finding.table === "profiles" && finding.kind === "sql-write"
+                  ? [finding.uses]
+                  : [],
             );
+
+            expect(uses, source).toContainEqual(expect.arrayContaining([use]));
           }
         }
 
@@ -1484,7 +1507,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
       git("init", "--quiet");
       mkdirSync(path.join(root, "scripts"));
 
-      const files: Record<string, string> = {
+      const files = {
         "scripts/clean.mjs":
           "export const q = `SELECT d.id FROM public.donors d`;\n",
         "scripts/escaped.mjs":
@@ -1631,7 +1654,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 
 describe("WP5 scanner, sixth piece: no shape that reported before the fifth piece is silent after it", () => {
   it("reports each shape the confirmation of the fifth piece named, in a function body, as a statement and as application code, with the catalog and without: a parenthesised join that opens with a subquery binds its tables at the level that holds it, as a plain join does, while a parenthesised set operation stays a derived table's query (H12, H14, H15, K8, K9, K10; P1, S3 and H09 to H11 kept); and a CTE whose body is a data-modifying statement with RETURNING or a TABLE command, whose select list the scanner does not read, answers as its target, so a retired target carries its retired columns while a kept target read by a retired column's name stays clean (H37, H38, K1, K3 to K7); and a LATERAL star of an outer name bound to a CTE answers through that CTE's projection (H28)", () => {
-    const shapes: readonly (readonly [string, string, readonly string[]])[] = [
+    const cases: readonly (readonly [string, string, readonly string[]])[] = [
       [
         "H12",
         "PERFORM profile_id FROM ((SELECT 1 AS k) s JOIN public.donors d ON true);",
@@ -1751,7 +1774,7 @@ describe("WP5 scanner, sixth piece: no shape that reported before the fifth piec
 
     const wrong: string[] = [];
 
-    for (const [label, statement, tables] of shapes) {
+    for (const [label, statement, tables] of cases) {
       const plain = statement
         .replace(/^PERFORM /, "SELECT ")
         .replace(/ INTO v\b/, "");

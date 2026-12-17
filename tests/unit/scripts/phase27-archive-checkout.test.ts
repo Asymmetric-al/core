@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it.each(["capture.py", "capture.log", "capture.md", "capture.json"])(
+test.each(["capture.py", "capture.log", "capture.md", "capture.json"])(
   "preserves exact Phase 27 archive bytes at checkout for %s",
   (name) => {
     const attributes = execFileSync(

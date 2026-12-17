@@ -4,11 +4,11 @@ import { requireDisposableDatabase } from "../../../../scripts/lib/environment-m
 type RequireDisposable = (options: {
   databaseUrl: string;
   action: string;
-}) => unknown;
+}) => void;
 
 type RoleClient = {
-  query(text: string): Promise<unknown>;
-  escapeLiteral(value: string): string;
+  query: (text: string) => Promise<{ rows: unknown[] }>;
+  escapeLiteral: (value: string) => string;
 };
 
 const ROLE = /^[a-z_][a-z0-9_]{0,62}$/;

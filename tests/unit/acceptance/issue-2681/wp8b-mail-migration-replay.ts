@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
+import { Client } from "pg";
 import {
   isLoopbackDatabaseUrl,
   psqlConnection,
@@ -61,7 +61,7 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
   const argsFor = (names: string[]) =>
     names.flatMap((file) => ["-f", path.join(directory, file)]);
 
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
 

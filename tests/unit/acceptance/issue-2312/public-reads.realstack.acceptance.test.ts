@@ -21,13 +21,18 @@ import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import * as H from "./harness";
 import { psqlConnection } from "../../../../scripts/lib/psql.mjs";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
+
+function expectPsqlSuccess(status: number | null, message: string) {
+  expect(status, message).toBe(0);
+}
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -39,7 +44,7 @@ const serverOnlyMissionaries = (t: string) =>
     "supabase/migrations/20261026105000_missionaries_server_only_reads.sql",
   );
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -88,12 +93,22 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     /** Fixture row keys per table: [tenant A, tenant B, NULL tenant (if nullable)]. */
-    const ROWS: Record<string, [string, string, string?]> = {
+    const ROWS = {
       missionaries: ["MA", "MB"],
       funds: ["FA", "FB"],
       assets: ["AA", "AB", "AN"],
       campaigns: ["CA", "CB"],
-    };
+    } satisfies Record<string, [string, string, string?]>;
+
+    function floorRows(table: string) {
+      const row = Object.entries(ROWS).find(([name]) => name === table);
+
+      if (!row) {
+        throw new Error(`Missing tenant-floor fixtures for ${table}`);
+      }
+
+      return row[1];
+    }
 
     const FOLLOWS = ["F1", "F2", "F3", "FX", "FN2"];
 
@@ -120,7 +135,7 @@ describe.skipIf(!ADMIN_URL)(
         `create database ${SCRATCH} template template0;`,
       );
 
-      expect(c.status, c.stderr).toBe(0);
+      expectPsqlSuccess(c.status, c.stderr);
 
       const url = Object.assign(new URL(ADMIN_URL), {
         pathname: `/${SCRATCH}`,
@@ -132,7 +147,7 @@ describe.skipIf(!ADMIN_URL)(
 
       for (const f of [
         "scripts/sql/supabase-compat-bootstrap.sql",
-        ...files.map((f) => `${H.MIG}/${f}`),
+        ...files.map((file) => `${H.MIG}/${file}`),
         "supabase/seed.sql",
       ]) {
         const r = psql(url, "", [
@@ -143,7 +158,7 @@ describe.skipIf(!ADMIN_URL)(
           f,
         ]);
 
-        expect(r.status, `${f}: ${r.stderr}`).toBe(0);
+        expectPsqlSuccess(r.status, `${f}: ${r.stderr}`);
       }
 
       db = new pg.Client({ connectionString: url });
@@ -159,7 +174,7 @@ describe.skipIf(!ADMIN_URL)(
           `drop database if exists ${SCRATCH} with (force);`,
         );
 
-        expect(r.status, r.stderr).toBe(0);
+        expectPsqlSuccess(r.status, r.stderr);
       }
     });
 
@@ -230,13 +245,24 @@ describe.skipIf(!ADMIN_URL)(
         const r = await db.query(sql);
         await db.query("rollback to savepoint q");
 
-        return { rows: r.rows as Record<string, unknown>[], code: null };
+        return {
+          rows: z
+            .array(z.looseObject({ id: z.string().optional() }))
+            .parse(r.rows),
+          code: null,
+        };
       } catch (error) {
+        if (error instanceof z.ZodError) {
+          throw error;
+        }
+
         await db.query("rollback to savepoint q");
 
         return {
           rows: [],
-          code: (error as { code?: string }).code ?? String(error),
+          code:
+            z.object({ code: z.string().nullish() }).safeParse(error).data
+              ?.code ?? String(error),
         };
       }
     }
@@ -253,15 +279,20 @@ describe.skipIf(!ADMIN_URL)(
      * inside follows' own-row sub-select over donors too, so that it does not
      * lean on the donors policy, whose super-admin branch crosses tenants.
      */
-    const currentQual = (t: string) =>
-      t === "missionaries"
-        ? "tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.assignment_is('missionary')) AND party_id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = (SELECT authz.current_tenant_id()) AND al.user_id = (SELECT authz.current_user_id()))"
-        : t === "follows"
-          ? "tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()) OR ((SELECT authz.assignment_is('donor')) AND donor_id IN (SELECT d.id FROM public.donors AS d WHERE d.tenant_id = (SELECT authz.current_tenant_id()) AND d.party_id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = (SELECT authz.current_tenant_id()) AND al.user_id = (SELECT authz.current_user_id())))))"
-          : `tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()))${
-              // D-18 (AL-2676): the funds policy also hides the reserved fee-cover fund.
-              t === "funds" ? " AND system_purpose IS NULL" : ""
-            }`;
+    const currentQual = (t: string) => {
+      if (t === "missionaries") {
+        return "tenant_id = (SELECT authz.current_tenant_id()) AND (SELECT authz.assignment_is('missionary')) AND party_id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = (SELECT authz.current_tenant_id()) AND al.user_id = (SELECT authz.current_user_id()))";
+      }
+
+      if (t === "follows") {
+        return "tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()) OR ((SELECT authz.assignment_is('donor')) AND donor_id IN (SELECT d.id FROM public.donors AS d WHERE d.tenant_id = (SELECT authz.current_tenant_id()) AND d.party_id IN (SELECT al.party_id FROM public.account_links AS al WHERE al.tenant_id = (SELECT authz.current_tenant_id()) AND al.user_id = (SELECT authz.current_user_id())))))";
+      }
+
+      return `tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()))${
+        // D-18 (AL-2676): the funds policy also hides the reserved fee-cover fund.
+        t === "funds" ? " AND system_purpose IS NULL" : ""
+      }`;
+    };
 
     const keyOf = (v: unknown) =>
       Object.keys(id).find((k) => id[k] === v) ?? String(v);
@@ -293,24 +324,34 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("rollback to savepoint m");
 
-        return (error as Error).message;
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        return error.message;
       }
     }
 
+    const policy = z.object({
+      policyname: z.string(),
+      permissive: z.string(),
+      cmd: z.string(),
+      roles: z.array(z.string()),
+      qual: z.string().nullable(),
+      with_check: z.string().nullable(),
+    });
+
     const policies = async (t: string) =>
-      (
-        await db.query(
-          "select policyname, permissive, cmd, roles::text[] as roles, qual, with_check from pg_policies where schemaname = 'public' and tablename = $1 order by policyname",
-          [t],
-        )
-      ).rows as {
-        policyname: string;
-        permissive: string;
-        cmd: string;
-        roles: string[];
-        qual: string;
-        with_check: string | null;
-      }[];
+      z
+        .array(policy)
+        .parse(
+          (
+            await db.query(
+              "select policyname, permissive, cmd, roles::text[] as roles, qual, with_check from pg_policies where schemaname = 'public' and tablename = $1 order by policyname",
+              [t],
+            )
+          ).rows,
+        );
 
     /** Table ACL as { grantee: sorted privileges } ("PUBLIC" for grantee 0). */
     async function acl(t: string) {
@@ -322,9 +363,23 @@ describe.skipIf(!ADMIN_URL)(
         [`public.${t}`],
       );
 
-      return Object.fromEntries(
-        r.rows.map((x: { who: string; privs: string[] }) => [x.who, x.privs]),
-      ) as Record<string, string[]>;
+      const grants = z
+        .array(z.object({ who: z.string(), privs: z.array(z.string()) }))
+        .parse(r.rows);
+
+      return Object.fromEntries(grants.map((x) => [x.who, x.privs]));
+    }
+
+    function legacyPolicy(t: string, name: string) {
+      if (name === "public read") {
+        return `create policy "public read" on public.${t} for select to anon using (true)`;
+      }
+
+      if (name === "tanstack browser read") {
+        return `create policy "tanstack browser read" on public.${t} for select to anon, authenticated using (true)`;
+      }
+
+      return `create policy "${name}" on public.${t} for select to authenticated using (true)`;
     }
 
     /**
@@ -352,13 +407,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         for (const name of state[t] ?? []) {
-          await db.query(
-            name === "public read"
-              ? `create policy "public read" on public.${t} for select to anon using (true)`
-              : name === "tanstack browser read"
-                ? `create policy "tanstack browser read" on public.${t} for select to anon, authenticated using (true)`
-                : `create policy "${name}" on public.${t} for select to authenticated using (true)`,
-          );
+          await db.query(legacyPolicy(t, name));
         }
       }
     }
@@ -443,12 +492,16 @@ describe.skipIf(!ADMIN_URL)(
                 (x) => x.policyname === "acc2312_ref",
               );
 
+              if (!ref) {
+                throw new Error(`Missing reference policy on ${t}`);
+              }
+
               expect(p[index]).toMatchObject({
                 permissive: "PERMISSIVE",
                 cmd: row.cmd,
                 roles: [row.role],
-                with_check: row.withCheck ? ref!.with_check : null,
-                qual: ref!.qual,
+                with_check: row.withCheck ? ref.with_check : null,
+                qual: ref.qual,
               });
               await db.query(`drop policy acc2312_ref on public.${t}`);
             }
@@ -472,7 +525,10 @@ describe.skipIf(!ADMIN_URL)(
               );
 
               expect(
-                keys.rows.map((r: { attname: string }) => r.attname),
+                keys.rows.map(
+                  (row: unknown) =>
+                    z.object({ attname: z.string() }).parse(row).attname,
+                ),
               ).toEqual([
                 "created_at",
                 "id",
@@ -538,14 +594,20 @@ describe.skipIf(!ADMIN_URL)(
             [H.TABLES],
           );
 
-          expect(r.rows.map((x: { tablename: string }) => x.tablename)).toEqual(
-            [],
-          );
+          expect(
+            r.rows.map(
+              (x: unknown) =>
+                z.object({ tablename: z.string() }).parse(x).tablename,
+            ),
+          ).toEqual([]);
         }));
     });
 
     describe("criterion 2: floor behavior on the four tenant-floor tables", () => {
-      const keys = (t: string) => ROWS[t]!.filter(Boolean) as string[];
+      const keys = (t: string) =>
+        floorRows(t).filter(
+          (key): key is string => key !== undefined && key !== "",
+        );
 
       it.each(H.FLOOR_TABLES)("2: anon SELECT on public.%s raises 42501", (t) =>
         tx(async () =>
@@ -584,21 +646,13 @@ describe.skipIf(!ADMIN_URL)(
               [],
             );
 
-            if (serverOnlyMissionaries(t)) {
-              await expect(sees(user("M1", "A"), t, keys(t))).resolves.toEqual([
-                "MA",
-              ]);
-              await expect(sees(user("M2", "B"), t, keys(t))).resolves.toEqual([
-                "MB",
-              ]);
-            } else {
-              await expect(sees(user("SA", "A"), t, keys(t))).resolves.toEqual([
-                ROWS[t]![0],
-              ]);
-              await expect(sees(user("SB", "B"), t, keys(t))).resolves.toEqual([
-                ROWS[t]![1],
-              ]);
-            }
+            const ownKeys = serverOnlyMissionaries(t);
+            await expect(
+              sees(user(ownKeys ? "M1" : "SA", "A"), t, keys(t)),
+            ).resolves.toEqual([ownKeys ? "MA" : floorRows(t)[0]]);
+            await expect(
+              sees(user(ownKeys ? "M2" : "SB", "B"), t, keys(t)),
+            ).resolves.toEqual([ownKeys ? "MB" : floorRows(t)[1]]);
           }),
       );
 
@@ -625,7 +679,7 @@ describe.skipIf(!ADMIN_URL)(
         (t) =>
           tx(async () => {
             const who = user("SA", "A");
-            const row = q(ROWS[t]![0]);
+            const row = q(floorRows(t)[0]);
 
             for (const s of [
               `insert into public.${t} default values`,

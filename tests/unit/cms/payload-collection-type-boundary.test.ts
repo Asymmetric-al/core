@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
-it("compiles collection block references without generated Payload augmentation (D-18: WP6 part 2b moves the blocks to the one pages collection)", () => {
+test("compiles collection block references without generated Payload augmentation (D-18: WP6 part 2b moves the blocks to the one pages collection)", () => {
   const scratch = mkdtempSync(
     path.join(tmpdir(), "core-payload-type-boundary-"),
   );

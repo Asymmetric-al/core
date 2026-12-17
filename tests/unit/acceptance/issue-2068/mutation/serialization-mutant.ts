@@ -36,20 +36,39 @@ if (!KNOWN.includes(mutation)) {
   throw new Error(`serialization mutant: unknown mutation ${mutation}`);
 }
 
-function reverseCanonicalize(value: unknown): unknown {
+type SerializerLeaf =
+  | bigint
+  | boolean
+  | number
+  | string
+  | symbol
+  | CallableFunction;
+
+type ReversedValue =
+  | SerializerLeaf
+  | null
+  | undefined
+  | ReversedValue[]
+  | { [key: string]: ReversedValue };
+
+function isSerializerLeaf(value: unknown): value is SerializerLeaf {
+  return value !== undefined && typeof value !== "object";
+}
+
+function reverseCanonicalize(value: unknown): ReversedValue {
   if (Array.isArray(value)) {
     return value.map(reverseCanonicalize);
   }
 
-  if (typeof value !== "object" || value === null) {
+  if (value === null || value === undefined || isSerializerLeaf(value)) {
     return value;
   }
 
   return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
+    Object.entries(value)
       .filter(([, child]) => child !== undefined)
       .sort(([left], [right]) => right.localeCompare(left))
-      .map(([key, child]) => [key, reverseCanonicalize(child)]),
+      .map(([key, child]) => [key, reverseCanonicalize(child)] as const),
   );
 }
 
@@ -73,12 +92,9 @@ export const DOCUMENT_PURPOSE_SERIALIZER_VERSION =
     : real.DOCUMENT_PURPOSE_SERIALIZER_VERSION;
 
 function sortedEntries() {
-  return Object.keys(DOCUMENT_PURPOSE_CATALOG)
-    .sort((left, right) => left.localeCompare(right))
-    .map(
-      (id) =>
-        DOCUMENT_PURPOSE_CATALOG[id as keyof typeof DOCUMENT_PURPOSE_CATALOG],
-    );
+  return Object.entries(DOCUMENT_PURPOSE_CATALOG)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([, entry]) => entry);
 }
 
 export function getDocumentPurposeCatalogDigest(): string {
@@ -96,7 +112,16 @@ export function getDocumentPurposeCatalogDigest(): string {
   return real.getDocumentPurposeCatalogDigest();
 }
 
-export function buildDocumentPurposeCatalogManifest(): DocumentPurposeCatalogManifest {
+type MutantManifest = Omit<
+  DocumentPurposeCatalogManifest,
+  "digest_algorithm"
+> & {
+  digest_algorithm:
+    | DocumentPurposeCatalogManifest["digest_algorithm"]
+    | "sha512";
+};
+
+export function buildDocumentPurposeCatalogManifest(): MutantManifest {
   const manifest = {
     ...real.buildDocumentPurposeCatalogManifest(),
     digest: getDocumentPurposeCatalogDigest(),
@@ -112,7 +137,7 @@ export function buildDocumentPurposeCatalogManifest(): DocumentPurposeCatalogMan
   if (mutation === "manifest_algorithm") {
     return {
       ...manifest,
-      digest_algorithm: "sha512" as unknown as "sha256",
+      digest_algorithm: "sha512",
     };
   }
 

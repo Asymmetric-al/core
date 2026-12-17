@@ -1,3 +1,4 @@
+import { deepStrictEqual } from "node:assert";
 import { NextRequest } from "next/server";
 import {
   afterAll,
@@ -9,6 +10,7 @@ import {
   vi,
 } from "vitest";
 
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { resetFrontConfigLogForTests } from "../../../packages/auth/front";
 
 const USER = "00000000-0000-4000-8000-0000000000e1";
@@ -67,14 +69,7 @@ const state = vi.hoisted(() => ({
   lookups: [] as string[],
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: With path routing off, the staff and Studio redirects depend on the fixture's assignment rows and signed-in identity, unavailable from a local cookie.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -102,6 +97,7 @@ vi.mock("@supabase/ssr", () => ({
   parseCookieHeader: () => [],
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The ID-addressed route must skip resolve_verified_host even when the supplied host would resolve. Record those calls independently of session reads.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
@@ -142,6 +138,7 @@ function location(response: Response) {
 }
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetFrontConfigLogForTests();
   state.userId = USER;
   state.rows = P;
@@ -156,7 +153,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  expect(network.reached.splice(0)).toEqual([]);
+  deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {

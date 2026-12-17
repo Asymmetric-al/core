@@ -1,10 +1,15 @@
+import { isText } from "../../../../../packages/auth/guards";
 import { describe, expect, it, vi } from "vitest";
 
 import { verifyGuestChallenge } from "../../../../../packages/api/src/donate/guest/challenge";
 import { createGivingConfigHandler } from "../../../../../packages/api/src/donate/guest/config-handler";
 import type { GivingConfigDeps } from "../../../../../packages/api/src/donate/guest/config-handler";
 import { createGuestIntakeHandler } from "../../../../../packages/api/src/donate/guest/intake-handler";
-import type { GuestIntakeDeps } from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type {
+  GuestIntakeDeps,
+  GuestIntakeRpc,
+} from "../../../../../packages/api/src/donate/guest/intake-handler";
+import type { Json } from "@asym/database/types";
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 const INTAKE = "33333333-3333-4333-8333-333333333333";
@@ -12,9 +17,13 @@ const OPERATION = "44444444-4444-4444-8444-444444444444";
 const SITE = "66666666-6666-4666-8666-666666666666";
 const USER = "77777777-7777-4777-8777-777777777777";
 
-type Call = { fn: string; args: Record<string, unknown> };
+type RpcArgs = Parameters<GuestIntakeRpc>[1];
 
-function giftBody(overrides: Record<string, unknown> = {}) {
+type RpcAnswer = Awaited<ReturnType<GuestIntakeRpc>>;
+
+type Call = { fn: string; args: RpcArgs };
+
+function giftBody(overrides: Record<string, Json | undefined> = {}) {
   return {
     key: "browser-key-0001",
     lines: [{ fundId: FUND, amountCents: 6000 }],
@@ -33,20 +42,17 @@ function giftBody(overrides: Record<string, unknown> = {}) {
 
 const CORE = "give.asymmetric.al";
 
-const STEP_AS: Record<string, string> = {
-  limit: "take_intake_attempt",
-  check: "check_signed_in_repeat_gift",
-  begin: "begin_line_gift",
-  checked_begin: "begin_checked_line_gift",
-};
+const STEP_AS = new Map([
+  ["limit", "take_intake_attempt"],
+  ["check", "check_signed_in_repeat_gift"],
+  ["begin", "begin_line_gift"],
+  ["checked_begin", "begin_checked_line_gift"],
+]);
 
-const logical = (fn: string, args: Record<string, unknown>) =>
-  fn.startsWith("signed_in_gift_for_") && typeof args.p_step === "string"
-    ? (STEP_AS[args.p_step] ?? fn)
+const logical = (fn: string, args: RpcArgs) =>
+  fn.startsWith("signed_in_gift_for_") && isText(args.p_step)
+    ? (STEP_AS.get(args.p_step) ?? fn)
     : fn;
-
-const sent = (args: Record<string, unknown> | undefined) =>
-  args?.p_request as Record<string, unknown> | undefined;
 
 function post(path: string, payload: unknown, host = "give.example.org") {
   return new Request(`https://${host}${path}`, {
@@ -62,16 +68,13 @@ function post(path: string, payload: unknown, host = "give.example.org") {
 
 function intake(
   over: Partial<GuestIntakeDeps> & {
-    attempt?: {
-      data: unknown;
-      error: { code?: string; message: string } | null;
-    };
-    begin?: { data: unknown; error: { code?: string; message: string } | null };
+    attempt?: RpcAnswer;
+    begin?: RpcAnswer;
   } = {},
 ) {
   const calls: Call[] = [];
 
-  const rpc = vi.fn(async (asked: string, args: Record<string, unknown>) => {
+  const rpc = vi.fn(async (asked: string, args: RpcArgs) => {
     const fn = logical(asked, args);
     calls.push({ fn, args });
 
@@ -108,7 +111,7 @@ function intake(
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
     verifyChallenge: async () => ({ ok: true as const }),
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     sendFirst: async () => ({ paymentIntentId: "pi_first1" }),
     clientSecret: async () => "pi_first1_secret_abc",
     resolveActor: async () => ({
@@ -144,7 +147,9 @@ describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the inta
     );
 
     expect(res.status).toBe(200);
-    expect(sent(beginArgs(s.calls))).toMatchObject({ source_site: SITE });
+    expect(beginArgs(s.calls)).toMatchObject({
+      p_request: { source_site: SITE },
+    });
   });
 
   it("a source Site that is not a UUID is sent as none, never refused (ruling row 3)", async () => {
@@ -163,7 +168,9 @@ describe("AL-2681 PR 2b item zero 4: the handed-off source Site reaches the inta
     );
 
     expect(res.status).toBe(200);
-    expect(sent(beginArgs(s.calls))).toMatchObject({ source_site: null });
+    expect(beginArgs(s.calls)).toMatchObject({
+      p_request: { source_site: null },
+    });
   });
 
   it("the command's source_site_not_admitted (a source Site on the website surface) is answered 400 with its name", async () => {
@@ -216,8 +223,8 @@ describe("AL-2681 PR 2b item zero 6: the limit of gift attempts", () => {
       ),
     );
     expect(
-      sent(s.calls.find((c) => c.fn === "take_intake_attempt")?.args),
-    ).toMatchObject({ actor: { user_id: USER } });
+      s.calls.find((c) => c.fn === "take_intake_attempt")?.args,
+    ).toMatchObject({ p_request: { actor: { user_id: USER } } });
   });
 
   it("a refused attempt is 429 with retryAfterSeconds, Retry-After and the bucket that refused, and nothing is begun", async () => {
@@ -286,7 +293,7 @@ function config(over: Partial<GivingConfigDeps> & { rows?: unknown } = {}) {
   const deps: GivingConfigDeps = {
     enabled: () => true,
     publishableKey: () => "pk_test_51abc",
-    rpc: () => rpc as never,
+    rpc: () => rpc,
     ...over,
   };
 
@@ -343,12 +350,17 @@ describe("AL-2681 PR 2b item zero 5: the config read says which surface asks, an
     await expect(res.json()).resolves.toMatchObject({
       wayBackHost: "site.give.example.test",
     });
+
+    const expectedRequest: unknown = expect.objectContaining({
+      source_site: SITE,
+    });
+
     expect(s.rpc).toHaveBeenCalledWith(
       "signed_in_gift_for_fund",
       expect.objectContaining({
         p_fund_id: FUND,
         p_step: "config",
-        p_request: expect.objectContaining({ source_site: SITE }),
+        p_request: expectedRequest,
       }),
     );
   });
@@ -383,12 +395,11 @@ describe("AL-2681 PR 2b, issue 2857 item 37: a wrong server secret is the server
   it.each(["invalid-input-secret", "missing-input-secret"])(
     "Turnstile's %s is unavailable (retryable), not a failed challenge",
     async (code) => {
-      const fetchImpl = vi.fn(
-        async () =>
-          new Response(
-            JSON.stringify({ success: false, "error-codes": [code] }),
-            { status: 200 },
-          ),
+      const fetchImpl = vi.fn(async () =>
+        Response.json(
+          { success: false, "error-codes": [code] },
+          { status: 200 },
+        ),
       );
 
       await expect(
@@ -414,7 +425,7 @@ describe("AL-2681 PR 2b: amount_out_of_range carries the bounds the command stat
           message: "amount_out_of_range",
           details:
             "A gift in US dollars is between 50 and 99,999,999 cents, fee cover included.",
-        } as never,
+        },
       },
     });
 

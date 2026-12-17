@@ -1,5 +1,6 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { isString } from "../../helpers/workflow-values";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -25,11 +26,20 @@ import {
   windowEndsIn,
 } from "./wp8a-p2r1a-harness";
 import type { Intake, ProviderStatus } from "./wp8a-p2r1a-harness";
+import { readRow, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
+
+function timestamp(value: unknown) {
+  if (!(value instanceof Date)) {
+    throw new TypeError("Expected a PostgreSQL timestamp");
+  }
+
+  return value;
+}
 
 const unknown = (delay = 30) => ({
   result: "unknown",
@@ -67,17 +77,17 @@ const PARKED_LINK = (caseId: string) => ({
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1a: the provider-request machine, claims and moves (real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
-    const verdict = (a: { ok: boolean }) =>
-      a.ok ? "ok" : refusal(a as Parameters<typeof refusal>[0]);
+    const verdict = (a: Parameters<typeof refusal>[0]) =>
+      a.ok ? "ok" : refusal(a);
 
     async function retried(
       intake: Intake,
-      outcome: object,
+      outcome: ReturnType<typeof unknown | typeof notPerformed>,
       attemptNumber: number,
     ) {
       await expect(
@@ -340,7 +350,7 @@ describe.skipIf(!ADMIN_URL)(
         const parked = await claim(db, intake.operationId, 300);
         expect(parked).toMatchObject({ outcome: "parked" });
         await expect(tasksOf(db, fx.A.tenant)).resolves.toEqual([
-          PARKED_LINK(parked.case_id as string),
+          PARKED_LINK(readText(parked.case_id)),
         ]);
       }));
 
@@ -348,7 +358,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const t = fx.A.tenant;
-        const rows: Record<number, unknown> = {};
+        const rows: Record<number, string | unknown[]> = {};
 
         const r1 = await guardIntake(db, fx.A);
         const stored1 = await rowOf(db, r1.operationId);
@@ -367,24 +377,26 @@ describe.skipIf(!ADMIN_URL)(
           r9.attempt,
           stored9.status,
           stored9.attempt_count,
-          (stored9.send_deadline as Date).getTime() -
-            (stored9.first_sent_at as Date).getTime(),
-          (stored9.lease_expires_at as Date).toISOString() ===
-            new Date(r9.lease_expires_at as string).toISOString(),
+          timestamp(stored9.send_deadline).getTime() -
+            timestamp(stored9.first_sent_at).getTime(),
+          timestamp(stored9.lease_expires_at).toISOString() ===
+            new Date(readText(r9.lease_expires_at)).toISOString(),
         ];
 
-        rows[4] = (await claim(db, r1.operationId)).outcome;
+        rows[4] = readText((await claim(db, r1.operationId)).outcome);
 
         const object = paymentIntent();
         const r11 = await report(db, r1.operationId, 1, succeeded(object));
         await role(db, null);
 
-        const intakeRef = (
-          await db.query(
-            "SELECT stripe_payment_intent_id FROM public.donations WHERE id = $1",
-            [r1.donationId],
-          )
-        ).rows[0].stripe_payment_intent_id;
+        const intakeRef = readRow(
+          (
+            await db.query(
+              "SELECT stripe_payment_intent_id FROM public.donations WHERE id = $1",
+              [r1.donationId],
+            )
+          ).rows[0],
+        ).stripe_payment_intent_id;
 
         const stored11 = await rowOf(db, r1.operationId);
         rows[11] = [
@@ -394,10 +406,10 @@ describe.skipIf(!ADMIN_URL)(
           stored11.lease_expires_at,
           intakeRef === object,
         ];
-        rows[10] = (
-          await report(db, r1.operationId, 1, succeeded(object))
-        ).outcome;
-        rows[2] = (await claim(db, r1.operationId)).status;
+        rows[10] = readText(
+          (await report(db, r1.operationId, 1, succeeded(object))).outcome,
+        );
+        rows[2] = readText((await claim(db, r1.operationId)).status);
 
         const r12 = await guardIntake(db, fx.A);
         await claim(db, r12.operationId);
@@ -429,10 +441,10 @@ describe.skipIf(!ADMIN_URL)(
           stored13.status,
           stored13.outcome_unknown,
           stored13.last_error_code,
-          new Date(scheduled.next_attempt_at as string).getTime() ===
-            (stored13.next_attempt_at as Date).getTime(),
+          new Date(readText(scheduled.next_attempt_at)).getTime() ===
+            timestamp(stored13.next_attempt_at).getTime(),
         ];
-        rows[5] = (await claim(db, r13.operationId)).outcome;
+        rows[5] = readText((await claim(db, r13.operationId)).outcome);
 
         const r6 = await guardIntake(db, fx.A);
         await claim(db, r6.operationId);
@@ -455,14 +467,14 @@ describe.skipIf(!ADMIN_URL)(
           r6parked.case_id === storedCase,
           r3.outcome,
           r3.case_id === storedCase,
-          typeof storedCase,
+          isString(storedCase),
         ];
 
         const r7 = await guardIntake(db, fx.A);
         await claim(db, r7.operationId);
         await retried(r7, notPerformed(), 1);
         await windowEndsIn(db, r7.operationId, 30);
-        rows[7] = (await claim(db, r7.operationId)).outcome;
+        rows[7] = readText((await claim(db, r7.operationId)).outcome);
 
         const r8 = await guardIntake(db, fx.B);
         await role(db, null);
@@ -470,7 +482,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.payment_account_bindings SET status = 'pending' WHERE id = $1",
           [fx.B.binding],
         );
-        rows[8] = (await claim(db, r8.operationId)).outcome;
+        rows[8] = readText((await claim(db, r8.operationId)).outcome);
 
         const r14 = await guardIntake(db, fx.A, { maxAttempts: 1 });
         await claim(db, r14.operationId);
@@ -510,14 +522,14 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.donation_saga_outbox SET status = 'abandoned' WHERE id = $1",
             [r16.operationId],
           ),
-        )} ${(await rowOf(db, r16.operationId)).status}`;
+        )} ${readText((await rowOf(db, r16.operationId)).status)}`;
 
         const parkedRow = async () => {
           const p = await guardIntake(db, fx.A, { maxAttempts: 1 });
           await claim(db, p.operationId);
           const out = await report(db, p.operationId, 1, unknown());
 
-          return { ...p, caseId: out.case_id as string };
+          return { ...p, caseId: readText(out.case_id) };
         };
 
         const p17 = await parkedRow();
@@ -579,7 +591,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(rows).toEqual({
           1: ["queued", 0, false, null, 5],
           2: "linked",
-          3: [true, "parked", true, "string"],
+          3: [true, "parked", true, true],
           4: "held",
           5: "not_due",
           6: [

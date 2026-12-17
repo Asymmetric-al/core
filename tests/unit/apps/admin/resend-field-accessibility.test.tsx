@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -54,7 +54,9 @@ describe("Resend credential field", () => {
     );
     const errorId = credential.getAttribute("aria-describedby");
     expect(errorId).toBeTruthy();
-    expect(document.getElementById(errorId!)?.textContent).toMatch(/API key/i);
+    expect(document.querySelector(`[id="${errorId}"]`)?.textContent).toMatch(
+      /API key/i,
+    );
   });
 });
 
@@ -115,22 +117,24 @@ describe("Resend connected surface", () => {
           }}
           canSendTestEmail={false}
           onDisconnect={vi.fn()}
-          onOpenTestDialog={vi.fn()}
+          onOpenTestDialog={vi.fn<() => void>()}
         />,
       );
 
       expect(
         screen.getByText(/Replies to mission.example are enabled/),
       ).toBeTruthy();
-      const time = container.querySelector("time");
-
-      if (visible) {
-        expect(time?.getAttribute("datetime")).toBe(provedAt);
-        expect(time?.textContent).toMatch(/2026/);
-      } else {
-        expect(time).toBeNull();
-        expect(screen.queryByText(/Domain verified/)).toBeNull();
-      }
+      const times = container.querySelectorAll("time");
+      expect(times).toHaveLength(visible ? 1 : 0);
+      expect(times[0]?.getAttribute("datetime")).toBe(
+        visible ? provedAt : undefined,
+      );
+      expect(times[0]?.textContent).toBe(
+        visible ? "2026-04-03 02:01 UTC" : undefined,
+      );
+      expect(screen.queryAllByText(/Domain verified/)).toHaveLength(
+        visible ? 1 : 0,
+      );
     },
   );
 
@@ -140,22 +144,22 @@ describe("Resend connected surface", () => {
         connection={{ ...connection, persisted: false }}
         canSendTestEmail={false}
         onDisconnect={vi.fn()}
-        onOpenTestDialog={vi.fn()}
-        onReconnect={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
+        onReconnect={vi.fn<() => void>()}
       />,
     );
     expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull();
   });
 
   it("opens reconnection without disconnecting a working sender", () => {
-    const onReconnect = vi.fn();
+    const onReconnect = vi.fn<() => void>();
     const onDisconnect = vi.fn();
     render(
       <ResendConnectedView
         connection={connection}
         canSendTestEmail={false}
         onDisconnect={onDisconnect}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
         onReconnect={onReconnect}
       />,
     );
@@ -166,7 +170,7 @@ describe("Resend connected surface", () => {
 
   it("preserves connected identity and disconnect without claiming send readiness", async () => {
     const onDisconnect = vi.fn();
-    const onOpenTestDialog = vi.fn();
+    const onOpenTestDialog = vi.fn<() => void>();
     render(
       <ResendConnectedView
         connection={connection}
@@ -188,7 +192,7 @@ describe("Resend connected surface", () => {
 
     expect(send).toHaveProperty("disabled", true);
     expect(
-      document.getElementById(send.getAttribute("aria-describedby")!)
+      document.querySelector(`[id="${send.getAttribute("aria-describedby")}"]`)
         ?.textContent,
     ).toMatch(/Reconnect Resend/);
     fireEvent.click(send);
@@ -223,7 +227,7 @@ describe("Resend connected surface", () => {
         }}
         canSendTestEmail={false}
         onDisconnect={vi.fn()}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
 
@@ -279,13 +283,14 @@ describe("Resend connected surface", () => {
           connection={{ ...connection, ...details }}
           canSendTestEmail={false}
           onDisconnect={vi.fn()}
-          onOpenTestDialog={vi.fn()}
+          onOpenTestDialog={vi.fn<() => void>()}
         />,
       );
       const send = screen.getByRole("button", { name: "Send test email" });
       expect(
-        document.getElementById(send.getAttribute("aria-describedby")!)
-          ?.textContent,
+        document.querySelector(
+          `[id="${send.getAttribute("aria-describedby")}"]`,
+        )?.textContent,
       ).toBe(reason);
     },
   );
@@ -303,7 +308,7 @@ describe("Resend connected surface", () => {
         connection={connection}
         canSendTestEmail={false}
         onDisconnect={onDisconnect}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
@@ -335,7 +340,7 @@ describe("Resend connected surface", () => {
         onDisconnect={vi
           .fn()
           .mockRejectedValue(new Error("Connection unavailable"))}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
@@ -349,7 +354,7 @@ describe("Resend connected surface", () => {
   });
 
   it("opens the existing test-send dialog when the connected metadata permits it", () => {
-    const onOpenTestDialog = vi.fn();
+    const onOpenTestDialog = vi.fn<() => void>();
     render(
       <ResendConnectedView
         connection={{
@@ -385,7 +390,7 @@ describe("Resend connected surface", () => {
         }}
         canSendTestEmail={false}
         onDisconnect={vi.fn()}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
     expect(screen.getByText("DMARC policy is set to none")).toBeTruthy();
@@ -414,7 +419,7 @@ describe("Resend delivery summary layout", () => {
         connection={connection}
         canSendTestEmail
         onDisconnect={vi.fn()}
-        onOpenTestDialog={vi.fn()}
+        onOpenTestDialog={vi.fn<() => void>()}
       />,
     );
 
@@ -433,8 +438,12 @@ describe("Resend delivery summary layout", () => {
 
     // The card's own gap separates header and tiles; no extra header padding.
     const header = summary
-      .closest('[data-slot="card"]')!
-      .querySelector('[data-slot="card-header"]')!;
+      .closest('[data-slot="card"]')
+      ?.querySelector('[data-slot="card-header"]');
+
+    if (!header) {
+      throw new Error("Missing delivery card header");
+    }
 
     expect(header.className.split(" ")).not.toContain("pb-4");
   });

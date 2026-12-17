@@ -1,50 +1,170 @@
+import { AuthClient } from "@supabase/supabase-js";
+import { createAuthRequests } from "../../../auth/next-auth-request";
+import type { JsonObject } from "@asym/database/types";
+import { administrator, callerFetch } from "./organization-funds-fixture";
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "../../../../../packages/auth/e2e-auth";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
-const routeMocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(),
-  isE2EAuthBypassEnabled: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: routeMocks.getAuthContext,
-}));
-
-vi.mock("@asym/auth/e2e-auth", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/e2e-auth")>()),
-  isE2EAuthBypassEnabled: routeMocks.isE2EAuthBypassEnabled,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: routeMocks.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: () => ({}),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: routeMocks.createRequestSessionClient,
-    requestCarriesSupabaseSession: routeMocks.requestCarriesSupabaseSession,
-  }),
-);
-
+import { afterEach, aroundEach, describe, expect, it, vi } from "vitest";
 import { GET as contributionsGET } from "../../../../../packages/api/src/admin/contributions";
 import { buildStaffFilteredContributionsArgs } from "../../../../../packages/api/src/admin/contributions/service";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
+import { z } from "zod";
 import {
+  SUPPORTED_SORT_FIELDS,
   decodeContributionCursor,
   encodeContributionCursor,
   parseAdminContributionsParams,
 } from "../../../../../packages/api/src/admin/contributions/query";
 import type { ContributionSortField } from "../../../../../packages/api/src/admin/contributions/query";
+
+function rawCursor(value: unknown) {
+  return Buffer.from(JSON.stringify(value), "utf-8").toString("base64url");
+}
+
+const listAnswer = z.looseObject({
+  rows: z.array(
+    z.looseObject({
+      id: z.string(),
+      receiptStatus: z.string(),
+      receiptState: z.unknown(),
+    }),
+  ),
+});
+
+const routeMocks = vi.hoisted(() => ({
+  getAdminClient: vi.fn(() => {
+    throw new Error("Forbidden service client");
+  }),
+  sessionRequest: vi.fn(),
+}));
+
+const transportFailures: unknown[] = [];
+
+function checkedFetch(handler: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await handler(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+function installCaller(
+  tenantId: string,
+  session?: Pick<ReturnType<typeof sessionOf>, "readRequest">,
+  role: "staff" | "donor" = "staff",
+) {
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(
+      callerFetch(
+        {
+          ...administrator,
+          assignmentId: ASSIGNMENT,
+          userId: USER,
+          tenantId,
+          profileId: USER,
+          email: null,
+          role,
+          staffRole: role === "staff" ? "finance" : null,
+          isTenantAdmin: false,
+          revision: "2026-11-19T00:00:00Z",
+        },
+        async (url, request) => {
+          routeMocks.sessionRequest(request, {
+            tenantId: request.headers.get("x-asym-tenant"),
+            assignmentId: request.headers.get("x-asym-assignment"),
+          });
+
+          if (!session) {
+            throw new Error(`Unexpected caller request ${url.pathname}`);
+          }
+
+          return await session.readRequest(url, request);
+        },
+        "contributions-fixture",
+      ),
+    ),
+  );
+}
+
+async function refuseBeforeSession(request: NextRequest) {
+  const requests = createAuthRequests();
+  const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+
+  try {
+    const response = await requests.inRequest(request, () =>
+      contributionsGET(request),
+    );
+
+    await requests.settle();
+    const authClients = new Set(registrations.mock.contexts);
+    expect(authClients.size, "Only the unscoped authentication client").toBe(1);
+
+    for (const client of authClients) {
+      expect(client).not.toHaveProperty(["headers", "x-asym-tenant"]);
+      expect(client).not.toHaveProperty(["headers", "x-asym-assignment"]);
+    }
+
+    return response;
+  } finally {
+    registrations.mockRestore();
+  }
+}
+
+async function sessionlessRequest(path: string) {
+  vi.stubEnv("E2E_AUTH_BYPASS", "1");
+
+  const cookie = await createE2EAuthCookieValue({
+    userId: USER,
+    tenantId: TENANT_A,
+    role: "staff",
+    profileId: USER,
+    memberships: [
+      {
+        id: ASSIGNMENT,
+        tenantId: TENANT_A,
+        role: "staff",
+        staffRole: "finance",
+        isTenantAdmin: false,
+      },
+    ],
+  });
+
+  return new NextRequest(
+    `http://localhost:3030/api/admin/contributions${path}`,
+    {
+      headers: {
+        cookie: `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`,
+        "x-asym-role-class": "staff",
+      },
+    },
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: routeMocks.getAdminClient },
+    run,
+  );
+});
 
 describe("api/admin/contributions/query", () => {
   it("omits unused optional filters from the staff contributions request", () => {
@@ -222,7 +342,7 @@ describe("api/admin/contributions/query", () => {
 
       expect(
         decodeContributionCursor(rawCursor({ id: GIFT_ID, ...overrides }), {
-          field: params.get("sort") as ContributionSortField,
+          field: z.enum(SUPPORTED_SORT_FIELDS).parse(params.get("sort")),
           direction: params.get("dir") === "asc" ? "asc" : "desc",
         }),
       ).toBeNull();
@@ -279,12 +399,12 @@ describe("api/admin/contributions/query", () => {
   });
 
   it("reads an absent or empty after as page one", () => {
-    expect(parseAdminContributionsParams(new URLSearchParams()).cursor).toBe(
-      null,
-    );
+    expect(
+      parseAdminContributionsParams(new URLSearchParams()).cursor,
+    ).toBeNull();
     expect(
       parseAdminContributionsParams(new URLSearchParams("after=")).cursor,
-    ).toBe(null);
+    ).toBeNull();
   });
 });
 
@@ -316,11 +436,7 @@ const VALID_CURSORS: [
   ["paymentMethod", "desc", "x".repeat(255)],
 ];
 
-function rawCursor(value: unknown) {
-  return Buffer.from(JSON.stringify(value), "utf-8").toString("base64url");
-}
-
-const giftDateCursor = (overrides: Record<string, unknown>) =>
+const giftDateCursor = (overrides: import("@asym/database/types").JsonObject) =>
   rawCursor({
     id: GIFT_ID,
     field: "giftDate",
@@ -329,7 +445,7 @@ const giftDateCursor = (overrides: Record<string, unknown>) =>
     ...overrides,
   });
 
-const REFUSED_AFTER: Record<string, string> = {
+const REFUSED_AFTER = {
   "a non-UUID id": giftDateCursor({ id: "donation-123" }),
   "an id carrying a closing parenthesis": giftDateCursor({
     id: `${GIFT_ID})`,
@@ -365,7 +481,11 @@ const REFUSED_AFTER: Record<string, string> = {
   "a text carrying base64 padding": `${giftDateCursor({})}=`,
 };
 
-const REFUSED_FOR_SORT: [string, Record<string, unknown>, string][] = [
+const REFUSED_FOR_SORT: [
+  string,
+  import("@asym/database/types").JsonObject,
+  string,
+][] = [
   [
     "an amount value that is a string",
     { field: "amount", direction: "desc", value: "2500" },
@@ -454,59 +574,6 @@ const TENANT_B = "99999999-9999-4999-8999-999999999999";
 const ASSIGNMENT = "22222222-2222-4222-8222-222222222222";
 const USER = "33333333-3333-4333-8333-333333333333";
 
-function staffOf(tenantId: string, staffRole = "finance") {
-  return {
-    userId: USER,
-    email: null,
-    tenantId,
-    role: "staff",
-    memberships: [
-      {
-        tenantId,
-        role: "staff",
-        staffRole,
-        isTenantAdmin: false,
-        isActive: true,
-      },
-    ],
-    assignment: {
-      assignmentId: ASSIGNMENT,
-      userId: USER,
-      tenantId,
-      membershipRole: "staff",
-      staffRole,
-      isTenantAdmin: false,
-      revision: "2026-11-19T00:00:00Z",
-    },
-    assignmentDenial: null,
-    profileId: USER,
-    isAuthenticated: true,
-  };
-}
-
-function donorOf(tenantId: string) {
-  const context = staffOf(tenantId);
-
-  return {
-    ...context,
-    role: "donor",
-    memberships: [
-      {
-        tenantId,
-        role: "donor",
-        staffRole: null,
-        isTenantAdmin: false,
-        isActive: true,
-      },
-    ],
-    assignment: {
-      ...context.assignment,
-      membershipRole: "donor",
-      staffRole: null,
-    },
-  };
-}
-
 function giftOf(tenantId: string, id: string, donorId: string, day: string) {
   return {
     id,
@@ -541,7 +608,7 @@ function giftOf(tenantId: string, id: string, donorId: string, day: string) {
   };
 }
 
-const ROWS: Record<string, Record<string, unknown>[]> = {
+const ROWS = {
   donations: [
     giftOf(TENANT_A, "gift-a1", "donor-a1", "2026-10-02"),
     giftOf(TENANT_A, "gift-a2", "donor-a2", "2026-10-01"),
@@ -613,43 +680,47 @@ const ROWS: Record<string, Record<string, unknown>[]> = {
   ],
 };
 
-const RECEIPT_STATES: Record<string, Record<string, unknown>> = {
-  "gift-a1": {
-    contribution_id: "gift-a1",
-    state: "held",
-    receipt_status: "pending",
-    facts_version: 2,
-    receipt_number: 41,
-    reason: null,
-    attempted_at: null,
-    next_attempt_at: null,
-  },
-  "gift-a2": {
-    contribution_id: "gift-a2",
-    state: null,
-    receipt_status: "pending",
-    facts_version: null,
-    receipt_number: null,
-    reason: null,
-    attempted_at: null,
-    next_attempt_at: null,
-  },
-  "gift-b1": {
-    contribution_id: "gift-b1",
-    state: "sent",
-    receipt_status: "sent",
-    facts_version: 1,
-    receipt_number: 7,
-    reason: null,
-    attempted_at: "2026-10-03T11:00:00Z",
-    next_attempt_at: null,
-  },
-};
+const RECEIPT_STATES = new Map(
+  Object.entries({
+    "gift-a1": {
+      contribution_id: "gift-a1",
+      state: "held",
+      receipt_status: "pending",
+      facts_version: 2,
+      receipt_number: 41,
+      reason: null,
+      attempted_at: null,
+      next_attempt_at: null,
+    },
+    "gift-a2": {
+      contribution_id: "gift-a2",
+      state: null,
+      receipt_status: "pending",
+      facts_version: null,
+      receipt_number: null,
+      reason: null,
+      attempted_at: null,
+      next_attempt_at: null,
+    },
+    "gift-b1": {
+      contribution_id: "gift-b1",
+      state: "sent",
+      receipt_status: "sent",
+      facts_version: 1,
+      receipt_number: 7,
+      reason: null,
+      attempted_at: "2026-10-03T11:00:00Z",
+      next_attempt_at: null,
+    },
+  }),
+);
 
-const DIRECTORY: Record<
+type Directory = Record<
   string,
   { profile_id: string; display_name: string; email: string }[]
-> = {
+>;
+
+const DIRECTORY = {
   [TENANT_A]: [
     {
       profile_id: "login-a1",
@@ -668,148 +739,181 @@ const DIRECTORY: Record<
 
 function sessionOf(
   tenantId: string,
-  directory: typeof DIRECTORY = DIRECTORY,
+  directory: Directory = DIRECTORY,
   donorMatches: string[] = [],
 ) {
-  const tables = Object.fromEntries(
-    Object.entries(ROWS).map(([table, rows]) => [
-      table,
-      rows.filter((row) => row.tenant_id === tenantId),
-    ]),
-  );
+  const tables: Record<string, import("@asym/database/types").JsonObject[]> =
+    Object.fromEntries(
+      Object.entries(ROWS).map(([table, rows]) => [
+        table,
+        rows.filter((row) => row.tenant_id === tenantId),
+      ]),
+    );
 
   const strict = strictTableClient(tables);
   const read: string[] = [];
   const donationSearches: string[] = [];
   const donorSearches: string[] = [];
 
-  const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
-    if (fn === "staff_receipt_delivery_states") {
-      const own = new Set(
-        (tables.donations ?? []).map((row) => String(row.id)),
-      );
+  const rpc = vi.fn(
+    async (fn: string, args: import("@asym/database/types").JsonObject) => {
+      if (fn === "staff_receipt_delivery_states") {
+        const own = new Set((tables.donations ?? []).map((row) => row.id));
 
-      return {
-        data: (args.p_contribution_ids as string[])
-          .filter((id) => own.has(id) && RECEIPT_STATES[id])
-          .map((id) => RECEIPT_STATES[id]),
-        error: null,
-      };
-    }
-
-    if (args.p_tenant_id !== tenantId) {
-      return { data: null, error: { code: "42501", message: "refused" } };
-    }
-
-    if (fn === "tenant_member_directory") {
-      const ids = args.p_profile_ids as string[];
-
-      return {
-        data: (directory[tenantId] ?? []).filter((row) =>
-          ids.includes(row.profile_id),
-        ),
-        error: null,
-      };
-    }
-
-    if (fn === "crm_missionary_labels") {
-      return {
-        data: (args.p_ids as string[]).map((id) => ({
-          id,
-          profile_id: `${id}-login`,
-          member_profile_id: `${id}-login`,
-          display_name: `Worker of ${tenantId === TENANT_A ? "A" : "B"}`,
-          email: null,
-        })),
-        error: null,
-      };
-    }
-
-    return { data: null, error: { message: `unexpected rpc ${fn}` } };
-  });
-
-  return {
-    read,
-    rpc,
-    donationSearches,
-    donorSearches,
-    from(table: string) {
-      read.push(table);
-      const query = strict.from(table);
-
-      if (table === "account_links") {
-        return Object.assign(query, {
-          gt(column: string, after: string) {
-            return strictTableClient({
-              account_links: (tables.account_links ?? []).filter(
-                (row) => String(row[column]) > after,
-              ),
-            })
-              .from("account_links")
-              .select("party_id, user_id");
-          },
-        });
+        return {
+          data: z
+            .array(z.string())
+            .parse(args.p_contribution_ids)
+            .filter((id) => own.has(id) && RECEIPT_STATES.has(id))
+            .map((id) => RECEIPT_STATES.get(id)),
+          error: null,
+        };
       }
 
-      if (table === "donors") {
-        return Object.assign(query, {
-          or(filter: string) {
-            donorSearches.push(filter);
-
-            return strictTableClient({
-              donors: (tables.donors ?? []).filter((row) =>
-                donorMatches.includes(String(row.id)),
-              ),
-            }).from("donors");
-          },
-        });
+      if (args.p_tenant_id !== tenantId) {
+        return { data: null, error: { code: "42501", message: "refused" } };
       }
 
-      if (table !== "donations") {
-        return query;
+      if (fn === "tenant_member_directory") {
+        const ids = z.array(z.string()).parse(args.p_profile_ids);
+
+        return {
+          data: (directory[tenantId] ?? []).filter((row) =>
+            ids.includes(row.profile_id),
+          ),
+          error: null,
+        };
       }
 
-      const wrapped = Object.assign(query, {
-        or(filter: string) {
-          donationSearches.push(filter);
+      if (fn === "crm_missionary_labels") {
+        return {
+          data: z
+            .array(z.string())
+            .parse(args.p_ids)
+            .map((id) => ({
+              id,
+              profile_id: `${id}-login`,
+              member_profile_id: `${id}-login`,
+              display_name: `Worker of ${tenantId === TENANT_A ? "A" : "B"}`,
+              email: null,
+            })),
+          error: null,
+        };
+      }
 
-          return wrapped;
-        },
-      });
-
-      return wrapped;
+      throw new Error(`Unexpected RPC ${fn}`);
     },
-  };
+  );
+
+  async function readRequest(
+    { pathname, searchParams }: URL,
+    request: Request,
+  ) {
+    if (pathname.startsWith("/rest/v1/rpc/") && request.method === "POST") {
+      const args = z.record(z.string(), z.json()).parse(await request.json());
+      const { data, error } = await rpc(pathname.slice(13), args);
+
+      return Response.json(error ?? data, { status: error ? 400 : 200 });
+    }
+
+    if (!pathname.startsWith("/rest/v1/") || request.method !== "GET") {
+      throw new Error(`Unexpected contribution request ${pathname}`);
+    }
+
+    const table = pathname.slice(9);
+    read.push(table);
+    const donorSearch = table === "donors" && searchParams.has("or");
+
+    const after =
+      table === "account_links" ? searchParams.get("user_id") : null;
+
+    let query = strict.from(table);
+
+    if (donorSearch) {
+      query = strictTableClient({
+        donors: (tables.donors ?? []).filter((row) =>
+          donorMatches.includes(z.string().parse(row.id)),
+        ),
+      }).from(table);
+    } else if (after?.startsWith("gt.")) {
+      query = strictTableClient({
+        account_links: (tables.account_links ?? []).filter(
+          (row) => z.string().parse(row.user_id) > after.slice(3),
+        ),
+      }).from(table);
+    }
+
+    for (const [key, term] of searchParams) {
+      if (key === "select") {
+        query.select(term);
+      } else if (key === "order") {
+        for (const order of term.split(",")) {
+          const [column, direction, nulls] = order.split(".");
+          query.order(z.string().parse(column), {
+            ascending: direction !== "desc",
+            nullsFirst: nulls === "nullsfirst",
+          });
+        }
+      } else if (key === "or" && table === "donations") {
+        donationSearches.push(term.slice(1, -1));
+      } else if (key === "or" && donorSearch) {
+        donorSearches.push(term.slice(1, -1));
+      } else if (key === "limit") {
+        query.limit(Number(term));
+      } else if (term.startsWith("eq.")) {
+        query.eq(key, term.slice(3));
+      } else if (key === "amount" && term.startsWith("lte.")) {
+        query.lte(key, z.coerce.number().parse(term.slice(4)));
+      } else if (key === "amount" && term.startsWith("gte.")) {
+        query.gte(key, z.coerce.number().parse(term.slice(4)));
+      } else if (
+        key === "user_id" &&
+        term === after &&
+        term.startsWith("gt.")
+      ) {
+        continue;
+      } else if (term.startsWith("in.(")) {
+        query.in(key, term.slice(4, -1).split(","));
+      } else if (term === "not.is.null") {
+        query.not(key, "is", null);
+      } else {
+        throw new Error(`Unexpected ${table} filter ${key}`);
+      }
+    }
+
+    const { error, data } = await query;
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  }
+
+  return { read, rpc, donationSearches, donorSearches, readRequest };
 }
 
-const listRequest = () =>
-  new NextRequest("http://localhost:3030/api/admin/contributions");
+const sessionHeaders = {
+  authorization: "Bearer contributions-fixture",
+  "x-asym-role-class": "staff",
+};
+
+const listRequest = (role = "staff") =>
+  new NextRequest("http://localhost:3030/api/admin/contributions", {
+    headers: { ...sessionHeaders, "x-asym-role-class": role },
+  });
 
 describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", () => {
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
   });
 
   it("reads every table and reader through the session client and never builds a service-role client", async () => {
     const session = sessionOf(TENANT_A);
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
-    routeMocks.createRequestSessionClient.mockResolvedValue(session);
+    installCaller(TENANT_A, session);
 
     const response = await contributionsGET(listRequest());
 
     expect(response.status).toBe(200);
 
-    const body = (await response.json()) as {
-      rows: {
-        id: string;
-        donorName: string;
-        donorEmail: string;
-        donorAvatar: string | null;
-        fundName: string;
-        missionaryName: string | null;
-      }[];
-    };
+    const body = listAnswer.parse(await response.json());
 
     expect(body.rows.map((row) => row.id)).toEqual(["gift-a1", "gift-a2"]);
     expect(body.rows[0]).toMatchObject({
@@ -826,31 +930,33 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     });
     expect(session.read).not.toContain("profiles");
     expect(session.read).not.toContain("missionaries");
-    expect(session.rpc.mock.calls.map(([fn]) => fn).toSorted()).toEqual([
-      "crm_missionary_labels",
-      "staff_receipt_delivery_states",
-      "tenant_member_directory",
-    ]);
-    expect(routeMocks.createRequestSessionClient).toHaveBeenCalledWith(
-      expect.anything(),
-      { tenantId: TENANT_A, assignmentId: ASSIGNMENT },
+    const names = session.rpc.mock.calls.map(([fn]) => fn);
+    expect(names).toHaveLength(3);
+    expect(new Set(names)).toEqual(
+      new Set([
+        "crm_missionary_labels",
+        "staff_receipt_delivery_states",
+        "tenant_member_directory",
+      ]),
     );
+    expect(routeMocks.sessionRequest).toHaveBeenCalledWith(expect.anything(), {
+      tenantId: TENANT_A,
+      assignmentId: ASSIGNMENT,
+    });
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("answers a second organization's staff their own gifts only, and nothing of the first", async () => {
     const session = sessionOf(TENANT_B);
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_B));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
-    routeMocks.createRequestSessionClient.mockResolvedValue(session);
+    installCaller(TENANT_B, session);
 
     const response = await contributionsGET(listRequest());
     const text = await response.text();
 
     expect(response.status).toBe(200);
-    expect(JSON.parse(text).rows.map((row: { id: string }) => row.id)).toEqual([
-      "gift-b1",
-    ]);
+    expect(
+      listAnswer.parse(JSON.parse(text)).rows.map((row) => row.id),
+    ).toEqual(["gift-b1"]);
     expect(text).not.toContain("gift-a");
     expect(text).not.toContain("Directory Name A1");
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
@@ -858,22 +964,12 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
 
   it("shows each gift's current receipt state and version from the caller's own read, over the staged status, and a second organization sees only its own", async () => {
     const sessionA = sessionOf(TENANT_A);
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
-    routeMocks.createRequestSessionClient.mockResolvedValue(sessionA);
+    installCaller(TENANT_A, sessionA);
 
     const answerA = await contributionsGET(listRequest());
     expect(answerA.status).toBe(200);
 
-    const bodyA = (await answerA.json()) as {
-      rows: {
-        id: string;
-        receiptStatus: string;
-        receiptSent: boolean;
-        shared: { receiptStatus: string };
-        receiptState?: unknown;
-      }[];
-    };
+    const bodyA = listAnswer.parse(await answerA.json());
 
     expect(bodyA.rows.map((row) => [row.id, row.receiptStatus])).toEqual([
       ["gift-a1", "pending"],
@@ -891,7 +987,7 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
         nextAttemptAt: null,
       },
     });
-    expect(bodyA.rows[1]!.receiptState).toBeNull();
+    expect(bodyA.rows[1]?.receiptState).toBeNull();
     expect(
       sessionA.rpc.mock.calls.find(
         ([fn]) => fn === "staff_receipt_delivery_states",
@@ -902,45 +998,48 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
     });
 
     const sessionB = sessionOf(TENANT_B);
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_B));
-    routeMocks.createRequestSessionClient.mockResolvedValue(sessionB);
+    installCaller(TENANT_B, sessionB);
 
     const answerB = await contributionsGET(listRequest());
     const text = await answerB.text();
 
     expect(answerB.status).toBe(200);
-    expect(JSON.parse(text).rows).toEqual([
-      expect.objectContaining({
+    expect(listAnswer.parse(JSON.parse(text)).rows).toMatchObject([
+      {
         id: "gift-b1",
         receiptStatus: "sent",
-        receiptState: expect.objectContaining({
+        receiptState: {
           state: "sent",
           factsVersion: 1,
-        }),
-      }),
+        },
+      },
     ]);
     expect(text).not.toContain("held");
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses a sessionless end-to-end bypass request with 401 SESSION_REQUIRED: the service-role fallback is gone (Q5)", async () => {
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(false);
-    routeMocks.isE2EAuthBypassEnabled.mockReturnValue(true);
-
-    const response = await contributionsGET(listRequest());
+    vi.stubGlobal("fetch", routeMocks.sessionRequest);
+    const response = await refuseBeforeSession(await sessionlessRequest(""));
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_REQUIRED",
     });
-    expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(routeMocks.sessionRequest).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
-  it.each(["(", ")", ",", "%"])(
+  it.each(
+    Object.entries({
+      "(": "ann (fin",
+      ")": "finance)",
+      ",": "finance), 1",
+      "%": "100% giv",
+    }),
+  )(
     "finds a donor by a linked login whose directory name holds %s, matched literally by a search that holds that character",
-    async (character) => {
+    async (_character, term) => {
       const session = sessionOf(TENANT_A, {
         ...DIRECTORY,
         [TENANT_A]: [
@@ -952,20 +1051,12 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
         ],
       });
 
-      routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-      routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
-      routeMocks.createRequestSessionClient.mockResolvedValue(session);
-
-      const term = {
-        "(": "ann (fin",
-        ")": "finance)",
-        ",": "finance), 1",
-        "%": "100% giv",
-      }[character]!;
+      installCaller(TENANT_A, session);
 
       const response = await contributionsGET(
         new NextRequest(
           `http://localhost:3030/api/admin/contributions?q=${encodeURIComponent(term)}`,
+          { headers: sessionHeaders },
         ),
       );
 
@@ -982,13 +1073,12 @@ describe("GET /api/admin/contributions on the caller's session (AL-2681 P1-7)", 
   );
 
   it("refuses a donor assignment, which holds no admin.gifts.manage, before any read", async () => {
-    routeMocks.getAuthContext.mockResolvedValue(donorOf(TENANT_A));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
+    installCaller(TENANT_A, undefined, "donor");
 
-    const response = await contributionsGET(listRequest());
+    const response = await refuseBeforeSession(listRequest("donor"));
 
     expect(response.status).toBe(403);
-    expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(routeMocks.sessionRequest).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 });
@@ -1007,12 +1097,12 @@ const SEARCH_PATTERN_BY_CHARACTER: [string, string][] = [
 ];
 
 async function listAs(session: ReturnType<typeof sessionOf>, query: string) {
-  routeMocks.getAuthContext.mockResolvedValue(staffOf(TENANT_A));
-  routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
-  routeMocks.createRequestSessionClient.mockResolvedValue(session);
+  installCaller(TENANT_A, session);
 
   return await contributionsGET(
-    new NextRequest(`http://localhost:3030/api/admin/contributions?${query}`),
+    new NextRequest(`http://localhost:3030/api/admin/contributions?${query}`, {
+      headers: sessionHeaders,
+    }),
   );
 }
 
@@ -1109,7 +1199,7 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
 
       const after = encodeContributionCursor({
         id: GIFT_ID,
-        field: params.get("sort") as ContributionSortField,
+        field: z.enum(SUPPORTED_SORT_FIELDS).parse(params.get("sort")),
         direction: params.get("dir") === "asc" ? "asc" : "desc",
         value,
       });
@@ -1164,7 +1254,9 @@ describe("GET /api/admin/contributions takes the search term and the cursor as d
       );
 
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ code: "INVALID_CURSOR" });
+      await expect(response.json()).resolves.toMatchObject({
+        code: "INVALID_CURSOR",
+      });
       expect(session.read).toEqual([]);
       expect(session.rpc).not.toHaveBeenCalled();
     },
@@ -1232,7 +1324,7 @@ const FILTER_ADJUSTED_GIFT_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2";
 const FILTER_SUPPRESSED_GIFT_A = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee3";
 const FILTER_FOREIGN_GIFT_B = "ffffffff-ffff-4fff-8fff-fffffffffff1";
 
-const FILTER_ROWS: Record<string, Record<string, unknown>[]> = {
+const FILTER_ROWS = {
   donations: [
     {
       ...giftOf(TENANT_A, FILTER_LINE_GIFT_A, "donor-a2", "2026-10-05"),
@@ -1263,8 +1355,8 @@ const FILTER_ROWS: Record<string, Record<string, unknown>[]> = {
       amount: 7700,
     },
   ],
-  donors: ROWS.donors!,
-  account_links: ROWS.account_links!,
+  donors: ROWS.donors,
+  account_links: ROWS.account_links,
   staged_gifts: [
     {
       id: "staged-line-a",
@@ -1339,78 +1431,111 @@ const FILTER_ROWS: Record<string, Record<string, unknown>[]> = {
   ],
 };
 
-const FILTER_EFFECTIVE_TARGETS: Record<
-  string,
-  { fundIds: string[]; missionaryIds: string[]; receiptStatus: string }
-> = {
-  [FILTER_LINE_GIFT_A]: {
-    fundIds: [FILTER_FUND_A1],
-    missionaryIds: [FILTER_WORKER_A1],
-    receiptStatus: "sent",
-  },
-  [FILTER_ADJUSTED_GIFT_A]: {
-    fundIds: [FILTER_FUND_A2],
-    missionaryIds: [FILTER_WORKER_A2],
-    receiptStatus: "failed",
-  },
-  [FILTER_SUPPRESSED_GIFT_A]: {
-    fundIds: [FILTER_FUND_A1],
-    missionaryIds: [],
-    receiptStatus: "not_sent",
-  },
-  [FILTER_FOREIGN_GIFT_B]: {
-    fundIds: [FILTER_FUND_B1],
-    missionaryIds: [FILTER_WORKER_B1],
-    receiptStatus: "sent",
-  },
-};
+const FILTER_EFFECTIVE_TARGETS = new Map(
+  Object.entries({
+    [FILTER_LINE_GIFT_A]: {
+      fundIds: [FILTER_FUND_A1],
+      missionaryIds: [FILTER_WORKER_A1],
+      receiptStatus: "sent",
+    },
+    [FILTER_ADJUSTED_GIFT_A]: {
+      fundIds: [FILTER_FUND_A2],
+      missionaryIds: [FILTER_WORKER_A2],
+      receiptStatus: "failed",
+    },
+    [FILTER_SUPPRESSED_GIFT_A]: {
+      fundIds: [FILTER_FUND_A1],
+      missionaryIds: [],
+      receiptStatus: "not_sent",
+    },
+    [FILTER_FOREIGN_GIFT_B]: {
+      fundIds: [FILTER_FUND_B1],
+      missionaryIds: [FILTER_WORKER_B1],
+      receiptStatus: "sent",
+    },
+  }),
+);
+
+async function readFilteredRows(
+  table: string,
+  rows: JsonObject[] | undefined,
+  searchParams: URLSearchParams,
+) {
+  if (!rows) {
+    throw new Error(`Unexpected table ${table}`);
+  }
+
+  const query = strictTableClient({ [table]: rows }).from(table);
+
+  for (const [key, term] of searchParams) {
+    if (key === "select") {
+      query.select(term);
+    } else if (key === "order") {
+      for (const order of term.split(",")) {
+        const [column, direction, nulls] = order.split(".");
+        query.order(z.string().parse(column), {
+          ascending: direction !== "desc",
+          nullsFirst: nulls === "nullsfirst",
+        });
+      }
+    } else if (key === "or" && table === "donations") {
+      expect(term).toContain(
+        "status.in.(processing,completed,failed,refunded)",
+      );
+    } else if (key === "limit") {
+      query.limit(Number(term));
+    } else if (term.startsWith("eq.")) {
+      query.eq(key, term.slice(3));
+    } else if (term.startsWith("in.(")) {
+      query.in(key, term.slice(4, -1).split(","));
+    } else if (term === "not.is.null") {
+      query.not(key, "is", null);
+    } else {
+      throw new Error(`Unexpected ${table} filter ${key}`);
+    }
+  }
+
+  const { error, data } = await query;
+
+  return Response.json(error ?? data, { status: error ? 400 : 200 });
+}
 
 function filteredSessionOf(tenantId: string) {
-  const tables = Object.fromEntries(
+  const tables: Record<string, JsonObject[]> = Object.fromEntries(
     Object.entries(FILTER_ROWS).map(([table, rows]) => [
       table,
       rows.filter((row) => row.tenant_id === tenantId),
     ]),
   );
 
-  const strict = strictTableClient(tables);
-  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
+  const rpcCalls: { fn: string; args: JsonObject }[] = [];
+  const ids = z.array(z.string());
 
-  const wrapDonations = (rows: Record<string, unknown>[]) => {
-    const query = strictTableClient({ donations: rows }).from("donations");
+  const readRequest = async (
+    { pathname, searchParams }: URL,
+    request: Request,
+  ) => {
+    const fn = pathname.slice("/rest/v1/rpc/".length);
 
-    const wrapped = Object.assign(query, {
-      or() {
-        return wrapped;
-      },
-    });
-
-    return wrapped;
-  };
-
-  return {
-    rpcCalls,
-    rpc(fn: string, args: Record<string, unknown> = {}) {
+    if (pathname.startsWith("/rest/v1/rpc/") && request.method === "POST") {
+      const args = z.record(z.string(), z.json()).parse(await request.json());
       rpcCalls.push({ fn, args });
 
       if (fn === "staff_filtered_contributions") {
-        const fundIds = (args.p_fund_ids as string[] | null) ?? null;
-
-        const missionaryIds =
-          (args.p_missionary_ids as string[] | null) ?? null;
-
-        const receiptStatuses =
-          (args.p_receipt_statuses as string[] | null) ?? null;
+        const fundIds = ids.nullish().parse(args.p_fund_ids);
+        const missionaryIds = ids.nullish().parse(args.p_missionary_ids);
+        const receiptStatuses = ids.nullish().parse(args.p_receipt_statuses);
 
         const matching = (tables.donations ?? []).filter((row) => {
-          const target = FILTER_EFFECTIVE_TARGETS[String(row.id)];
+          const target = FILTER_EFFECTIVE_TARGETS.get(z.string().parse(row.id));
 
           if (!target) {
             return false;
           }
 
           if (
-            fundIds &&
+            fundIds !== undefined &&
+            fundIds !== null &&
             fundIds.length > 0 &&
             !target.fundIds.some((id) => fundIds.includes(id))
           ) {
@@ -1418,7 +1543,8 @@ function filteredSessionOf(tenantId: string) {
           }
 
           if (
-            missionaryIds &&
+            missionaryIds !== undefined &&
+            missionaryIds !== null &&
             missionaryIds.length > 0 &&
             !target.missionaryIds.some((id) => missionaryIds.includes(id))
           ) {
@@ -1426,7 +1552,8 @@ function filteredSessionOf(tenantId: string) {
           }
 
           if (
-            receiptStatuses &&
+            receiptStatuses !== undefined &&
+            receiptStatuses !== null &&
             receiptStatuses.length > 0 &&
             !receiptStatuses.includes(target.receiptStatus)
           ) {
@@ -1436,15 +1563,15 @@ function filteredSessionOf(tenantId: string) {
           return true;
         });
 
-        return wrapDonations(matching);
+        return await readFilteredRows("donations", matching, searchParams);
       }
 
       if (fn === "staff_posted_contribution_rows") {
-        const donationIds = (args.p_donation_ids as string[]) ?? [];
+        const donationIds = ids.parse(args.p_donation_ids);
 
-        return Promise.resolve({
-          data: donationIds.map((donationId) => {
-            const target = FILTER_EFFECTIVE_TARGETS[donationId];
+        return Response.json(
+          donationIds.map((donationId) => {
+            const target = FILTER_EFFECTIVE_TARGETS.get(donationId);
 
             return {
               donation_id: donationId,
@@ -1470,24 +1597,26 @@ function filteredSessionOf(tenantId: string) {
               ],
             };
           }),
-          error: null,
-        });
+        );
       }
 
       if (fn === "tenant_member_directory") {
-        return Promise.resolve({ data: [], error: null });
+        return Response.json([]);
       }
 
       if (fn === "staff_receipt_delivery_states") {
         const own = new Set(
-          (tables.donations ?? []).map((row) => String(row.id)),
+          (tables.donations ?? []).map((row) => z.string().parse(row.id)),
         );
 
-        return Promise.resolve({
-          data: ((args.p_contribution_ids as string[]) ?? [])
-            .filter((id) => own.has(id) && FILTER_EFFECTIVE_TARGETS[id])
+        return Response.json(
+          ids
+            .parse(args.p_contribution_ids)
+            .filter((id) => own.has(id) && FILTER_EFFECTIVE_TARGETS.has(id))
             .map((id) => {
-              const current = FILTER_EFFECTIVE_TARGETS[id]!.receiptStatus;
+              const current = z
+                .string()
+                .parse(FILTER_EFFECTIVE_TARGETS.get(id)?.receiptStatus);
 
               return {
                 contribution_id: id,
@@ -1500,36 +1629,37 @@ function filteredSessionOf(tenantId: string) {
                 next_attempt_at: null,
               };
             }),
-          error: null,
-        });
+        );
       }
 
       if (fn === "crm_missionary_labels") {
-        return Promise.resolve({
-          data: ((args.p_ids as string[]) ?? []).map((id) => ({
+        return Response.json(
+          ids.parse(args.p_ids).map((id) => ({
             id,
             profile_id: `${id}-login`,
             member_profile_id: `${id}-login`,
             display_name: id === FILTER_WORKER_A2 ? "Worker A2" : "Worker A1",
             email: null,
           })),
-          error: null,
-        });
+        );
       }
 
-      return Promise.resolve({
-        data: null,
-        error: { message: `unexpected rpc ${fn}` },
-      });
-    },
-    from(table: string) {
-      if (table === "donations") {
-        return wrapDonations(tables.donations ?? []);
-      }
+      return Response.json(
+        { message: `unexpected rpc ${fn}` },
+        { status: 400 },
+      );
+    }
 
-      return strict.from(table);
-    },
+    if (request.method !== "GET" || !pathname.startsWith("/rest/v1/")) {
+      throw new Error(`Unexpected filtered read ${pathname}`);
+    }
+
+    const table = pathname.slice("/rest/v1/".length);
+
+    return await readFilteredRows(table, tables[table], searchParams);
   };
+
+  return { readRequest, rpcCalls };
 }
 
 describe("GET /api/admin/contributions filters line-based gifts, posted adjustments and receipt statuses (AL-2681)", () => {
@@ -1539,15 +1669,16 @@ describe("GET /api/admin/contributions filters line-based gifts, posted adjustme
 
   async function requestFiltered(tenantId: string, query: string) {
     const session = filteredSessionOf(tenantId);
-    routeMocks.getAuthContext.mockResolvedValue(staffOf(tenantId));
-    routeMocks.requestCarriesSupabaseSession.mockReturnValue(true);
-    routeMocks.createRequestSessionClient.mockResolvedValue(session);
+    installCaller(tenantId, session);
 
     const response = await contributionsGET(
-      new NextRequest(`http://localhost:3030/api/admin/contributions?${query}`),
+      new NextRequest(
+        `http://localhost:3030/api/admin/contributions?${query}`,
+        { headers: sessionHeaders },
+      ),
     );
 
-    const body = (await response.json()) as { rows: { id: string }[] };
+    const body = listAnswer.parse(await response.json());
 
     return { body, response, session };
   }
@@ -1611,11 +1742,9 @@ describe("GET /api/admin/contributions filters line-based gifts, posted adjustme
 
       expect(response.status).toBe(200);
       expect(body.rows.map((row) => row.id)).toEqual(expectedIds);
-      expect(
-        body.rows.map(
-          (row) => (row as { receiptStatus?: string }).receiptStatus,
-        ),
-      ).toEqual(expectedIds.map(() => receiptStatus));
+      expect(body.rows.map((row) => row.receiptStatus)).toEqual(
+        expectedIds.map(() => receiptStatus),
+      );
       expect(body.rows.map((row) => row.id)).not.toContain(
         FILTER_FOREIGN_GIFT_B,
       );

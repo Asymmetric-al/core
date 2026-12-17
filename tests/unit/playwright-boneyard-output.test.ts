@@ -10,9 +10,10 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
+import { z } from "zod";
 
-it("preserves earlier raw stage artifacts through real boneyard setup cleanup", () => {
+test("preserves earlier raw stage artifacts through real boneyard setup cleanup", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "core-boneyard-output-"));
   const results = path.join(directory, "test-results");
   const priorStages = ["auth-preflight", "production-gate"];
@@ -86,9 +87,13 @@ export default {
         expect(readFileSync(sentinel, "utf-8")).toBe(stage);
       }
 
-      const capture: string = JSON.parse(
-        readFileSync(path.join(directory, `${project}.json`), "utf-8"),
-      );
+      const capture = z
+        .string()
+        .parse(
+          JSON.parse(
+            readFileSync(path.join(directory, `${project}.json`), "utf-8"),
+          ),
+        );
 
       expect(path.relative(results, capture).split(path.sep)[0]).toBe(project);
       captures.push(capture);

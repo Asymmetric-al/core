@@ -1,20 +1,23 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { donorPortalLinkRedirect } from "../../../packages/api/src/auth/donor-portal-admission";
 
 const state = vi.hoisted(() => ({
-  lookup: vi.fn(),
   client: vi.fn(),
   operator: vi.fn(),
+  link: vi.fn(),
+  donors: vi.fn(),
+  filters: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: state.client,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Portal admission opens a cookie-backed server client before reading account links. Vitest has no Next request carrying the loopback host and empty jar.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ host: "localhost:3000" }),
+  cookies: async () => ({ getAll: () => [] }),
 }));
 
-vi.mock("../../../packages/api/src/shared/queries", () => ({
-  findOwnDonor: state.lookup,
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe both scope headers at client creation and the ordered link and donor filters, including the two-row ambiguity check, before any database operation.
+vi.mock("@supabase/ssr", () => ({ createServerClient: state.client }));
 
 const scope = {
   userId: "giver",
@@ -25,32 +28,67 @@ const scope = {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  state.client.mockResolvedValue({ rpc: state.operator });
+  state.client.mockReturnValue({
+    rpc: state.operator,
+    from: (table: string) => {
+      const query = {
+        eq: (column: string, value: string) => {
+          state.filters(table, column, value);
+
+          return query;
+        },
+        select: () => query,
+        maybeSingle: state.link,
+        limit: state.donors,
+      };
+
+      return query;
+    },
+  });
+  state.link.mockResolvedValue({ data: { party_id: "party" }, error: null });
   state.operator.mockResolvedValue({ data: false, error: null });
 });
 
-it.each([
+test.each<["found" | "none" | "multiple", string | null]>([
   ["found", null],
   ["none", "/auth/claim"],
   ["multiple", "/no-access"],
 ])("routes the scoped portal lookup %s", async (status, expected) => {
-  state.lookup.mockResolvedValue({ status });
+  const rows = {
+    found: [{ id: "one" }],
+    none: [],
+    multiple: [{ id: "one" }, { id: "two" }],
+  };
+
+  state.donors.mockResolvedValue({ data: rows[status], error: null });
   await expect(donorPortalLinkRedirect(scope)).resolves.toBe(expected);
-  expect(state.client).toHaveBeenCalledWith({
-    tenantId: scope.tenantId,
-    assignmentId: scope.assignmentId,
-  });
-  expect(state.lookup).toHaveBeenCalledWith(expect.anything(), {
-    userId: scope.userId,
-    tenantId: scope.tenantId,
-  });
+  expect(state.client).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.any(String),
+    expect.objectContaining({
+      global: {
+        headers: {
+          "x-asym-tenant": scope.tenantId,
+          "x-asym-assignment": scope.assignmentId,
+        },
+      },
+    }),
+  );
+  expect(state.filters.mock.calls).toEqual([
+    ["account_links", "tenant_id", scope.tenantId],
+    ["account_links", "user_id", scope.userId],
+    ["donors", "tenant_id", scope.tenantId],
+    ["donors", "party_id", "party"],
+  ]);
+  expect(state.donors).toHaveBeenCalledWith(2);
 });
 
-it("refuses an unreadable donor record or an unlinked operator", async () => {
-  state.lookup
+test("refuses an unreadable donor record or an unlinked operator", async () => {
+  state.link
     .mockRejectedValueOnce(new Error("unavailable"))
-    .mockResolvedValue({ status: "none" });
+    .mockResolvedValue({ data: null, error: null });
   state.operator.mockResolvedValue({ data: true, error: null });
   await expect(donorPortalLinkRedirect(scope)).resolves.toBe("/no-access");
   await expect(donorPortalLinkRedirect(scope)).resolves.toBe("/no-access");
+  expect(state.operator.mock.calls).toEqual([["caller_is_platform_operator"]]);
 });

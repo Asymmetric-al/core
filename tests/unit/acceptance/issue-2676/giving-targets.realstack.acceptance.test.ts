@@ -1,19 +1,31 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import { readColumn, readRows, readText } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const D18 = "D-18, AL-2678: each fixture missionary names a Party";
 
 describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
 
   afterAll(() => db.end());
@@ -32,8 +44,8 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       "select count(*)::int as total, count(*) filter(where confdeltype<>'r')::int as invalid from pg_constraint where contype='f' and confrelid='public.tenants'::regclass",
     );
 
-    expect(rows[0].total).toBeGreaterThan(100);
-    expect(rows[0].invalid).toBe(0);
+    expect(readColumn(rows[0], "total")).toBeGreaterThan(100);
+    expect(readColumn(rows[0], "invalid")).toBe(0);
   });
 
   it("the seed owns, for each tenant, a legal entity with its fee-cover fund and an explicit approval policy", async () => {
@@ -45,7 +57,11 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       where t.id in ('00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002') order by t.id`);
 
     expect(
-      result.rows.map((row) => [row.id, row.ownership_mode, row.name]),
+      result.rows.map((row) => [
+        readColumn(row, "id"),
+        readColumn(row, "ownership_mode"),
+        readColumn(row, "name"),
+      ]),
     ).toEqual([
       [
         "00000000-0000-0000-0000-000000000001",
@@ -265,18 +281,24 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           );
         }
 
-        const extras: Record<string, [string, string[]]> = {
-          donations: ["", []],
-          donor_pledges: ["", []],
-          staged_gifts: [",donation_id", [gift]],
-          staged_gift_allocations: [",staged_gift_id", [staged]],
-          donation_saga_outbox: [
-            ",donation_id,donor_id,idempotency_key",
-            [gift, donor, randomUUID()],
+        const extras = new Map<string, [string, string[]]>([
+          ["donations", ["", []]],
+          ["donor_pledges", ["", []]],
+          ["staged_gifts", [",donation_id", [gift]]],
+          ["staged_gift_allocations", [",staged_gift_id", [staged]]],
+          [
+            "donation_saga_outbox",
+            [
+              ",donation_id,donor_id,idempotency_key",
+              [gift, donor, randomUUID()],
+            ],
           ],
-        };
+        ]);
 
-        const [columns, args] = extras[source]!;
+        const extra = extras.get(source);
+        assert(extra !== undefined);
+
+        const [columns, args] = extra;
 
         const inserted = await db.query(
           `insert into public.${source}(tenant_id,fund_id,missionary_id,amount${columns}) values ($1,$2,$3,100${args.map((_, index) => `,$${index + 4}`).join("")}) returning id`,
@@ -284,12 +306,14 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
         );
 
         const locks = async () =>
-          (
-            await db.query(
-              `select fund_id,missionary_id,legal_entity_id from public.giving_target_entity_locks where tenant_id=$1 order by fund_id nulls last`,
-              [tenant],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                `select fund_id,missionary_id,legal_entity_id from public.giving_target_entity_locks where tenant_id=$1 order by fund_id nulls last`,
+                [tenant],
+              )
+            ).rows,
+          );
 
         const expected = [
           { fund_id: fund, missionary_id: null, legal_entity_id: entity },
@@ -314,7 +338,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
         await db.query(backfill.join("\n"));
         await expect(locks()).resolves.toEqual(expected);
         await db.query(`delete from public.${source} where id=$1`, [
-          inserted.rows[0].id,
+          readColumn(inserted.rows[0], "id"),
         ]);
         await expect(locks()).resolves.toEqual(expected);
       } finally {
@@ -566,13 +590,14 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
 
     expect(opening).toEqual(["BEGIN", "SET LOCAL", "LOCK TABLE"]);
 
-    const lock = migration
-      .slice(0, start)
-      .replaceAll(/--.*$/gm, "")
-      .match(/LOCK TABLE ([^;]+) IN SHARE ROW EXCLUSIVE MODE;/);
+    const lock = /LOCK TABLE ([^;]+) IN SHARE ROW EXCLUSIVE MODE;/.exec(
+      migration.slice(0, start).replaceAll(/--.*$/gm, ""),
+    );
+
+    assert(lock?.[1] !== undefined);
 
     expect(
-      lock?.[1]
+      lock[1]
         .split(",")
         .map((table) => table.trim())
         .sort(),
@@ -620,8 +645,16 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
          ${gifts.map((gift) => `create table ${schema}.${gift}(id uuid primary key default gen_random_uuid(), tenant_id uuid, fund_id uuid, missionary_id uuid);`).join("\n")}`,
       );
 
-      const results = async (sql: string) =>
-        (await db.query(sql)) as unknown as pg.QueryResult[];
+      const results = async (sql: string) => {
+        const sets: unknown = await db.query(sql);
+        assert(Array.isArray(sets));
+
+        return sets.map((set: unknown) => {
+          assert(isRecord(set) && Array.isArray(set.rows));
+
+          return { rowCount: set.rowCount, rows: readRows(set.rows) };
+        });
+      };
 
       await db.query(
         `insert into ${schema}.tenants values ('${a}','First'),('${b}','Second');
@@ -661,38 +694,41 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
       );
       await db.query("savepoint refused");
 
-      const refusal = await db.query(preflight).then(
-        () => undefined,
-        (error: {
-          code?: string;
-          message?: string;
-          detail?: string;
-          hint?: string;
-        }) => error,
-      );
+      let refusal: unknown;
+
+      try {
+        await db.query(preflight);
+      } catch (error) {
+        refusal = error;
+      }
 
       await db.query("rollback to savepoint refused");
+
+      const preflightHint: unknown = expect.stringContaining(
+        "scripts/sql/giving-target-preflight.sql",
+      );
+
       expect(refusal).toMatchObject({
         code: "P0001",
         message:
           "Giving-target preflight: tenantless funds=1, tenantless missionaries=1, wrong-tenant fund references=6, wrong-tenant missionary references=5, tenants with a blank name=1",
         detail: `Tenants with a blank name: ${blank}`,
-        hint: expect.stringContaining(
-          "scripts/sql/giving-target-preflight.sql",
-        ),
+        hint: preflightHint,
       });
       const [targets, references] = await results(operatorQuery);
-      expect(targets.rows.map((row) => row.source).sort()).toEqual([
+      assert(targets !== undefined && references !== undefined);
+      expect(targets.rows.map((row) => readText(row.source)).sort()).toEqual([
         "funds",
         "missionaries",
         "tenants with a blank name",
       ]);
       expect(
-        targets.rows.find((row) => row.source.startsWith("tenants"))?.id,
+        targets.rows.find((row) => readText(row.source).startsWith("tenants"))
+          ?.id,
       ).toBe(blank);
       expect(references.rowCount).toBe(11);
       expect(
-        [...new Set(references.rows.map((row) => row.source))].sort(),
+        [...new Set(references.rows.map((row) => readText(row.source)))].sort(),
       ).toEqual([...gifts].sort());
     } finally {
       await db.query("rollback");

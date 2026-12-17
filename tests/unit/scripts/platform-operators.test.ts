@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, assert, expect, it } from "vitest";
 
 import {
   PSQL_INPUTS,
@@ -73,7 +73,9 @@ describe("operator script arguments", () => {
     [["add", "--user", ID, "--actor", "a", "--reason", "r", "--tenant", "t"]],
     [["list", "--user", ID]],
   ])("refuses %j", (argv) => {
-    expect(() => parseArguments(argv)).toThrow();
+    expect(() => parseArguments(argv)).toThrow(
+      /^(?:usage: node scripts\/platform\/operators\.mjs|--(?:user|actor|reason) )/,
+    );
   });
 });
 
@@ -102,7 +104,7 @@ describe("operator script target (the release job's one address check)", () => {
   it.each([
     pooled.replace("verify-full", "require"),
     `${pooled}&sslmode=verify-full`,
-    pooled.split("&sslrootcert=")[0] as string,
+    pooled.slice(0, pooled.indexOf("&sslrootcert=")),
     pooled.replace(encodeURIComponent(ca), "system"),
     pooled.replace(encodeURIComponent(ca), encodeURIComponent(`${ca}.missing`)),
     `${pooled}&sslrootcert=system`,
@@ -153,9 +155,10 @@ describe("operator script target (the release job's one address check)", () => {
     let message = "";
 
     try {
-      admitDatabase(env as Record<string, string>);
+      admitDatabase(env);
     } catch (error) {
-      message = (error as Error).message;
+      assert.instanceOf(error, Error);
+      message = error.message;
     }
 
     expect(message).not.toBe("");

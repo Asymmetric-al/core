@@ -1,68 +1,18 @@
-/** @vitest-environment jsdom */
-import { cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment jsdom
+import { supportHubQueryKeys } from "@asym/database/query-keys";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import {
+  assert,
+  afterEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
+import { supportQueries } from "./features/support-hub/support-fixture";
 import { AutomationRuleForm } from "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm";
 
 import type { SupportAutomationRule } from "../../../../apps/admin/features/support-hub/types";
-
-vi.mock("@asym/database/hooks", () => ({
-  SUPPORT_AUTOMATION_TRIGGERS: ["conversation_created"],
-}));
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportAutomationRule: () => ({
-      mutateAsync: vi.fn(),
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationDryRunPreview",
-  () => ({ AutomationDryRunPreview: () => null }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationConditionRow",
-  () => ({
-    AutomationConditionRow: ({
-      condition,
-      onRemove,
-    }: {
-      condition: { value: string };
-      onRemove: () => void;
-    }) => (
-      <li>
-        <input aria-label={condition.value} value={condition.value} readOnly />
-        <button type="button" onClick={onRemove}>
-          Remove {condition.value}
-        </button>
-      </li>
-    ),
-  }),
-);
-
-vi.mock(
-  "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationActionRow",
-  () => ({
-    AutomationActionRow: ({
-      action,
-      onRemove,
-    }: {
-      action: { labelId: string };
-      onRemove: () => void;
-    }) => (
-      <li>
-        <input aria-label={action.labelId} value={action.labelId} readOnly />
-        <button type="button" onClick={onRemove}>
-          Remove {action.labelId}
-        </button>
-      </li>
-    ),
-  }),
-);
 
 afterEach(cleanup);
 
@@ -92,18 +42,61 @@ describe("editable automation row identity", () => {
   ])(
     "retains the existing %s control when the earlier row is removed",
     (retained, removed) => {
+      const { client, wrapper, fetchSupport } = supportQueries();
+      onTestFinished(() => expect(fetchSupport).not.toHaveBeenCalled());
+
+      for (const key of [
+        supportHubQueryKeys.inboxes,
+        supportHubQueryKeys.agents,
+        supportHubQueryKeys.teams,
+        supportHubQueryKeys.macros,
+        supportHubQueryKeys.conversations,
+      ]) {
+        client.setQueryData(key, []);
+      }
+
+      client.setQueryData(
+        supportHubQueryKeys.labels,
+        ["First label", "Second label"].map((name) => ({
+          id: name,
+          tenantId: rule.tenantId,
+          name,
+          slug: name.toLowerCase().replace(" ", "-"),
+          description: null,
+          tone: "blue",
+        })),
+      );
+
       const view = render(
         <AutomationRuleForm
           rule={rule}
           onSaved={() => {}}
           onCancel={() => {}}
         />,
+        { wrapper },
       );
 
-      const input = view.getByRole("textbox", { name: retained });
+      const condition = retained === "Beta";
+
+      const control = (value: string) =>
+        condition
+          ? view.getByDisplayValue(value)
+          : view.getByText(value).closest("button");
+
+      const input = control(retained);
+      assert.isNotNull(input);
+      const previous = control(removed);
+      assert.isNotNull(previous);
+      const row = previous.closest("li");
+      assert.isNotNull(row);
       input.focus();
-      fireEvent.click(view.getByRole("button", { name: `Remove ${removed}` }));
-      expect(view.getByRole("textbox", { name: retained })).toBe(input);
+      fireEvent.click(
+        within(row).getByRole("button", {
+          name: condition ? /^Remove condition 1:/ : /^Remove action 1:/,
+        }),
+      );
+      expect(previous.isConnected).toBe(false);
+      expect(control(retained)).toBe(input);
       expect(document.activeElement).toBe(input);
     },
   );

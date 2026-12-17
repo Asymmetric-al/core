@@ -30,12 +30,14 @@ import {
   runCommand,
 } from "./command-harness";
 
+import { isObject, isString } from "../../helpers/workflow-values";
 import type { MintedProof } from "./command-harness";
 
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Verification must compare the stored proof to a stable current schema while other identity fields vary. No live target provides that fixture.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -54,11 +56,11 @@ async function verify(relPath: string) {
 /** Write a variant over the minted file (test-side), verify it, then restore. */
 async function verifyVariant(
   minted: MintedProof,
-  variant: Record<string, unknown> | string,
+  variant: MintedProof["proof"] | string,
 ) {
   writeFileSync(
     minted.absPath,
-    typeof variant === "string" ? variant : JSON.stringify(variant, null, 2),
+    isString(variant) ? variant : JSON.stringify(variant, null, 2),
   );
 
   try {
@@ -70,24 +72,22 @@ async function verifyVariant(
 
 async function resealedWith(
   minted: MintedProof,
-  change: (proof: Record<string, unknown>) => void,
-): Promise<Record<string, unknown>> {
+  change: (proof: MintedProof["proof"]) => void,
+) {
   const modified = structuredClone(minted.proof);
   change(modified);
 
   return await reseal(modified);
 }
 
-function environmentOf(
-  proof: Record<string, unknown>,
-): Record<string, unknown> {
+function environmentOf(proof: MintedProof["proof"]) {
   const environment = proof.environment;
 
-  if (!environment || typeof environment !== "object") {
+  if (!isObject(environment)) {
     throw new Error("#2067: proof has no environment object");
   }
 
-  return environment as Record<string, unknown>;
+  return environment;
 }
 
 describe("issue #2067 — --verify on a genuine clean proof (control)", () => {
@@ -147,7 +147,12 @@ describe("issue #2067 — DC2 digest coverage (addendum 2 item 2: only `digest` 
       const minted = await mintCleanProof();
       const value = minted.proof[field];
       expect(value).toBeTypeOf("string");
-      const original = value as string;
+
+      if (!isString(value)) {
+        throw new TypeError(`Expected a string for ${field}`);
+      }
+
+      const original = value;
       const last = original.at(-1) === "x" ? "y" : "x";
 
       const variant = {
@@ -170,10 +175,16 @@ describe("issue #2067 — DC8 --verify compares the proof's environment with the
     "DC8: --verify exits 1 when the proof's %s differs from the target (re-sealed)",
     async (_label, field, otherValue) => {
       const minted = await mintCleanProof();
-      expect(environmentOf(minted.proof)[field]).not.toBe(otherValue);
+      const environment = environmentOf(minted.proof);
+
+      const previous = Object.entries(environment).find(
+        ([key]) => key === field,
+      );
+
+      expect(previous?.[1]).not.toBe(otherValue);
 
       const variant = await resealedWith(minted, (proof) => {
-        environmentOf(proof)[field] = otherValue;
+        Object.assign(environmentOf(proof), { [field]: otherValue });
       });
 
       expect((await verifyVariant(minted, variant)).exitCode).toBe(1);

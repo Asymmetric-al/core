@@ -1,34 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const requestHeaders = vi.hoisted(() => new Map<string, string>());
+import { createTenantServerReader } from "../../../packages/auth/tenant-server";
 
-const redirect = vi.hoisted(() =>
-  vi.fn((target: string) => {
-    throw new Error(`NEXT_REDIRECT ${target}`);
-  }),
-);
-
-const permanentRedirect = vi.hoisted(() =>
-  vi.fn((target: string) => {
-    throw new Error(`NEXT_PERMANENT_REDIRECT ${target}`);
-  }),
-);
-
-vi.mock("next/headers", () => ({
-  headers: async () => ({
-    get: (name: string) => requestHeaders.get(name) ?? null,
-    has: (name: string) => requestHeaders.has(name),
-  }),
-}));
-
-vi.mock("next/navigation", () => ({
-  redirect,
-  permanentRedirect,
-  unstable_rethrow: () => undefined,
-}));
+let requestHeaders: Headers;
 
 const { readDocumentScope, redirectInTenant, tenantHref } =
-  await import("../../../packages/auth/tenant-server");
+  createTenantServerReader({
+    headers: async () => requestHeaders,
+    readSessionSignal: async () => {
+      throw new Error("No request cookie store");
+    },
+  });
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
@@ -72,8 +54,7 @@ function onName(prefix: string | null) {
 }
 
 beforeEach(() => {
-  requestHeaders.clear();
-  redirect.mockClear();
+  requestHeaders = new Headers();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 });
@@ -109,11 +90,13 @@ describe("on, on an organization's name: the document scope", () => {
 
   it("refuses a row of another sub-role, or of another organization than the name's", async () => {
     onName("/~finance");
-    await expect(
-      readDocumentScope(authFor(TA, "development")),
-    ).rejects.toThrow();
+    await expect(readDocumentScope(authFor(TA, "development"))).rejects.toThrow(
+      "The resolved assignment does not match the page address",
+    );
     onName("");
-    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow();
+    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow(
+      "The resolved assignment does not match the page address",
+    );
   });
 
   it.each([
@@ -154,10 +137,12 @@ describe("on, on Core's name: the document scope comes from the organization's I
 
   it("refuses a row of another organization or sub-role than the ID prefix names", async () => {
     onCore(`/${TA}~finance`);
-    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow();
-    await expect(
-      readDocumentScope(authFor(TA, "development")),
-    ).rejects.toThrow();
+    await expect(readDocumentScope(authFor(TB, "finance"))).rejects.toThrow(
+      "The resolved assignment does not match the page address",
+    );
+    await expect(readDocumentScope(authFor(TA, "development"))).rejects.toThrow(
+      "The resolved assignment does not match the page address",
+    );
   });
 
   it.each([
@@ -173,9 +158,10 @@ describe("on, on Core's name: the document scope comes from the organization's I
   it("builds hrefs and redirects under the ID prefix", async () => {
     onCore(`/${TA}~finance`);
     await expect(tenantHref("/gifts")).resolves.toBe(`/${TA}~finance/gifts`);
-    await expect(redirectInTenant("/gifts")).rejects.toThrow(
-      `NEXT_REDIRECT /${TA}~finance/gifts`,
-    );
+    await expect(redirectInTenant("/gifts")).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: `NEXT_REDIRECT;replace;/${TA}~finance/gifts;307;`,
+    });
   });
 });
 
@@ -183,12 +169,16 @@ describe("on: server addresses carry the sub-role, never an ID", () => {
   it("builds hrefs and redirects under /~<sub-role>, and bare under the empty prefix", async () => {
     onName("/~finance");
     await expect(tenantHref("/gifts")).resolves.toBe("/~finance/gifts");
-    await expect(redirectInTenant("/gifts")).rejects.toThrow(
-      "NEXT_REDIRECT /~finance/gifts",
-    );
+    await expect(redirectInTenant("/gifts")).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: "NEXT_REDIRECT;replace;/~finance/gifts;307;",
+    });
     requestHeaders.set("x-asym-address-prefix", "");
     await expect(tenantHref("/gifts")).resolves.toBe("/gifts");
-    await expect(redirectInTenant("/")).rejects.toThrow("NEXT_REDIRECT /");
+    await expect(redirectInTenant("/")).rejects.toMatchObject({
+      message: "NEXT_REDIRECT",
+      digest: "NEXT_REDIRECT;replace;/;307;",
+    });
   });
 });
 

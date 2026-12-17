@@ -1,11 +1,24 @@
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { randomUUID } from "node:crypto";
 
-import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as AuthModule from "@asym/auth/context";
-import type { Database } from "@asym/database/types";
+import type { Json } from "@asym/database/types";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
@@ -38,12 +51,6 @@ const mocks = vi.hoisted(() => ({
   adminStorageFrom: vi.fn(),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ logExport: vi.fn() })),
-}));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: mocks.getAuthContext,
@@ -52,7 +59,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
@@ -74,14 +83,18 @@ vi.mock(
   },
 );
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: {
-      from: mocks.adminFrom,
-      rpc: mocks.adminRpc,
-      storage: { from: mocks.adminStorageFrom },
-    },
-    error: null,
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "avatar-custody-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The avatar backfill must record legacy bucket reads, custody writes and RPCs without downloading or publishing donor images.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    from: mocks.adminFrom,
+    rpc: mocks.adminRpc,
+    storage: { from: mocks.adminStorageFrom },
   }),
 }));
 
@@ -147,6 +160,29 @@ function makeUploadRequest(overrides?: {
   });
 }
 
+const transportErrors: unknown[] = [];
+
+function checkedClient(handler: typeof fetch) {
+  return createFakeSupabaseClient(async (input, init) => {
+    try {
+      const url = postgrestRequestUrl(input);
+
+      if (
+        url.origin !== FAKE_SUPABASE_URL ||
+        init?.method !==
+          (url.pathname.startsWith("/rest/v1/rpc/") ? "POST" : "GET")
+      ) {
+        throw new Error("Unexpected Supabase origin or method");
+      }
+
+      return await handler(input, init);
+    } catch (error) {
+      transportErrors.push(error);
+      throw error;
+    }
+  });
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
@@ -205,6 +241,13 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected avatar transport",
+    );
+  }
 });
 
 describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
@@ -214,7 +257,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     const response = await POST(makeUploadRequest());
     expect(response.status).toBe(201);
-    const body = (await response.json()) as Record<string, unknown>;
+    const body: unknown = await response.json();
     expect(body).toEqual({
       url: `/api/media/${ASSET_A}`,
       path: `/api/media/${ASSET_A}`,
@@ -400,35 +443,13 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const { readMediaCustody } =
       await import("../../../../../apps/admin/src/cms/tenancy/core-session");
 
-    const calls: { method: string; args: unknown[] }[] = [];
+    const requests: URL[] = [];
 
-    const chain = {
-      select: (...args: unknown[]) => {
-        calls.push({ method: "select", args });
+    const client = checkedClient(async (request) => {
+      requests.push(postgrestRequestUrl(request));
 
-        return chain;
-      },
-      is: (...args: unknown[]) => {
-        calls.push({ method: "is", args });
-
-        return chain;
-      },
-      eq: (...args: unknown[]) => {
-        calls.push({ method: "eq", args });
-
-        return chain;
-      },
-      maybeSingle: async () => ({ data: null, error: null }),
-    };
-
-    const client = createClient<Database>(ORIGIN, "test-anon-key", {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
+      return Response.json([]);
     });
-
-    vi.spyOn(client, "from").mockReturnValue(chain as never);
 
     const res = await readMediaCustody(
       {
@@ -439,17 +460,16 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     );
 
     expect(res).toEqual({ kind: "missing" });
-    expect(
-      String(calls.find((c) => c.method === "select")?.args[0] ?? ""),
-    ).toContain("donor_avatar_uploads()");
-    expect(
-      calls.some(
-        (c) =>
-          c.method === "is" &&
-          c.args[0] === "donor_avatar_uploads" &&
-          c.args[1] === null,
-      ),
-    ).toBe(true);
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    assert.isDefined(request);
+    expect(request.pathname).toBe("/rest/v1/media_assets");
+    expect(request.searchParams.get("select")).toContain(
+      "donor_avatar_uploads()",
+    );
+    expect(request.searchParams.get("donor_avatar_uploads")).toBe("is.null");
+    expect(request.searchParams.get("tenant_id")).toBe(`eq.${TENANT_A}`);
+    expect(request.searchParams.get("id")).toBe(`eq.${ASSET_A}`);
   });
 
   it("suppresses custody donor avatar URLs on other-reader surfaces so they fall back to initials", async () => {
@@ -627,64 +647,63 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const storedBlobs = new Map<string, { bytes: Buffer; mime: string }>();
     const orderCalls: [string, { ascending: boolean }][] = [];
     const gtCalls: [string, string][] = [];
-    const discardedAssets: Record<string, unknown>[] = [];
+    const discardedAssets: Record<string, Json>[] = [];
     let attachCalls = 0;
 
     mocks.adminFrom.mockImplementation((table: string) => {
       if (table === "donors") {
-        let rows = [...allDonors];
+        let rows: ((typeof allDonors)[number] &
+          Partial<Record<string, string>>)[] = [...allDonors];
+
         let limitVal = 500;
 
-        const q: Record<string, unknown> = {
-          select: () => q,
-          not: () => q,
-          eq: (col: string, val: unknown) => {
-            rows = rows.filter(
-              (r) => (r as Record<string, unknown>)[col] === val,
-            );
+        const q = Object.assign(
+          Promise.resolve().then(() => ({
+            data: rows.slice(0, limitVal),
+            error: null,
+          })),
+          {
+            select: () => q,
+            not: () => q,
+            eq: (col: string, val: unknown) => {
+              rows = rows.filter((r) => r[col] === val);
 
-            return q;
-          },
-          order: (col: string, opts: { ascending: boolean }) => {
-            orderCalls.push([col, opts]);
-            rows.sort((a, b) =>
-              opts.ascending
-                ? a.id.localeCompare(b.id)
-                : b.id.localeCompare(a.id),
-            );
+              return q;
+            },
+            order: (col: string, opts: { ascending: boolean }) => {
+              orderCalls.push([col, opts]);
+              rows.sort((a, b) =>
+                opts.ascending
+                  ? a.id.localeCompare(b.id)
+                  : b.id.localeCompare(a.id),
+              );
 
-            return q;
-          },
-          gt: (col: string, val: string) => {
-            gtCalls.push([col, val]);
-            rows = rows.filter(
-              (r) => String((r as Record<string, unknown>)[col]) > val,
-            );
+              return q;
+            },
+            gt: (col: string, val: string) => {
+              gtCalls.push([col, val]);
+              rows = rows.filter((r) => String(r[col]) > val);
 
-            return q;
-          },
-          limit: (n: number) => {
-            limitVal = n;
+              return q;
+            },
+            limit: (n: number) => {
+              limitVal = n;
 
-            return q;
+              return q;
+            },
           },
-          then: (resolve: (v: unknown) => unknown) =>
-            Promise.resolve({
-              data: rows.slice(0, limitVal),
-              error: null,
-            }).then(resolve),
-        };
+        );
 
         return q;
       }
 
       if (table === "account_links") {
-        const filters: Record<string, unknown> = {};
+        const filters = new Map<string, unknown>();
 
-        const q: Record<string, unknown> = {
+        const q = {
           select: () => q,
           eq: (col: string, val: unknown) => {
-            filters[col] = val;
+            filters.set(col, val);
 
             return q;
           },
@@ -693,7 +712,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
               data: [
                 {
                   user_id:
-                    filters.party_id === party3 ? USER_DONOR_B : USER_DONOR_A,
+                    filters.get("party_id") === party3
+                      ? USER_DONOR_B
+                      : USER_DONOR_A,
                 },
               ],
               error: null,
@@ -704,23 +725,23 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       }
 
       if (table === "profiles") {
-        const filters: Record<string, unknown> = {};
+        const filters = new Map<string, unknown>();
 
-        const q: Record<string, unknown> = {
+        const q = {
           select: () => q,
           eq: (col: string, val: unknown) => {
-            filters[col] = val;
+            filters.set(col, val);
 
             return q;
           },
           maybeSingle: async () => ({
             data: {
               id:
-                filters.user_id === USER_DONOR_B
+                filters.get("user_id") === USER_DONOR_B
                   ? USER_DONOR_B
                   : PROFILE_DONOR_A,
               avatar_url:
-                filters.user_id === USER_DONOR_B
+                filters.get("user_id") === USER_DONOR_B
                   ? null
                   : `/api/media/${ASSET_A}`,
             },
@@ -781,7 +802,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     }));
 
     mocks.adminRpc.mockImplementation(
-      async (fn: string, args: Record<string, unknown>) => {
+      async (fn: string, args: Record<string, Json>) => {
         if (fn === "start_backfill_donor_avatar") {
           return {
             data: {
@@ -841,10 +862,13 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       nextAfterId: donor2,
     });
 
+    const { nextAfterId } = page1;
+    assert.exists(nextAfterId);
+
     const page2 = await mod.backfillLegacyDonorAvatars({
       origin: ORIGIN,
       limit: 2,
-      afterId: page1.nextAfterId!,
+      afterId: nextAfterId,
     });
 
     expect(gtCalls).toContainEqual(["id", donor2]);
@@ -997,7 +1021,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     const makeTableFake = () => (table: string) => {
       if (table === "donor_avatar_uploads") {
-        const chain: Record<string, unknown> = {
+        const chain = {
           select: () => chain,
           eq: () => chain,
           range: async () => ({ data: [], error: null }),
@@ -1010,7 +1034,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       if (table === "donor_avatar_clears") {
         let tenantFilter: string | null = null;
 
-        const chain: Record<string, unknown> = {
+        const chain = {
           select: () => chain,
           eq: (col: string, val: string) => {
             if (col === "tenant_id") {
@@ -1053,7 +1077,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
           updated_at: "2026-12-01T00:00:00Z",
         };
 
-        const chain: Record<string, unknown> = {
+        const chain = {
           select: () => chain,
           eq: () => chain,
           single: async () => ({ data: row, error: null }),
@@ -1134,7 +1158,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         },
         from: (table: string) => {
           if (table === "field_policies") {
-            const chain: Record<string, unknown> = {
+            const chain = {
               select: () => chain,
               eq: () => chain,
               is: async () => ({ data: profilePolicyRows, error: null }),
@@ -1156,23 +1180,35 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const { readCurrentDonorAvatarState } =
       await import("../../../../../packages/api/src/donor-portal/service");
 
-    const serviceMod =
-      (await import("../../../../../packages/api/src/donor-portal/service")) as Record<
-        string,
-        unknown
-      >;
+    expect(readCurrentDonorAvatarState).toBeTypeOf("function");
 
-    expect(serviceMod.readCurrentDonorAvatarState).toBeTypeOf("function");
+    const avatarClient = (tenantId: string) => {
+      const session = makeSessionClientForTenant(tenantId);
 
-    const stateA = await readCurrentDonorAvatarState(
-      makeSessionClientForTenant(TENANT_A) as never,
-      { tenantId: TENANT_A, donorId: DONOR_A, loginId: USER_DONOR_A },
-    );
+      return checkedClient(async (input) => {
+        const { pathname } = postgrestRequestUrl(input);
 
-    const stateB = await readCurrentDonorAvatarState(
-      makeSessionClientForTenant(TENANT_B) as never,
-      { tenantId: TENANT_B, donorId: DONOR_A, loginId: USER_DONOR_A },
-    );
+        if (pathname !== "/rest/v1/rpc/donor_own_avatar_state") {
+          throw new Error(`Unexpected avatar request ${pathname}`);
+        }
+
+        const result = await session.rpc("donor_own_avatar_state");
+
+        return Response.json(result.data);
+      });
+    };
+
+    const stateA = await readCurrentDonorAvatarState(avatarClient(TENANT_A), {
+      tenantId: TENANT_A,
+      donorId: DONOR_A,
+      loginId: USER_DONOR_A,
+    });
+
+    const stateB = await readCurrentDonorAvatarState(avatarClient(TENANT_B), {
+      tenantId: TENANT_B,
+      donorId: DONOR_A,
+      loginId: USER_DONOR_A,
+    });
 
     expect(stateA).toEqual({ state: "cleared", url: null });
     expect(stateB).toEqual({ state: "none", url: null });
@@ -1184,29 +1220,31 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       makeDonorAuth(USER_DONOR_A, TENANT_A),
     );
 
-    const profA = (await (
-      await getProfile(
-        new NextRequest("http://localhost/api/profile", {
-          headers: { cookie: COOKIE },
-        }),
-      )
-    ).json()) as { profile: { avatar_url: string | null } };
+    const profA = await getProfile(
+      new NextRequest("http://localhost/api/profile", {
+        headers: { cookie: COOKIE },
+      }),
+    );
 
-    expect(profA.profile.avatar_url).toBeNull();
+    await expect(profA.json()).resolves.toHaveProperty(
+      "profile.avatar_url",
+      null,
+    );
 
     mocks.getAuthContext.mockResolvedValue(
       makeDonorAuth(USER_DONOR_A, TENANT_B),
     );
 
-    const profB = (await (
-      await getProfile(
-        new NextRequest("http://localhost/api/profile", {
-          headers: { cookie: COOKIE },
-        }),
-      )
-    ).json()) as { profile: { avatar_url: string | null } };
+    const profB = await getProfile(
+      new NextRequest("http://localhost/api/profile", {
+        headers: { cookie: COOKIE },
+      }),
+    );
 
-    expect(profB.profile.avatar_url).toBe(legacyUrl);
+    await expect(profB.json()).resolves.toHaveProperty(
+      "profile.avatar_url",
+      legacyUrl,
+    );
   });
 
   it("counts account_links query errors as failed rather than skippedUnownedOrInvalid (T7)", async () => {
@@ -1223,16 +1261,17 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
           },
         ];
 
-        const chain: Record<string, unknown> = {
-          select: () => chain,
-          not: () => chain,
-          order: () => chain,
-          limit: () => chain,
-          eq: () => chain,
-          gt: () => chain,
-          then: (resolve: (v: unknown) => unknown) =>
-            Promise.resolve({ data: rows, error: null }).then(resolve),
-        };
+        const chain = Object.assign(
+          Promise.resolve({ data: rows, error: null }),
+          {
+            select: () => chain,
+            not: () => chain,
+            order: () => chain,
+            limit: () => chain,
+            eq: () => chain,
+            gt: () => chain,
+          },
+        );
 
         return chain;
       }
@@ -1275,51 +1314,69 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
   });
 
   it("validates uploadDonorAvatar error bodies and canonical custody URLs (T4)", async () => {
-    const origFetch = globalThis.fetch;
-
     const mod =
       await import("../../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
 
-    const uploadFn = (
-      mod as unknown as { uploadDonorAvatar?: (file: File) => Promise<string> }
-    ).uploadDonorAvatar;
+    const uploadFn = mod.uploadDonorAvatar;
 
     expect(uploadFn).toBeTypeOf("function");
 
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const replies = vi
+      .fn<() => Promise<Response>>()
+      .mockImplementation(async () => {
+        throw new Error("Unexpected additional avatar upload");
+      });
+
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        try {
+          const url = new URL(
+            input instanceof Request ? input.url : input,
+            "http://localhost",
+          );
+
+          if (
+            url.origin !== "http://localhost" ||
+            url.pathname !== "/api/upload/image" ||
+            init?.method !== "POST"
+          ) {
+            throw new Error("Unexpected avatar upload target");
+          }
+
+          return await replies();
+        } catch (error) {
+          transportErrors.push(error);
+          throw error;
+        }
+      },
+    );
 
     try {
-      fetchSpy.mockResolvedValueOnce(
+      replies.mockResolvedValueOnce(
         new Response("null", {
           status: 500,
           headers: { "content-type": "application/json" },
         }),
       );
-      await expect(uploadFn!(makeWebpFile())).rejects.toThrow("Upload failed.");
+      await expect(uploadFn(makeWebpFile())).rejects.toThrow("Upload failed.");
 
-      fetchSpy.mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ url: "https://evil.example/avatar.webp" }),
-          {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          },
+      replies.mockResolvedValueOnce(
+        Response.json(
+          { url: "https://evil.example/avatar.webp" },
+          { status: 201 },
         ),
       );
-      await expect(uploadFn!(makeWebpFile())).rejects.toThrow("Upload failed.");
+      await expect(uploadFn(makeWebpFile())).rejects.toThrow("Upload failed.");
 
-      fetchSpy.mockResolvedValueOnce(
-        new Response(JSON.stringify({ url: `/api/media/${ASSET_A}` }), {
-          status: 201,
-          headers: { "content-type": "application/json" },
-        }),
+      replies.mockResolvedValueOnce(
+        Response.json({ url: `/api/media/${ASSET_A}` }, { status: 201 }),
       );
-      await expect(uploadFn!(makeWebpFile())).resolves.toBe(
+      await expect(uploadFn(makeWebpFile())).resolves.toBe(
         `/api/media/${ASSET_A}`,
       );
     } finally {
-      fetchSpy.mockRestore();
-      globalThis.fetch = origFetch;
+      vi.unstubAllGlobals();
     }
   });
 });

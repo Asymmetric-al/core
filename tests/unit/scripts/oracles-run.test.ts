@@ -28,7 +28,7 @@ function repository(workspaces: Record<string, string[]>) {
   roots.push(root);
 
   for (const [dir, oracleFiles] of Object.entries(workspaces)) {
-    const files: Record<string, string> = {
+    const files = {
       [`${dir}/package.json`]: '{ "name": "fixture" }\n',
       [`${dir}/vitest.oracle.config.mjs`]: "export default {};\n",
       ...Object.fromEntries(
@@ -48,13 +48,13 @@ function repository(workspaces: Record<string, string[]>) {
 
 describe("the routine oracle run is a function of the commit", () => {
   it("pins the repository seed when the caller sets none", () => {
-    expect(oracleEnvironment({}, false).ORACLE_SEED).toBe("20261204");
+    expect(oracleEnvironment({}, false)).toEqual({ ORACLE_SEED: "20261204" });
   });
 
   it("keeps a seed the caller set, so a replay line works", () => {
-    expect(oracleEnvironment({ ORACLE_SEED: "7" }, false).ORACLE_SEED).toBe(
-      "7",
-    );
+    expect(oracleEnvironment({ ORACLE_SEED: "7" }, false)).toEqual({
+      ORACLE_SEED: "7",
+    });
   });
 
   it("leaves every other variable alone", () => {
@@ -78,10 +78,9 @@ describe("exploration draws fresh seeds and runs longer", () => {
   });
 
   it("keeps a multiplier the caller set", () => {
-    expect(
-      oracleEnvironment({ ORACLE_RUNS_MULTIPLIER: "50" }, true)
-        .ORACLE_RUNS_MULTIPLIER,
-    ).toBe("50");
+    expect(oracleEnvironment({ ORACLE_RUNS_MULTIPLIER: "50" }, true)).toEqual({
+      ORACLE_RUNS_MULTIPLIER: "50",
+    });
   });
 });
 

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 describe("replace_staged_gift_allocations migration invariant", () => {
   it("keeps the database replacement atomic, tenant scoped and conditional on the checked status", () => {
@@ -13,9 +13,9 @@ describe("replace_staged_gift_allocations migration invariant", () => {
       /^\d{14}_staged_gift_allocations_expected_status\.sql$/.test(name),
     );
 
-    expect(file).toBeDefined();
+    assert.isDefined(file, "the expected-status migration exists");
     expect(others).toEqual([]);
-    const migration = readFileSync(new URL(file!, directory), "utf-8");
+    const migration = readFileSync(new URL(file, directory), "utf-8");
 
     expect(migration).not.toMatch(
       /DROP\s+FUNCTION[^;]*replace_staged_gift_allocations/i,

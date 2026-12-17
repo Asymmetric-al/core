@@ -15,7 +15,8 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 const roots: string[] = [];
 const scriptName = "refresh-reui-skills.mjs";
@@ -169,9 +170,9 @@ describe("ReUI skill refresh staging", () => {
     expect(result.status, result.output).toBe(0);
     const stagedDirectories = await readdir(physicalTemp);
     expect(stagedDirectories).toHaveLength(1);
-    expect(result.output).toContain(
-      path.join(physicalTemp, stagedDirectories[0]!),
-    );
+    const stagedDirectory = stagedDirectories[0];
+    assert.isDefined(stagedDirectory);
+    expect(result.output).toContain(path.join(physicalTemp, stagedDirectory));
     await expect(
       readFile(path.join(f.canonical, "SKILL.md"), "utf-8"),
     ).resolves.toBe(originalSkill);
@@ -252,8 +253,15 @@ describe("ReUI skill refresh staging", () => {
         const token = escaped
           ? JSON.stringify(`Unsafe${unsafe}value`).replaceAll(
               /[\u007F-\uFFFF]/g,
-              (character) =>
-                `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+              (character) => {
+                const point = character.codePointAt(0);
+
+                if (point === undefined) {
+                  throw new Error("Missing Unicode escape character");
+                }
+
+                return `\\u${point.toString(16).padStart(4, "0")}`;
+              },
             )
           : `"Unsafe${unsafe}value"`;
 
@@ -360,13 +368,22 @@ describe("ReUI skill refresh staging", () => {
       readFile(path.join(f.output, "references/docs.md"), "utf-8"),
     ).resolves.toBe("Core documentation map.\n");
 
-    const manifest = JSON.parse(
+    const raw: unknown = JSON.parse(
       await readFile(
         path.join(f.output, "references/upstream-manifest.json"),
         "utf-8",
       ),
     );
 
+    const manifest = z
+      .looseObject({
+        version: z.string(),
+        bundleSha256: z.string(),
+        files: z.record(z.string(), z.unknown()),
+      })
+      .parse(raw);
+
+    expect(manifest).toStrictEqual(raw);
     expect(manifest.version).toBe("abcdef1234");
     expect(manifest.bundleSha256).toBe(
       createHash("sha256").update(f.payload).digest("hex"),
@@ -690,7 +707,10 @@ describe("ReUI skill refresh staging", () => {
       "references/upstream-manifest.json",
     );
 
-    const previous = JSON.parse(await readFile(manifestFile, "utf-8"));
+    const previous = z
+      .looseObject({ files: z.record(z.string(), z.unknown()) })
+      .parse(JSON.parse(await readFile(manifestFile, "utf-8")));
+
     previous.files["rules/obsolete.md"] = {};
     await writeFile(manifestFile, JSON.stringify(previous));
 

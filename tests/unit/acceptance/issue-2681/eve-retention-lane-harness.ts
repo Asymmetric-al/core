@@ -4,6 +4,7 @@ import type pg from "pg";
 
 import { laneOrg } from "./notification-lane-harness";
 import type { LaneOrg } from "./notification-lane-harness";
+import { readRow, readRows } from "./postgres-result";
 
 export {
   ADMIN_URL,
@@ -136,24 +137,30 @@ export async function hold(
 }
 
 export async function rowOf(db: pg.Client, table: string, id: string) {
-  return (
-    await db.query(
-      `SELECT to_jsonb(r) AS row FROM public.${table} AS r WHERE r.id = $1`,
-      [id],
-    )
-  ).rows[0]?.row as Record<string, unknown> | undefined;
+  const row = readRows(
+    (
+      await db.query(
+        `SELECT to_jsonb(r) AS row FROM public.${table} AS r WHERE r.id = $1`,
+        [id],
+      )
+    ).rows,
+  )[0];
+
+  return row === undefined ? undefined : readRow(row.row);
 }
 
 export async function lifecycleOf(db: pg.Client, targets: string[]) {
-  return (
-    await db.query(
-      `SELECT tenant_id, actor_profile_id, action, target_type, target_id, detail
+  return readRows(
+    (
+      await db.query(
+        `SELECT tenant_id, actor_profile_id, action, target_type, target_id, detail
          FROM public.eve_retention_lifecycle_events
         WHERE target_id = ANY($1::text[])
         ORDER BY target_id, created_at, action`,
-      [targets],
-    )
-  ).rows as Record<string, unknown>[];
+        [targets],
+      )
+    ).rows,
+  );
 }
 
 export async function lifecycleEvent(
@@ -176,11 +183,13 @@ export async function lifecycleEvent(
 
 export async function unownedLifecycleCount(db: pg.Client): Promise<number> {
   return Number(
-    (
-      await db.query(
-        "SELECT count(*) AS n FROM public.eve_retention_lifecycle_events WHERE tenant_id IS NULL",
-      )
-    ).rows[0].n,
+    readRow(
+      (
+        await db.query(
+          "SELECT count(*) AS n FROM public.eve_retention_lifecycle_events WHERE tenant_id IS NULL",
+        )
+      ).rows[0],
+    ).n,
   );
 }
 

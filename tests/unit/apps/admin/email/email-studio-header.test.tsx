@@ -8,8 +8,16 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { setPlatform } from "@ui-sdk/core/testing";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setPlatform } from "../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { EmailStudioHeader } from "../../../../../apps/admin/app/(app)/email/email-studio-header";
 import { TooltipProvider } from "../../../../../packages/ui/components/shadcn/tooltip";
@@ -30,7 +38,7 @@ const plain = (text: string | null | undefined) =>
 function headerProps(): ComponentProps<typeof EmailStudioHeader> {
   return {
     metadata: { id: null, name: "Newsletter", subject: "News", preheader: "" },
-    onMetadataChange: vi.fn(),
+    onMetadataChange: vi.fn<() => void>(),
     isEditorReady: true,
     canUndo: true,
     canRedo: true,
@@ -40,17 +48,17 @@ function headerProps(): ComponentProps<typeof EmailStudioHeader> {
     hasUnsavedChanges: true,
     isFullscreen: false,
     previewDevice: "desktop",
-    onUndo: vi.fn(),
-    onRedo: vi.fn(),
-    onPreview: vi.fn(),
-    onPreviewDeviceChange: vi.fn(),
-    onExportHtml: vi.fn(),
-    onTestSend: vi.fn(),
-    onInsertMergeTag: vi.fn(),
-    onSaveClick: vi.fn(),
-    onNewTemplate: vi.fn(),
-    onLoadTemplate: vi.fn(),
-    onToggleFullscreen: vi.fn(),
+    onUndo: vi.fn<() => void>(),
+    onRedo: vi.fn<() => void>(),
+    onPreview: vi.fn<() => void>(),
+    onPreviewDeviceChange: vi.fn<() => void>(),
+    onExportHtml: vi.fn<() => void>(),
+    onTestSend: vi.fn<() => void>(),
+    onInsertMergeTag: vi.fn<() => void>(),
+    onSaveClick: vi.fn<() => void>(),
+    onNewTemplate: vi.fn<() => void>(),
+    onLoadTemplate: vi.fn<() => void>(),
+    onToggleFullscreen: vi.fn<() => void>(),
   };
 }
 
@@ -66,15 +74,9 @@ describe("Email Studio header pending focus", () => {
   it("offers open, preview and test send without opening a menu", () => {
     const props = headerProps();
     render(<Header {...props} />);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open template", exact: true }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview", exact: true }),
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Send test email", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Open template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send test email" }));
     expect(props.onLoadTemplate).toHaveBeenCalledOnce();
     expect(props.onPreview).toHaveBeenCalledWith("desktop");
     expect(props.onTestSend).toHaveBeenCalledOnce();
@@ -92,9 +94,7 @@ describe("Email Studio header pending focus", () => {
 
     view.rerender(<Header {...props} previewDevice="mobile" />);
     expect(mobile.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Preview", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     expect(props.onPreview).toHaveBeenCalledExactlyOnceWith("mobile");
   });
 
@@ -107,13 +107,11 @@ describe("Email Studio header pending focus", () => {
         .hasAttribute("disabled"),
     ).toBe(true);
     expect(
-      screen
-        .getByRole("button", { name: "Preview", exact: true })
-        .hasAttribute("disabled"),
+      screen.getByRole("button", { name: "Preview" }).hasAttribute("disabled"),
     ).toBe(false);
     expect(
       screen
-        .getByRole("button", { name: "Send test email", exact: true })
+        .getByRole("button", { name: "Send test email" })
         .hasAttribute("disabled"),
     ).toBe(true);
   });
@@ -121,8 +119,8 @@ describe("Email Studio header pending focus", () => {
   it("disables unavailable history independently of editor readiness", () => {
     const props = headerProps();
     render(<Header {...props} canUndo={false} canRedo={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Undo", exact: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Redo", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Redo" }));
     expect(props.onUndo).not.toHaveBeenCalled();
     expect(props.onRedo).not.toHaveBeenCalled();
   });
@@ -138,7 +136,7 @@ describe("Email Studio header pending focus", () => {
   it("enables Save when the editor is ready and idle", () => {
     const props = headerProps();
     render(<Header {...props} />);
-    const save = screen.getByRole("button", { name: "Save", exact: true });
+    const save = screen.getByRole("button", { name: "Save" });
     expect(save.hasAttribute("disabled")).toBe(false);
     expect(save.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(save);
@@ -148,7 +146,7 @@ describe("Email Studio header pending focus", () => {
   it("preserves Save focus during its own pending operation and restores activation afterward", () => {
     const props = headerProps();
     const view = render(<Header {...props} />);
-    const save = screen.getByRole("button", { name: "Save", exact: true });
+    const save = screen.getByRole("button", { name: "Save" });
     save.focus();
     view.rerender(<Header {...props} isSaving />);
     expect(document.activeElement).toBe(save);
@@ -170,15 +168,15 @@ describe("Email Studio header pending focus", () => {
     async (platform, modifier, undoHint, exportHint) => {
       setPlatform(platform);
       render(<Header {...headerProps()} />);
-      const save = screen.getByRole("button", { name: "Save", exact: true });
+      const save = screen.getByRole("button", { name: "Save" });
       await waitFor(() =>
         expect(save.getAttribute("aria-keyshortcuts")).toBe(`${modifier}+S`),
       );
-      const undo = screen.getByRole("button", { name: "Undo", exact: true });
+      const undo = screen.getByRole("button", { name: "Undo" });
       expect(undo.getAttribute("aria-keyshortcuts")).toBe(`${modifier}+Z`);
       expect(
         screen
-          .getByRole("button", { name: "Redo", exact: true })
+          .getByRole("button", { name: "Redo" })
           .getAttribute("aria-keyshortcuts"),
       ).toBe(`${modifier}+Shift+Z`);
       // Keyboard focus opens the tooltip, which prints the same keys.
@@ -189,9 +187,10 @@ describe("Email Studio header pending focus", () => {
           '[data-slot="tooltip-content"] kbd',
         );
 
-        expect(plain(hint?.textContent)).toBe(undoHint);
+        assert.isNotNull(hint);
+        expect(plain(hint.textContent)).toBe(undoHint);
 
-        return hint!;
+        return hint;
       });
 
       expect(tooltipHint.getAttribute("aria-hidden")).toBe("true");
@@ -217,13 +216,13 @@ describe("Email Studio header pending focus", () => {
     const view = render(<Header {...props} />);
     expect(
       screen
-        .getByRole("button", { name: "Fullscreen", exact: true })
+        .getByRole("button", { name: "Fullscreen" })
         .hasAttribute("aria-keyshortcuts"),
     ).toBe(false);
     view.rerender(<Header {...props} isFullscreen />);
     expect(
       screen
-        .getByRole("button", { name: "Exit fullscreen", exact: true })
+        .getByRole("button", { name: "Exit fullscreen" })
         .getAttribute("aria-keyshortcuts"),
     ).toBe("Escape");
   });
@@ -231,7 +230,7 @@ describe("Email Studio header pending focus", () => {
   it("keeps Save natively disabled while a separate test send is pending", () => {
     const props = headerProps();
     render(<Header {...props} isSendingTest />);
-    const save = screen.getByRole("button", { name: "Save", exact: true });
+    const save = screen.getByRole("button", { name: "Save" });
     expect(save.hasAttribute("disabled")).toBe(true);
     fireEvent.click(save);
     expect(props.onSaveClick).not.toHaveBeenCalled();

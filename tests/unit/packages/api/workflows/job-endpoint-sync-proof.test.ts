@@ -1,11 +1,14 @@
+import { z } from "zod";
 import { createHmac } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 const SIGNING_KEY = `signkey-test-${"0f".repeat(32)}`;
 const RELEASE_PROOF = "made-up-release-proof-value";
 const PRODUCTION = "https://admin.asymmetric.al";
+
+const registration = z.object({ url: z.string() });
 
 type Sent = { url: string; body: unknown; headers: Headers };
 
@@ -16,7 +19,10 @@ function jobService() {
     const url = input instanceof Request ? input.url : String(input);
     sent.push({
       url,
-      body: init?.body ? JSON.parse(String(init.body)) : null,
+      body:
+        init?.body === undefined || init.body === null || init.body === ""
+          ? null
+          : await new Response(init.body).json(),
       headers: new Headers(init?.headers),
     });
 
@@ -29,7 +35,7 @@ function jobService() {
 async function endpoint(env: Record<string, string | undefined> = {}) {
   vi.resetModules();
 
-  const values: Record<string, string | undefined> = {
+  const values = {
     INNGEST_SIGNING_KEY: SIGNING_KEY,
     INNGEST_SIGNING_KEY_FALLBACK: undefined,
     INNGEST_EVENT_KEY: "made-up-event-key",
@@ -188,16 +194,20 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
 
       expect(response.status).toBe(200);
       expect(sent).toHaveLength(1);
-      const [{ url, body }] = sent;
-      expect(new URL(url).pathname).toBe("/fn/register");
+      const [sentRequest] = sent;
+      assert.isDefined(sentRequest);
+      expect(new URL(sentRequest.url).pathname).toBe("/fn/register");
 
-      const sync = body as {
-        url: string;
-        deployId?: string;
-        functions: {
-          steps: Record<string, { runtime: { url: string } }>;
-        }[];
-      };
+      const sync = registration
+        .extend({
+          deployId: z.string().optional(),
+          functions: z.array(
+            z.object({
+              steps: z.record(z.string(), z.object({ runtime: registration })),
+            }),
+          ),
+        })
+        .parse(sentRequest.body);
 
       expect(sync.url).toBe(registered);
       expect(sync.deployId).toBeUndefined();
@@ -303,7 +313,9 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
     );
 
     expect(response.status).toBe(200);
-    expect((sent[0]!.body as { url: string }).url).toBe(
+    const sent1 = sent[0];
+    assert.isDefined(sent1);
+    expect(registration.parse(sent1.body).url).toBe(
       "https://admin-preview.example.test/api/inngest",
     );
   });
@@ -409,7 +421,9 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
 
     expect(response.status).toBe(200);
     expect(sent).toHaveLength(1);
-    expect(new URL(sent[0]!.url).pathname).toBe("/fn/register");
+    const sent2 = sent[0];
+    assert.isDefined(sent2);
+    expect(new URL(sent2.url).pathname).toBe("/fn/register");
   });
 });
 
@@ -449,7 +463,9 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
       const { PUT, sent } = await endpoint({ INNGEST_SERVE_ORIGIN: origin });
       const response = await PUT(releasePut());
       expect(response.status).toBe(200);
-      expect((sent[0]!.body as { url: string }).url).toBe(
+      const sent3 = sent[0];
+      assert.isDefined(sent3);
+      expect(registration.parse(sent3.body).url).toBe(
         `${PRODUCTION}/api/inngest`,
       );
     },
@@ -498,7 +514,9 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
 
     const response = await PUT(releasePut());
     expect(response.status).toBe(200);
-    expect((sent[0]!.body as { url: string }).url).toBe(
+    const sent4 = sent[0];
+    assert.isDefined(sent4);
+    expect(registration.parse(sent4.body).url).toBe(
       `${PRODUCTION}/api/inngest`,
     );
   });
@@ -552,10 +570,10 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
     expect(response.status).toBe(200);
     expect(sent).toHaveLength(1);
 
-    const outbound = JSON.stringify([
-      [...sent[0]!.headers.entries()],
-      sent[0]!.body,
-    ]);
+    const sent5 = sent[0];
+    assert.isDefined(sent5);
+
+    const outbound = JSON.stringify([[...sent5.headers.entries()], sent5.body]);
 
     for (const value of Object.values(caller)) {
       expect(outbound).not.toContain(value);

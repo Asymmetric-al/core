@@ -23,15 +23,14 @@ describe("signOutOnServer", () => {
   });
 
   it("returns failure with message on non-200 response", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () =>
-        new Response(
-          JSON.stringify({ error: "Invalid sign-out request origin." }),
-          {
-            status: 403,
-            headers: { "content-type": "application/json" },
-          },
-        ),
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json(
+        { error: "Invalid sign-out request origin." },
+        {
+          status: 403,
+          headers: { "content-type": "application/json" },
+        },
+      ),
     );
 
     const { signOutOnServer } =

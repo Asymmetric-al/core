@@ -1,5 +1,7 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { readText } from "../../../fixtures/pg-results";
 
 import {
   ADMIN_URL,
@@ -8,14 +10,15 @@ import {
   fixtureIds,
   fixtureSql,
 } from "../issue-2675/harness";
+import { readMembershipIds } from "./membership-ids";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
-  const id = fixtureIds();
+  const db = new Client({ connectionString: ADMIN_URL });
+  const id = readMembershipIds(fixtureIds());
   const queryAs = asRole(db, id);
   beforeAll(() => db.connect());
 
@@ -30,13 +33,13 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
         await db.query(fixtureSql(id));
 
         const policies = (
-          await db.query(
+          await db.query<{ permissive: string; qual: string | null }>(
             `select permissive, qual from pg_policies
               where schemaname = 'storage' and tablename = 'objects'
                 and cmd in ('DELETE', 'ALL')
                 and roles && array['authenticated', 'public']::name[]`,
           )
-        ).rows as { permissive: string; qual: string }[];
+        ).rows;
 
         const permissive = policies
           .filter((policy) => policy.permissive === "PERMISSIVE")
@@ -62,8 +65,8 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
         ]);
 
         for (const [label, tenant, live] of [
-          ["TA", id.TA!, status === "active"],
-          ["TB", id.TB!, true],
+          ["TA", id.TA, status === "active"],
+          ["TB", id.TB, true],
         ] as const) {
           const folder = `avatars/${tenant}/${id.UDON}`;
           const storageCaller = { sub: "UDON" };
@@ -144,7 +147,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
         const caller = {
           sub: "UDON",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDonA },
         };
 
         for (const sql of [
@@ -154,9 +157,9 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
         ]) {
           const result = await queryAs("authenticated", caller, sql);
           expect(result.code).toBeNull();
-          expect(result.rows.map((row) => row.tenant_id).sort()).toEqual(
-            (status === "active" ? [id.TA, id.TB] : [id.TB]).sort(),
-          );
+          expect(
+            result.rows.map((row) => readText(row.tenant_id)).sort(),
+          ).toEqual((status === "active" ? [id.TA, id.TB] : [id.TB]).sort());
         }
 
         const assignment = await queryAs(
@@ -181,7 +184,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
         const admin = {
           sub: "UADM",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mAdm },
         };
 
         const command = await queryAs(
@@ -240,7 +243,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
       const caller = {
         sub: "UDON",
-        headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
+        headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDonA },
       };
 
       const read = () =>
@@ -276,7 +279,7 @@ describe.skipIf(!ADMIN_URL)("tenant status under a selected membership", () => {
 
         const caller = {
           sub: "UFC",
-          headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mFin! },
+          headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mFin },
         };
 
         const read = () =>

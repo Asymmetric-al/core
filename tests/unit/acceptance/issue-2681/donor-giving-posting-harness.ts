@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
 import { expect } from "vitest";
@@ -19,6 +20,14 @@ import {
   storeEvent,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readInteger,
+  readCommand,
+  readBoolean,
+  readRow,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
 export type Giver = { id: string; email: string; last: string };
 
@@ -32,10 +41,10 @@ export type Stage = {
 };
 
 export function postingKit(db: pg.Client) {
-  function resultOf<T>(answer: { rows: Record<string, unknown>[] }): T {
+  function resultOf(answer: { rows: unknown[] }) {
     expect(answer.rows).toHaveLength(1);
 
-    return answer.rows[0]?.r as T;
+    return readCommand(answer.rows[0]);
   }
 
   async function machine(sql: string, args: unknown[]) {
@@ -46,7 +55,7 @@ export function postingKit(db: pg.Client) {
     await role(db, null);
     expect(result.ok, result.message).toBe(true);
 
-    return resultOf<Record<string, unknown>>(result);
+    return resultOf(result);
   }
 
   async function world() {
@@ -97,7 +106,7 @@ export function postingKit(db: pg.Client) {
     });
 
     const { pi } = await pay(db, intake);
-    const row = (await giftOf(db, intake.donationId))!;
+    const row = readStagedGift(await giftOf(db, intake.donationId));
     expect(row.donor_id).toBe(person.id);
 
     return {
@@ -106,17 +115,21 @@ export function postingKit(db: pg.Client) {
       giver: person,
       pi,
       donation: intake.donationId,
-      stageId: row.id as string,
+      stageId: row.id,
     };
   }
 
   async function revisionOfStage(s: Stage) {
-    return (
-      await db.query(
-        "select updated_at::text rev from public.staged_gifts where id=$1",
-        [s.stageId],
-      )
-    ).rows[0].rev as string;
+    return readText(
+      readRow(
+        (
+          await db.query(
+            "select updated_at::text rev from public.staged_gifts where id=$1",
+            [s.stageId],
+          )
+        ).rows[0],
+      ).rev,
+    );
   }
 
   async function approve(
@@ -136,7 +149,13 @@ export function postingKit(db: pg.Client) {
 
     expect(r.ok, r.message).toBe(true);
 
-    return resultOf<{ posted_gift_id: string; duplicate: boolean }>(r);
+    const result = resultOf(r);
+
+    return {
+      ...result,
+      posted_gift_id: readText(result.posted_gift_id),
+      duplicate: readBoolean(result.duplicate),
+    };
   }
 
   async function autoPost(s: Stage) {
@@ -157,7 +176,7 @@ export function postingKit(db: pg.Client) {
     expect(r).toMatchObject({ outcome: "posted" });
     outcomeOf(await lane(false));
 
-    return r.posted_gift_id as string;
+    return readText(r.posted_gift_id);
   }
 
   async function event(
@@ -167,12 +186,8 @@ export function postingKit(db: pg.Client) {
     amount: number,
     id = (kind === "refund" ? "re_" : "dp_") + randomUUID().replaceAll("-", ""),
   ) {
-    const type =
-      kind === "dispute"
-        ? "charge.dispute.updated"
-        : status === "failed"
-          ? "refund.failed"
-          : "refund.updated";
+    const refundType = status === "failed" ? "refund.failed" : "refund.updated";
+    const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
 
     const e = await storeEvent(db, s.side, {
       type,
@@ -211,12 +226,16 @@ export function postingKit(db: pg.Client) {
   }
 
   async function revision(tenant: string, gift: string) {
-    return (
-      await db.query(
-        "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
-        [tenant, gift],
-      )
-    ).rows[0].revision as number;
+    return readInteger(
+      readRow(
+        (
+          await db.query(
+            "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
+            [tenant, gift],
+          )
+        ).rows[0],
+      ).revision,
+    );
   }
 
   async function directCorrections(who: Staff) {
@@ -233,7 +252,7 @@ export function postingKit(db: pg.Client) {
     who: Staff,
     gift: string,
     action: string,
-    proposal: object,
+    proposal: JsonObject,
     key = randomUUID(),
   ) {
     const r = await asCaller(
@@ -244,7 +263,7 @@ export function postingKit(db: pg.Client) {
     );
 
     expect(r.ok, r.message).toBe(true);
-    const applied = resultOf<Record<string, unknown>>(r);
+    const applied = resultOf(r);
     expect(applied.status).toBe("applied");
 
     return applied;

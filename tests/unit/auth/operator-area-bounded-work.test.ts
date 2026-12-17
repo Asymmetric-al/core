@@ -1,7 +1,17 @@
+import { isText } from "../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type * as TenantAddress from "../../../packages/auth/tenant-address";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 const work = vi.hoisted(() => ({
   forms: 0,
@@ -15,7 +25,7 @@ function spend(text: unknown, form: boolean) {
     work.forms += 1;
   }
 
-  work.characters += typeof text === "string" ? text.length : 0;
+  work.characters += isText(text) ? text.length : 0;
 
   if (work.forms > work.formBudget || work.characters > work.characterBudget) {
     throw new Error("the host gate's work bound is exceeded");
@@ -25,34 +35,54 @@ function spend(text: unknown, form: boolean) {
 vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
   const actual = await importOriginal<typeof TenantAddress>();
 
-  return Object.fromEntries(
-    Object.entries(actual).map(([name, value]) => [
-      name,
-      typeof value === "function"
-        ? (...args: unknown[]) => {
-            spend(args[0], true);
+  function measured<Args extends unknown[], Result>(
+    read: (...args: Args) => Result,
+  ) {
+    return (...args: Args) => {
+      spend(args[0], true);
 
-            return (value as (...inner: unknown[]) => unknown)(...args);
-          }
-        : value,
-    ]),
-  );
+      return read(...args);
+    };
+  }
+
+  return {
+    ...actual,
+    addressPrefixEnds: measured(actual.addressPrefixEnds),
+    parseTenantAddress: measured(actual.parseTenantAddress),
+    parseSubRoleAddress: measured(actual.parseSubRoleAddress),
+    startsWithOrganizationId: measured(actual.startsWithOrganizationId),
+    subRoleStartsAnotherAuthority: measured(
+      actual.subRoleStartsAnotherAuthority,
+    ),
+    nameAddressPrefix: measured(actual.nameAddressPrefix),
+    isOutsideTenantSegment: measured(actual.isOutsideTenantSegment),
+    refusesAddressOnName: measured(actual.refusesAddressOnName),
+    stripTenantAddress: measured(actual.stripTenantAddress),
+    buildTenantPrefix: measured(actual.buildTenantPrefix),
+    withTenantAddress: measured(actual.withTenantAddress),
+    nameAddressSegmentOf: measured(actual.nameAddressSegmentOf),
+  } satisfies typeof actual;
 });
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
+const unexpected: string[] = [];
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: null }, error: null }) },
-    rpc: async () => ({ data: true, error: null }),
-  }),
-}));
+async function provider(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+
+  if (
+    request.method === "POST" &&
+    request.url ===
+      "https://example.supabase.co/rest/v1/rpc/caller_is_platform_operator" &&
+    request.headers.get("apikey") === "anon-key" &&
+    request.headers.get("authorization") === "Bearer anon-key" &&
+    (await request.text()) === "{}"
+  ) {
+    return Response.json(true);
+  }
+
+  unexpected.push(request.url);
+  throw new Error("Unexpected operator request");
+}
 
 const { admitOperatorArea, refuseEveOffOperations } =
   await import("../../../packages/auth/operator-area");
@@ -66,7 +96,7 @@ const FORM_BOUND = 400;
 const CHARACTER_FACTOR = 200;
 const REPEATS = 2000;
 
-const SHAPES: [string, (repeats: number) => string][] = [
+const PATH_CASES: [string, (repeats: number) => string][] = [
   [
     "a tenant address with overlapping operator roots after decoding",
     (n) => `/${UPPER}/api/operator/%64omains${".rsc".repeat(n)}`,
@@ -128,7 +158,7 @@ const MODES = [
 function requestFor(base: string, path: string) {
   return new NextRequest(`http://${OPS}${base}${path}`, {
     headers: { host: OPS },
-    ...(base ? { nextConfig: { basePath: base } } : {}),
+    nextConfig: base ? { basePath: base } : undefined,
   });
 }
 
@@ -158,13 +188,20 @@ async function measure(base: string, path: string) {
 }
 
 beforeEach(() => {
+  const restorePublicEnv = stubSupabasePublicEnv();
+
+  vi.stubGlobal("fetch", provider);
   vi.stubEnv("OPERATIONS_NAMES", OPS);
   vi.spyOn(console, "error").mockReturnValue(undefined);
+
+  return restorePublicEnv;
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe.each(MODES)(
@@ -175,9 +212,9 @@ describe.each(MODES)(
       vi.stubEnv("CORE_APP_BASE_PATH", mode.base);
     });
 
-    it.each(SHAPES)(
+    it.each(PATH_CASES)(
       `%s, ${REPEATS} times: at most ${FORM_BOUND} address calls and ${CHARACTER_FACTOR} input units passed per path unit, the same forms at twice the length`,
-      async (_shape, build) => {
+      async (_description, build) => {
         const path = build(REPEATS);
         const once = await measure(mode.base, path);
         expect(once.forms).toBeLessThanOrEqual(FORM_BOUND);

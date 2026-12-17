@@ -60,6 +60,16 @@ function makeConversation(
   return { ...base, ...overrides };
 }
 
+function makeAssignee() {
+  return {
+    id: AGENT_ID,
+    name: "Emily Thompson",
+    email: "admin@givehope.org",
+    avatarUrl: null,
+    title: "Director of Operations",
+  };
+}
+
 describe("support-hub selectors", () => {
   it("selectByView dispatches every named slice", () => {
     const rows: SupportConversation[] = [
@@ -272,13 +282,3 @@ describe("support-hub selectors", () => {
     expect(stats.averageFirstResponseMinutes).toBeGreaterThan(0);
   });
 });
-
-function makeAssignee() {
-  return {
-    id: AGENT_ID,
-    name: "Emily Thompson",
-    email: "admin@givehope.org",
-    avatarUrl: null,
-    title: "Director of Operations",
-  };
-}

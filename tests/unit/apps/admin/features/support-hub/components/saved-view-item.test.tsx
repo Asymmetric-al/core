@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { SavedViewItem } from "../../../../../../../apps/admin/features/support-hub/components/views/SavedViewItem";
 import { touchTargetSizes } from "../../../../../helpers/coarse-touch-target";
@@ -10,7 +10,13 @@ import type { SupportSavedView } from "../../../../../../../apps/admin/features/
 
 afterEach(cleanup);
 
-const VIEW = {
+const VIEW: SupportSavedView = {
+  tenantId: "tenant-1",
+  ownerAgentId: "agent-1",
+  scope: "personal",
+  slug: "open-receipts",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
   id: "view-1",
   name: "Open receipts",
   filter: {
@@ -21,10 +27,10 @@ const VIEW = {
     labelSlugs: ["receipts"],
     assignee: "any",
   },
-} as unknown as SupportSavedView;
+};
 
 function renderItem(isActive: boolean) {
-  const onSelect = vi.fn();
+  const onSelect = vi.fn<() => void>();
   render(
     <SavedViewItem
       view={VIEW}
@@ -75,7 +81,8 @@ describe("SavedViewItem", () => {
       name: "Saved view actions for Open receipts",
     });
 
-    const group = actions.closest("[data-slot='button-group']")!;
+    const group = actions.closest("[data-slot='button-group']");
+    assert.isNotNull(group);
     const sizes = await touchTargetSizes(actions, group);
     expect(sizes.coarse.minWidth).toBeGreaterThanOrEqual(44);
     expect(sizes.coarse.minHeight).toBeGreaterThanOrEqual(44);

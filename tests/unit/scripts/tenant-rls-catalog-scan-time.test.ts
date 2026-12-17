@@ -11,7 +11,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   TENANT_RLS_CATALOG_SQL,
@@ -19,7 +20,6 @@ import {
   runTenantRlsCatalogGate,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
-const itPosix = process.platform === "win32" ? it.skip : it;
 const temporary = mkdtempSync(path.join(tmpdir(), "catalog-gate-jit-"));
 
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
@@ -134,10 +134,21 @@ function printedStatement(text: string): string {
     : "";
 }
 
+function isExport(node: ts.Node): boolean {
+  return (
+    ts.isExportDeclaration(node) ||
+    ts.isExportAssignment(node) ||
+    (ts.canHaveModifiers(node) &&
+      (ts.getModifiers(node) ?? []).some(
+        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+      ))
+  );
+}
+
 function allowedInTheDefiner(node: ts.Node, tree: ts.SourceFile): boolean {
   let statement = node;
 
-  while (statement.parent && statement.parent !== tree) {
+  while (statement.parent !== undefined && statement.parent !== tree) {
     statement = statement.parent;
   }
 
@@ -187,33 +198,26 @@ function isModuleName(node: ts.StringLiteralLike): boolean {
   );
 }
 
-function isExport(node: ts.Node): boolean {
-  return (
-    ts.isExportDeclaration(node) ||
-    ts.isExportAssignment(node) ||
-    (ts.canHaveModifiers(node) &&
-      (ts.getModifiers(node) ?? []).some(
-        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-      ))
-  );
-}
-
 function readerSends(reader: Source): string[] {
   const source = parsed(reader);
   const found: string[] = [];
 
   const visit = (node: ts.Node): void => {
-    const what = isQueryCall(node)
-      ? "a query call"
-      : isExport(node)
-        ? "an export"
-        : ts.isStringLiteralLike(node) &&
-            ((isModuleName(node) && DATABASE_MODULE.test(node.text)) ||
-              PSQL_PROGRAM.test(node.text))
-          ? `a database client, "${node.text}"`
-          : null;
+    let what: string | undefined;
 
-    if (what) {
+    if (isQueryCall(node)) {
+      what = "a query call";
+    } else if (isExport(node)) {
+      what = "an export";
+    } else if (
+      ts.isStringLiteralLike(node) &&
+      ((isModuleName(node) && DATABASE_MODULE.test(node.text)) ||
+        PSQL_PROGRAM.test(node.text))
+    ) {
+      what = `a database client, "${node.text}"`;
+    }
+
+    if (what !== undefined) {
       found.push(`${reader.file}:${lineOf(source, node)} ${what}`);
     }
 
@@ -226,13 +230,15 @@ function readerSends(reader: Source): string[] {
 }
 
 function offencesIn(sources: Source[]): string[] {
-  return sources.flatMap((source) =>
-    TEXT_READERS.has(source.file)
-      ? readerSends(source)
-      : source.file === DEFINER
-        ? linesNaming(source, allowedInTheDefiner)
-        : linesNaming(source),
-  );
+  return sources.flatMap((source) => {
+    if (TEXT_READERS.has(source.file)) {
+      return readerSends(source);
+    }
+
+    return source.file === DEFINER
+      ? linesNaming(source, allowedInTheDefiner)
+      : linesNaming(source);
+  });
 }
 
 function catalogStatement(): string {
@@ -262,18 +268,19 @@ console.log("{}");
   return readFileSync(calls, "utf-8")
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line) as string[]);
+    .map((line) => z.array(z.string()).parse(JSON.parse(line)));
 }
 
 describe("AL-2675: the catalog gate's scan time", () => {
-  itPosix(
+  it.skipIf(process.platform === "win32")(
     "plans the unchanged catalog query with JIT off for its own transaction only, the marker still first",
     () => {
       const calls = psqlCalls();
       expect(calls).toHaveLength(1);
-      const args = calls[0]!;
+      const args = calls[0];
+      assert.isDefined(args);
       expect(args.filter((arg) => arg === "-c")).toHaveLength(1);
-      const sent = args[args.indexOf("-c") + 1]!;
+      const sent = args[args.indexOf("-c") + 1];
       const [marker, ...query] = TENANT_RLS_CATALOG_SQL.split("\n");
       expect(marker).toBe("-- tenant-rls-catalog-gate:v1");
       expect(sent).toBe([marker, "set local jit = off;", ...query].join("\n"));
@@ -338,16 +345,12 @@ describe("AL-2675: the catalog gate's scan time", () => {
       [{ rows: [] }, select],
     ];
 
-    const accepted: unknown[] = [];
-
     for (const answer of answers) {
-      await queryTenantRlsCatalog({ query: async () => answer }).then(
-        () => accepted.push(answer.map((result) => result.command)),
-        (error: unknown) => expect(String(error)).toMatch(/two results/),
-      );
+      await expect(
+        queryTenantRlsCatalog({ query: async () => answer }),
+        JSON.stringify(answer),
+      ).rejects.toThrow(/two results/);
     }
-
-    expect(accepted).toEqual([]);
   });
 
   it("lets no source file in the repository send the catalog query except through that statement, reading only the files that name it", () => {

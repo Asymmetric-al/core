@@ -251,7 +251,7 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
   it.each([
     [
       "a fetch from the CMS base URL",
-      "export async function read() {\n  return fetch(`${process.env.CMS_BASE_URL}/pages`);\n}\n",
+      `export async function read() {\n  return fetch(\`\${process.env.CMS_BASE_URL}/pages\`);\n}\n`,
       "[cms-http-call]",
     ],
     [
@@ -290,7 +290,7 @@ describe("no public route calls the CMS over HTTP or reads the cms schema", () =
         ],
         [
           HELPER_FILE,
-          "export async function read() {\n  return fetch(`${process.env.CMS_BASE_URL}/pages`);\n}\n",
+          `export async function read() {\n  return fetch(\`\${process.env.CMS_BASE_URL}/pages\`);\n}\n`,
         ],
       ]),
     );

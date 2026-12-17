@@ -35,7 +35,7 @@ describe("donor history receipt/statement links", () => {
       "apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx",
     );
 
-    expect(page).toContain("download(`/api/donor/statements/${year}`)");
+    expect(page).toContain(`download(\`/api/donor/statements/\${year}\`)`);
   });
 
   it("introduces no one-off hex colors (Maia/zinc tokens only)", () => {

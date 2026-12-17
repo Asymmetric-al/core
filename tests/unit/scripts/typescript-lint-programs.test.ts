@@ -13,6 +13,7 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { isObject, isString } from "../helpers/workflow-values";
 import { listedPrograms } from "../../../scripts/verify/typescript-programs.mts";
 import {
   invoke,
@@ -45,11 +46,24 @@ const payloadAlias = `import configPromise from "@payload-config";
 export const pendingConfig: Promise<unknown> = configPromise;
 `;
 
+const testRuntime = `
+export const ready: Promise<number> = Promise.withResolvers<number>().promise;
+
+export const latest = (times: readonly number[]): number | undefined =>
+  times.toSorted((left, right) => left - right).findLast((time) => time < 10);
+`;
+
 const controls: readonly Control[] = [
   {
     program: "tests/tsconfig.json",
     directory: "tests/unit/packages/api",
-    source: workspaceImport,
+    source: `import { parseCookieHeader } from "@supabase/ssr";
+import { isInitialized } from "@sentry/nextjs";
+
+${workspaceImport}
+export const cookies = parseCookieHeader("language=en");
+export const tracking: boolean = isInitialized();
+${testRuntime}`,
   },
   {
     program: "tests/unit/apps/admin/tsconfig.json",
@@ -59,12 +73,12 @@ import { formatAttachmentSize } from "@/features/support-hub/lib/attachment-size
 
 export const pendingConfig: Promise<unknown> = configPromise;
 export const sizeLabel: string = formatAttachmentSize(2048);
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/apps/donor/tsconfig.json",
     directory: "tests/unit/apps/donor",
-    source: donorAlias,
+    source: `${donorAlias}${testRuntime}`,
   },
   {
     program: "tests/unit/apps/missionary/tsconfig.json",
@@ -72,7 +86,7 @@ export const sizeLabel: string = formatAttachmentSize(2048);
     source: `import { isMissionaryWorkspacePath } from "@/lib/route-policy";
 
 export const isWorkspace: boolean = isMissionaryWorkspacePath("/dashboard");
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/acceptance/issue-2364/tsconfig.json",
@@ -83,9 +97,12 @@ export const isWorkspace: boolean = isMissionaryWorkspacePath("/dashboard");
     program: "tests/unit/packages/ui/tsconfig.json",
     directory: "tests/unit/packages/ui",
     source: `import { cn } from "@/lib/utils";
+import { setPlatform } from "@ui-sdk/core/testing";
+
+setPlatform("other");
 
 export const className: string = cn("a", "b");
-`,
+${testRuntime}`,
   },
   {
     program: "tests/unit/cms/tsconfig.json",
@@ -151,8 +168,7 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
   const report: unknown = JSON.parse(stdout);
 
   if (
-    typeof report !== "object" ||
-    report === null ||
+    !isObject(report) ||
     !("diagnostics" in report) ||
     !Array.isArray(report.diagnostics)
   ) {
@@ -161,18 +177,17 @@ function parseDiagnostics(stdout: string): Diagnostic[] {
 
   return report.diagnostics.map((item: unknown): Diagnostic => {
     if (
-      typeof item !== "object" ||
-      item === null ||
+      !isObject(item) ||
       !("code" in item) ||
       !("filename" in item) ||
-      typeof item.code !== "string" ||
-      typeof item.filename !== "string"
+      !isString(item.code) ||
+      !isString(item.filename)
     ) {
       throw new Error(`Unexpected diagnostic: ${JSON.stringify(item)}`);
     }
 
     const message =
-      "message" in item && typeof item.message === "string" ? item.message : "";
+      "message" in item && isString(item.message) ? item.message : "";
 
     return { code: item.code, filename: toRepoPath(item.filename), message };
   });

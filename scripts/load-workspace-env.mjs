@@ -1,6 +1,6 @@
-import { createRequire } from "node:module";
+import * as nextEnv from "@next/env";
 
-const { loadEnvConfig } = createRequire(import.meta.url)("@next/env");
+const { loadEnvConfig } = nextEnv.default ?? nextEnv;
 
 export function loadWorkspaceEnvironment(workspaceRoot) {
   // Next loads the app directory first. Refresh that cache from the workspace

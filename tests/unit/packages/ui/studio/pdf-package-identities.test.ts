@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import ts from "typescript";
+import { z } from "zod";
+import { isText } from "../../../../../packages/ui/lib/guards";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
@@ -35,8 +37,12 @@ describe("PDF package dependency boundaries", () => {
     expect(parsed.error).toBeUndefined();
     const selected = new Set<string>();
 
-    for (const row of Object.values(parsed.config.packages)) {
-      if (!Array.isArray(row) || typeof row[0] !== "string") {
+    const { packages } = z
+      .object({ packages: z.record(z.string(), z.unknown()) })
+      .parse(parsed.config);
+
+    for (const row of Object.values(packages)) {
+      if (!Array.isArray(row) || !isText(row[0])) {
         continue;
       }
 
@@ -45,9 +51,13 @@ describe("PDF package dependency boundaries", () => {
       }
     }
 
-    const ui = JSON.parse(
-      readFileSync(path.join(root, "packages/ui/package.json"), "utf-8"),
-    );
+    const ui = z
+      .object({ dependencies: z.object({ "@tiptap/core": z.string() }) })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(root, "packages/ui/package.json"), "utf-8"),
+        ),
+      );
 
     expect(selected.size).toBeGreaterThan(0);
     expect([...selected]).toEqual([ui.dependencies["@tiptap/core"]]);

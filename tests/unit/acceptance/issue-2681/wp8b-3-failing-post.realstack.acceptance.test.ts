@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   ADMIN_URL,
@@ -28,12 +28,18 @@ import type {
   Attempt,
   Fixture,
   GiftOptions,
-  Row,
   Side,
   Staff,
 } from "./wp8a-rest2a-harness";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -74,7 +80,7 @@ const FAULT = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 3, P1 (c): a post that keeps failing goes to a person: held at once when the failure is not transient, after three runs when it is, with a count of failed runs that survives the failed post's rollback (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -115,7 +121,7 @@ describe.skipIf(!ADMIN_URL)(
     async function paidGift(side: Side, options: GiftOptions, minutes: number) {
       const intake = await giftIntake(db, side, options);
       await pay(db, intake);
-      const id = (await giftOf(db, intake.donationId))!.id as string;
+      const id = readStagedGift(await giftOf(db, intake.donationId)).id;
       await replica(
         db,
         "UPDATE public.staged_gifts SET created_at = '2000-01-01T00:00:00Z'::timestamptz + make_interval(mins => $2) WHERE id = $1",
@@ -134,7 +140,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function failWith(
-      client: pg.Client,
+      client: Client,
       giftIds: string[],
       sqlstate: string,
     ) {
@@ -167,7 +173,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(listed.ok).toBe(true);
 
-      return listed.rows.map((r) => r.id as string);
+      return listed.rows.map(readRowId);
     }
 
     async function dueOf(ours: string[]) {
@@ -177,45 +183,53 @@ describe.skipIf(!ADMIN_URL)(
     async function stateOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-          [giftId],
-        )
-      ).rows[0] as Row;
+      return readRow(
+        (
+          await db.query(
+            "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+            [giftId],
+          )
+        ).rows[0],
+      );
     }
 
     async function postedOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT posted_by_mode FROM public.posted_gifts WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function sequenceOf(side: Side) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT next_number::int AS next_number FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
-          [side.tenant, side.entity],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT next_number::int AS next_number FROM public.legal_entity_receipt_sequences WHERE tenant_id = $1 AND legal_entity_id = $2",
+            [side.tenant, side.entity],
+          )
+        ).rows,
+      );
     }
 
     async function failuresOf(giftId: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
-          [giftId],
-        )
-      ).rows as Row[];
+      return readRows(
+        (
+          await db.query(
+            "SELECT failed_runs, last_sqlstate FROM private.staged_gift_auto_post_failures WHERE staged_gift_id = $1",
+            [giftId],
+          )
+        ).rows,
+      );
     }
 
     async function heldAuditOf(giftId: string) {
@@ -226,11 +240,11 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT details FROM public.audit_logs WHERE action = 'staged_gift_held' AND resource_id = $1",
           [giftId],
         )
-      ).rows.map((r) => r.details) as Row[];
+      ).rows.map((r) => readRow(readRow(r).details));
     }
 
     async function approve(finance: Staff, giftId: string) {
-      const rev = (await stateOf(giftId)).updated_at as string;
+      const rev = readText((await stateOf(giftId)).updated_at);
 
       return await asCaller(
         db,
@@ -286,10 +300,14 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ]);
         await expect(dueOf([id])).resolves.toEqual([]);
+
+        const heldMessage: unknown =
+          expect.stringContaining("staged_gift_held");
+
         await expect(approve(financeA, id)).resolves.toMatchObject({
           ok: false,
           code: "23514",
-          message: expect.stringContaining("staged_gift_held"),
+          message: heldMessage,
         });
       }));
 
@@ -400,8 +418,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two runs on one gift at once count once (two sessions, committed)", async () => {
       const fx: Fixture = await seedTwoTenants(db);
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
 
       try {
         await db.query(
@@ -424,7 +442,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await db.query("COMMIT");
-        const id = (await giftOf(db, intake.donationId))!.id as string;
+        const id = readStagedGift(await giftOf(db, intake.donationId)).id;
 
         for (const statement of FAULT) {
           await db.query(statement);
@@ -432,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await Promise.all([s1.connect(), s2.connect()]);
 
-        const prepare = async (client: pg.Client) => {
+        const prepare = async (client: Client) => {
           await client.query("BEGIN");
           await failWith(client, [id], "40001");
           await client.query(
@@ -442,7 +460,9 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await prepare(s1);
-        expect((await s1.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+        expect(
+          readRow((await s1.query(AUTO_POST, [id])).rows[0]).r,
+        ).toMatchObject({
           outcome: "failed",
           failed_runs: 1,
         });
@@ -471,7 +491,9 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await prepare(s1);
-        expect((await s1.query(AUTO_POST, [id])).rows[0]!.r).toMatchObject({
+        expect(
+          readRow((await s1.query(AUTO_POST, [id])).rows[0]).r,
+        ).toMatchObject({
           outcome: "failed",
           failed_runs: 2,
         });

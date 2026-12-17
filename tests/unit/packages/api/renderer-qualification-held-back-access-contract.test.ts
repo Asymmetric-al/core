@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   buildFixtureContestInput,
@@ -326,7 +326,9 @@ describe("post-seal held-back evaluation access", () => {
     mutableOriginal.accessed_by = "mutated";
     mutableOriginal.initial_submission_ids["P18-R-P"] = "mutated";
     const listed = await store.listHeldBackEvaluationAccesses();
-    listed[0]!.accessed_by = "also-mutated";
+    const listed1 = listed[0];
+    assert.isDefined(listed1);
+    listed1.accessed_by = "also-mutated";
 
     await expect(store.listHeldBackEvaluationAccesses()).resolves.toEqual([
       replay,

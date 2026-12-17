@@ -13,7 +13,16 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { evaluateHook } from "../../../scripts/archon-factory/pack/.shared/guard.mjs";
 
@@ -80,9 +89,14 @@ function runContext(runId = RUN) {
   };
 }
 
+const readInput = { file_path: `${REPO}/src/a.ts` };
+
 function hookInput(
   tool = "Read",
-  toolInput: unknown = { file_path: `${REPO}/src/a.ts` },
+  toolInput:
+    | { file_path: string; content?: string }
+    | { command: string }
+    | { result: object } = readInput,
   cwd = CONTROL,
 ) {
   return JSON.stringify({
@@ -94,9 +108,7 @@ function hookInput(
   });
 }
 
-function nodeEnv(
-  overrides: Record<string, string | undefined> = {},
-): Record<string, string | undefined> {
+function nodeEnv(overrides: NodeJS.ProcessEnv = {}) {
   return {
     WORKFLOW_ID: RUN,
     ARCHON_NODE_EXECUTION: JSON.stringify({
@@ -113,7 +125,7 @@ type HookOptions = {
   env?: Record<string, string | undefined>;
   files?: Record<string, string>;
   realpath?: (file: string) => string;
-  lstat?: (file: string) => unknown;
+  lstat?: (file: string) => { isSymbolicLink: () => boolean };
   withLog?: boolean;
 };
 
@@ -318,9 +330,13 @@ describe("evaluateHook: hook input", () => {
       timeout: 30_000,
     });
 
+    const output: unknown = child.stdout
+      ? JSON.parse(child.stdout)
+      : child.stderr;
+
     expect({
       status: child.status,
-      output: child.stdout ? JSON.parse(child.stdout) : child.stderr,
+      output,
     }).toEqual({
       status: 0,
       output: {
@@ -406,6 +422,8 @@ describe("evaluateHook: hook input", () => {
 });
 
 describe("evaluateHook: decision log", () => {
+  const at: unknown = expect.any(String);
+
   it("logs a denial with run, node, tool and reason", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-11T12:00:00.000Z"));
@@ -430,7 +448,7 @@ describe("evaluateHook: decision log", () => {
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: RUN,
           node: "build",
           tool: "Read",
@@ -453,7 +471,7 @@ describe("evaluateHook: decision log", () => {
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: RUN,
           node: "build",
           tool: "Read",
@@ -469,7 +487,7 @@ describe("evaluateHook: decision log", () => {
     expect(log.mock.calls).toEqual([
       [
         {
-          at: expect.any(String),
+          at,
           run: null,
           node: null,
           tool: "Read",
@@ -503,7 +521,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
   }
 
   function runGuard(config: string, env: Record<string, string | undefined>) {
-    const childEnv: Record<string, string | undefined> = { ...process.env };
+    const childEnv = { ...process.env };
     delete childEnv.WORKFLOW_ID;
     delete childEnv.ARCHON_NODE_EXECUTION;
 
@@ -514,9 +532,13 @@ describe("guard.mjs as the PreToolUse hook command", () => {
       timeout: 30_000,
     });
 
+    const output: unknown = child.stdout
+      ? JSON.parse(child.stdout)
+      : child.stderr;
+
     return {
       status: child.status,
-      output: child.stdout ? JSON.parse(child.stdout) : child.stderr,
+      output,
     };
   }
 
@@ -564,11 +586,12 @@ describe("guard.mjs as the PreToolUse hook command", () => {
     const lines = readFileSync(path.join(runDirectory, "guard.jsonl"), "utf-8")
       .trim()
       .split("\n")
-      .map((line) => JSON.parse(line));
+      .map((line) => z.looseObject({ at: z.string() }).parse(JSON.parse(line)));
 
+    const at: unknown = expect.any(String);
     expect(lines).toEqual([
       {
-        at: expect.any(String),
+        at,
         run: RUN,
         node: "answer",
         tool: "StructuredOutput",
@@ -576,7 +599,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
         reason: "result channel",
       },
       {
-        at: expect.any(String),
+        at,
         run: RUN,
         node: "ghost",
         tool: "StructuredOutput",
@@ -605,7 +628,7 @@ describe("guard.mjs as the PreToolUse hook command", () => {
         },
       }),
     );
-    const childEnv: Record<string, string | undefined> = { ...process.env };
+    const childEnv = { ...process.env };
 
     const child = spawnSync(process.execPath, [GUARD], {
       input: hookInput("Write", { file_path: config, content: "x" }),
@@ -614,22 +637,25 @@ describe("guard.mjs as the PreToolUse hook command", () => {
       timeout: 30_000,
     });
 
+    const output: unknown = child.stdout ? JSON.parse(child.stdout) : null;
+    assert.isString(root);
+
+    const permissionDecisionReason: unknown = expect.stringMatching(
+      /^Guard failed; denied: /,
+    );
+
     expect({
       status: child.status,
-      output: child.stdout ? JSON.parse(child.stdout) : null,
-      root: typeof root,
+      output,
     }).toEqual({
       status: 2,
       output: {
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
-          permissionDecisionReason: expect.stringMatching(
-            /^Guard failed; denied: /,
-          ),
+          permissionDecisionReason,
         },
       },
-      root: "string",
     });
   });
 
@@ -683,7 +709,7 @@ describe.skipIf(process.platform === "win32")(
     }
 
     function decision(config: string, filePath: string) {
-      const childEnv: Record<string, string | undefined> = { ...process.env };
+      const childEnv = { ...process.env };
 
       const child = spawnSync(process.execPath, [GUARD], {
         input: hookInput("Write", { file_path: filePath, content: "x" }),
@@ -692,7 +718,14 @@ describe.skipIf(process.platform === "win32")(
         timeout: 30_000,
       });
 
-      const output = JSON.parse(child.stdout).hookSpecificOutput;
+      const { hookSpecificOutput: output } = z
+        .object({
+          hookSpecificOutput: z.object({
+            permissionDecision: z.string(),
+            permissionDecisionReason: z.string(),
+          }),
+        })
+        .parse(JSON.parse(child.stdout));
 
       return [output.permissionDecision, output.permissionDecisionReason];
     }

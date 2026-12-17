@@ -5,7 +5,6 @@ import {
   requireCrmAccess,
 } from "../../../../packages/api/src/crm/auth/access";
 
-import type { ActorContext } from "../../../../packages/api/src/crm/types";
 import type { AuthContext } from "@asym/auth/context";
 
 function authContext(overrides: Partial<AuthContext> = {}): AuthContext {
@@ -144,13 +143,16 @@ describe("CRM authorization bridge", () => {
     });
 
     expect(actor).not.toHaveProperty("isSuperAdmin");
-    expect(() =>
-      assertCrmTenantAccess({
-        ...actor,
-        isSuperAdmin: true,
-        tenantId: "tenant-2",
-      } as unknown as ActorContext),
-    ).toThrow(/tenant mismatch/);
+
+    const flaggedActor = {
+      ...actor,
+      isSuperAdmin: true,
+      tenantId: "tenant-2",
+    };
+
+    expect(() => assertCrmTenantAccess(flaggedActor)).toThrow(
+      /tenant mismatch/,
+    );
   });
 
   it("refuses a super_admin profile role with no membership", () => {

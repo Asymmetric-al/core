@@ -1,67 +1,40 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  onTestFinished,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { membershipsForRole } from "../../../../../../../fixtures/auth-memberships";
+import { GET as getSupportSummary } from "../../../../../../../../packages/api/src/admin/support/index";
+import { GET as getSupportTicket } from "../../../../../../../../packages/api/src/admin/support/ticket";
+import { GET as getSupportTickets } from "../../../../../../../../packages/api/src/admin/support/tickets";
 
-const { createRequestSessionClientMock, getAuthContextMock } = vi.hoisted(
-  () => ({
-    createRequestSessionClientMock: vi.fn(),
-    getAuthContextMock: vi.fn(),
+const getAuthContextMock = vi.hoisted(() => vi.fn());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The support route opens its session from Next cookies. Supply the request cookie offline so PostgREST must send the caller token and tenant scope.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    getAll: () => [{ name: "__Host-sb-127-auth-token", value: sessionCookie }],
   }),
-);
-
-vi.mock(
-  "../../../../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: createRequestSessionClientMock,
-  }),
-);
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    log: vi.fn(),
-    logDonation: vi.fn(),
-    logPost: vi.fn(),
-    logRoleChange: vi.fn(),
-  })),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
-  requireAuth: vi.fn((context) => {
-    if (
-      !context?.isAuthenticated ||
-      !context.userId ||
-      !context.tenantId ||
-      !context.role ||
-      !context.profileId
-    ) {
-      throw new Error("Unauthorized");
-    }
-  }),
-  requireRole: vi.fn((context, roles: string[]) => {
-    if (
-      !context?.isAuthenticated ||
-      !context.userId ||
-      !context.tenantId ||
-      !context.role ||
-      !context.profileId
-    ) {
-      throw new Error("Unauthorized");
-    }
-
-    if (!roles.includes(context.role)) {
-      throw new Error(`Forbidden: requires one of ${roles.join(", ")} role`);
-    }
-  }),
 }));
 
-import { GET as getSupportSummary } from "../../../../../../../../packages/api/src/admin/support/index";
-import { GET as getSupportTicket } from "../../../../../../../../packages/api/src/admin/support/ticket";
-import { GET as getSupportTickets } from "../../../../../../../../packages/api/src/admin/support/tickets";
+const sessionCookie = `base64-${Buffer.from(
+  JSON.stringify({
+    access_token: "support-test-access",
+    refresh_token: "support-test-refresh",
+    expires_at: 4_102_444_800,
+    user: { id: "user-1" },
+  }),
+).toString("base64url")}`;
 
 const baseAuth = {
   userId: "user-1",
@@ -84,25 +57,8 @@ const baseAuth = {
 
 function request(path: string) {
   return new NextRequest(`https://admin.example.test${path}`, {
-    headers: { cookie: "__Host-sb-127-auth-token=session" },
+    headers: { cookie: `__Host-sb-127-auth-token=${sessionCookie}` },
   });
-}
-
-function queryResult(data: unknown) {
-  const query: Record<string, ReturnType<typeof vi.fn>> & {
-    then?: PromiseLike<unknown>["then"];
-  } = {
-    eq: vi.fn(() => query),
-    maybeSingle: vi.fn(() => Promise.resolve({ data, error: null })),
-    or: vi.fn(() => query),
-    order: vi.fn(() => query),
-    select: vi.fn(() => query),
-  };
-
-  query.then = (onFulfilled, onRejected) =>
-    Promise.resolve({ data, error: null }).then(onFulfilled, onRejected);
-
-  return query;
 }
 
 const ticketRow = {
@@ -126,19 +82,70 @@ const ticketRow = {
   updated_at: "2026-05-01T00:00:00.000Z",
 };
 
+const reads: string[] = [];
+const unexpected: string[] = [];
+
 function mockSessionClient() {
-  const ticketsQuery = queryResult([ticketRow]);
-  const contactsQuery = queryResult([]);
-  createRequestSessionClientMock.mockResolvedValue({
-    from: vi.fn((table: string) =>
-      table === "support_contacts" ? contactsQuery : ticketsQuery,
-    ),
-  });
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      let req: Request;
+
+      try {
+        req = new Request(input, init);
+      } catch (error) {
+        unexpected.push("Malformed request");
+        throw error;
+      }
+
+      const url = new URL(req.url);
+      const read = `${req.method} ${url.pathname}?${url.searchParams}`;
+
+      if (
+        url.origin === "http://127.0.0.1:54321" &&
+        req.headers.get("authorization") === "Bearer support-test-access" &&
+        req.headers.get("x-asym-tenant") === "tenant-1" &&
+        req.headers.get("x-asym-assignment") ===
+          "00000000-0000-4000-8000-000000000001" &&
+        req.method === "GET" &&
+        url.searchParams.get("tenant_id") === "eq.tenant-1"
+      ) {
+        if (url.pathname === "/rest/v1/support_contacts") {
+          reads.push(read);
+
+          return Response.json([]);
+        }
+
+        if (url.pathname === "/rest/v1/support_tickets") {
+          reads.push(read);
+
+          return Response.json([ticketRow]);
+        }
+      }
+
+      unexpected.push(read);
+      throw new Error(`Unexpected request: ${read}`);
+    },
+  );
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("admin support API auth", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    onTestFinished(() => {
+      if (unexpected.length > 0) {
+        throw new Error(
+          `Unexpected network requests: ${unexpected.splice(0).join(", ")}`,
+        );
+      }
+    });
+    reads.length = 0;
     mockSessionClient();
   });
 
@@ -164,6 +171,7 @@ describe("admin support API auth", () => {
 
     const response = await call();
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       error: "Unauthorized",
@@ -184,6 +192,7 @@ describe("admin support API auth", () => {
       request("/api/admin/support/tickets?queueId=invalid"),
     );
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       error: "Unauthorized",
@@ -209,6 +218,7 @@ describe("admin support API auth", () => {
 
     const response = await call();
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(403);
     // AL-2675: the support routes ask for the registry capability every
     // staff bundle holds.
@@ -229,11 +239,14 @@ describe("admin support API auth", () => {
       const response = await getSupportSummary(request("/api/admin/support"));
 
       expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({
-        tickets: expect.any(Array),
-        contacts: expect.any(Array),
-        queues: expect.any(Array),
-      });
+      expect(reads.toSorted()).toEqual([
+        "GET /rest/v1/support_contacts?select=*&tenant_id=eq.tenant-1&order=last_seen_at.desc",
+        "GET /rest/v1/support_tickets?select=*&tenant_id=eq.tenant-1&order=updated_at.desc",
+      ]);
+      const summary: unknown = await response.json();
+      expect(summary).toHaveProperty("tickets", expect.any(Array));
+      expect(summary).toHaveProperty("contacts", expect.any(Array));
+      expect(summary).toHaveProperty("queues", expect.any(Array));
     },
   );
 
@@ -244,6 +257,7 @@ describe("admin support API auth", () => {
       request("/api/admin/support/tickets?queueId=invalid"),
     );
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
       error: "Invalid support ticket query.",
@@ -257,6 +271,7 @@ describe("admin support API auth", () => {
       request("/api/admin/support/tickets?status=invalid"),
     );
 
+    expect(reads).toEqual([]);
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toMatchObject({
       error: "Invalid support ticket query.",
@@ -271,6 +286,9 @@ describe("admin support API auth", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(reads).toEqual([
+      "GET /rest/v1/support_tickets?select=*&tenant_id=eq.tenant-1&queue_id=eq.donor_care&status=eq.escalated&order=updated_at.desc",
+    ]);
     await expect(response.json()).resolves.toEqual([
       expect.objectContaining({
         id: "SUP-1040",

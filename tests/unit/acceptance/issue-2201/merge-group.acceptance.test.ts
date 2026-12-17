@@ -5,7 +5,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-
+import { isObject } from "../../helpers/workflow-values";
 import { resolveCompilation } from "../../../../scripts/verify/ci-build-policy.mjs";
 import * as E from "../../helpers/github-expression";
 import * as W from "../issue-2158/workflow-yaml";
@@ -22,8 +22,25 @@ const doc = (file: string) => W.parseWorkflowSource(text(file));
 const jobs = (file: string) => W.workflowJobs(doc(file), file);
 const evalIf = W.evaluateIfCondition;
 
-const eventOf = (s: Scenario) =>
-  (s.github as { event_name: string }).event_name;
+function githubContext(github: E.ExprValue) {
+  if (!isObject(github) || Array.isArray(github)) {
+    throw new TypeError("Expected a GitHub context");
+  }
+
+  return github;
+}
+
+const eventOf = (s: Scenario) => githubContext(s.github).event_name;
+
+function requiredJob(index: W.WorkflowJobs, id: string) {
+  const job = index[id];
+
+  if (!job) {
+    throw new Error(`Missing workflow job ${id}`);
+  }
+
+  return job;
+}
 
 const OUT = { requested: "true" };
 const TRIGGERS = ["merge_group", "pull_request", "push", "workflow_dispatch"];
@@ -42,8 +59,13 @@ const MG: Scenario = {
   label: "merge_group",
   fork: false,
   github: {
-    ...{ event_name: "merge_group", repository: W.REPOSITORY, ref_name: QUEUE },
-    ...{ ref: `refs/heads/${QUEUE}`, base_ref: "", head_ref: "", event: {} },
+    event_name: "merge_group",
+    repository: W.REPOSITORY,
+    ref_name: QUEUE,
+    ref: `refs/heads/${QUEUE}`,
+    base_ref: "",
+    head_ref: "",
+    event: {},
   },
 };
 
@@ -60,7 +82,7 @@ const needs = (job: Job, res: Record<string, string>) =>
 
 const allJobs = [CI, CII].flatMap((f) => Object.entries(jobs(f)));
 
-const ids = (pick: (j: Job) => unknown) =>
+const ids = (pick: (j: Job) => boolean) =>
   allJobs.flatMap(([id, j]) => (pick(j) ? [id] : [])).join(" ");
 
 /** "*" = every need (ci-gate: plan/format/integrity/lint/typecheck/build/unit). */
@@ -101,7 +123,7 @@ describe("#2201 criteria 4-6: required checks run and fail closed", () => {
     [CII, "integration-gate", "migrate smoke e2e-smoke-gate"],
   ])("%s %s runs, passes on success, fails otherwise", (file, id, heavy) => {
     const out = { "compilation-plan": OUT };
-    const job = jobs(file)[id]!;
+    const job = requiredJob(jobs(file), id);
     const gate = W.gateEnforcementProblems(job, heavyOf(job, heavy), [MG], out);
     expect(gate).toEqual([]);
   });
@@ -109,17 +131,19 @@ describe("#2201 criteria 4-6: required checks run and fail closed", () => {
   it.each("build test-unit migrate smoke test-e2e-smoke".split(" "))(
     "%s runs on hosted Ubuntu without executing fork rejection",
     (id) => {
-      const job = { ...jobs(CI), ...jobs(CII) }[id]!;
+      const job = requiredJob({ ...jobs(CI), ...jobs(CII) }, id);
       const ctx = ctxFor(MG, job);
       expect(runs(job)).toBe(true);
-      const labels = W.evaluateRunsOn(job["runs-on"] as string, ctx);
+      const labels = W.evaluateRunsOn(job["runs-on"], ctx);
       expect(labels).toEqual(["ubuntu-latest"]);
       expect(evalIf(W.FORK_REJECT_IF, ctx)).toBe(false);
     },
   );
 
   it("smoke does not run unless migrate succeeded", () => {
-    expect(runs(jobs(CII).smoke!, { migrate: "failure" })).toBe(false);
+    expect(runs(requiredJob(jobs(CII), "smoke"), { migrate: "failure" })).toBe(
+      false,
+    );
   });
 });
 
@@ -127,8 +151,8 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
   const ci = jobs(CII);
 
   it("test-e2e (and e2e-gate) job-level if: is false under merge_group", () => {
-    expect(runs(ci["test-e2e"]!)).toBe(false);
-    expect(runs(ci["e2e-gate"]!)).toBe(false);
+    expect(runs(requiredJob(ci, "test-e2e"))).toBe(false);
+    expect(runs(requiredJob(ci, "e2e-gate"))).toBe(false);
   });
 
   it("secret users that run under merge_group exclude test-e2e", () => {
@@ -136,7 +160,7 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
   });
 
   it("test-e2e if: matches b17ce79e for every other scenario", () => {
-    const job = ci["test-e2e"]!;
+    const job = requiredJob(ci, "test-e2e");
 
     for (const s of W.EVENT_SCENARIOS) {
       if (eventOf(s) === "merge_group") {
@@ -157,8 +181,10 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
       { contents: "read", "pull-requests": "read" },
       { contents: "read", packages: "read" },
     ]);
-    expect(ids((j) => j.permissions)).toBe("shadscan-report ci-gate-comment");
-    expect(ids((j) => j.environment)).toBe("");
+    expect(ids((j) => Boolean(j.permissions))).toBe(
+      "shadscan-report ci-gate-comment",
+    );
+    expect(ids((j) => Boolean(j.environment))).toBe("");
     // Amended by AL-2674: test-e2e runs hermetically on placeholder Supabase
     // for every event with no repository secrets, so no ci-integration.yml job
     // references secrets.
@@ -167,15 +193,20 @@ describe("#2201 criteria 9-12: threat-model invariants pinned at b17ce79e", () =
 
   it("concurrency unchanged; merge_group group is unique and never cancels", () => {
     for (const prefix of ["ci-", "ci-integration-"]) {
-      const cancel = "${{ github.event_name == 'pull_request' }}";
-      const groupExpr = "${{ github.event.pull_request.number || github.ref }}";
+      const cancel = `\${{ github.event_name == 'pull_request' }}`;
+      const groupExpr = `\${{ github.event.pull_request.number || github.ref }}`;
       expect(doc(prefix === "ci-" ? CI : CII).concurrency).toStrictEqual({
         group: prefix + groupExpr,
         "cancel-in-progress": cancel,
       });
 
       const group = (s: Scenario) => {
-        const g = s.github as { event: object };
+        const g = githubContext(s.github);
+
+        if (!isObject(g.event) || Array.isArray(g.event)) {
+          throw new TypeError("Missing event");
+        }
+
         const github = { ...g, event: { pull_request: null, ...g.event } };
 
         return E.evaluateExpression(E.parseExpression(groupExpr), {
@@ -216,7 +247,12 @@ describe("#2201 criteria 14-15: #2160 pin and fork model include merge_group", (
     expect(mg.length).toBeGreaterThan(0);
 
     for (const { fork, github } of mg) {
-      const g = github as Record<string, string> & { event: object };
+      const g = githubContext(github);
+
+      if (!isObject(g.event)) {
+        throw new TypeError("Missing merge_group event");
+      }
+
       expect([fork, g.base_ref, g.head_ref]).toEqual([false, "", ""]);
       expect("pull_request" in g.event).toBe(false);
       expect(g.ref).toMatch(

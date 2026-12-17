@@ -10,8 +10,10 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
+import parser from "@typescript-eslint/parser";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   resolveRootCompilerCommand,
@@ -41,17 +43,18 @@ describe("type-aware lint backend ownership", () => {
     try {
       const version = "7.1.0-beta.tsrs2";
 
-      const write = (file: string, value: object) => {
+      const write = (file: string, value: z.core.util.JSONType) => {
         const destination = path.join(root, file);
         mkdirSync(path.dirname(destination), { recursive: true });
         writeFileSync(destination, JSON.stringify(value));
       };
 
+      const tsrs = variant === "range" ? `^${version}` : version;
       write("package.json", {
-        devDependencies: {
-          tsrs: variant === "range" ? `^${version}` : version,
-          ...(variant === "root declaration" ? { "oxlint-tsgolint": "1" } : {}),
-        },
+        devDependencies:
+          variant === "root declaration"
+            ? { tsrs, "oxlint-tsgolint": "1" }
+            : { tsrs },
       });
       write("apps/app/package.json", {
         optionalDependencies:
@@ -81,13 +84,25 @@ describe("type-aware lint backend ownership", () => {
         );
       }
 
-      const verify = () => verifyLintBackends(root, ["apps/app/package.json"]);
+      const verify = () =>
+        z.string().parse(verifyLintBackends(root, ["apps/app/package.json"]));
 
-      if (variant === "valid") {
-        expect(verify()).toBe(version);
-      } else {
-        expect(verify).toThrow(/tsrs|oxlint-tsgolint/i);
+      let result: ["returned" | "threw", string];
+
+      try {
+        result = ["returned", verify()];
+      } catch (error) {
+        if (!(error instanceof Error)) {
+          throw error;
+        }
+
+        result = ["threw", error.message];
       }
+
+      const refusal = ["threw", expect.stringMatching(/tsrs|oxlint-tsgolint/i)];
+      expect(result).toEqual(
+        variant === "valid" ? ["returned", version] : refusal,
+      );
     } finally {
       if (path.dirname(root) === parent) {
         rmSync(root, { recursive: true, force: true });
@@ -97,15 +112,35 @@ describe("type-aware lint backend ownership", () => {
 });
 
 describe("product compiler and JavaScript API boundary", () => {
+  const toolchain = z.looseObject({
+    api: z.looseObject({
+      declared: z.string(),
+      installed: z.string(),
+      hasEditorSdk: z.boolean(),
+    }),
+    native: z.looseObject({
+      alias: z.string(),
+      installed: z.string(),
+      rootCommandMatches: z.boolean(),
+    }),
+    parser: z.looseObject({ version: z.string() }),
+    workspaces: z.array(
+      z.looseObject({
+        path: z.string(),
+        declared: z.string().optional(),
+        installed: z.string(),
+      }),
+    ),
+  });
+
   it("resolves every product compiler, root command, parser API and editor SDK to its owned context", () => {
-    const snapshot = verifyCompilerToolchain();
+    const snapshot = toolchain.parse(verifyCompilerToolchain());
     expect(snapshot.workspaces).toHaveLength(14);
 
     for (const app of ["admin", "factory-console"]) {
       expect(
         snapshot.workspaces.some(
-          (workspace: { path: string }) =>
-            workspace.path === `apps/${app}/package.json`,
+          (workspace) => workspace.path === `apps/${app}/package.json`,
         ),
       ).toBe(true);
     }
@@ -169,18 +204,20 @@ describe("product compiler and JavaScript API boundary", () => {
     "missing editor SDK",
     "root binary shadowed",
   ])("rejects %s instead of accepting installation drift", (failure) => {
-    const snapshot = structuredClone(verifyCompilerToolchain());
+    const snapshot = toolchain.parse(verifyCompilerToolchain());
+    const [first] = snapshot.workspaces;
+    assert.isDefined(first);
 
     if (failure === "old product compiler") {
-      snapshot.workspaces[0].installed = "6.0.3";
+      first.installed = "6.0.3";
     }
 
     if (failure === "stale workspace pin") {
-      snapshot.workspaces[0].declared = "7.0.1";
+      first.declared = "7.0.1";
     }
 
     if (failure === "missing workspace pin") {
-      delete snapshot.workspaces[0].declared;
+      delete first.declared;
     }
 
     if (failure === "nightly" || failure === "range") {
@@ -201,10 +238,9 @@ describe("product compiler and JavaScript API boundary", () => {
     }
 
     if (failure === "replaced classic root") {
-      snapshot.api.declared =
-        snapshot.api.installed =
-        snapshot.parser.version =
-          "6.0.2";
+      snapshot.api.declared = "6.0.2";
+      snapshot.api.installed = "6.0.2";
+      snapshot.parser.version = "6.0.2";
     }
 
     if (failure === "parser on native compiler") {
@@ -219,7 +255,9 @@ describe("product compiler and JavaScript API boundary", () => {
       snapshot.native.rootCommandMatches = false;
     }
 
-    expect(() => validateCompilerToolchain(snapshot)).toThrow();
+    expect(() => {
+      validateCompilerToolchain(snapshot);
+    }).toThrow(/TypeScript/);
   });
 
   it.each(["api", "eve-runtime"])(
@@ -265,7 +303,9 @@ describe("product compiler and JavaScript API boundary", () => {
     );
 
     expect(parsed.error).toBeUndefined();
-    expect(parsed.config.compilerOptions.paths).toEqual({ "@/*": ["./*"] });
+    expect(parsed.config).toHaveProperty(["compilerOptions", "paths"], {
+      "@/*": ["./*"],
+    });
 
     const source =
       "export const view = <button disabled={false} /> satisfies JSX.Element;";
@@ -279,14 +319,13 @@ describe("product compiler and JavaScript API boundary", () => {
     );
 
     expect(file.statements.some(ts.isVariableStatement)).toBe(true);
-    const parser = require("@typescript-eslint/parser");
 
     const result = parser.parseForESLint(source, {
       filePath: "fixture.tsx",
       ecmaFeatures: { jsx: true },
     });
 
-    expect(result.ast.body[0].type).toBe("ExportNamedDeclaration");
+    expect(result.ast.body[0]?.type).toBe("ExportNamedDeclaration");
   });
 
   it("runs the actual native compiler and rejects a broken product type contract", () => {
@@ -295,7 +334,9 @@ describe("product compiler and JavaScript API boundary", () => {
     );
 
     try {
-      const manifest = require("@typescript/native/package.json");
+      const manifest = z
+        .object({ bin: z.object({ tsc: z.string() }) })
+        .parse(require("@typescript/native/package.json"));
 
       const compiler = path.join(
         path.dirname(require.resolve("@typescript/native/package.json")),
@@ -407,11 +448,7 @@ describe("Bun Windows compiler shim ownership", () => {
 
         const resolved = resolveRootCompilerCommand(temporary, "win32");
 
-        if (variant === "valid") {
-          expect(resolved).toBe(realpathSync(owned));
-        } else {
-          expect(resolved).not.toBe(realpathSync(owned));
-        }
+        expect(resolved === realpathSync(owned)).toBe(variant === "valid");
       } finally {
         rmSync(temporary, { recursive: true, force: true });
       }

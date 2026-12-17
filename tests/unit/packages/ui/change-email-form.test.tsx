@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -7,7 +7,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { ChangeEmailForm } from "../../../../packages/ui/components/auth/change-email-form";
 
@@ -21,16 +29,21 @@ beforeEach(() => {
   changeRoute.mockResolvedValue(Response.json({ ok: true, message: SENT }));
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (
-        String(input).endsWith("/api/auth/email-change") &&
-        init?.method === "POST"
-      ) {
-        return await changeRoute(JSON.parse(String(init.body)));
-      }
+    vi.fn(
+      async (
+        input: string | URL,
+        init?: { method?: string; body?: string | null },
+      ) => {
+        if (
+          String(input).endsWith("/api/auth/email-change") &&
+          init?.method === "POST"
+        ) {
+          return await changeRoute(JSON.parse(String(init.body)));
+        }
 
-      throw new Error(`Unexpected request from the form: ${String(input)}`);
-    }),
+        throw new Error(`Unexpected request from the form: ${String(input)}`);
+      },
+    ),
   );
 });
 
@@ -74,9 +87,9 @@ describe.each([
         newEmail: "next@example.test",
         currentPassword: "the current phrase",
       });
-      expect(
-        (screen.getByLabelText("Current password") as HTMLInputElement).value,
-      ).toBe("");
+      const password = screen.getByLabelText("Current password");
+      assert.instanceOf(password, HTMLInputElement);
+      expect(password.value).toBe("");
     });
 
     it("checks both fields before asking, and asks nothing when one is missing or the address is not one", () => {

@@ -1,3 +1,4 @@
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +16,7 @@ import {
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The deadline reader and proxy use a placeholder cookie that the SDK would discard. Supply the same session and check_staff_session result for both clocks, including the unrestricted case.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,
@@ -22,13 +24,6 @@ vi.mock("@supabase/ssr", () => ({
       getUser: async () => ({ data: { user: { id: "user" } } }),
       signOut: session.signOut,
     },
-  }),
-}));
-
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "http://local-db.example",
-    key: "fixture",
   }),
 }));
 
@@ -45,7 +40,7 @@ const gate = createAuthMiddleware({
   webStudio: { readCookie: async () => ({ kind: "absent" }) },
 });
 
-function answer(data: Record<string, unknown>) {
+function answer(data: typeof active | { state: "unrestricted" }) {
   session.rpc.mockImplementation(async (name: string) =>
     name === "check_staff_session"
       ? { data, error: null }
@@ -64,6 +59,7 @@ const active = {
 };
 
 beforeEach(() => {
+  stubSupabasePublicEnv("http://local-db.example", "fixture");
   session.rpc.mockReset();
   session.signOut.mockReset().mockResolvedValue({ error: null });
 });

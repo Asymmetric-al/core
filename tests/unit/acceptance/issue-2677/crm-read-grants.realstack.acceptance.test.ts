@@ -1,9 +1,10 @@
-import pg from "pg";
-import { expect, it } from "vitest";
+import { Client } from "pg";
+import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import { readBoolean, readColumn } from "../../../fixtures/pg-results";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
@@ -34,15 +35,20 @@ const readColumns = {
     "id is_default name pinned_action_id profile_id schema_version settings table_id tenant_id",
 };
 
-it.skipIf(!ADMIN_URL)(
+test.skipIf(!ADMIN_URL)(
   "grants exactly the columns the CRM and staff contribution operations query, without direct writes or anonymous access (D-18, AL-2678 WP5-Expand: the CRM's worker labels reach a worker's login through missionaries.party_id and its account link; D-18, AL-2681 / AL-2671: 20270175010000 grants caller-session staff read columns on staged_gifts, donation_crm_links, contribution_corrections, and contribution_correction_requests; AL-2681 / AL-2671: 20270193010000 grants staged_gift_allocations.is_fee_cover, so a staff session names a fee-cover line whose reserved fund row it cannot read; D-18, AL-2681 / AL-2671: 20270204010000 grants staged_gift_allocations.line_number and contribution_adjustments.actor_profile_id, adjustment_type, reason and source_surface, because the staff gift detail reads them on the caller's session, and rows stay limited by the staff read policy)",
   async () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
 
     try {
       for (const [table, columns] of Object.entries(readColumns)) {
-        const { rows } = await db.query(
+        const { rows } = await db.query<{
+          attname: string;
+          readable: boolean;
+          public_read: boolean;
+          writable: boolean;
+        }>(
           `select a.attname, has_column_privilege('authenticated',a.attrelid,a.attnum,'select') as readable,
          has_column_privilege('anon',a.attrelid,a.attnum,'select') as public_read,
          has_column_privilege('authenticated',a.attrelid,a.attnum,'insert,update') as writable
@@ -52,7 +58,9 @@ it.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          rows.filter((row) => row.readable).map((row) => row.attname),
+          rows
+            .filter((row) => readBoolean(readColumn(row, "readable")))
+            .map((row) => row.attname),
           table,
         ).toEqual(columns.split(" "));
         expect(
@@ -60,12 +68,15 @@ it.skipIf(!ADMIN_URL)(
           table,
         ).toBe(false);
         expect(
-          (
-            await db.query(
-              "select has_table_privilege('authenticated',$1,'delete') as can_delete",
-              [`public.${table}`],
-            )
-          ).rows[0].can_delete,
+          readColumn(
+            (
+              await db.query(
+                "select has_table_privilege('authenticated',$1,'delete') as can_delete",
+                [`public.${table}`],
+              )
+            ).rows[0],
+            "can_delete",
+          ),
           table,
         ).toBe(false);
       }

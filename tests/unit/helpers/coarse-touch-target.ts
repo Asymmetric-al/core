@@ -3,17 +3,21 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { compile } from "tailwindcss";
+import { z } from "zod";
 
-interface CssNode {
-  type: string;
-  selector?: string;
-  name?: string;
-  params?: string;
-  prop?: string;
-  value?: string;
-  parent?: CssNode;
-  walkDecls(callback: (decl: CssNode) => void): void;
-}
+const cssNode = z.object({
+  type: z.string(),
+  selector: z.string().optional(),
+  name: z.string().optional(),
+  params: z.string().optional(),
+  prop: z.string().optional(),
+  value: z.string().optional(),
+  get parent(): z.ZodOptional<typeof cssNode> {
+    return cssNode.optional();
+  },
+});
+
+type CssNode = z.infer<typeof cssNode>;
 
 export interface TouchTargetSizes {
   minWidth: number;
@@ -23,11 +27,35 @@ export interface TouchTargetSizes {
 const repoRoot = path.resolve(import.meta.dirname, "../../..");
 const rootRequire = createRequire(path.join(repoRoot, "package.json"));
 
-const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
-  "postcss",
-) as { parse(css: string): CssNode };
+const postcss: unknown = createRequire(
+  rootRequire.resolve("@tailwindcss/postcss"),
+)("postcss");
 
-const globals = postcss.parse(
+const parse = z
+  .function({ input: [z.string()] })
+  .parse(Object.getOwnPropertyDescriptor(postcss, "parse")?.value);
+
+const declarationVisitor = z.function({
+  input: [cssNode, z.number().optional()],
+});
+
+const sheetSchema = z.object({
+  walkDecls: z.function({ input: [declarationVisitor] }),
+});
+
+function declarations(css: string) {
+  const sheet = parse(css);
+  const { walkDecls } = sheetSchema.parse(sheet);
+  const result: CssNode[] = [];
+
+  walkDecls.call(sheet, (node) => {
+    result.push(node);
+  });
+
+  return result;
+}
+
+const globals = declarations(
   readFileSync(path.join(repoRoot, "packages/ui/styles/globals.css"), "utf-8"),
 );
 
@@ -73,11 +101,13 @@ function context(decl: CssNode) {
   let selector = "";
 
   for (const part of selectors) {
-    selector = selector
-      ? part.includes("&")
-        ? part.replaceAll("&", `:is(${selector})`)
-        : `${selector} ${part}`
-      : part;
+    if (!selector) {
+      selector = part;
+    } else if (part.includes("&")) {
+      selector = part.replaceAll("&", `:is(${selector})`);
+    } else {
+      selector = `${selector} ${part}`;
+    }
   }
 
   return { selector, coarse: media.some((m) => m.includes("pointer: coarse")) };
@@ -106,18 +136,20 @@ export async function touchTargetSizes(
   const classes = new Set<string>();
 
   for (let node: Element | null = target; node; node = node.parentElement) {
-    node.classList.forEach((name) => classes.add(name));
+    node.classList.forEach((name) => {
+      classes.add(name);
+    });
 
     if (node === scope) {
       break;
     }
   }
 
-  const utilities = postcss.parse((await tailwind()).build([...classes]));
+  const utilities = declarations((await tailwind()).build([...classes]));
   const tokens = new Map<string, string>();
 
   for (const sheet of [globals, utilities]) {
-    sheet.walkDecls((decl) => {
+    sheet.forEach((decl) => {
       if (decl.prop?.startsWith("--")) {
         tokens.set(decl.prop, decl.value ?? "");
       }
@@ -128,8 +160,8 @@ export async function touchTargetSizes(
     const value = raw.trim();
     const token = /^var\((--[\w-]+)\)$/.exec(value);
 
-    if (token) {
-      return toPx(tokens.get(token[1]!) ?? "");
+    if (token?.[1] !== undefined) {
+      return toPx(tokens.get(token[1]) ?? "");
     }
 
     const spacing = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(value);
@@ -157,18 +189,12 @@ export async function touchTargetSizes(
   };
 
   for (const sheet of [globals, utilities]) {
-    sheet.walkDecls((decl) => {
-      const key =
-        decl.prop === "min-width"
-          ? "minWidth"
-          : decl.prop === "min-height"
-            ? "minHeight"
-            : null;
-
-      if (!key) {
+    sheet.forEach((decl) => {
+      if (decl.prop !== "min-width" && decl.prop !== "min-height") {
         return;
       }
 
+      const key = decl.prop === "min-width" ? "minWidth" : "minHeight";
       const { selector, coarse } = context(decl);
 
       if (!selector || !matches(target, selector)) {

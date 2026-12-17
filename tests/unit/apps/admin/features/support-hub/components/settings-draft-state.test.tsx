@@ -1,13 +1,19 @@
 // @vitest-environment jsdom
 
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { SupportNowProvider } from "../../../../../../../apps/admin/features/support-hub/lib/now";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
+import { supportQueries, supportWriteBody } from "../support-fixture";
+import { z } from "zod";
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderBase,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 
 import { AssignmentRulesForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/assignment/AssignmentRulesForm";
 import { InboxSettingsForm } from "../../../../../../../apps/admin/features/support-hub/components/settings/inbox/InboxSettingsForm";
@@ -19,7 +25,14 @@ import type {
   SupportNotificationPreferences,
 } from "../../../../../../../apps/admin/features/support-hub/types";
 
-const hooks = vi.hoisted(() => ({
+import type { SupportSettingsAccess } from "../../../../../../../apps/admin/features/support-hub/lib/settings-access";
+
+const access: SupportSettingsAccess = {
+  agentId: null,
+  canManageAll: true,
+};
+
+const hooks = {
   settings: undefined as SupportInboxSettings | undefined,
   optionState: {
     signatures: { isLoading: false, isError: false, refetch: vi.fn() },
@@ -39,83 +52,12 @@ const hooks = vi.hoisted(() => ({
   preferencesLoading: false,
   preferencesError: false,
   agentsLoading: false,
-  access: { agentId: null, canManageAll: true } as {
-    agentId: string | null;
-    canManageAll: boolean;
-  },
+  access,
   saveSettings: vi.fn().mockResolvedValue({}),
   savePreferences: vi.fn().mockResolvedValue({}),
-}));
+};
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
-  () => ({
-    useSupportInboxSettings: () => ({
-      data: hooks.settings,
-      isLoading: hooks.settingsLoading,
-      isError: hooks.settingsError,
-      refetch: hooks.settingsRefetch,
-    }),
-    useSupportInboxes: () => ({ data: hooks.inboxes }),
-    useSupportSlaPolicies: () => ({ data: [], ...hooks.optionState.sla }),
-    useSupportBusinessHours: () => ({ data: [], ...hooks.optionState.hours }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
-  () => ({
-    useSupportAgents: () => ({
-      data: hooks.agents,
-      isLoading: hooks.agentsLoading,
-      isError: false,
-      refetch: vi.fn(),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-signatures",
-  () => ({
-    useSupportSignatures: () => ({ data: [], ...hooks.optionState.signatures }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
-  () => ({ useCurrentSupportAgentId: () => hooks.currentAgentId }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
-  () => ({
-    useSupportNotificationPreferences: () => ({
-      data: hooks.preferences,
-      for: (agentId: string) =>
-        hooks.preferences.find((row) => row.agentId === agentId) ?? null,
-      access: hooks.access,
-      isLoading: hooks.preferencesLoading,
-      isError: hooks.preferencesError,
-      refetch: vi.fn().mockResolvedValue(undefined),
-    }),
-  }),
-);
-
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportInboxSettings: () => ({
-      mutateAsync: hooks.saveSettings,
-      isPending: false,
-    }),
-    useSaveSupportNotificationPreferences: () => ({
-      mutateAsync: hooks.savePreferences,
-      isPending: false,
-    }),
-  }),
-);
-
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+let unexpected: Error | undefined;
 
 function inboxSettings(
   overrides: Partial<SupportInboxSettings> = {},
@@ -160,11 +102,214 @@ function preferences(
   };
 }
 
+function render(ui: React.ReactElement) {
+  const { client, wrapper: Queries, fetchSupport } = supportQueries();
+  client.setDefaultOptions({
+    queries: {
+      structuralSharing: false,
+      retryOnMount: false,
+      refetchOnMount: false,
+    },
+  });
+
+  const options = [
+    {
+      key: keys.signatures,
+      path: "/api/admin/support/signatures",
+      state: hooks.optionState.signatures,
+    },
+    {
+      key: keys.slaPolicies,
+      path: "/api/admin/support/sla-policies",
+      state: hooks.optionState.sla,
+    },
+    {
+      key: keys.businessHours,
+      path: "/api/admin/support/business-hours",
+      state: hooks.optionState.hours,
+    },
+  ];
+
+  const initialState = createMCBootstrapState({
+    role: "staff",
+    userId: "staff-user",
+    email:
+      hooks.currentAgentId === null
+        ? "staff@example.test"
+        : `${hooks.currentAgentId}@example.org`,
+    tenantId: "tenant-1",
+  });
+
+  function load(
+    key: readonly string[],
+    data: unknown,
+    loading = false,
+    failed = false,
+  ) {
+    if (loading) {
+      return;
+    }
+
+    if (failed) {
+      client
+        .getQueryCache()
+        .build(client, { queryKey: key })
+        .setState({ status: "error", error: new Error("Load failed") });
+
+      return;
+    }
+
+    client.setQueryData(key, data);
+  }
+
+  function refresh() {
+    load(keys.inboxes, hooks.inboxes);
+    load(
+      keys.inboxSettings,
+      hooks.settings ? [hooks.settings] : [],
+      hooks.settingsLoading,
+      hooks.settingsError,
+    );
+    load(keys.agents, hooks.agents, hooks.agentsLoading);
+    load(
+      keys.notificationPreferences,
+      { preferences: hooks.preferences, access: hooks.access },
+      hooks.preferencesLoading,
+      hooks.preferencesError,
+    );
+
+    for (const option of options) {
+      load(option.key, [], option.state.isLoading, option.state.isError);
+    }
+  }
+
+  fetchSupport.mockImplementation(async (path, init) => {
+    if ((init.method ?? "GET") === "GET") {
+      const option = options.find((entry) => entry.path === path);
+
+      if (option) {
+        if (option.state.isError) {
+          option.state.refetch();
+
+          return await new Promise<Response>(() => {});
+        }
+
+        return Response.json({
+          signatures: [],
+          slaPolicies: [],
+          businessHours: [],
+        });
+      }
+
+      if (path === "/api/admin/support/inbox-settings?list=true") {
+        if (hooks.settingsLoading) {
+          return await new Promise<Response>(() => {});
+        }
+
+        if (hooks.settingsError) {
+          await hooks.settingsRefetch();
+
+          return Response.json({ error: "Load failed" }, { status: 500 });
+        }
+
+        return Response.json({
+          settings: hooks.settings ? [hooks.settings] : [],
+        });
+      }
+
+      if (path === "/api/admin/support/notification-preferences") {
+        if (hooks.preferencesLoading) {
+          return await new Promise<Response>(() => {});
+        }
+
+        return Response.json({
+          preferences: hooks.preferences,
+          access: hooks.access,
+        });
+      }
+
+      if (path === "/api/admin/support/agents") {
+        if (hooks.agentsLoading) {
+          return await new Promise<Response>(() => {});
+        }
+
+        return Response.json({ agents: hooks.agents });
+      }
+
+      if (path === "/api/admin/support/inboxes") {
+        return Response.json({
+          inboxes: hooks.inboxes.map((row) => ({
+            ...row,
+            tenantId: "tenant-1",
+            channel: "email",
+            inboundAddress: "care@example.test",
+            fromAddress: "care@example.test",
+            fromName: row.name,
+            description: null,
+            replyToAddress: null,
+            isDefault: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          })),
+        });
+      }
+    }
+
+    if (
+      init.method === "PATCH" &&
+      path === "/api/admin/support/inbox-settings"
+    ) {
+      const body = supportWriteBody(init);
+      await hooks.saveSettings(body);
+
+      return Response.json({ settings: { ...hooks.settings, ...body } });
+    }
+
+    if (
+      init.method === "PATCH" &&
+      path === "/api/admin/support/notification-preferences"
+    ) {
+      const body = supportWriteBody(init);
+      await hooks.savePreferences(body);
+
+      return Response.json({
+        preferences: {
+          ...preferences(z.string().parse(body.agentId)),
+          ...body,
+        },
+      });
+    }
+
+    unexpected = new Error(`Unexpected request: ${path}`);
+
+    throw unexpected;
+  });
+  refresh();
+
+  const view = renderBase(ui, {
+    wrapper: ({ children }) => (
+      <Queries>
+        <MCProvider initialState={initialState}>
+          <SupportNowProvider>{children}</SupportNowProvider>
+        </MCProvider>
+      </Queries>
+    ),
+  });
+
+  return {
+    ...view,
+    rerender: (next: React.ReactElement) => {
+      refresh();
+      view.rerender(next);
+    },
+  };
+}
+
 function describedText(element: HTMLElement): string {
   return (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
     .filter(Boolean)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => document.querySelector(`[id="${id}"]`)?.textContent ?? "")
     .join(" ");
 }
 
@@ -195,7 +340,15 @@ beforeEach(() => {
   hooks.savePreferences.mockClear();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
+});
 
 describe("Support Hub settings drafts", () => {
   it("keeps the initial fallback agent when loaded agents change order", () => {
@@ -205,7 +358,7 @@ describe("Support Hub settings drafts", () => {
     expect(
       screen.getByRole("combobox", { name: "Agent" }).textContent,
     ).toContain("Alex");
-    hooks.agents = [hooks.agents[1], hooks.agents[0]];
+    hooks.agents = hooks.agents.toReversed();
     rerender(<NotificationPreferencesForm />);
     expect(
       screen.getByRole("combobox", { name: "Agent" }).textContent,
@@ -330,17 +483,19 @@ describe("Support Hub settings drafts", () => {
     await waitFor(() => expect(hooks.settingsRefetch).toHaveBeenCalledOnce());
   });
 
-  it("saves the edited inbox fields with the loaded inbox identity", () => {
+  it("saves the edited inbox fields with the loaded inbox identity", async () => {
     hooks.settings = inboxSettings();
     render(<InboxSettingsForm />);
     fireEvent.click(screen.getByRole("switch", { name: "Donor panel" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(hooks.saveSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "settings-1",
-        inboxId: "inbox-1",
-        showContactSidecar: false,
-      }),
+    await waitFor(() =>
+      expect(hooks.saveSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "settings-1",
+          inboxId: "inbox-1",
+          showContactSidecar: false,
+        }),
+      ),
     );
   });
 
@@ -417,7 +572,7 @@ describe("Support Hub settings drafts", () => {
 
   it.each([true, false])(
     "keeps the default agent and their draft when a refresh reorders agents (initially loaded: %s)",
-    (initiallyLoaded) => {
+    async (initiallyLoaded) => {
       const alex = agent("agent-1", "Alex");
       const blair = agent("agent-2", "Blair");
       hooks.agents = initiallyLoaded ? [alex, blair] : [];
@@ -443,11 +598,13 @@ describe("Support Hub settings drafts", () => {
       ).toContain("Alex updated");
       expect(sla.getAttribute("aria-checked")).toBe("false");
       fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-      expect(hooks.savePreferences).toHaveBeenCalledWith(
-        expect.objectContaining({
-          agentId: "agent-1",
-          inAppSlaWarnings: false,
-        }),
+      await waitFor(() =>
+        expect(hooks.savePreferences).toHaveBeenCalledWith(
+          expect.objectContaining({
+            agentId: "agent-1",
+            inAppSlaWarnings: false,
+          }),
+        ),
       );
     },
   );
@@ -468,8 +625,13 @@ describe("Support Hub settings drafts", () => {
     ).toBe("true");
     fireEvent.click(sla);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(hooks.savePreferences).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: "agent-2", inAppSlaWarnings: false }),
+    await waitFor(() =>
+      expect(hooks.savePreferences).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: "agent-2",
+          inAppSlaWarnings: false,
+        }),
+      ),
     );
   });
 
@@ -549,7 +711,7 @@ describe("Support Hub settings drafts", () => {
     );
   });
 
-  it("lets staff who aren't support admins edit only their own preferences", () => {
+  it("lets staff who aren't support admins edit only their own preferences", async () => {
     hooks.agents = [agent("agent-1", "Alex"), agent("agent-2", "Blair")];
     hooks.access = { agentId: "agent-2", canManageAll: false };
     hooks.preferences = [preferences("agent-2", { inAppSlaWarnings: false })];
@@ -559,8 +721,10 @@ describe("Support Hub settings drafts", () => {
     expect(sla.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(sla);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(hooks.savePreferences).toHaveBeenCalledWith(
-      expect.objectContaining({ agentId: "agent-2", inAppSlaWarnings: true }),
+    await waitFor(() =>
+      expect(hooks.savePreferences).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: "agent-2", inAppSlaWarnings: true }),
+      ),
     );
   });
 
@@ -572,7 +736,7 @@ describe("Support Hub settings drafts", () => {
     for (const name of ["Assignments", "SLA warnings"]) {
       const description = describedText(screen.getByRole("switch", { name }));
       expect(description).toContain("Blair’s For you note");
-      expect(description).not.toMatch(/my/i);
+      expect(description).not.toMatch(/my/i);
     }
   });
 
@@ -637,7 +801,7 @@ describe("Support Hub settings drafts", () => {
     ).toBeNull();
   });
 
-  it("saves the two in-app choices and leaves the stored values for alerts that are not sent untouched", () => {
+  it("saves the two in-app choices and leaves the stored values for alerts that are not sent untouched", async () => {
     hooks.agents = [agent("agent-1", "Alex")];
     hooks.preferences = [
       preferences("agent-1", {
@@ -650,19 +814,21 @@ describe("Support Hub settings drafts", () => {
     render(<NotificationPreferencesForm />);
     fireEvent.click(screen.getByRole("switch", { name: "Assignments" }));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(hooks.savePreferences).toHaveBeenCalledWith({
-      agentId: "agent-1",
-      emailMentions: false,
-      emailAssignments: true,
-      emailDailyDigest: true,
-      inAppMentions: false,
-      inAppAssignments: false,
-      inAppSlaWarnings: true,
-    });
+    await waitFor(() =>
+      expect(hooks.savePreferences).toHaveBeenCalledWith({
+        agentId: "agent-1",
+        emailMentions: false,
+        emailAssignments: true,
+        emailDailyDigest: true,
+        inAppMentions: false,
+        inAppAssignments: false,
+        inAppSlaWarnings: true,
+      }),
+    );
   });
 });
 
-it.each([
+test.each([
   ["signatures", "Default signature", "signatures"],
   ["sla", "Default SLA policy", "SLA policies"],
   ["hours", "Business hours", "business hours"],

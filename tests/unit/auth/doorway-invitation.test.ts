@@ -1,5 +1,15 @@
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 import {
+  assert,
   afterEach,
+  aroundEach,
   beforeEach,
   describe,
   expect,
@@ -9,16 +19,36 @@ import {
 } from "vitest";
 
 import type * as Accept from "../../../packages/api/src/invitations/accept";
+import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
+import {
+  newLandingId,
+  sealWithLanding,
+} from "../../../packages/api/src/auth/link-seal";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-clear-key");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://clear.example.test");
+});
 
 const h = vi.hoisted(() => ({
-  jar: new Map<string, string>(),
   open: vi.fn(),
   confirm: vi.fn(),
   consume: vi.fn(),
   stash: vi.fn(),
   advance: vi.fn(),
-  token: vi.fn(),
-  redeem: vi.fn(),
+  token:
+    vi.fn<
+      (
+        ...args: [string, string, string | null]
+      ) => Promise<{ userId: string; email: string; tokenHash: string }>
+    >(),
+  redeem: vi.fn<
+    (...args: [string, string, string | null]) => Promise<{
+      userId: string;
+      accessToken: string;
+      refreshToken: string;
+    }>
+  >(),
   accept: vi.fn(),
   clear: vi.fn(),
   user: { current: null as { id: string; email: string } | null },
@@ -39,18 +69,30 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
-    set: (name: string, value: string) => {
-      h.jar.set(name, value);
-    },
-  }),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The invitation test counts browser session installs separately from password sign-ins, including calls that finish without a provider request.
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => ({ auth: h.auth, rpc: vi.fn() }),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ auth: h.auth, rpc: vi.fn() }),
-  createAnonymousClient: () => ({ auth: h.verified, rpc: vi.fn() }),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The verified invitation client must expose password saves and local sign-out in order using the fixture's opaque access token, which the SDK cannot decode.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: (_url: string, key: string) => {
+    if (key !== "fixture-clear-key") {
+      return { auth: h.verified, rpc: vi.fn() };
+    }
+
+    return {
+      rpc: async (name: string, args: { p_account: string }) => {
+        if (name !== "clear_sign_in_account") {
+          throw new Error(name);
+        }
+
+        await h.clear(args.p_account);
+
+        return { data: null, error: null };
+      },
+    };
+  },
 }));
 
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
@@ -61,25 +103,9 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   advanceLoginLinkEpoch: h.advance,
 }));
 
-vi.mock("../../../packages/api/src/auth/auth-links", () => ({
-  generateProviderToken: h.token,
-  redeemProviderToken: h.redeem,
-  visitorForwardingFetch: () => undefined,
-}));
-
 vi.mock("../../../packages/api/src/invitations/accept", () => ({
   acceptMembershipInvitation: h.accept,
 }));
-
-vi.mock("../../../packages/api/src/identity/sign-in-limits", () => ({
-  clearSignInAccount: h.clear,
-}));
-
-import { doorwayProducer } from "../../../packages/api/src/auth/doorway-producers";
-import {
-  newLandingId,
-  sealWithLanding,
-} from "../../../packages/api/src/auth/link-seal";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 
@@ -135,12 +161,108 @@ const opening = (awaitsConfirmation: boolean) => ({
 });
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields);
-const producer = () => doorwayProducer("invitation")!;
+
+function producer() {
+  const result = doorwayProducer("invitation");
+  assert.isDefined(result);
+
+  return result;
+}
+
+const unexpected: string[] = [];
+
+aroundEach(async (runTest) => {
+  const request = new NextRequest("http://localhost:3000/", {
+    headers: { host: "localhost:3000" },
+  });
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: "/page",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: {
+        default: { stale: 300, revalidate: 900, expire: 3600 },
+      },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 50,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: undefined,
+      onClose: () => {},
+      onAfterTaskError: undefined,
+    },
+  });
+
+  await workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, runTest),
+  );
+});
 
 beforeEach(() => {
+  stubSupabasePublicEnv("https://invitation.example.test");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const visitor = request.headers.get("sb-forwarded-for");
+
+      if (
+        request.method === "POST" &&
+        request.url ===
+          "https://invitation.example.test/auth/v1/admin/generate_link"
+      ) {
+        const body = z
+          .object({ type: z.literal("signup"), email: z.string() })
+          .parse(await request.json());
+
+        const link = await h.token(body.type, body.email, visitor);
+
+        return Response.json({
+          id: link.userId,
+          email: link.email,
+          hashed_token: link.tokenHash,
+        });
+      }
+
+      if (
+        request.method === "POST" &&
+        request.url === "https://invitation.example.test/auth/v1/verify"
+      ) {
+        const body = z
+          .object({ type: z.literal("signup"), token_hash: z.string() })
+          .parse(await request.json());
+
+        const session = await h.redeem(body.type, body.token_hash, visitor);
+
+        return Response.json({
+          access_token: session.accessToken,
+          refresh_token: session.refreshToken,
+          user: { id: session.userId },
+        });
+      }
+
+      unexpected.push(request.url);
+      throw new Error("Unexpected invitation request");
+    },
+  );
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
-  h.jar.clear();
 
   for (const fn of [
     h.open,
@@ -216,7 +338,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 describe("AL-2671 N4 2b (invariant 12): the invitation's landing step", () => {
@@ -518,6 +642,6 @@ describe("AL-2671 N4 2c item 41: the shared acceptance helper", () => {
     type Client = Parameters<typeof Accept.acceptMembershipInvitation>[0];
 
     expectTypeOf<Client>().not.toEqualTypeOf<unknown>();
-    expectTypeOf<Record<string, never>>().not.toMatchTypeOf<Client>();
+    expectTypeOf<Record<string, never>>().not.toExtend<Client>();
   });
 });

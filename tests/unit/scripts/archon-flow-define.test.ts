@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { isRecord } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 
 import {
   acceptanceTestFiles,
@@ -141,7 +142,14 @@ describe("after-define route outputs (I1)", () => {
 });
 
 describe("criteria-only acceptance correction (S5.16)", () => {
-  const oracle = (overrides: Record<string, unknown> = {}) => ({
+  const oracle = (
+    overrides: {
+      testsChanged?: boolean;
+      implementationRepairs?: number;
+      route?: string;
+      hasHead?: boolean;
+    } = {},
+  ) => ({
     route: "oracle",
     planned: "yes",
     hasAcceptance: true,
@@ -197,7 +205,10 @@ describe("criteria-only acceptance correction (S5.16)", () => {
 describe("after-define ledger entry (lifecycle request: record reads these fields)", () => {
   const REVISION = "a".repeat(64);
 
-  const round = (entry: Record<string, unknown>, nodes: unknown[] = []) =>
+  const round = (
+    entry: ReturnType<typeof afterDefineEntry>,
+    nodes: unknown[] = [],
+  ) =>
     decideRound({
       ledger: {
         claim: { proceed: true, route: "oracle" },
@@ -321,7 +332,8 @@ describe("repairs after Ezra (I2, independence#2)", () => {
       }),
     };
 
-    const next = briefAfterDefine(brief);
+    const next: unknown = briefAfterDefine(brief);
+    assert(isRecord(next));
     expect(next.repair).toEqual({
       acceptance: [],
       implementation: [M1],
@@ -340,12 +352,14 @@ describe("repairs after Ezra (I2, independence#2)", () => {
       },
     };
 
-    expect(bezalelRepairs(briefAfterDefine(brief).repair)).toEqual([M1]);
+    const updated: unknown = briefAfterDefine(brief);
+    assert(isRecord(updated));
+    expect(bezalelRepairs(updated.repair)).toEqual([M1]);
     expect(
       briefAfterDefine({
         summary: "s",
         repair: { kind: "acceptance", items: [CONTEXT_CHANGE] },
-      }).repair,
-    ).toBeNull();
+      }),
+    ).toHaveProperty("repair", null);
   });
 });

@@ -1,3 +1,4 @@
+import { isText } from "../../../../packages/auth/guards";
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -8,7 +9,7 @@ import {
 } from "../../../../packages/database/worker-record-state";
 
 const answer = (body: unknown, status = 409) =>
-  new Response(typeof body === "string" ? body : JSON.stringify(body), {
+  new Response(isText(body) ? body : JSON.stringify(body), {
     status,
   });
 

@@ -3,11 +3,9 @@ import type { WorkflowJob, WorkflowStep } from "./workflow-yaml";
 
 export const LOCAL_SUPABASE_WORKFLOW = ".github/workflows/local-supabase.yml";
 
-export const SETUP_READY =
-  "${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}";
+export const SETUP_READY = `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' }}`;
 
-export const SETUP_AND_BROWSER_READY =
-  "${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}";
+export const SETUP_AND_BROWSER_READY = `\${{ !cancelled() && steps.stack.outcome == 'success' && steps.psql.outcome == 'success' && steps.chromium.outcome == 'success' }}`;
 
 export const RUNS_ONLY_WHEN_NOTHING_FAILED = [
   "Install PostgreSQL client",
@@ -37,7 +35,7 @@ export function localSupabaseSteps(): WorkflowStep[] {
 }
 
 export function expectedCondition(step: WorkflowStep): string | undefined {
-  const name = String(step.name ?? "");
+  const name = step.name ?? "";
 
   if (RUNS_ONLY_WHEN_NOTHING_FAILED.includes(name)) {
     return undefined;

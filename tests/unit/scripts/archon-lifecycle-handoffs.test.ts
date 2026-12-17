@@ -133,7 +133,7 @@ function activeItem(route: string, head = HEAD): Doc {
     base: "0".repeat(40),
   };
 
-  const plan = planClaim(
+  const plan: { value: WorkItemValue } = planClaim(
     {
       name: "core/issues/12",
       revision: 10,
@@ -163,7 +163,11 @@ const claimed = {
 
 async function settle(
   item: Doc,
-  ledger: Record<string, unknown>,
+  ledger: typeof claimed & {
+    freeze?: unknown;
+    readiness?: unknown;
+    "after-define"?: unknown;
+  },
   nodes: unknown[] = [],
 ) {
   const state = store({
@@ -188,7 +192,7 @@ async function settle(
     }),
   );
 
-  const result = await settleRound({
+  const result: { outcome: string } = await settleRound({
     archon: state.archon,
     issue: 12,
     runId: "run-5",
@@ -263,20 +267,19 @@ describe("freeze hand-offs (boundary #6)", () => {
       status: settled.value.status,
       route: settled.value.route,
       head: settled.value.head,
-      last: settled.value.history.at(-1),
       fired: settled.fired,
     }).toEqual({
       outcome: "continue",
       status: "waiting",
       route: "review",
       head: CANDIDATE,
-      last: expect.objectContaining({
-        route: "repair",
-        outcome: "continue",
-        next: "review",
-        summary: `Node ${node} failed: ${node} crashed`,
-      }),
       fired: [{ route: "review", revision: 12 }],
+    });
+    expect(settled.value.history.at(-1)).toMatchObject({
+      route: "repair",
+      outcome: "continue",
+      next: "review",
+      summary: `Node ${node} failed: ${node} crashed`,
     });
   });
 

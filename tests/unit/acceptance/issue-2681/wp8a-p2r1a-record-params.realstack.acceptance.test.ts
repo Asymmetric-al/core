@@ -1,7 +1,9 @@
+import type { Json, Tables } from "@asym/database/types";
+import { readText } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -38,7 +40,7 @@ const METHOD_TYPES = {
   ach: ["us_bank_account"],
 } as const;
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -46,23 +48,23 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 R1a: the provider-operation record, request parameters (real stack; every test rolls back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
     async function guardInsertOutbox(
       intake: Intake,
-      columns: Record<string, unknown>,
-      paramsFor?: (operationId: string) => unknown,
+      columns: Partial<Tables<"donation_saga_outbox">>,
+      paramsFor?: (operationId: string) => Json,
     ) {
-      const operationId = (columns.id as string) ?? randomUUID();
+      const operationId = columns.id ?? randomUUID();
 
       const params = paramsFor
         ? paramsFor(operationId)
         : requestParams(operationId, intake.donationId, intake.amount);
 
-      const base: Record<string, unknown> = {
+      const base = {
         id: operationId,
         tenant_id: intake.side.tenant,
         donation_id: intake.donationId,
@@ -78,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const merged = { ...base, ...columns };
       const names = Object.keys(merged);
-      const values = names.map((n) => merged[n]);
+      const values = Object.values(merged);
       await grant(db, GUARD_TEST_GRANTS);
       await enterAs(db, "tenant_guard", intake.side.tenant);
 
@@ -123,16 +125,14 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await guardIntake(db, fx.A);
         const op = intake.operationId;
 
-        const base = () =>
-          requestParams(
-            op,
-            intake.donationId,
-            intake.amount,
-            "usd",
-            "card",
-          ) as Record<string, unknown> & { metadata: Record<string, unknown> };
+        const base = (): {
+          amount: number;
+          currency: string;
+          metadata: Record<string, string | number | boolean | null>;
+          payment_method_types?: string[];
+        } => requestParams(op, intake.donationId, intake.amount, "usd", "card");
 
-        const variants: [string, () => unknown][] = [
+        const variants: [string, () => Json][] = [
           ["an extra top-level key", () => ({ ...base(), description: "x" })],
           [
             "the amount as a string",
@@ -334,15 +334,18 @@ describe.skipIf(!ADMIN_URL)(
     it("C13: the parameter rule pins its source: its metadata keys are the five fee keys and the two asym_* keys; card and wallet are paid by card and ach by us_bank_account; other values and free text are refused (D-18, AL-2681 part C-2a: the legacy writer that held these keys and this mapping is retired, so they are written here)", () =>
       inTx(db, async () => {
         const def = (
-          await db.query(
+          await db.query<{ def: string }>(
             "SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.donation_saga_outbox'::regclass AND conname = 'donation_saga_outbox_request_params_check'",
           )
-        ).rows[0]?.def as string;
+        ).rows[0]?.def;
 
         expect(def).toBeTruthy();
 
-        const arrays = [...def.matchAll(/ARRAY\[([^\]]+)\]/g)].map((m) =>
-          [...m[1]!.matchAll(/'([^']+)'::text/g)].map((k) => k[1]!),
+        const arrays = [...readText(def).matchAll(/ARRAY\[([^\]]+)\]/g)].map(
+          (m) =>
+            [...readText(m[1]).matchAll(/'([^']+)'::text/g)].map((k) =>
+              readText(k[1]),
+            ),
         );
 
         const metadataKeys = arrays.find((keys) =>
@@ -366,17 +369,19 @@ describe.skipIf(!ADMIN_URL)(
             estimated_fee_cents: "300",
           };
 
+          const { automatic_payment_methods: _automatic, ...defaults } =
+            requestParams(op, intake.donationId, intake.amount);
+
           const p = {
-            ...requestParams(op, intake.donationId, intake.amount),
+            ...defaults,
             metadata: {
               asym_operation: op,
               asym_intake: intake.donationId,
               ...fee,
             },
             payment_method_types: METHOD_TYPES[method],
-          } as Record<string, unknown>;
+          };
 
-          delete p.automatic_payment_methods;
           const r = await setParams(op, p);
           got.push(`${method}: ${r.ok ? "ok" : checkOf(r)}`);
         }
@@ -424,7 +429,7 @@ describe.skipIf(!ADMIN_URL)(
           [intake.operationId],
         );
 
-        const cases: [string, Record<string, unknown>][] = [
+        const cases: [string, Partial<Tables<"donation_saga_outbox">>][] = [
           ["sending", { status: "sending" }],
           ["the default status", { status: "pending" }],
           ["an attempt", { attempt_count: 1 }],

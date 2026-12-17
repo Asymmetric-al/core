@@ -1,7 +1,8 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
-import React, { createRef, useRef, useState } from "react";
+import { createRef, useRef, useState } from "react";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -18,6 +19,8 @@ import {
   vi,
 } from "vitest";
 
+import { z } from "zod";
+
 import type { EmailStudioEditorHandle } from "../../../../../packages/email/email-builder-types";
 import type { EmailJsonObject } from "../../../../../packages/email/types";
 import {
@@ -28,11 +31,14 @@ import type {
   Content,
   Extensions,
 } from "../../../../../packages/ui/node_modules/@tiptap/core";
+import { AllSelection } from "../../../../../packages/ui/node_modules/@tiptap/pm/dist/state/index.js";
+import { ReactEmailEditor } from "../../../../../packages/ui/components/studio/ReactEmailEditor";
+import { EmailStudioEditor } from "../../../../../packages/ui/components/studio/EmailStudioEditor";
 
 const { editorState } = vi.hoisted(() => ({
   editorState: {
     receiveContent: vi.fn<(content: Content, extensions: Extensions) => void>(),
-    getJSONMock: vi.fn(),
+    getJSONMock: vi.fn<() => EmailJsonObject | undefined>(),
     getEmailMock: vi.fn(),
     setContentMock: vi.fn(),
     undoMock: vi.fn(),
@@ -43,7 +49,16 @@ const { editorState } = vi.hoisted(() => ({
     insertContentMock: vi.fn(),
     runMock: vi.fn(),
     deferReady: false,
-    extensions: undefined as unknown[] | undefined,
+    blankSelection: false,
+    caret:
+      vi.fn<
+        (
+          start: number,
+          empty: boolean,
+          history: unknown,
+          trailing: unknown,
+        ) => void
+      >(),
     fireReady: undefined as (() => void) | undefined,
     onUploadImage: undefined as
       | ((file: File) => Promise<{ url: string }>)
@@ -51,144 +66,197 @@ const { editorState } = vi.hoisted(() => ({
   },
 }));
 
-const { placeCaretAtStartMock, revealEmptyPlaceholdersMock } = vi.hoisted(
-  () => ({
-    placeCaretAtStartMock: vi.fn(),
-    revealEmptyPlaceholdersMock: vi.fn(),
-  }),
-);
-
-vi.mock(
-  "../../../../../packages/ui/components/studio/react-email-placeholder",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../../packages/ui/components/studio/react-email-placeholder")
-    >()),
-    placeCaretAtStart: placeCaretAtStartMock,
-    revealEmptyPlaceholders: revealEmptyPlaceholdersMock,
-  }),
-);
-
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
   process.env.SKIP_ENV_VALIDATION ??= "1";
 });
 
-vi.mock("next/dynamic", async () => {
-  const React = await import("react");
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Vitest resolves the Pages loader whose retry handle replaces the editor ref. Use the installed App Router loader so the editor exposes its own handle.
+vi.mock("next/dynamic", async () => await import("next/dist/api/app-dynamic"));
 
-  const createChain = () => {
-    const chain = {
-      focus: vi.fn(() => chain),
-      insertContent: vi.fn((value: string) => {
-        editorState.insertContentMock(value);
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: React Email owns asynchronous readiness and export. Control its ready callback to test queued loads while real Tiptap transactions place the caret.
+vi.mock(
+  "../../../../../packages/ui/node_modules/@react-email/editor/dist/index.mjs",
+  async () => {
+    const { Editor } = await import("@tiptap/react");
 
-        return chain;
-      }),
-      run: vi.fn(() => {
-        editorState.runMock();
+    const { StarterKit } =
+      await import("../../../../../packages/ui/node_modules/@tiptap/starter-kit/dist/index.js");
 
-        return true;
-      }),
-    };
+    const React = await import("react");
 
-    return chain;
-  };
+    const createChain = () => {
+      const chain = {
+        focus: vi.fn(() => chain),
+        insertContent: vi.fn((value: string) => {
+          editorState.insertContentMock(value);
 
-  const MockEmailEditor = React.forwardRef(function MockEmailEditor(
-    props: {
-      content: Content;
-      className?: string;
-      extensions: Extensions;
-      onReady?: () => void;
-      onUpdate?: (editor: { getJSON: () => unknown }) => void;
-      onUploadImage?: (file: File) => Promise<{ url: string }>;
-      editable?: boolean;
-    },
-    ref,
-  ) {
-    const readyRef = React.useRef(!editorState.deferReady);
+          return chain;
+        }),
+        run: vi.fn(() => {
+          editorState.runMock();
 
-    const editorApi = {
-      getJSON: editorState.getJSONMock,
-      extensionManager: { extensions: [] },
-      schema: { marks: {} },
-      commands: {
-        setContent: (content: unknown, options?: { emitUpdate?: boolean }) => {
-          editorState.setContentMock(content, options);
-
-          if (options?.emitUpdate !== false) {
-            props.onUpdate?.({ getJSON: editorState.getJSONMock });
-          }
-        },
-        undo: editorState.undoMock,
-        redo: editorState.redoMock,
-        focus: editorState.focusMock,
-      },
-      can: () => ({
-        undo: editorState.canUndoMock,
-        redo: editorState.canRedoMock,
-      }),
-      chain: createChain,
-    };
-
-    React.useImperativeHandle(ref, () => ({
-      getJSON: editorState.getJSONMock,
-      getEmail: editorState.getEmailMock,
-      get editor() {
-        return readyRef.current ? editorApi : undefined;
-      },
-    }));
-
-    React.useEffect(() => {
-      editorState.receiveContent(props.content, props.extensions);
-      editorState.extensions = props.extensions;
-      editorState.onUploadImage = props.onUploadImage;
-
-      const fireReady = () => {
-        readyRef.current = true;
-        props.onReady?.();
-        props.onUpdate?.({ getJSON: editorState.getJSONMock });
+          return true;
+        }),
       };
 
-      if (editorState.deferReady) {
-        editorState.fireReady = fireReady;
+      return chain;
+    };
 
-        return;
-      }
+    const MockEmailEditor = React.forwardRef(
+      (
+        props: {
+          content: Content;
+          className?: string;
+          extensions: Extensions;
+          onReady?: () => void;
+          onUpdate?: (editor: {
+            getJSON: () => EmailJsonObject | undefined;
+          }) => void;
+          onUploadImage?: (file: File) => Promise<{ url: string }>;
+          editable?: boolean;
+        },
+        ref,
+      ) => {
+        const readyRef = React.useRef(!editorState.deferReady);
 
-      fireReady();
-    }, [props]);
+        const [documentEditor] = React.useState(() => {
+          const instance = new Editor({
+            element: document.createElement("div"),
+            extensions: [StarterKit],
+            content: editorState.blankSelection ? "<p></p>" : "<p>Email</p>",
+          });
 
-    return React.createElement("div", {
-      "data-testid": "mock-react-email-editor",
-      "data-content": JSON.stringify(props.content),
-      "data-editable": String(props.editable ?? true),
-      className: props.className,
-    });
-  });
+          if (editorState.blankSelection) {
+            instance.view.dispatch(
+              instance.state.tr.setSelection(
+                new AllSelection(instance.state.doc),
+              ),
+            );
+          }
 
-  return {
-    default: () => MockEmailEditor,
-  };
-});
+          instance.on("transaction", ({ transaction }) => {
+            if (transaction.selectionSet && transaction.selection.empty) {
+              editorState.caret(
+                transaction.selection.from,
+                transaction.selection.empty,
+                transaction.getMeta("addToHistory"),
+                transaction.getMeta("skipTrailingNode"),
+              );
+            }
+          });
 
-import { ReactEmailEditor } from "../../../../../packages/ui/components/studio/ReactEmailEditor";
-import { EmailStudioEditor } from "../../../../../packages/ui/components/studio/EmailStudioEditor";
+          return instance;
+        });
+
+        React.useEffect(() => () => documentEditor.destroy(), [documentEditor]);
+
+        const editorApi = {
+          get view() {
+            return documentEditor.view;
+          },
+          getJSON: editorState.getJSONMock,
+          extensionManager: { extensions: [] },
+          schema: { marks: {} },
+          commands: {
+            setContent: (
+              content: unknown,
+              options?: { emitUpdate?: boolean },
+            ) => {
+              editorState.setContentMock(content, options);
+              documentEditor.commands.selectAll();
+
+              if (options?.emitUpdate !== false) {
+                props.onUpdate?.({ getJSON: editorState.getJSONMock });
+              }
+            },
+            undo: editorState.undoMock,
+            redo: editorState.redoMock,
+            focus: editorState.focusMock,
+          },
+          can: () => ({
+            undo: editorState.canUndoMock,
+            redo: editorState.canRedoMock,
+          }),
+          chain: createChain,
+        };
+
+        React.useImperativeHandle(ref, () => ({
+          getJSON: editorState.getJSONMock,
+          getEmail: editorState.getEmailMock,
+          get editor() {
+            return readyRef.current ? editorApi : undefined;
+          },
+        }));
+
+        React.useEffect(() => {
+          editorState.receiveContent(props.content, props.extensions);
+          editorState.onUploadImage = props.onUploadImage;
+
+          const fireReady = () => {
+            readyRef.current = true;
+            props.onReady?.();
+            props.onUpdate?.({ getJSON: editorState.getJSONMock });
+          };
+
+          if (editorState.deferReady) {
+            editorState.fireReady = fireReady;
+
+            return;
+          }
+
+          fireReady();
+        }, [props]);
+
+        return React.createElement("div", {
+          "data-testid": "mock-react-email-editor",
+          "data-content": JSON.stringify(props.content),
+          "data-editable": String(props.editable ?? true),
+          className: props.className,
+        });
+      },
+    );
+
+    MockEmailEditor.displayName = "MockEmailEditor";
+
+    return {
+      EmailEditor: MockEmailEditor,
+    };
+  },
+);
 
 function EditorHarness({
+  actions,
   onReady,
   onDesignUpdate,
   onExport,
 }: {
+  actions: Promise<void>[];
   onReady?: () => void;
-  onDesignUpdate?: (design: Record<string, unknown>) => void;
+  onDesignUpdate?: (design: EmailJsonObject) => void;
   onExport?: (result: unknown) => void;
 }) {
   const editorRef = useRef<EmailStudioEditorHandle>(null);
   const [result, setResult] = useState("");
   const [uploadUrl, setUploadUrl] = useState("");
+
+  async function exportEmail() {
+    const exported = await editorRef.current?.exportEmail({
+      subject: "May update",
+      preheader: "A note",
+    });
+
+    setResult(JSON.stringify(exported));
+  }
+
+  async function uploadImage() {
+    const uploaded = await editorState.onUploadImage?.(
+      new File(["image"], "hero.png", { type: "image/png" }),
+    );
+
+    setUploadUrl(uploaded?.url ?? "");
+  }
 
   return (
     <>
@@ -198,17 +266,12 @@ function EditorHarness({
         initialDesign={{ type: "doc", content: [] }}
         onReady={onReady}
         onDesignUpdate={onDesignUpdate}
-        onExport={onExport as never}
+        onExport={onExport}
       />
       <button
         type="button"
-        onClick={async () => {
-          const exported = await editorRef.current?.exportEmail({
-            subject: "May update",
-            preheader: "A note",
-          });
-
-          setResult(JSON.stringify(exported));
+        onClick={() => {
+          actions.push(exportEmail());
         }}
       >
         export
@@ -221,12 +284,8 @@ function EditorHarness({
       </button>
       <button
         type="button"
-        onClick={async () => {
-          const uploaded = await editorState.onUploadImage?.(
-            new File(["image"], "hero.png", { type: "image/png" }),
-          );
-
-          setUploadUrl(uploaded?.url ?? "");
+        onClick={() => {
+          actions.push(uploadImage());
         }}
       >
         upload
@@ -262,7 +321,7 @@ function LoadAfterReadyHarness({
   onDesignUpdate,
 }: {
   onReady?: () => void;
-  onDesignUpdate?: (design: Record<string, unknown>) => void;
+  onDesignUpdate?: (design: EmailJsonObject) => void;
 }) {
   const editorRef = useRef<EmailStudioEditorHandle>(null);
 
@@ -292,6 +351,7 @@ describe("@asym/ui ReactEmailEditor", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     editorState.deferReady = false;
+    editorState.blankSelection = false;
     editorState.fireReady = undefined;
     editorState.getJSONMock.mockReturnValue({ type: "doc", content: [] });
     editorState.getEmailMock.mockResolvedValue({
@@ -415,23 +475,30 @@ describe("@asym/ui ReactEmailEditor", () => {
       }),
       text: "Field news",
     },
-  ])("retains the text Tiptap renders for a $name", ({ stored, text }) => {
-    render(<ReactEmailEditor initialDesign={stored} />);
-    const input = editorState.receiveContent.mock.lastCall;
-    assert.isDefined(input);
-    const [content, extensions] = input;
-    expect(createDocument(content, getSchema(extensions)).textContent).toBe(
-      text,
-    );
-  });
+  ])(
+    "retains the text Tiptap renders for a $name",
+    async ({ stored, text }) => {
+      render(<ReactEmailEditor initialDesign={stored} />);
+      await screen.findByTestId("mock-react-email-editor");
+      const input = editorState.receiveContent.mock.lastCall;
+      assert.isDefined(input);
+      const [content, extensions] = input;
+      expect(createDocument(content, getSchema(extensions)).textContent).toBe(
+        text,
+      );
+    },
+  );
 
   it("exports React Email HTML and text through the neutral editor handle", async () => {
-    const onReady = vi.fn();
-    const onDesignUpdate = vi.fn();
-    const onExport = vi.fn();
+    const onReady = vi.fn<() => void>();
+    const onDesignUpdate = vi.fn<() => void>();
+    const onExport = vi.fn<() => void>();
+
+    const actions: Promise<void>[] = [];
 
     render(
       <EditorHarness
+        actions={actions}
         onReady={onReady}
         onDesignUpdate={onDesignUpdate}
         onExport={onExport}
@@ -446,7 +513,10 @@ describe("@asym/ui ReactEmailEditor", () => {
       }),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "export" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "export" }));
+      await Promise.all(actions);
+    });
 
     await waitFor(() => {
       expect(screen.getByTestId("export-result").textContent).toContain(
@@ -464,16 +534,29 @@ describe("@asym/ui ReactEmailEditor", () => {
   });
 
   it("inserts merge tags and uploads images through the configured API route", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ url: "https://cdn.test/hero.png" }), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    );
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      if (
+        input !== "/api/email/assets/upload" ||
+        init?.method !== "POST" ||
+        !(init.body instanceof FormData)
+      ) {
+        throw new Error("Unexpected email upload request");
+      }
+
+      return Response.json(
+        { url: "https://cdn.test/hero.png" },
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        },
+      );
+    });
 
     vi.stubGlobal("fetch", fetchMock);
 
-    render(<EditorHarness />);
+    const actions: Promise<void>[] = [];
+
+    render(<EditorHarness actions={actions} />);
 
     await waitFor(() =>
       expect(editorState.onUploadImage).toBeTypeOf("function"),
@@ -488,24 +571,31 @@ describe("@asym/ui ReactEmailEditor", () => {
     );
     expect(editorState.runMock).toHaveBeenCalledWith();
 
-    fireEvent.click(screen.getByRole("button", { name: "upload" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "upload" }));
+      await Promise.all(actions);
+    });
 
     await waitFor(() => {
       expect(screen.getByTestId("upload-url").textContent).toBe(
         "https://cdn.test/hero.png",
       );
     });
-    expect(fetchMock).toHaveBeenCalledWith(
+    const formData: unknown = expect.any(FormData);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       "/api/email/assets/upload",
       expect.objectContaining({
         method: "POST",
-        body: expect.any(FormData),
+        body: formData,
       }),
     );
 
-    const body = fetchMock.mock.calls[0]?.[1]?.body as FormData;
+    const body = fetchMock.mock.calls[0]?.[1]?.body;
+    assert.instanceOf(body, FormData);
     expect(body.get("templateId")).toBe("template_1");
-    expect((body.get("file") as File).name).toBe("hero.png");
+    const file = body.get("file");
+    assert.instanceOf(file, File);
+    expect(file.name).toBe("hero.png");
   });
 
   it("renders the React Email editor (Unlayer removed from Email Studio)", async () => {
@@ -556,28 +646,38 @@ describe("@asym/ui ReactEmailEditor", () => {
   });
 
   it("shows the starting prompt on a blank email without a click", async () => {
+    editorState.blankSelection = true;
     render(<EmailStudioEditor />);
     const editor = await screen.findByTestId("mock-react-email-editor");
     // The prompt is revealed once the editor is ready, before any focus.
     await waitFor(() =>
-      expect(revealEmptyPlaceholdersMock).toHaveBeenCalledWith(
-        expect.any(Object),
-      ),
+      expect(editorState.caret).toHaveBeenCalledWith(1, true, false, true),
     );
 
     // The placeholder names real slash-menu blocks.
-    const placeholder = (
-      editorState.extensions as {
-        name: string;
-        options: {
-          placeholder: (props: unknown) => string;
-          emptyNodeClass: (props: unknown) => string;
-        };
-      }[]
-    ).find((extension) => extension.name === "placeholder");
+    const extensions = editorState.receiveContent.mock.calls.at(-1)?.[1];
+    assert.isDefined(extensions);
+
+    const prompt = z.function({
+      input: [
+        z.object({
+          node: z.object({
+            type: z.object({ name: z.string() }),
+            attrs: z.object({}),
+          }),
+        }),
+      ],
+      output: z.string(),
+    });
+
+    const placeholder = z
+      .object({
+        options: z.object({ placeholder: prompt, emptyNodeClass: prompt }),
+      })
+      .parse(extensions.find((extension) => extension.name === "placeholder"));
 
     expect(
-      placeholder?.options.placeholder({
+      placeholder.options.placeholder({
         node: { type: { name: "paragraph" }, attrs: {} },
       }),
     ).toBe("Start writing, or press '/' to add a heading, button or columns");
@@ -585,7 +685,7 @@ describe("@asym/ui ReactEmailEditor", () => {
     // The empty paragraph takes its own class instead, drawn in the muted
     // text token at full strength, with no `!` override.
     expect(
-      placeholder?.options.emptyNodeClass({
+      placeholder.options.emptyNodeClass({
         node: { type: { name: "paragraph" }, attrs: {} },
       }),
     ).toBe("is-email-prompt");
@@ -619,12 +719,17 @@ describe("@asym/ui ReactEmailEditor", () => {
     });
     // Loaded content starts with a caret at the top, not a selection that
     // would open the formatting bubble.
-    expect(placeCaretAtStartMock).toHaveBeenCalledOnce();
+    expect(editorState.caret).toHaveBeenCalledExactlyOnceWith(
+      1,
+      true,
+      false,
+      true,
+    );
   });
 
   it("does not notify onDesignUpdate when loadDesign applies stored template content", async () => {
-    const onReady = vi.fn();
-    const onDesignUpdate = vi.fn();
+    const onReady = vi.fn<() => void>();
+    const onDesignUpdate = vi.fn<() => void>();
 
     render(
       <LoadAfterReadyHarness
@@ -643,9 +748,18 @@ describe("@asym/ui ReactEmailEditor", () => {
       { emitUpdate: false },
     );
     expect(onDesignUpdate).not.toHaveBeenCalled();
-    expect(placeCaretAtStartMock).toHaveBeenCalledOnce();
-    expect(placeCaretAtStartMock.mock.invocationCallOrder[0]).toBeGreaterThan(
-      editorState.setContentMock.mock.invocationCallOrder[0]!,
+    expect(editorState.caret).toHaveBeenCalledExactlyOnceWith(
+      1,
+      true,
+      false,
+      true,
+    );
+
+    const callOrder = editorState.setContentMock.mock.invocationCallOrder[0];
+
+    assert.isDefined(callOrder);
+    expect(editorState.caret.mock.invocationCallOrder[0]).toBeGreaterThan(
+      callOrder,
     );
   });
 });

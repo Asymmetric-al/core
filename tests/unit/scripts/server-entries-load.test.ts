@@ -10,6 +10,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { isObject, isNumber, isBoolean } from "../helpers/workflow-values";
 
 import {
   hostingLayout,
@@ -17,7 +19,7 @@ import {
   serverEntries,
 } from "../../../scripts/verify/server-entries-load.mjs";
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
 const GATE = path.join(ROOT, "scripts/verify/server-entries-load.mjs");
 
 type Failure = { name: string; code: string | number | null; message: string };
@@ -33,8 +35,7 @@ const isText = (value: unknown): value is string => typeof value === "string";
 
 function isFailure(value: unknown): value is Failure {
   return (
-    typeof value === "object" &&
-    value !== null &&
+    isObject(value) &&
     "name" in value &&
     "code" in value &&
     "message" in value &&
@@ -48,12 +49,11 @@ function isFailure(value: unknown): value is Failure {
 
 function outcomeOf(value: unknown): Outcome {
   if (
-    typeof value === "object" &&
-    value !== null &&
+    isObject(value) &&
     "built" in value &&
     "loaded" in value &&
     "failures" in value &&
-    typeof value.built === "boolean" &&
+    isBoolean(value.built) &&
     Array.isArray(value.loaded) &&
     value.loaded.every(isText) &&
     Array.isArray(value.failures) &&
@@ -75,11 +75,11 @@ function outcomeOf(value: unknown): Outcome {
   );
 }
 
-function lastJsonLine(stdout: string, stderr: string): unknown {
+function lastJsonLine(stdout: string, stderr: string): z.core.util.JSONType {
   const line = stdout.trim().split("\n").at(-1) ?? "";
   expect(line, stderr).toMatch(/^[[{]/);
 
-  return JSON.parse(line);
+  return z.json().parse(JSON.parse(line));
 }
 
 function loadUnderTheFlag(): Outcome {
@@ -93,7 +93,10 @@ function loadUnderTheFlag(): Outcome {
   return outcomeOf(lastJsonLine(run.stdout, run.stderr));
 }
 
-function inBun(script: string, env: Record<string, string> = {}): unknown {
+function inBun(
+  script: string,
+  env: Record<string, string> = {},
+): z.core.util.JSONType {
   const run = spawnSync("bun", ["-e", script], {
     cwd: ROOT,
     encoding: "utf-8",
@@ -337,8 +340,7 @@ describe("AL-2671 issue 2874 item 32 fix round R2: what an entry imports from an
   it("loads a named export a CommonJS module sets at run time and a default written the Babel way, in a type: module package, and still fails the dual package", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "pool.ts":
-        'import { Pool } from "pg-fixture";\nif (typeof Pool !== "function") throw new Error(`Pool is ${typeof Pool}`);\nexport const pool = Pool;\n',
+      "pool.ts": `import { Pool } from "pg-fixture";\nif (typeof Pool !== "function") throw new Error(\`Pool is \${typeof Pool}\`);\nexport const pool = Pool;\n`,
       "make.ts":
         'import Make, { helper } from "babel-fixture";\nif (Make() !== 1) throw new Error("Make is not the default");\nif (helper !== 2) throw new Error("helper is not named");\nexport const made = Make();\n',
       "dual.ts": 'import dual from "dual-fixture";\nexport default dual;\n',
@@ -442,8 +444,8 @@ describe("AL-2671 issue 2874 item 32 addendum A2: an entry receives the external
         'check(JSON.stringify({ ...plain }) === \'{"a":1,"b":2}\', "a spread lost its keys");',
         'check(Make.tag === "fn", "the default\'s own tag was shadowed");',
         'check(data.answer === 42, "the JSON import did not load");',
-        'check(Object.keys(ns).sort().join() === "default,tag", `the namespace has ${Object.keys(ns).sort().join()}`);',
-        'check(Object.keys(plainNs).sort().join() === "a,b,default", `the plain namespace has ${Object.keys(plainNs).sort().join()}`);',
+        `check(Object.keys(ns).sort().join() === "default,tag", \`the namespace has \${Object.keys(ns).sort().join()}\`);`,
+        `check(Object.keys(plainNs).sort().join() === "a,b,default", \`the plain namespace has \${Object.keys(plainNs).sort().join()}\`);`,
         "export const checked = true;",
         "",
       ].join("\n"),
@@ -550,16 +552,17 @@ describe("AL-2671 issue 2874 item 32 addendum A4: an app's own external list is 
         'const extra = ["hidden-external"];\nconst nextConfig = {\n  serverExternalPackages: [...extra],\n};\n\nexport default nextConfig;\n',
     });
 
-    expect(
-      inBun(EXTERNALS_OR_ERROR, {
-        FIXTURE: root,
-        APPS: JSON.stringify(["spread"]),
-      }),
-    ).toEqual({
-      error: expect.stringMatching(
+    const result = inBun(EXTERNALS_OR_ERROR, {
+      FIXTURE: root,
+      APPS: JSON.stringify(["spread"]),
+    });
+
+    const { error } = z.strictObject({ error: z.string() }).parse(result);
+    expect(error).toEqual(
+      expect.stringMatching(
         /apps\/spread\/next\.config\.ts.*serverExternalPackages.*plain list of string literals/,
       ),
-    });
+    );
   }, 120_000);
 
   it("ignores the word in a comment and reads the list", () => {
@@ -584,8 +587,7 @@ describe("AL-2671 issue 2874 item 32 final list F1: a dynamic import() of an ext
   it("reads a named export of an ES-module-only external and of a CommonJS one through a dynamic import at load", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "dynamic.ts":
-        'const esm = await import("esm-hello");\nif (esm.hello !== "hi") throw new Error(`hello is ${esm.hello}`);\nconst cjs = await import("cjs-named");\nif (cjs.foo !== 1) throw new Error(`foo is ${cjs.foo}`);\nexport const read = true;\n',
+      "dynamic.ts": `const esm = await import("esm-hello");\nif (esm.hello !== "hi") throw new Error(\`hello is \${esm.hello}\`);\nconst cjs = await import("cjs-named");\nif (cjs.foo !== 1) throw new Error(\`foo is \${cjs.foo}\`);\nexport const read = true;\n`,
       "node_modules/esm-hello/package.json": JSON.stringify({
         name: "esm-hello",
         type: "module",
@@ -614,8 +616,7 @@ describe("AL-2671 issue 2874 item 32 final list F2: a namespace import has the n
   it("leaves out __esModule of a Babel-style module and length, name and prototype of a class", () => {
     const root = fixture({
       "package.json": JSON.stringify({ name: "fixture", type: "module" }),
-      "names.ts":
-        'import * as babelNs from "babel-ns";\nimport * as classNs from "class-ns";\nconst babel = Object.keys(babelNs).sort().join();\nif (babel !== "default,helper") throw new Error(`babel namespace has ${babel}`);\nconst klass = Object.keys(classNs).sort().join();\nif (klass !== "default") throw new Error(`class namespace has ${klass}`);\nexport const named = true;\n',
+      "names.ts": `import * as babelNs from "babel-ns";\nimport * as classNs from "class-ns";\nconst babel = Object.keys(babelNs).sort().join();\nif (babel !== "default,helper") throw new Error(\`babel namespace has \${babel}\`);\nconst klass = Object.keys(classNs).sort().join();\nif (klass !== "default") throw new Error(\`class namespace has \${klass}\`);\nexport const named = true;\n`,
       "node_modules/babel-ns/package.json": JSON.stringify({
         name: "babel-ns",
         main: "./index.js",
@@ -649,16 +650,17 @@ describe("AL-2671 issue 2874 item 32 final list F3: the gate reads an app's conf
         'const nextConfig = {\n  serverExternalPackages: ["one"].concat(["two"]),\n};\n\nexport default nextConfig;\n',
     });
 
-    expect(
-      inBun(EXTERNALS_OR_ERROR, {
-        FIXTURE: root,
-        APPS: JSON.stringify(["concat"]),
-      }),
-    ).toEqual({
-      error: expect.stringMatching(
+    const result = inBun(EXTERNALS_OR_ERROR, {
+      FIXTURE: root,
+      APPS: JSON.stringify(["concat"]),
+    });
+
+    const { error } = z.strictObject({ error: z.string() }).parse(result);
+    expect(error).toEqual(
+      expect.stringMatching(
         /apps\/concat\/next\.config\.ts.*plain list of string literals/,
       ),
-    });
+    );
   }, 120_000);
 
   it("is not thrown by a quote in a regular expression before a comment", () => {
@@ -722,7 +724,16 @@ describe("AL-2671 issue 2874 item 32 final list F4: a wildcard export reaches ne
           entry.name,
           entry.problem,
         ])
-        .sort(),
+        .sort((left, right) => {
+          const a = String(left);
+          const b = String(right);
+
+          if (a === b) {
+            return 0;
+          }
+
+          return a < b ? -1 : 1;
+        }),
     ).toEqual([
       ["@asym/api/reads/region/list", null],
       ["@asym/api/reads/top", null],
@@ -842,8 +853,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
 describe("AL-2671 issue 2874 item 32 final list F6: require.resolve of an external is answered by the loader's own Node", () => {
   it("answers from the importing package's directory, a nested node_modules included", () => {
     const root = fixture({
-      "entry.ts":
-        'import { where } from "outer";\nif (!where.split(String.fromCharCode(92)).join(String.fromCharCode(47)).endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(`resolved ${where}`);\nexport const resolved = where;\n',
+      "entry.ts": `import { where } from "outer";\nif (!where.split(String.fromCharCode(92)).join(String.fromCharCode(47)).endsWith(["node_modules", "outer", "node_modules", "inner", "index.js"].join(String.fromCharCode(47)))) throw new Error(\`resolved \${where}\`);\nexport const resolved = where;\n`,
       "node_modules/outer/package.json": JSON.stringify({
         name: "outer",
         main: "./index.js",
@@ -901,17 +911,15 @@ describe("AL-2671 issue 2874 item 32 addendum A6: the loader has a time limit", 
     const outcome = outcomeOf(answer);
     expect(outcome.loaded).toEqual(["quick"]);
     expect(outcome.failures).toEqual([
-      expect.objectContaining({
-        name: "slow",
-        code: "LOAD_TIMEOUT",
-        message: expect.stringContaining("slow"),
-      }),
+      expect.objectContaining({ name: "slow", code: "LOAD_TIMEOUT" }),
     ]);
+    expect(outcome.failures[0]?.message).toEqual(
+      expect.stringContaining("slow"),
+    );
     expect(
-      typeof answer === "object" &&
-        answer !== null &&
+      isObject(answer) &&
         "seconds" in answer &&
-        typeof answer.seconds === "number" &&
+        isNumber(answer.seconds) &&
         answer.seconds < 25,
     ).toBe(true);
   }, 120_000);
@@ -937,11 +945,11 @@ describe("AL-2671 issue 2874 item 32 fix round R3: the loader runs as production
 
     expect(outcome.loaded).toEqual(["secret"]);
     expect(outcome.failures).toEqual([
-      expect.objectContaining({
-        name: "production",
-        message: expect.stringContaining("only in production"),
-      }),
+      expect.objectContaining({ name: "production" }),
     ]);
+    expect(outcome.failures[0]?.message).toEqual(
+      expect.stringContaining("only in production"),
+    );
   }, 120_000);
 });
 
@@ -1064,11 +1072,11 @@ function layoutOf(externals: Set<string>) {
   let resolve: ((args: ResolveArgs) => Resolved) | undefined;
   const loaders = new Map<string, Load>();
   hostingLayout(externals).setup({
-    onResolve: (_options: unknown, callback: typeof resolve) => {
-      resolve = callback;
+    onResolve: (_options: unknown, resolver: typeof resolve) => {
+      resolve = resolver;
     },
-    onLoad: (options: { namespace: string }, callback: Load) => {
-      loaders.set(options.namespace, callback);
+    onLoad: (options: { namespace: string }, loader: Load) => {
+      loaders.set(options.namespace, loader);
     },
   });
 
@@ -1081,7 +1089,7 @@ function layoutOf(externals: Set<string>) {
   const load = (resolved: Resolved, resolveDir: string): string => {
     const loader = resolved?.namespace && loaders.get(resolved.namespace);
 
-    if (!resolved || !loader) {
+    if (!resolved || loader === undefined || loader === "") {
       throw new Error(`no shim for ${JSON.stringify(resolved)}`);
     }
 
@@ -1090,7 +1098,10 @@ function layoutOf(externals: Set<string>) {
 
     return next === undefined
       ? contents
-      : load(resolveWith({ path: JSON.parse(next), resolveDir }), resolveDir);
+      : load(
+          resolveWith({ path: z.string().parse(JSON.parse(next)), resolveDir }),
+          resolveDir,
+        );
   };
 
   return { resolve: resolveWith, load };
@@ -1119,6 +1130,8 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
     }
   });
 
+  const loaderVariables = z.record(z.string(), z.string());
+
   it("starts the loader on Windows with the system variables a process needs there, and hands it no secret of its environment", () => {
     const secrets = {
       SUPABASE_SECRET_KEY: "sb_secret_fixture",
@@ -1139,10 +1152,8 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
       ComSpec: String.raw`C:\Windows\system32\cmd.exe`,
     };
 
-    const env = loaderEnvironment(
-      "entries.json",
-      { ...system, ...secrets },
-      "win32",
+    const env = loaderVariables.parse(
+      loaderEnvironment("entries.json", { ...system, ...secrets }, "win32"),
     );
 
     const upper = new Map(
@@ -1169,19 +1180,22 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
     ).toEqual(["PAYLOAD_SECRET"]);
     expect(upper.get("PAYLOAD_SECRET")).toMatch(/^[0-9a-f]{64}$/);
     expect(
-      loaderEnvironment("entries.json", system, "win32").PAYLOAD_SECRET,
+      loaderVariables.parse(loaderEnvironment("entries.json", system, "win32"))
+        .PAYLOAD_SECRET,
     ).not.toBe(upper.get("PAYLOAD_SECRET"));
   });
 
   it("starts the loader on Linux with its path and home, as production, and hands it no secret of its environment", () => {
-    const env = loaderEnvironment(
-      "entries.json",
-      {
-        PATH: "/usr/bin",
-        HOME: "/home/x",
-        SUPABASE_SECRET_KEY: "sb_secret_fixture",
-      },
-      "linux",
+    const env = loaderVariables.parse(
+      loaderEnvironment(
+        "entries.json",
+        {
+          PATH: "/usr/bin",
+          HOME: "/home/x",
+          SUPABASE_SECRET_KEY: "sb_secret_fixture",
+        },
+        "linux",
+      ),
     );
 
     expect(env).toMatchObject({

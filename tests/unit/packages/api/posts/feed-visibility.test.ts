@@ -1,11 +1,15 @@
+import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { GET, POST } from "../../../../../packages/api/src/posts/index";
+import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
+import type { Json } from "@asym/database/types";
 
 const s = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
-  sessionRows: [] as Record<string, unknown>[],
-  authorRows: [] as Record<string, unknown>[],
+  sessionRows: [] as Record<string, Json>[],
+  authorRows: [] as Record<string, Json>[],
   sessionCalls: [] as [string, ...unknown[]][],
   adminCalls: [] as [string, ...unknown[]][],
   interactionClients: [] as unknown[],
@@ -14,28 +18,59 @@ const s = vi.hoisted(() => ({
 
 function recorder(
   calls: [string, ...unknown[]][],
-  rows: () => Record<string, unknown>[],
+  rows: () => Record<string, Json>[],
   error: () => { message: string } | null = () => null,
 ) {
-  const query: Record<string, unknown> = {};
-
-  for (const name of ["select", "eq", "or", "in", "order", "range"]) {
-    query[name] = (...args: unknown[]) => {
+  class FeedQuery extends SupabaseQuery<{
+    data: Record<string, Json>[] | null;
+    error: { message: string } | null;
+  }> {
+    private record(name: string, args: unknown[]) {
       calls.push([name, ...args]);
 
-      return query;
-    };
+      return this;
+    }
+    select(...args: unknown[]) {
+      return this.record("select", args);
+    }
+    eq(...args: unknown[]) {
+      return this.record("eq", args);
+    }
+    or(...args: unknown[]) {
+      return this.record("or", args);
+    }
+    in(...args: unknown[]) {
+      return this.record("in", args);
+    }
+    order(...args: unknown[]) {
+      return this.record("order", args);
+    }
+    range(...args: unknown[]) {
+      return this.record("range", args);
+    }
+    async single() {
+      return { data: rows()[0] ?? null, error: error() };
+    }
+    protected async result() {
+      const failure = error();
+
+      return failure
+        ? { data: null, error: failure }
+        : { data: rows(), error: null };
+    }
   }
 
-  query.single = async () => ({ data: rows()[0] ?? null, error: error() });
-  query.then = (resolve: (value: unknown) => unknown) =>
-    resolve(
-      error() ? { data: null, error: error() } : { data: rows(), error: null },
-    );
+  const query = new FeedQuery();
 
   return {
-    rpc: (fn: string, args: unknown) => {
+    rpc(fn: string, args: unknown) {
       calls.push(["rpc", fn, args]);
+
+      if (fn === "get_user_post_interactions") {
+        s.interactionClients.push(this);
+
+        return Promise.resolve({ data: [], error: null });
+      }
 
       if (fn === "feed_post_authors") {
         const result = s.authorError
@@ -47,12 +82,11 @@ function recorder(
 
       const answer = { data: "post-new", error: null };
 
-      return {
+      return Object.assign(Promise.resolve(answer), {
         select: () => ({
           maybeSingle: async () => ({ data: { id: "worker-1" }, error: null }),
         }),
-        then: (resolve: (value: unknown) => unknown) => resolve(answer),
-      };
+      });
     },
     from: (table: string) => {
       calls.push(["from", table]);
@@ -70,44 +104,32 @@ const adminClient = recorder(
   () => s.authorError,
 );
 
-vi.mock("next/cache", () => ({ cacheLife: vi.fn(), cacheTag: vi.fn() }));
-
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: s.getAuthContext,
   requireAuth: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: adminClient, error: null }),
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "feed-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed reads must start no service-client queries. Record from() and rpc() even for unexecuted builders.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => adminClient,
 }));
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  () => ({
-    createRequestSessionClient: async () => sessionClient,
-    requestCarriesSupabaseSession: () => true,
-  }),
-);
-
-vi.mock("@asym/database/supabase/post-interactions", () => ({
-  fetchUserPostInteractions: vi.fn(async (client: unknown) => {
-    s.interactionClients.push(client);
-
-    return [];
-  }),
-  toUserPostInteractionSets: () => ({
-    likedPostIds: new Set(),
-    prayedPostIds: new Set(),
-    firedPostIds: new Set(),
-  }),
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Feed tests compare the exact caller client used for interactions and verify query-builder calls, including the absence of or().
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: () => sessionClient,
 }));
-
-import { GET, POST } from "../../../../../packages/api/src/posts/index";
-import { FEED_POST_SELECT } from "../../../../../packages/api/src/posts/select";
 
 function request(search: string) {
-  return new NextRequest(`https://donor.example.test/api/posts${search}`);
+  return new NextRequest(`https://donor.example.test/api/posts${search}`, {
+    headers: { authorization: "Bearer feed-fixture" },
+  });
 }
 
 const signedIn = (role: "donor" | "missionary" | "staff") => ({
@@ -170,9 +192,7 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
     ];
     const response = await GET(request("?status=published"));
 
-    const { posts } = (await response.json()) as {
-      posts: Record<string, unknown>[];
-    };
+    const body: unknown = await response.json();
 
     expect(s.adminCalls).toEqual([]);
     expect(s.sessionCalls).toContainEqual([
@@ -180,7 +200,7 @@ describe("GET /api/posts reads on the caller's own token (AL-2680, WP7 pull requ
       "feed_post_authors",
       { p_post_ids: ["post-1", "post-2"] },
     ]);
-    expect(posts).toEqual([
+    expect(body).toHaveProperty("posts", [
       expect.objectContaining({
         id: "post-1",
         post_author_public_name: "Cedar",
@@ -258,25 +278,26 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
     ];
     s.getAuthContext.mockResolvedValue(signedIn("missionary"));
 
-    const own = (await (await GET(request("?status=published"))).json()) as {
-      posts: Record<string, unknown>[];
-    };
+    const own: unknown = await (await GET(request("?status=published"))).json();
 
-    expect(own.posts[0]).toMatchObject({
-      author_user_id: "user-1",
-      review_reason: "Names a village",
-    });
-    expect(own.posts[1]).not.toHaveProperty("author_user_id");
-    expect(own.posts[1]?.review_reason).toBeNull();
+    expect(own).toHaveProperty(
+      "posts.0",
+      expect.objectContaining({
+        author_user_id: "user-1",
+        review_reason: "Names a village",
+      }),
+    );
+    expect(own).not.toHaveProperty("posts.1.author_user_id");
+    expect(own).toHaveProperty("posts.1.review_reason", null);
 
     s.getAuthContext.mockResolvedValue(signedIn("staff"));
 
-    const staff = (await (await GET(request("?status=published"))).json()) as {
-      posts: Record<string, unknown>[];
-    };
+    const staff: unknown = await (
+      await GET(request("?status=published"))
+    ).json();
 
-    expect(staff.posts[1]).not.toHaveProperty("author_user_id");
-    expect(staff.posts[1]?.review_reason).toBeNull();
+    expect(staff).not.toHaveProperty("posts.1.author_user_id");
+    expect(staff).toHaveProperty("posts.1.review_reason", null);
   });
 });
 
@@ -290,7 +311,10 @@ describe("AL-2680 fix round A1: a submitted update is created once the command r
     const response = await POST(
       new NextRequest("https://missionary.example.test/api/posts", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          authorization: "Bearer feed-fixture",
+        },
         body: JSON.stringify({
           content: JSON.stringify({
             type: "doc",
@@ -303,12 +327,12 @@ describe("AL-2680 fix round A1: a submitted update is created once the command r
     );
 
     expect(response.status).toBe(201);
-    expect(
-      ((await response.json()) as { post: Record<string, unknown> }).post,
-    ).toMatchObject({
-      id: "post-new",
-      author: null,
-      post_author_public_name: null,
+    await expect(response.json()).resolves.toMatchObject({
+      post: {
+        id: "post-new",
+        author: null,
+        post_author_public_name: null,
+      },
     });
     expect(log).toHaveBeenCalledWith(expect.any(String), expect.anything());
     log.mockRestore();
@@ -332,12 +356,14 @@ describe("AL-2678 r2a (F5): no proxy or browser keeps the feed, so a restriction
     ];
     const full = await GET(request("?status=published"));
     expect(full.status).toBe(200);
-    expect(((await full.json()) as { posts: unknown[] }).posts).toHaveLength(1);
+    await expect(full.json()).resolves.toMatchObject({
+      posts: [expect.any(Object)],
+    });
     expect(full.headers.get("cache-control")).toBe("private, no-store");
   });
 });
 
-it("stores only supported legacy formatting and applies the same policy to rows on read", async () => {
+test("stores only supported legacy formatting and applies the same policy to rows on read", async () => {
   const content =
     '<p title="a<b<c" style="color:red">News <strong>today</strong><video></video></p>';
 
@@ -347,7 +373,10 @@ it("stores only supported legacy formatting and applies the same policy to rows 
   const response = await POST(
     new NextRequest("https://missionary.example.test/api/posts", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer feed-fixture",
+      },
       body: JSON.stringify({ content }),
     }),
   );
@@ -361,7 +390,7 @@ it("stores only supported legacy formatting and applies the same policy to rows 
 
   s.sessionRows = [{ id: "post-1", content }];
   const feed = await GET(request("?status=published"));
-  expect((await feed.json()).posts).toEqual([
+  await expect(feed.json()).resolves.toHaveProperty("posts", [
     expect.objectContaining({ content: expected }),
   ]);
 });

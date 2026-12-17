@@ -75,10 +75,15 @@ function fakeDatabase(
     );
 
     if (check) {
-      const call: Call = { kind: "check", sql, tenant: check[1] };
+      const [, tenant] = check;
+      const call: Call = { kind: "check", sql, tenant };
       calls.push(call);
       script.onCheck?.(call);
-      const answer = script.checks?.[check[1]] ?? COMPLETE;
+
+      const answer =
+        Object.entries(script.checks ?? {}).find(
+          ([id]) => id === tenant,
+        )?.[1] ?? COMPLETE;
 
       if (answer instanceof Error) {
         throw answer;
@@ -124,7 +129,7 @@ const parsed = (argv: string[]) => {
   }
 };
 
-const shape = (calls: Call[]) =>
+const callSequence = (calls: Call[]) =>
   calls.map((c) => [c.kind, c.tenant ?? null, c.after ?? null]);
 
 const deadline = () =>
@@ -243,7 +248,7 @@ describe("backfill months loop on a fake database", () => {
     );
 
     expect(result.status, result.output).toBe(0);
-    expect(shape(db.calls)).toEqual([
+    expect(callSequence(db.calls)).toEqual([
       ["batch", T1, K1],
       ["batch", T1, K2],
       ["batch", T1, K3],
@@ -279,7 +284,7 @@ describe("backfill months loop on a fake database", () => {
     const result = await months(["--months", "--all-tenants"], db);
 
     expect(result.status, result.output).toBe(0);
-    expect(shape(db.calls)).toEqual([
+    expect(callSequence(db.calls)).toEqual([
       ["tenants", null, null],
       ["batch", T1, null],
       ["batch", T1, K1],
@@ -435,9 +440,9 @@ describe("backfill months loop on a fake database", () => {
     const result = await months(["--months", "--all-tenants"], db, signals);
 
     expect(result.status).toBe(1);
-    expect(shape(db.calls).filter(([kind]) => kind === "check")).toEqual([
-      ["check", T1, null],
-    ]);
+    expect(callSequence(db.calls).filter(([kind]) => kind === "check")).toEqual(
+      [["check", T1, null]],
+    );
     expect(result.output).not.toContain("coverage: complete");
     expect(result.lines.at(-1)).toBe(
       `stopped: before checking organization ${T2}; not verified; check with --months --tenant-id ${T2} --verify-only, or run again.`,
@@ -458,7 +463,7 @@ describe("backfill months loop on a fake database", () => {
     );
 
     expect(result.status).toBe(1);
-    expect(shape(db.calls)).toEqual([
+    expect(callSequence(db.calls)).toEqual([
       ["batch", T1, null],
       ["batch", T1, K2],
     ]);
@@ -476,9 +481,9 @@ describe("backfill months loop on a fake database", () => {
     const result = await months(["--months", "--all-tenants"], db);
 
     expect(result.status).toBe(1);
-    expect(shape(db.calls).filter(([kind]) => kind === "check")).toEqual([
-      ["check", T1, null],
-    ]);
+    expect(callSequence(db.calls).filter(([kind]) => kind === "check")).toEqual(
+      [["check", T1, null]],
+    );
     expect(result.output).not.toContain("coverage: complete");
     expect(result.lines.at(-1)).toBe(
       `error: checking organization ${T1} ran past --client-timeout (900 seconds); not verified; check with --months --all-tenants --verify-only, or run again.`,
@@ -512,14 +517,14 @@ describe("backfill months loop on a fake database", () => {
       batches: { [`${T1}/start`]: [`ok ${K1}`] },
     });
 
-    const calls: Record<string, unknown>[] = [];
+    const calls: { sql: unknown }[] = [];
     const lines: string[] = [];
 
     const status = await main(
       ["--months", "--all-tenants", "--client-timeout", "45"],
       { BACKFILL_DATABASE_URL: local },
       {
-        query: async (args: Record<string, unknown>) => {
+        query: async (args: { sql: unknown }) => {
           calls.push(args);
 
           return await db.run(String(args.sql));
@@ -593,9 +598,9 @@ describe("backfill months loop on a fake database", () => {
 
     for (const line of result.lines) {
       expect(
-        [...line.matchAll(ids)]
-          .map((m) => m[0])
-          .filter((id) => id !== T1 && id !== T2),
+        [...line.matchAll(ids)].flatMap(([id]) =>
+          id === T1 || id === T2 ? [] : [id],
+        ),
         line,
       ).toEqual([]);
 

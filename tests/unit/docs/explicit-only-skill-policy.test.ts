@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -53,26 +53,35 @@ function hasNativeFalsePolicy(metadata: string): boolean {
     }
   }
 
-  const indentOf = (line: string) => /^[ \t]*/.exec(line)![0].length;
-  const indent = children.length > 0 ? indentOf(children[0]) : 0;
+  const indentOf = (line: string) => line.search(/[^ \t]|$/);
 
-  return children.some(
-    (line, index) =>
+  const [first] = children;
+
+  if (first === undefined) {
+    return false;
+  }
+
+  const indent = indentOf(first);
+
+  return children.some((line, index) => {
+    const next = children[index + 1];
+
+    return (
       indentOf(line) === indent &&
       /^[ \t]+allow_implicit_invocation:[ \t]*false[ \t]*$/.test(line) &&
-      (index + 1 === children.length ||
-        indentOf(children[index + 1]) <= indent),
-  );
+      (next === undefined || indentOf(next) <= indent)
+    );
+  });
 }
 
 function explicitOnlySkills(root: string): string[] {
-  const absoluteRoot = join(REPO_ROOT, root);
+  const absoluteRoot = path.join(REPO_ROOT, root);
 
   return readdirSync(absoluteRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .filter((name) => {
-      const entrypoint = join(absoluteRoot, name, "SKILL.md");
+      const entrypoint = path.join(absoluteRoot, name, "SKILL.md");
 
       return (
         existsSync(entrypoint) &&
@@ -91,7 +100,12 @@ describe("explicit-only skill policy", () => {
       expect(skills.length).toBeGreaterThan(50);
 
       const missing = skills.filter((name) => {
-        const metadataPath = join(REPO_ROOT, root, name, "agents/openai.yaml");
+        const metadataPath = path.join(
+          REPO_ROOT,
+          root,
+          name,
+          "agents/openai.yaml",
+        );
 
         return (
           !existsSync(metadataPath) ||

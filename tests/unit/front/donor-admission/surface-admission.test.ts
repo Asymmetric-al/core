@@ -1,5 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import {
   BARE_B,
   D_A,
@@ -34,14 +43,7 @@ const state = vi.hoisted(() => ({
   ) => Answer,
 }));
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
-  }),
-}));
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Website-only and account paths need distinguishable session reads and cookie refreshes while surface admission varies by name.
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -78,6 +80,7 @@ vi.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The route matrix compares ready, active, home and secondary names and checks which paths never consult the host resolver.
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     if (state.offMode) {
@@ -116,6 +119,7 @@ vi.mock("@supabase/supabase-js", () => ({
 const donorModule = await import("../../../../apps/donor/proxy");
 
 beforeEach(() => {
+  stubSupabasePublicEnv();
   resetOnMode(state);
   state.homeReads = [];
 });
@@ -197,6 +201,7 @@ describe("on: per-surface path admission across bare-b, site-a, second-a and rea
 
   it("home-a, a home name, refuses every account path before the lookup too", async () => {
     await expectAccountPathsRefused(HOME_A);
+    expect(state.lookupClients).toBe(0);
   });
 });
 
@@ -242,6 +247,7 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
       ),
       "bare-b /checkout",
     );
+    expect(state.lookups).toEqual([BARE_B]);
   });
 
   it.each([
@@ -258,6 +264,7 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
 
       for (const path of GIVING_PATHS) {
         await expectRefused(await proxy(donorRequest(SITE_A, path)), path);
+        expect(state.sessionReads, path).toBe(0);
       }
     },
   );
@@ -284,7 +291,9 @@ describe("AL-2681 PR 2b item zero 3: the giving routes on a website-only name, b
     );
 
     expect(res.status).toBe(307);
-    const location = new URL(res.headers.get("location")!);
+    const redirect = res.headers.get("location");
+    assert.isNotNull(redirect);
+    const location = new URL(redirect);
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("next")).toContain("/checkout");
   });
@@ -313,7 +322,7 @@ describe("AL-2671 N4 2a: the donor doorway and the recovery request on an organi
                   origin: `http://${HOME_A}`,
                   "sec-fetch-site": "same-origin",
                 }
-              : {}),
+              : undefined),
           },
         }),
       );

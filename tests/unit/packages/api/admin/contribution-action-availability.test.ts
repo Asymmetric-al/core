@@ -144,11 +144,10 @@ describe("admin/contribution-operations/action-availability", () => {
       },
     });
 
-    expect(availabilityFor(entries, "refund")).toMatchObject({
-      available: false,
-      blockedReason: expect.stringMatching(/retired/i),
-      nextStep: expect.stringMatching(/Posted gift requests/i),
-    });
+    const refundEntry = availabilityFor(entries, "refund");
+    expect(refundEntry.available).toBe(false);
+    expect(refundEntry.blockedReason).toMatch(/retired/i);
+    expect(refundEntry.nextStep).toMatch(/Posted gift requests/i);
   });
 
   it("blocks all seven legacy correction action types with clear guidance across legacy, unposted, and posted gifts", () => {
@@ -196,21 +195,20 @@ describe("admin/contribution-operations/action-availability", () => {
     });
 
     for (const actionType of sevenCorrectionTypes) {
-      expect(availabilityFor(legacyEntries, actionType)).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(/retired/i),
-        nextStep: expect.stringMatching(/Posted gift requests/i),
-      });
-      expect(availabilityFor(unpostedEntries, actionType)).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(/allocation review/i),
-        nextStep: expect.stringMatching(/allocation review/i),
-      });
-      expect(availabilityFor(postedEntries, actionType)).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(/Posted gift requests/i),
-        nextStep: expect.stringMatching(/Posted gift requests/i),
-      });
+      const legacyEntry = availabilityFor(legacyEntries, actionType);
+      expect(legacyEntry.available).toBe(false);
+      expect(legacyEntry.blockedReason).toMatch(/retired/i);
+      expect(legacyEntry.nextStep).toMatch(/Posted gift requests/i);
+
+      const unpostedEntry = availabilityFor(unpostedEntries, actionType);
+      expect(unpostedEntry.available).toBe(false);
+      expect(unpostedEntry.blockedReason).toMatch(/allocation review/i);
+      expect(unpostedEntry.nextStep).toMatch(/allocation review/i);
+
+      const postedEntry = availabilityFor(postedEntries, actionType);
+      expect(postedEntry.available).toBe(false);
+      expect(postedEntry.blockedReason).toMatch(/Posted gift requests/i);
+      expect(postedEntry.nextStep).toMatch(/Posted gift requests/i);
     }
   });
 
@@ -325,11 +323,10 @@ describe("admin/contribution-operations/action-availability", () => {
         ],
       });
 
-      expect(refundEntryFor(detail)).toMatchObject({
-        available: false,
-        blockedReason: expect.stringMatching(/retired/i),
-        nextStep: expect.stringMatching(/Posted gift requests/i),
-      });
+      const refundEntry = refundEntryFor(detail);
+      expect(refundEntry.available).toBe(false);
+      expect(refundEntry.blockedReason).toMatch(/retired/i);
+      expect(refundEntry.nextStep).toMatch(/Posted gift requests/i);
     });
   });
 });
@@ -466,12 +463,13 @@ describe("posted line-based gift availability guidance", () => {
       },
     });
 
-    expect(availabilityFor(offline, "refund")).toMatchObject({
+    const offlineRefund = availabilityFor(offline, "refund");
+    expect(offlineRefund).toMatchObject({
       available: false,
       blockedReason:
         "This gift has no payment provider charge to refund against.",
-      nextStep: expect.stringMatching(/Posted gift requests/i),
     });
+    expect(offlineRefund.nextStep).toMatch(/Posted gift requests/i);
 
     const fullyRefunded = buildContributionActionAvailability({
       stagedGift: {

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import type { QueryResult } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -16,6 +17,21 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import {
+  readText,
+  readInteger,
+  readPostedLines,
+  readRow,
+  readRowId,
+} from "./postgres-result";
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
 
 const MIGRATION =
   "supabase/migrations/20270183010000_al2681_donor_giving_summary.sql";
@@ -56,10 +72,8 @@ const upBody = (file = MIGRATION) => {
 };
 
 const downBody = (file = MIGRATION) =>
-  readFileSync(file, "utf-8")
-    .match(
-      /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m,
-    )?.[1]
+  /^-- Down begins\n-- BEGIN;\n([\s\S]+?)\n-- COMMIT;\n-- Down ends$/m
+    .exec(readFileSync(file, "utf-8"))?.[1]
     ?.replaceAll(/^-- ?/gm, "");
 
 type Books = { entity: string; currency: string; fund: string; fee: string };
@@ -114,7 +128,7 @@ const zero = (donor: string, currency: string): Summary => ({
   ready: true,
 });
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -122,7 +136,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 private donor giving summary, scoped reducer and owner rebuild",
   { timeout: 240_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -151,33 +165,39 @@ describe.skipIf(!ADMIN_URL)(
         [entity, side.tenant],
       );
 
-      const fund = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, currency)
+      const fund = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility, currency)
            VALUES ($1, $2, 'Canadian fund', 'direct_link_only', 'cad') RETURNING id`,
-          [side.tenant, entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, entity],
+          )
+        ).rows[0],
+      );
 
-      const fee = (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
+      const fee = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, system_purpose, currency)
            VALUES ($1, $2, 'Canadian fee cover', 'fee_cover', 'cad') RETURNING id`,
-          [side.tenant, entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, entity],
+          )
+        ).rows[0],
+      );
 
       return { entity, currency: "cad", fund, fee };
     }
 
     async function secondFund(side: Side) {
-      return (
-        await db.query(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+      return readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
            VALUES ($1, $2, 'Second fund', 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity],
-        )
-      ).rows[0].id as string;
+            [side.tenant, side.entity],
+          )
+        ).rows[0],
+      );
     }
 
     async function donor(side: Side, id: string = randomUUID()) {
@@ -261,9 +281,9 @@ describe.skipIf(!ADMIN_URL)(
 
       return {
         id,
-        lines: rows
+        lines: readPostedLines(rows)
           .sort((a, b) => a.line_number - b.line_number)
-          .map((row) => row.id as string),
+          .map((row) => row.id),
       };
     }
 
@@ -333,15 +353,15 @@ describe.skipIf(!ADMIN_URL)(
         { amount: 300, fee: true },
       ]);
 
-      await entry(A, dollars, split.id, split.lines[0]!, -1000);
+      await entry(A, dollars, split.id, readText(split.lines[0]), -1000);
 
       const refunded = await post(A, dollars, giver, "2026-05-30", [
         { amount: 3000 },
         { amount: 200, fee: true },
       ]);
 
-      await entry(A, dollars, refunded.id, refunded.lines[0]!, -3000);
-      await entry(A, dollars, refunded.id, refunded.lines[1]!, -200);
+      await entry(A, dollars, refunded.id, readText(refunded.lines[0]), -3000);
+      await entry(A, dollars, refunded.id, readText(refunded.lines[1]), -200);
 
       const hidden = await post(
         A,
@@ -390,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await entry(A, dollars, historic.id, null, -1500);
-      await entry(A, dollars, historic.id, historic.lines[2]!, -50);
+      await entry(A, dollars, historic.id, readText(historic.lines[2]), -50);
 
       const voided = await post(
         A,
@@ -459,12 +479,12 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      const { rows } = await db.query(
+      const { rows } = await db.query<{ last: string | null }>(
         "SELECT private.rebuild_donor_giving($1::uuid, $2::uuid, $3::integer)::text AS last",
         [tenant, after, size],
       );
 
-      return rows[0].last as string | null;
+      return must(rows[0]).last;
     }
 
     async function rebuildAll(tenant: string, size = 200) {
@@ -483,18 +503,18 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<Summary>(
           `SELECT ${COLUMNS} FROM private.donor_giving WHERE tenant_id = $1 ORDER BY donor_id, currency`,
           [tenant],
         )
-      ).rows as Summary[];
+      ).rows;
     }
 
     async function stamped(tenant: string) {
       await role(db, null);
 
       return (
-        await db.query(
+        await db.query<Summary & { updated_at: string }>(
           `SELECT ${COLUMNS}, updated_at::text FROM private.donor_giving WHERE tenant_id = $1 ORDER BY donor_id, currency`,
           [tenant],
         )
@@ -593,7 +613,7 @@ describe.skipIf(!ADMIN_URL)(
           [TABLE],
         );
 
-        expect(columns.rows.map((r) => r.col)).toEqual([
+        expect(columns.rows.map((r) => readRow(r).col)).toEqual([
           "tenant_id uuid not null",
           "donor_id uuid not null",
           "currency text not null",
@@ -648,7 +668,7 @@ describe.skipIf(!ADMIN_URL)(
           [TABLE],
         );
 
-        expect(indexes.rows.map((r) => r.def)).toEqual([
+        expect(indexes.rows.map((r) => readRow(r).def)).toEqual([
           "CREATE INDEX donor_giving_given_idx ON private.donor_giving USING btree (tenant_id, currency, ((designated_cents + fee_cover_cents)) NULLS FIRST, donor_id)",
           "CREATE INDEX donor_giving_last_gift_idx ON private.donor_giving USING btree (tenant_id, currency, COALESCE(last_gift_date, '-infinity'::date) NULLS FIRST, donor_id)",
           "CREATE INDEX donor_giving_named_given_idx ON private.donor_giving USING btree (tenant_id, currency, ((named_designated_cents + named_fee_cover_cents)) NULLS FIRST, donor_id)",
@@ -736,7 +756,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await summaries(A.tenant);
         expect(before.length).toBeGreaterThan(0);
-        expect(await summaries(A.tenant)).toEqual(before);
+        await expect(summaries(A.tenant)).resolves.toEqual(before);
       }));
 
     it("writes exact all-gift and named parts, counts and winning last gifts per currency, with explicit zero rows (D-18, AL-2681: the other organization keeps the rows its own ledger writes maintain, untouched by this rebuild)", () =>
@@ -745,7 +765,7 @@ describe.skipIf(!ADMIN_URL)(
         const other = await stamped(f.B.tenant);
         await rebuildAll(f.A.tenant);
 
-        expect(await summary(f.A.tenant, f.giver, "usd")).toEqual({
+        await expect(summary(f.A.tenant, f.giver, "usd")).resolves.toEqual({
           donor_id: f.giver,
           currency: "usd",
           designated_cents: "28000",
@@ -765,7 +785,7 @@ describe.skipIf(!ADMIN_URL)(
           ready: true,
         });
 
-        expect(await summary(f.A.tenant, f.giver, "cad")).toEqual({
+        await expect(summary(f.A.tenant, f.giver, "cad")).resolves.toEqual({
           donor_id: f.giver,
           currency: "cad",
           designated_cents: "7500",
@@ -785,14 +805,14 @@ describe.skipIf(!ADMIN_URL)(
           ready: true,
         });
 
-        expect(await summary(f.A.tenant, f.empty, "usd")).toEqual(
+        await expect(summary(f.A.tenant, f.empty, "usd")).resolves.toEqual(
           zero(f.empty, "usd"),
         );
-        expect(await summary(f.A.tenant, f.empty, "cad")).toEqual(
+        await expect(summary(f.A.tenant, f.empty, "cad")).resolves.toEqual(
           zero(f.empty, "cad"),
         );
-        expect(await summaries(f.A.tenant)).toHaveLength(4);
-        expect(await stamped(f.B.tenant)).toEqual(other);
+        await expect(summaries(f.A.tenant)).resolves.toHaveLength(4);
+        await expect(stamped(f.B.tenant)).resolves.toEqual(other);
       }));
 
     it("matches an independent recompute from the refundable balances in both organizations, and a rebuild of one never touches the other (D-18, AL-2681: the other organization's maintained rows stay exactly as its ledger writes left them)", () =>
@@ -802,33 +822,35 @@ describe.skipIf(!ADMIN_URL)(
 
         const other = await stamped(f.B.tenant);
         await rebuildAll(f.A.tenant);
-        expect(await stamped(f.B.tenant)).toEqual(other);
+        await expect(stamped(f.B.tenant)).resolves.toEqual(other);
 
         const first = await stamped(f.A.tenant);
         expect(first.length).toBeGreaterThan(0);
         await db.query("SELECT pg_sleep(0.01)");
         await rebuildAll(f.B.tenant);
 
-        expect(await stamped(f.A.tenant)).toEqual(first);
+        await expect(stamped(f.A.tenant)).resolves.toEqual(first);
 
-        expect(await summary(f.B.tenant, f.otherGiver, "usd")).toEqual({
-          ...zero(f.otherGiver, "usd"),
-          designated_cents: "4000",
-          fee_cover_cents: "150",
-          gift_count: "1",
-          named_designated_cents: "4000",
-          named_fee_cover_cents: "150",
-          named_gift_count: "1",
-          last_gift_date: "2026-05-20",
-          last_gift_id: f.gifts.otherGift.id,
-          last_designated_cents: "4000",
-          last_fee_cover_cents: "150",
-          named_last_gift_date: "2026-05-20",
-          named_last_gift_id: f.gifts.otherGift.id,
-          named_last_designated_cents: "4000",
-          named_last_fee_cover_cents: "150",
-        });
-        expect(await summary(f.B.tenant, f.otherEmpty, "usd")).toEqual(
+        await expect(summary(f.B.tenant, f.otherGiver, "usd")).resolves.toEqual(
+          {
+            ...zero(f.otherGiver, "usd"),
+            designated_cents: "4000",
+            fee_cover_cents: "150",
+            gift_count: "1",
+            named_designated_cents: "4000",
+            named_fee_cover_cents: "150",
+            named_gift_count: "1",
+            last_gift_date: "2026-05-20",
+            last_gift_id: f.gifts.otherGift.id,
+            last_designated_cents: "4000",
+            last_fee_cover_cents: "150",
+            named_last_gift_date: "2026-05-20",
+            named_last_gift_id: f.gifts.otherGift.id,
+            named_last_designated_cents: "4000",
+            named_last_fee_cover_cents: "150",
+          },
+        );
+        await expect(summary(f.B.tenant, f.otherEmpty, "usd")).resolves.toEqual(
           zero(f.otherEmpty, "usd"),
         );
 
@@ -880,7 +902,7 @@ describe.skipIf(!ADMIN_URL)(
           [tenants],
         );
 
-        expect(covered.rows[0].keys).toBe(3);
+        expect(readRow(covered.rows[0]).keys).toBe(3);
       }));
 
     it("replaces stale and damaged rows from the current ledger, moving both last gifts back after a full refund", () =>
@@ -899,20 +921,20 @@ describe.skipIf(!ADMIN_URL)(
           f.A,
           f.dollars,
           f.gifts.hidden.id,
-          f.gifts.hidden.lines[0]!,
+          readText(f.gifts.hidden.lines[0]),
           -2500,
         );
         await entry(
           f.A,
           f.dollars,
           f.gifts.hidden.id,
-          f.gifts.hidden.lines[1]!,
+          readText(f.gifts.hidden.lines[1]),
           -100,
         );
 
         await rebuildAll(f.A.tenant);
 
-        expect(await summary(f.A.tenant, f.giver, "usd")).toEqual({
+        await expect(summary(f.A.tenant, f.giver, "usd")).resolves.toEqual({
           donor_id: f.giver,
           currency: "usd",
           designated_cents: "25500",
@@ -932,7 +954,9 @@ describe.skipIf(!ADMIN_URL)(
           ready: true,
         });
 
-        expect(await summary(f.A.tenant, f.giver, "cad")).toMatchObject({
+        await expect(
+          summary(f.A.tenant, f.giver, "cad"),
+        ).resolves.toMatchObject({
           designated_cents: "7500",
           named_designated_cents: "7000",
           ready: true,
@@ -965,26 +989,30 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(predating.rowCount).toBe(keys.length + 1);
-        expect(await rebuild(A.tenant, null, 2)).toBe(keys[1]);
+        await expect(rebuild(A.tenant, null, 2)).resolves.toBe(keys[1]);
         expect((await summaries(A.tenant)).map((r) => r.donor_id)).toEqual(
           keys.slice(0, 2),
         );
 
-        expect(await rebuild(A.tenant, keys[1]!, 2)).toBe(keys[3]);
-        expect(await rebuild(A.tenant, keys[3]!, 2)).toBe(keys[4]);
-        expect(await rebuild(A.tenant, keys[4]!, 2)).toBeNull();
-        expect(await rebuild(A.tenant, keys[4]!, 1000)).toBeNull();
+        await expect(rebuild(A.tenant, keys[1], 2)).resolves.toBe(keys[3]);
+        await expect(rebuild(A.tenant, keys[3], 2)).resolves.toBe(keys[4]);
+        await expect(rebuild(A.tenant, keys[4], 2)).resolves.toBeNull();
+        await expect(rebuild(A.tenant, keys[4], 1000)).resolves.toBeNull();
 
         const once = await summaries(A.tenant);
         expect(once).toEqual(keys.map((key) => zero(key, "usd")));
 
-        expect(await rebuildAll(A.tenant, 1)).toEqual([...keys, null]);
-        expect(await summaries(A.tenant)).toEqual(once);
-        expect(await rebuildAll(A.tenant, 3)).toEqual([keys[2], keys[4], null]);
-        expect(await summaries(A.tenant)).toEqual(once);
+        await expect(rebuildAll(A.tenant, 1)).resolves.toEqual([...keys, null]);
+        await expect(summaries(A.tenant)).resolves.toEqual(once);
+        await expect(rebuildAll(A.tenant, 3)).resolves.toEqual([
+          keys[2],
+          keys[4],
+          null,
+        ]);
+        await expect(summaries(A.tenant)).resolves.toEqual(once);
 
-        expect(await summaries(B.tenant)).toEqual([]);
-        expect(await rebuildAll(B.tenant)).toEqual([outsider, null]);
+        await expect(summaries(B.tenant)).resolves.toEqual([]);
+        await expect(rebuildAll(B.tenant)).resolves.toEqual([outsider, null]);
       }));
 
     it("refuses a missing or unknown organization and a batch size outside 1 to 1000", () =>
@@ -1008,14 +1036,14 @@ describe.skipIf(!ADMIN_URL)(
             [tenant, size],
           );
 
-          expect(result, `${tenant} ${size}`).toMatchObject({
+          expect(result, `${String(tenant)} ${String(size)}`).toMatchObject({
             ok: false,
             code: "22023",
           });
         }
 
-        expect(await rebuild(A.tenant, null, 1)).toBeNull();
-        expect(await rebuild(A.tenant, null, 1000)).toBeNull();
+        await expect(rebuild(A.tenant, null, 1)).resolves.toBeNull();
+        await expect(rebuild(A.tenant, null, 1000)).resolves.toBeNull();
       }));
 
     it("refuses negative parts, named parts above the whole, a last gift without gifts, an infinite date and a donor of another organization (D-18, AL-2681: the accepted row uses a currency with no legal entity, because the donor already has its usd row from creation)", () =>
@@ -1027,7 +1055,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const gift = randomUUID();
 
-        const cases: [string, Record<string, unknown>, string][] = [
+        const cases: [
+          string,
+          Record<string, string | number | null>,
+          string,
+        ][] = [
           ["23514", { designated_cents: -1 }, "donor_giving_designated_check"],
           ["23514", { fee_cover_cents: -1 }, "donor_giving_fee_cover_check"],
           ["23514", { gift_count: -1 }, "donor_giving_gift_count_check"],
@@ -1141,7 +1173,7 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         for (const [code, values, constraint] of cases) {
-          const row: Record<string, unknown> = {
+          const row = {
             tenant_id: A.tenant,
             donor_id: mine,
             currency: "usd",
@@ -1154,7 +1186,7 @@ describe.skipIf(!ADMIN_URL)(
             db,
             `INSERT INTO private.donor_giving (${names.join(", ")})
              VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")})`,
-            names.map((n) => row[n]),
+            Object.values(row),
           );
 
           expect(result, constraint).toMatchObject({
@@ -1197,20 +1229,35 @@ describe.skipIf(!ADMIN_URL)(
         type Node = {
           "Node Type": string;
           "Relation Name"?: string;
-          Plans?: Node[];
         };
 
-        const flat = (node: Node): Node[] => [
-          node,
-          ...(node.Plans ?? []).flatMap(flat),
-        ];
+        function flat(value: unknown): Node[] {
+          const row = readRow(value);
+          const children = row.Plans ?? [];
+
+          if (!Array.isArray(children)) {
+            throw new TypeError("Expected child plans");
+          }
+
+          const relation = row["Relation Name"];
+          const node: Node = { "Node Type": readText(row["Node Type"]) };
+
+          if (relation !== undefined) {
+            node["Relation Name"] = readText(relation);
+          }
+
+          return [node, ...children.flatMap(flat)];
+        }
 
         const collect = ({ message }: { message?: string }) => {
           if (message?.includes('"Query Text"')) {
-            const parsed = JSON.parse(message.slice(message.indexOf("{")));
-            const nodes = flat(parsed.Plan as Node);
+            const parsed = readRow(
+              JSON.parse(message.slice(message.indexOf("{"))),
+            );
+
+            const nodes = flat(parsed.Plan);
             logged.push({
-              text: parsed["Query Text"] as string,
+              text: readText(parsed["Query Text"]),
               relations: nodes
                 .map((n) => n["Relation Name"])
                 .filter((n): n is string => Boolean(n)),
@@ -1253,25 +1300,25 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify(logged.map((s) => s.text)),
         ).toBeGreaterThanOrEqual(0);
 
-        const ledgerReads = logged
-          .map((s, i) => ({ ...s, i }))
-          .filter((s) =>
-            s.relations.some((r) =>
-              [
-                "posted_gift_lines",
-                "posted_gift_entries",
-                "posted_gift_successors",
-              ].includes(r),
-            ),
-          );
+        const ledgerReads = logged.flatMap((s, i) =>
+          s.relations.some((r) =>
+            [
+              "posted_gift_lines",
+              "posted_gift_entries",
+              "posted_gift_successors",
+            ].includes(r),
+          )
+            ? [{ ...s, i }]
+            : [],
+        );
 
         expect(ledgerReads.length).toBeGreaterThan(0);
         expect(ledgerReads.filter((s) => s.i < lock)).toEqual([]);
       }));
 
     it("waits for a writer holding a donor's row and then replaces what that writer committed (D-18, AL-2681: a server-side lock timeout bounds the waiting rebuild, and cleanup releases the writer, settles the pending rebuild and rolls back, so a failed step never hangs or hides its own error; clients connect and the organizations are seeded and committed inside the protected block)", async () => {
-      const other = new pg.Client({ connectionString: ADMIN_URL });
-      const watcher = new pg.Client({ connectionString: ADMIN_URL });
+      const other = new Client({ connectionString: ADMIN_URL });
+      const watcher = new Client({ connectionString: ADMIN_URL });
       let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
       let key = "";
 
@@ -1285,7 +1332,7 @@ describe.skipIf(!ADMIN_URL)(
           const seeded = await seedTwoTenants(db);
           await usd(seeded.A);
           key = await donor(seeded.A);
-          expect(await rebuild(seeded.A.tenant)).toBe(key);
+          await expect(rebuild(seeded.A.tenant)).resolves.toBe(key);
           await db.query("COMMIT");
           fx = seeded;
         } catch (error) {
@@ -1323,13 +1370,15 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, key],
         );
 
-        const pid = (await db.query("SELECT pg_backend_pid() AS pid")).rows[0]
-          .pid as number;
+        const pid = readInteger(
+          readRow((await db.query("SELECT pg_backend_pid() AS pid")).rows[0])
+            .pid,
+        );
 
         await db.query("BEGIN");
         await db.query("SET LOCAL lock_timeout = '60s'");
 
-        let pending: Promise<pg.QueryResult> | undefined;
+        let pending: Promise<QueryResult> | undefined;
 
         try {
           pending = db.query(
@@ -1340,18 +1389,21 @@ describe.skipIf(!ADMIN_URL)(
           let waiting = false;
 
           for (let tries = 0; tries < 200 && !waiting; tries += 1) {
-            const { rows } = await watcher.query(
-              "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1",
-              [pid],
-            );
+            const { rows } = await watcher.query<{
+              wait_event_type: string | null;
+            }>("SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1", [
+              pid,
+            ]);
 
             waiting = rows[0]?.wait_event_type === "Lock";
           }
 
           expect(waiting).toBe(true);
           await other.query("COMMIT");
-          expect((await pending).rows[0].last).toBe(key);
-          expect(await summary(tenant, key, "usd")).toEqual(zero(key, "usd"));
+          expect(readRow((await pending).rows[0]).last).toBe(key);
+          await expect(summary(tenant, key, "usd")).resolves.toEqual(
+            zero(key, "usd"),
+          );
         } finally {
           await other.query("ROLLBACK").catch(() => undefined);
           await pending?.catch(() => undefined);
@@ -1378,9 +1430,10 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
 
         const catalog = async () =>
-          (
-            await db.query(
-              `SELECT array_agg(x ORDER BY x) AS objects FROM (
+          must(
+            (
+              await db.query<{ objects: string[] | null }>(
+                `SELECT array_agg(x ORDER BY x) AS objects FROM (
                  SELECT 'class ' || c.oid::regclass::text || ' ' || c.relkind::text || ' ' || pg_get_userbyid(c.relowner)
                         || ' ' || COALESCE(c.relacl::text, '') || ' ' || c.relrowsecurity::text || c.relforcerowsecurity::text
                    FROM pg_class c WHERE c.relnamespace IN ('public'::regnamespace, 'private'::regnamespace)
@@ -1404,24 +1457,25 @@ describe.skipIf(!ADMIN_URL)(
                  UNION ALL
                  SELECT 'policy ' || pol.polrelid::regclass::text || ' ' || pol.polname FROM pg_policy pol
                ) s(x)`,
-            )
-          ).rows[0].objects as string[];
+              )
+            ).rows[0],
+          ).objects;
 
-        const maintainer = /^proc private\.maintain_donor_giving\(/;
-        const withMonths = await catalog();
+        const maintainer = "proc private.maintain_donor_giving(";
+        const withMonths = must(await catalog());
         const monthsDown = downBody(MONTHS);
         expect(monthsDown).toBeTruthy();
-        await db.query(monthsDown!);
-        const live = await catalog();
+        await db.query(must(monthsDown));
+        const live = must(await catalog());
         expect(
-          live.filter((x) => !maintainer.test(x)),
+          live.filter((x) => !x.startsWith(maintainer)),
           "the giving month Down removes only its own objects and gives the upkeep's maintainer back",
         ).toEqual(
           withMonths.filter(
-            (x) => !/giving_month/.test(x) && !maintainer.test(x),
+            (x) => !x.includes("giving_month") && !x.startsWith(maintainer),
           ),
         );
-        const ours = live.filter((x) => /donor_giving/.test(x));
+        const ours = live.filter((x) => x.includes("donor_giving"));
 
         expect(ours.length).toBeGreaterThanOrEqual(10);
         expect(ours.some((x) => /^trigger (public\.)?donors /.test(x))).toBe(
@@ -1436,13 +1490,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(backfillDown).toBeTruthy();
         expect(upkeepDown).toBeTruthy();
         expect(down).toBeTruthy();
-        await db.query(zeroRowsDown!);
-        await db.query(backfillDown!);
-        await db.query(upkeepDown!);
-        await db.query(down!);
+        await db.query(must(zeroRowsDown));
+        await db.query(must(backfillDown));
+        await db.query(must(upkeepDown));
+        await db.query(must(down));
 
-        expect(await catalog()).toEqual(
-          live.filter((x) => !/donor_giving/.test(x)),
+        await expect(catalog()).resolves.toEqual(
+          live.filter((x) => !x.includes("donor_giving")),
         );
 
         const gone = await db.query(
@@ -1456,9 +1510,9 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(upBody(UPKEEP));
         await db.query(upBody(BACKFILL));
         await db.query(upBody(ZERO_ROWS));
-        expect(await catalog()).toEqual(live);
+        await expect(catalog()).resolves.toEqual(live);
         await db.query(upBody(MONTHS));
-        expect(await catalog()).toEqual(withMonths);
+        await expect(catalog()).resolves.toEqual(withMonths);
       }));
   },
 );

@@ -1,5 +1,5 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -15,7 +15,7 @@ import {
 } from "./wp8a-p2r1a-harness";
 import { migrationBody } from "../issue-2674/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -23,7 +23,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8 donation outbox parent deletion",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -61,7 +61,7 @@ describe.skipIf(!ADMIN_URL)(
     ])(
       "refuses immediately at %s, parent first, when another transaction holds %s",
       async (table, holder) => {
-        const busy = new pg.Client({ connectionString: ADMIN_URL });
+        const busy = new Client({ connectionString: ADMIN_URL });
         await busy.connect();
 
         try {

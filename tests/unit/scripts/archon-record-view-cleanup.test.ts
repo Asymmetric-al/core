@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 type RecordRound = {
   runId: string;
@@ -24,6 +24,10 @@ type RecordRound = {
     write: (...args: unknown[]) => void;
   };
   archon: {
+    raw: () => Promise<{
+      code: number;
+      json: { id: string; status: string; metadata: object; events: never[] };
+    }>;
     get: () => Promise<{ value: { cleanup?: { receipt: object } } }>;
   };
 };
@@ -41,11 +45,6 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
 }));
 
 vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/native-faults.mjs",
-  () => ({ readNativeFaults: async () => ({ action: "none" }) }),
-);
-
-vi.mock(
   "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs",
   () => ({ settleRound: async () => state.result }),
 );
@@ -53,12 +52,14 @@ vi.mock(
 const roots: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+
   for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
   }
 });
 
-it.each(["pending", "stored", "unavailable", "clear"])(
+test.each(["pending", "stored", "unavailable", "clear"])(
   "retains mount-owned views unless cleanup is confirmed: %s",
   async (mode) => {
     vi.resetModules();
@@ -68,6 +69,12 @@ it.each(["pending", "stored", "unavailable", "clear"])(
     const runId = "run-view-123";
     mkdirSync(`${views}/${runId}`, { recursive: true });
     writeFileSync(`${views}/${runId}/candidate.txt`, "mounted candidate");
+    const outcomes = path.join(root, "outcomes.json");
+    writeFileSync(
+      outcomes,
+      JSON.stringify({ run_id: runId, first_failed_node: null, nodes: [] }),
+    );
+    vi.stubEnv("NODE_OUTCOMES_FILE", outcomes);
     state.result = {
       outcome: "continue",
       next: "review",
@@ -88,6 +95,10 @@ it.each(["pending", "stored", "unavailable", "clear"])(
         write: vi.fn<(...args: unknown[]) => void>(),
       },
       archon: {
+        raw: async () => ({
+          code: 0,
+          json: { id: runId, status: "completed", metadata: {}, events: [] },
+        }),
         get: async () => {
           if (mode === "unavailable") {
             throw new Error("transport unavailable");

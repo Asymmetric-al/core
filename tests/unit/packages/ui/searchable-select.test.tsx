@@ -21,7 +21,11 @@ const items = [
 
 describe("SearchableSelect", () => {
   it("labels and focuses the closed trigger, filters labels, selects stable IDs and restores focus", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange =
+      vi.fn<
+        NonNullable<Parameters<typeof SearchableSelect>[0]["onValueChange"]>
+      >();
+
     render(
       <SearchableSelect
         label="Tenant"
@@ -56,7 +60,7 @@ describe("SearchableSelect", () => {
   });
 
   it("keeps the empty live region mounted and preserves selection when searching without a result", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
     render(
       <SearchableSelect
         aria-label="Agent"
@@ -82,7 +86,7 @@ describe("SearchableSelect", () => {
   });
 
   it("retains disabled choices and recomputes display labels when records refresh", async () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
 
     const { rerender } = render(
       <SearchableSelect

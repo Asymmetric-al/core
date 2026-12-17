@@ -18,111 +18,7 @@
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const h = vi.hoisted(() => ({
-  touched: [] as string[],
-  auth: vi.fn(),
-  listEmailTemplates: vi.fn(),
-  listPdfTemplates: vi.fn(),
-  loadAutomations: vi.fn(),
-  getAdminClient: vi.fn(),
-  operator: null as string | null,
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/email/template-store",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    listEmailTemplates: h.listEmailTemplates,
-  }),
-);
-
-vi.mock(
-  "../../../../packages/api/src/pdf-templates/store",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    listPdfTemplates: h.listPdfTemplates,
-  }),
-);
-
-vi.mock(
-  "../../../../packages/api/src/admin/mission-control-automations/store",
-  async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
-    loadMissionControlAutomationDashboard: h.loadAutomations,
-  }),
-);
-
-function recordingClient(label: string) {
-  function query(name: string) {
-    h.touched.push(`query ${label}.${name}`);
-
-    if (name === "platform_operator_session") {
-      return Promise.resolve(
-        h.operator
-          ? { data: { operator_id: h.operator }, error: null }
-          : {
-              data: null,
-              error: { code: "42501", message: "not an operator" },
-            },
-      );
-    }
-
-    const rows = Promise.resolve({ data: [], error: null, count: 0 });
-    const emptyRow = () => Promise.resolve({ data: null, error: null });
-
-    const chain: object = new Proxy(
-      {},
-      {
-        get: (_target, prop) => {
-          if (prop === "then") {
-            return rows.then.bind(rows);
-          }
-
-          if (prop === "single" || prop === "maybeSingle") {
-            return emptyRow;
-          }
-
-          return () => chain;
-        },
-      },
-    );
-
-    return chain;
-  }
-
-  return new Proxy(
-    { from: query, rpc: query },
-    {
-      get(target, property) {
-        if (property !== "then") {
-          h.touched.push(`${label}.${String(property)}`);
-        }
-
-        return Reflect.get(target, property);
-      },
-    },
-  );
-}
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: vi.fn(async () => recordingClient("server")),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: h.getAdminClient,
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({})),
-}));
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
 import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
 import {
@@ -145,13 +41,145 @@ import { GET as eveGovernanceGET } from "../../../../packages/api/src/eve/govern
 import { GET as missionaryPortalGET } from "../../../../packages/api/src/missionary-portal";
 import { GET as pdfTemplatesGET } from "../../../../packages/api/src/pdf-templates";
 import { hasContextCapability } from "../../../../packages/auth/context";
-
 import type * as AuthModule from "../../../../packages/auth/context";
-import type { AuthContext } from "../../../../packages/auth/context";
+
+const h = vi.hoisted(() => ({
+  touched: [] as string[],
+  getAdminClient: vi.fn(),
+  operator: null as string | null,
+}));
+
+let session: AuthModule.AuthContext | undefined;
+const unexpected: string[] = [];
+const project = "http://127.0.0.1:54321";
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The administrator handlers need a Next.js HTTPS cookie store for the staff session. Vitest runs outside a Next.js request.
+vi.mock("next/headers", () => ({
+  headers: async () =>
+    new Headers({ host: "admin.example.test", "x-forwarded-proto": "https" }),
+  cookies: async () => ({
+    getAll: () => [
+      {
+        name: "__Host-sb-127-auth-token",
+        value: JSON.stringify({
+          access_token: "staff-session",
+          refresh_token: "unused",
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+        }),
+      },
+    ],
+  }),
+}));
+
+async function readSession(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const { origin, pathname, searchParams } = new URL(request.url);
+  const assignment = session?.assignment;
+
+  if (
+    origin === project &&
+    request.headers.get("authorization") === "Bearer staff-session" &&
+    session &&
+    assignment
+  ) {
+    if (request.method === "GET" && pathname === "/auth/v1/user") {
+      return Response.json({ id: session.userId, email: session.email });
+    }
+
+    if (
+      request.method === "GET" &&
+      pathname === "/rest/v1/profiles" &&
+      searchParams.get("user_id") === `eq.${session.userId}` &&
+      searchParams.get("select") === "id"
+    ) {
+      return Response.json({ id: session.profileId });
+    }
+
+    if (
+      request.method === "POST" &&
+      pathname === "/rest/v1/rpc/current_user_assignments"
+    ) {
+      return Response.json([
+        {
+          id: assignment.assignmentId,
+          user_id: assignment.userId,
+          tenant_id: assignment.tenantId,
+          role: assignment.membershipRole,
+          staff_role: assignment.staffRole,
+          is_tenant_admin: assignment.isTenantAdmin,
+          updated_at: assignment.revision,
+        },
+      ]);
+    }
+  }
+
+  unexpected.push(`${request.method} ${pathname}`);
+  throw new Error("Unexpected session read");
+}
+
+function recordingClient(label: string) {
+  function query(name: string) {
+    h.touched.push(`query ${label}.${name}`);
+
+    if (name === "platform_operator_session") {
+      return Promise.resolve(
+        h.operator
+          ? { data: { operator_id: h.operator }, error: null }
+          : {
+              data: null,
+              error: { code: "42501", message: "not an operator" },
+            },
+      );
+    }
+
+    const rows = Promise.resolve({ data: [], error: null, count: 0 });
+    const emptyRow = () => Promise.resolve({ data: null, error: null });
+
+    const chain = new Proxy(
+      {},
+      {
+        get: (_target, prop) => {
+          if (prop === "then") {
+            return rows.then.bind(rows);
+          }
+
+          if (prop === "single" || prop === "maybeSingle") {
+            return emptyRow;
+          }
+
+          return () => chain;
+        },
+      },
+    );
+
+    return chain;
+  }
+
+  return new Proxy(
+    { from: query, rpc: query },
+    {
+      get(target: { [key: PropertyKey]: typeof query | undefined }, property) {
+        if (property !== "then") {
+          h.touched.push(`${label}.${String(property)}`);
+        }
+
+        return target[property];
+      },
+    },
+  );
+}
+
+vi.mock("@asym/database/supabase/server", () => ({
+  createClient: vi.fn(async () => recordingClient("server")),
+}));
+
+vi.mock("@asym/database/supabase/admin", () => ({
+  getAdminClient: h.getAdminClient,
+}));
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 
-function staffContext(isTenantAdmin: boolean): AuthContext {
+function staffContext(isTenantAdmin: boolean): AuthModule.AuthContext {
   return {
     userId: "00000000-0000-4000-8000-0000000000b1",
     email: "staff@example.test",
@@ -180,39 +208,51 @@ function staffContext(isTenantAdmin: boolean): AuthContext {
   };
 }
 
-const SESSION = { headers: { cookie: "__Host-sb-127-auth-token=session" } };
+function sessionHeaders() {
+  if (!session?.assignment) {
+    throw new Error("Expected an assigned membership");
+  }
+
+  return {
+    cookie: "__Host-sb-127-auth-token=session",
+    "x-asym-role-class": session.assignment.membershipRole,
+  };
+}
 
 const HANDLERS = [
   {
     name: "email templates",
-    reached: () => h.listEmailTemplates,
+    reached: () =>
+      h.touched.filter((call) => call === "query server.email_templates"),
     call: () =>
       emailTemplatesGET(
-        new NextRequest(
-          "https://admin.example.test/api/email/templates",
-          SESSION,
-        ),
+        new NextRequest("https://admin.example.test/api/email/templates", {
+          headers: sessionHeaders(),
+        }),
       ),
   },
   {
     name: "PDF templates",
-    reached: () => h.listPdfTemplates,
+    reached: () =>
+      h.touched.filter((call) => call === "query server.pdf_templates"),
     call: () =>
       pdfTemplatesGET(
-        new NextRequest(
-          "https://admin.example.test/api/pdf-templates",
-          SESSION,
-        ),
+        new NextRequest("https://admin.example.test/api/pdf-templates", {
+          headers: sessionHeaders(),
+        }),
       ),
   },
   {
     name: "Mission Control automations",
-    reached: () => h.loadAutomations,
+    reached: () =>
+      h.touched.filter(
+        (call) => call === "query server.mission_control_automation_rules",
+      ),
     call: () =>
       automationsGET(
         new NextRequest(
           "https://admin.example.test/api/admin/mission-control-automations",
-          SESSION,
+          { headers: sessionHeaders() },
         ),
       ),
   },
@@ -220,9 +260,12 @@ const HANDLERS = [
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.listEmailTemplates.mockResolvedValue([]);
-  h.listPdfTemplates.mockResolvedValue([]);
-  h.loadAutomations.mockResolvedValue({ rules: [] });
+  session = undefined;
+  unexpected.length = 0;
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", project);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "admin-anon");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
+  vi.stubGlobal("fetch", readSession);
   h.touched.length = 0;
   h.operator = null;
   h.getAdminClient.mockReturnValue({
@@ -231,24 +274,33 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
+  }
+});
+
 describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {
   it.each(HANDLERS)(
     "$name refuses a staff member without the flag before its data layer (D-18: AL-2677 WP4b Wave 3: these handlers now run on the caller's session, so the fixture carries the selected assignment and the session cookie)",
     async ({ call, reached }) => {
-      h.auth.mockResolvedValue(staffContext(false));
+      session = staffContext(false);
       const response = await call();
       expect(response.status).toBe(403);
-      expect(reached()).not.toHaveBeenCalled();
+      expect(reached()).toEqual([]);
     },
   );
 
   it.each(HANDLERS)(
     "$name admits the same staff row with the flag (D-18: AL-2677 WP4b Wave 3: these handlers now run on the caller's session, so the fixture carries the selected assignment and the session cookie)",
     async ({ call, reached }) => {
-      h.auth.mockResolvedValue(staffContext(true));
+      session = staffContext(true);
       const response = await call();
       expect(response.status).toBe(200);
-      expect(reached()).toHaveBeenCalledOnce();
+      expect(reached()).toHaveLength(1);
     },
   );
 
@@ -265,13 +317,13 @@ describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {
   });
 });
 
-type Membership = AuthContext["memberships"][number];
+type Membership = AuthModule.AuthContext["memberships"][number];
 
 function member(
   role: Membership["role"],
   staffRole: Membership["staffRole"] = null,
   isTenantAdmin = false,
-): AuthContext {
+): AuthModule.AuthContext {
   // D-18: the fixture now supplies the selected assignment carried by a resolved session.
   // Each case keeps its original membership class and administrator flag, so the route permission assertions are unchanged.
   const userId = "00000000-0000-4000-8000-0000000000b2";
@@ -300,7 +352,7 @@ function member(
 
 const url = (path: string) =>
   new NextRequest(`https://app.example.test${path}`, {
-    headers: { cookie: "__Host-sb-127-auth-token=session" },
+    headers: sessionHeaders(),
   });
 
 const post = (path: string, body: unknown) =>
@@ -309,7 +361,7 @@ const post = (path: string, body: unknown) =>
     body: JSON.stringify(body),
     headers: {
       "content-type": "application/json",
-      cookie: "__Host-sb-127-auth-token=session",
+      ...sessionHeaders(),
     },
   });
 
@@ -317,13 +369,13 @@ type Family = [
   family: string,
   gate: string,
   call: () => Promise<Response>,
-  without: AuthContext,
-  holder: AuthContext,
+  without: AuthModule.AuthContext,
+  holder: AuthModule.AuthContext,
   expectedStatus: number,
 ];
 
 /** One representative handler per family the sweep moved. */
-const FAMILIES: Family[] = [
+const POSTED_GIFTS: Family[] = [
   [
     "posted gift approval policy",
     "requires contributions.manage_settings",
@@ -376,6 +428,9 @@ const FAMILIES: Family[] = [
     member("staff", "finance", true),
     200,
   ],
+];
+
+const OTHER_FAMILIES: Family[] = [
   [
     "workflow notification policy",
     "requires the tenant administrator",
@@ -484,10 +539,10 @@ const FAMILIES: Family[] = [
 ];
 
 describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () => {
-  it.each(FAMILIES)(
+  it.each([...POSTED_GIFTS, ...OTHER_FAMILIES])(
     "%s: refused with 403 naming the gate (%s), before any data access",
     async (_family, gate, call, without) => {
-      h.auth.mockResolvedValue(without);
+      session = without;
       const response = await call();
       expect(response.status).toBe(403);
       expect(JSON.stringify(await response.json())).toContain(gate);
@@ -495,20 +550,34 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
     },
   );
 
-  it.each(FAMILIES)(
+  it.each(POSTED_GIFTS)(
     "%s: admitted past the gate under a membership that holds it",
     async (family, _gate, call, _without, holder, expectedStatus) => {
-      h.auth.mockResolvedValue(holder);
+      session = holder;
       const response = await call();
       expect(
         h.touched,
         `admitted ${family} must reach its data layer`,
       ).toContainEqual(expect.stringMatching(/^query /));
 
-      if (family.startsWith("posted gift")) {
-        expect(h.getAdminClient).not.toHaveBeenCalled();
-        expect(h.touched).toContain("server.rpc");
-      }
+      expect(h.getAdminClient).not.toHaveBeenCalled();
+      expect(h.touched).toContain("server.rpc");
+
+      expect(response.status, `admitted ${family} response`).toBe(
+        expectedStatus,
+      );
+    },
+  );
+
+  it.each(OTHER_FAMILIES)(
+    "%s: admitted past the gate under a membership that holds it",
+    async (family, _gate, call, _without, holder, expectedStatus) => {
+      session = holder;
+      const response = await call();
+      expect(
+        h.touched,
+        `admitted ${family} must reach its data layer`,
+      ).toContainEqual(expect.stringMatching(/^query /));
 
       expect(response.status, `admitted ${family} response`).toBe(
         expectedStatus,
@@ -524,7 +593,7 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
   ];
 
   it("refuses a staff member without the administrator flag, with 403 naming the gate, before any data access", async () => {
-    h.auth.mockResolvedValue(member("staff", "finance"));
+    session = member("staff", "finance");
     const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
     expect(response.status).toBe(403);
     expect(JSON.stringify(await response.json())).toContain(
@@ -534,7 +603,7 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
   });
 
   it("refuses a tenant administrator the operator check refuses, with 403 naming the gate, before any data access", async () => {
-    h.auth.mockResolvedValue(member("staff", "finance", true));
+    session = member("staff", "finance", true);
     const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
     expect(response.status).toBe(403);
     expect(JSON.stringify(await response.json())).toContain(
@@ -545,7 +614,7 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
 
   it("admits a verified platform operator past the gate to its data layer", async () => {
     const auth = member("staff", "finance", true);
-    h.auth.mockResolvedValue(auth);
+    session = auth;
     h.operator = auth.userId;
     const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
     expect(h.touched.slice(0, 2)).toEqual(OPERATOR_CHECK_ONLY);

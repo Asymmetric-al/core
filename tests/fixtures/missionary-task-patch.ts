@@ -26,14 +26,12 @@ export async function exerciseMovedDonorPatch(
   await db.query("begin");
 
   try {
-    if (existingPersonId) {
-      await db.query("insert into auth.users(id) values ($1)", [owner]);
-    } else {
-      await db.query("insert into auth.users(id) values ($1),($2)", [
-        person,
-        owner,
-      ]);
-    }
+    await (existingPersonId
+      ? db.query("insert into auth.users(id) values ($1)", [owner])
+      : db.query("insert into auth.users(id) values ($1),($2)", [
+          person,
+          owner,
+        ]));
 
     await db.query(
       "insert into authz.memberships(id,tenant_id,user_id,role) values ($1,$2,$3,'missionary')",
@@ -128,7 +126,7 @@ export async function exerciseMovedDonorPatch(
     } else {
       await db.query("delete from public.missionary_tasks where id=$1", [task]);
 
-      const parties = await db.query(
+      const parties = await db.query<{ party_id: string }>(
         "select party_id from public.donors where id in ($1,$2)",
         [moved, replacement],
       );
@@ -148,14 +146,12 @@ export async function exerciseMovedDonorPatch(
       ]);
       await db.query("delete from public.parties where id=$1", [workerParty]);
 
-      if (existingPersonId) {
-        await db.query("delete from auth.users where id = $1", [owner]);
-      } else {
-        await db.query("delete from auth.users where id in ($1,$2)", [
-          person,
-          owner,
-        ]);
-      }
+      await (existingPersonId
+        ? db.query("delete from auth.users where id = $1", [owner])
+        : db.query("delete from auth.users where id in ($1,$2)", [
+            person,
+            owner,
+          ]));
     }
   }
 }

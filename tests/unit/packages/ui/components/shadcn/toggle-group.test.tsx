@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ToggleGroup,
@@ -21,7 +21,7 @@ afterEach(() => {
 
 describe("ToggleGroup", () => {
   it("routes item presses through the group value callback", () => {
-    const onValueChange = vi.fn();
+    const onValueChange = vi.fn<() => void>();
 
     render(
       <ToggleGroup value={["desktop"]} onValueChange={onValueChange}>
@@ -49,11 +49,12 @@ describe("ToggleGroup", () => {
   describe("roving tab stop", () => {
     // Models a real Tab press: the next element in document order that is in the tab sequence.
     function tabFrom(element: HTMLElement) {
-      const sequence = Array.from(
-        document.querySelectorAll<HTMLElement>("button, [tabindex]"),
-      ).filter(
+      const sequence = [
+        ...document.querySelectorAll<HTMLElement>("button, [tabindex]"),
+      ].filter(
         (candidate) =>
-          candidate.tabIndex >= 0 && !(candidate as HTMLButtonElement).disabled,
+          candidate.tabIndex >= 0 &&
+          !("disabled" in candidate && candidate.disabled === true),
       );
 
       const next = sequence[sequence.indexOf(element) + 1];
@@ -83,13 +84,17 @@ describe("ToggleGroup", () => {
         screen.getByRole("button", { name: "Photo" }),
       );
 
-      fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+      const current = document.activeElement;
+      assert.isNotNull(current);
+      fireEvent.keyDown(current, { key: "ArrowRight" });
       await waitFor(() =>
         expect(document.activeElement).toBe(
           screen.getByRole("button", { name: "Video" }),
         ),
       );
-      fireEvent.keyDown(document.activeElement!, { key: "Home" });
+      const next = document.activeElement;
+      assert.isNotNull(next);
+      fireEvent.keyDown(next, { key: "Home" });
       await waitFor(() =>
         expect(document.activeElement).toBe(
           screen.getByRole("button", { name: "Text" }),
@@ -243,7 +248,9 @@ describe("ToggleGroup", () => {
 
       const list = screen.getByRole("button", { name: "List" });
       await waitFor(() => expect(document.activeElement).toBe(list));
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 10);
+      });
       expect(screen.getByRole("button", { name: "List" })).toBe(list);
       expect(document.activeElement).toBe(list);
       expect(tabIndexes(["Board", "List"])).toEqual([-1, 0]);

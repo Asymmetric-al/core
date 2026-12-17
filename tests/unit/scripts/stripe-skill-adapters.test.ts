@@ -11,6 +11,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { restoreStripeCoreGuidance } from "../../../scripts/lib/stripe-skill-adapters.mjs";
 
 const repo = process.cwd();
@@ -25,14 +26,10 @@ async function putRaw(from: string, to: string) {
       continue;
     }
 
-    if (entry.isDirectory()) {
-      await putRaw(path.join(from, entry.name), path.join(to, entry.name));
-    } else {
-      await cp(
-        path.join(from, entry.name),
-        path.join(to, entry.name.replace(/\.raw$/u, "")),
-      );
-    }
+    const origin = path.join(from, entry.name);
+    await (entry.isDirectory()
+      ? putRaw(origin, path.join(to, entry.name))
+      : cp(origin, path.join(to, entry.name.replace(/\.raw$/u, ""))));
   }
 }
 
@@ -85,10 +82,18 @@ afterEach(async () => {
 
 describe("current official Stripe bundle adapters", () => {
   it("keeps exact reviewed hosted source fixture hashes without claiming a Git commit", async () => {
-    const manifest = JSON.parse(
+    const raw: unknown = JSON.parse(
       await readFile(path.join(source, "source-manifest.json"), "utf-8"),
     );
 
+    const manifest = z
+      .looseObject({
+        sourceIndexSha256: z.string(),
+        files: z.record(z.string(), z.string()),
+      })
+      .parse(raw);
+
+    expect(manifest).toStrictEqual(raw);
     expect(manifest.sourceIndexSha256).toBe(
       "4c8c92ec74c77fd0654fe80493c4ad0936dfe0df001d7d804aefc05c08d7d640",
     );
@@ -138,7 +143,7 @@ describe("current official Stripe bundle adapters", () => {
       expect(payments).toContain("Preserve Core's quoted payment method");
       expect(payments).not.toContain("Never include");
       expect(payments).not.toContain(
-        `use ${String.fromCharCode(96)}allowed_payment_method_types`,
+        `use ${String.fromCodePoint(96)}allowed_payment_method_types`,
       );
       expect(payments).toContain("2026-11-18.endive");
     }

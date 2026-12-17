@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   AuthButton,
@@ -14,10 +14,6 @@ import { DemoOnlyLoginCard } from "../../../../packages/ui/components/auth/DemoO
 import { FullLoginCard } from "../../../../packages/ui/components/auth/FullLoginCard";
 import { RegisterScreen } from "../../../../packages/ui/components/auth/RegisterScreen";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
-}));
-
 afterEach(cleanup);
 
 function renderFullLogin(
@@ -28,8 +24,8 @@ function renderFullLogin(
       title="Sign in"
       email=""
       password=""
-      onEmailChange={vi.fn()}
-      onPasswordChange={vi.fn()}
+      onEmailChange={vi.fn<() => void>()}
+      onPasswordChange={vi.fn<() => void>()}
       onSubmit={vi.fn()}
       {...props}
     />,
@@ -54,9 +50,9 @@ describe("auth primitives on base-maia owners", () => {
     // No hand-rolled radius or ring classes left on the auth controls.
     const button = screen.getByRole("button", { name: "Continue" });
     expect(button.className).not.toContain("rounded-xl");
-    expect(
-      container.querySelector('[data-slot="input"]')!.className,
-    ).not.toContain("rounded-xl");
+    const input = container.querySelector('[data-slot="input"]');
+    assert.isNotNull(input);
+    expect(input.className).not.toContain("rounded-xl");
     expect(button.className).toContain("w-full");
   });
 
@@ -75,7 +71,8 @@ describe("auth primitives on base-maia owners", () => {
 
   it("shows a neutral, decorative mark", () => {
     const { container } = render(<AuthMark />);
-    const mark = container.firstElementChild!;
+    const mark = container.firstElementChild;
+    assert.isNotNull(mark);
     expect(mark.getAttribute("aria-hidden")).toBe("true");
     expect(mark.querySelector("svg")).not.toBeNull();
   });

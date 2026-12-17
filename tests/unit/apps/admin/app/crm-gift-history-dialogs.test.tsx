@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,8 +13,8 @@ describe("tenant default confirmation layout", () => {
       <SetTenantDefaultDialog
         open
         isSaving={false}
-        onCancel={vi.fn()}
-        onConfirm={vi.fn()}
+        onCancel={vi.fn<() => void>()}
+        onConfirm={vi.fn<() => void>()}
       />,
     );
 

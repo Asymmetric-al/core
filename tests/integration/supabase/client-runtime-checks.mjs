@@ -19,6 +19,18 @@ function assertLocalDockerEndpoint(endpoint) {
   assert.ok(unix || pipe, "A local Docker socket is required");
 }
 
+export function withoutDockerClientSettings(
+  {
+    DOCKER_HOST,
+    DOCKER_CONTEXT,
+    DOCKER_TLS_VERIFY,
+    DOCKER_CERT_PATH,
+    ...env
+  } = process.env,
+) {
+  return env;
+}
+
 async function inspectLocalSupabaseContainers(projectId) {
   const options = { encoding: "utf-8", timeout: 4000, maxBuffer: 1024 * 1024 };
   let endpoint = process.env.DOCKER_HOST;
@@ -34,16 +46,7 @@ async function inspectLocalSupabaseContainers(projectId) {
   }
 
   assertLocalDockerEndpoint(endpoint);
-  const env = { ...process.env };
-
-  for (const key of [
-    "DOCKER_HOST",
-    "DOCKER_CONTEXT",
-    "DOCKER_TLS_VERIFY",
-    "DOCKER_CERT_PATH",
-  ]) {
-    delete env[key];
-  }
+  const env = withoutDockerClientSettings();
 
   const command = ["--host", endpoint];
 
@@ -390,7 +393,7 @@ export async function runFixtureCleanup(
     try {
       await Promise.race([
         Promise.resolve().then(run),
-        new Promise((_, reject) => {
+        new Promise((resolve, reject) => {
           timer = setTimeout(() => {
             expired = true;
             reject(new Error("Fixture cleanup deadline"));
@@ -418,23 +421,6 @@ export function isDeniedSelfRoleUpdate(result, persistedRole) {
       result.data.length === 0;
 
   return denied && persistedRole === "donor";
-}
-
-const DOCKER_CLIENT_SETTINGS = [
-  "DOCKER_HOST",
-  "DOCKER_CONTEXT",
-  "DOCKER_TLS_VERIFY",
-  "DOCKER_CERT_PATH",
-];
-
-export function withoutDockerClientSettings(env = process.env) {
-  const copy = { ...env };
-
-  for (const key of DOCKER_CLIENT_SETTINGS) {
-    delete copy[key];
-  }
-
-  return copy;
 }
 
 export const LEGAL_ENTITY_FIXTURE_INSERT = `INSERT INTO public.legal_entities(id, tenant_id, name, country_code, currency, legal_name)

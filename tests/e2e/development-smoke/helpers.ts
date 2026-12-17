@@ -395,7 +395,10 @@ export async function assertNoVisibleLoginPrompt(page: Page): Promise<void> {
  * are not flagged here.
  */
 export async function assertNoErrorBanner(page: Page): Promise<void> {
-  const alerts = page.locator('[role="alert"]:has(:not(:empty))');
+  const alerts = page.locator('[role="alert"]:not(#__next-route-announcer__)', {
+    hasText: /\S/,
+  });
+
   await expect(alerts).toHaveCount(0);
 }
 

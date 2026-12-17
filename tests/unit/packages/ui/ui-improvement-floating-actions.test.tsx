@@ -82,9 +82,9 @@ describe("floating selection action reachability", () => {
 
       render(<SelectionHarness actions={actions} />);
 
-      if (width < 768) {
-        expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
-      }
+      expect(screen.queryAllByRole("button", { name: "Archive" })).toHaveLength(
+        width < 768 ? 0 : 1,
+      );
 
       fireEvent.click(screen.getByRole("button", { name: "Open actions" }));
       await screen.findByRole("menu");
@@ -105,12 +105,12 @@ describe("floating selection action reachability", () => {
 
   it("passes the original selected records to an overflow action", async () => {
     setViewport(390);
-    const onPublish = vi.fn();
+    const onPublish = vi.fn<() => void>();
     render(
       <SelectionHarness
         actions={[
-          { label: "Export", onClick: vi.fn() },
-          { label: "Archive", onClick: vi.fn() },
+          { label: "Export", onClick: vi.fn<() => void>() },
+          { label: "Archive", onClick: vi.fn<() => void>() },
           { label: "Publish", onClick: onPublish },
         ]}
       />,

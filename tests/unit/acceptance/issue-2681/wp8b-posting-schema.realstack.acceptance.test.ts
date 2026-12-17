@@ -1,9 +1,10 @@
+import { readRow, readRows, readText, readStagedGift } from "./postgres-result";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   POSTED_IMMUTABLE_TABLES,
@@ -26,9 +27,13 @@ import {
   uniqueEmail,
 } from "./wp8a-rest1-harness";
 
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -63,7 +68,7 @@ describe("WP8b PR 2a Plan 431 amendment and seed tax ID check", () => {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b PR 2a: posted tables immutability, ready_to_post retirement, open-hold guard, no-cascade (real stack, single-session rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -100,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       await pay(db, intake);
-      const gift = (await giftOf(db, intake.donationId))!;
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
       const postedGiftId = randomUUID();
       const postedLineId = randomUUID();
       const postedEntryId = randomUUID();
@@ -178,7 +183,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         for (const table of POSTED_IMMUTABLE_TABLES) {
           const triggers = (
-            await db.query(
+            await db.query<{ tgname: string; tgenabled: string; def: string }>(
               `SELECT t.tgname, t.tgenabled, pg_get_triggerdef(t.oid) AS def
                  FROM pg_trigger AS t
                  JOIN pg_class AS c ON c.oid = t.tgrelid
@@ -189,7 +194,7 @@ describe.skipIf(!ADMIN_URL)(
                 ORDER BY t.tgname`,
               [table],
             )
-          ).rows as { tgname: string; tgenabled: string; def: string }[];
+          ).rows;
 
           const mutate = triggers.find((t) =>
             /BEFORE (?:UPDATE OR DELETE|DELETE OR UPDATE)/i.test(t.def),
@@ -197,9 +202,9 @@ describe.skipIf(!ADMIN_URL)(
 
           const trunc = triggers.find((t) => /BEFORE TRUNCATE/i.test(t.def));
           expect(mutate, `${table} row refusal trigger`).toBeDefined();
-          expect(mutate!.tgenabled).toBe("A");
+          expect(readRow(mutate).tgenabled).toBe("A");
           expect(trunc, `${table} truncate refusal trigger`).toBeDefined();
-          expect(trunc!.tgenabled).toBe("A");
+          expect(readRow(trunc).tgenabled).toBe("A");
         }
       }));
 
@@ -372,7 +377,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, heldIntake);
-        const heldGift = (await giftOf(db, heldIntake.donationId))!;
+
+        const heldGift = readStagedGift(
+          await giftOf(db, heldIntake.donationId),
+        );
+
         await role(db, null);
 
         const openHoldInsert = await attempt(
@@ -450,7 +459,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await pay(db, intake);
-        const gift = (await giftOf(db, intake.donationId))!;
+        const gift = readStagedGift(await giftOf(db, intake.donationId));
         await role(db, null);
 
         const moveLineBased = await attempt(
@@ -506,22 +515,25 @@ describe.skipIf(!ADMIN_URL)(
           "55000 count gate block in 20261130051000",
         ).not.toBeNull();
 
-        const gateRun = await attempt(db, gateBlock![0]);
+        const gateRun = await attempt(db, readText(gateBlock?.[0]));
         expect(gateRun.ok).toBe(false);
         expect(gateRun.code).toBe("55000");
-        expect(gateRun.message).toMatch(/=1\b/);
-        expect(gateRun.message).not.toContain(String(gift.id));
+        expect(gateRun.message).toMatch(/[=]1\b/);
+        expect(gateRun.message).not.toContain(gift.id);
       }));
 
     it("A2 Part 1 (realstack): narrowed UPDATE OF amount trigger, WHEN trigger, and renamed posted table are caught by catalog check and every-column owner probe", () =>
       inTx(db, async () => {
         const readSnapshot = async () => {
-          const r = await queryTenantRlsCatalog(db);
-          const raw = Object.values(r.rows[0]!)[0];
+          const { rows } = readRow(await queryTenantRlsCatalog(db));
 
-          return typeof raw === "string"
-            ? JSON.parse(raw)
-            : (raw as Record<string, unknown>);
+          if (!Array.isArray(rows)) {
+            throw new TypeError("Expected catalog rows");
+          }
+
+          const raw = Object.values(readRow(rows[0]))[0];
+
+          return readRow(isText(raw) ? JSON.parse(raw) : raw);
         };
 
         const probeBody = buildPostedImmutabilityProbe()
@@ -537,16 +549,17 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SET LOCAL search_path = private, public");
         const privatePathSnap = await readSnapshot();
 
-        const privatePathTriggers = (
-          privatePathSnap.posted_triggers as {
-            trigger: string;
-            function: string;
-          }[]
-        )
+        const { posted_triggers: triggers } = privatePathSnap;
+
+        if (!Array.isArray(triggers)) {
+          throw new TypeError("Expected a catalog of posted triggers");
+        }
+
+        const privatePathTriggers = readRows(triggers)
           .filter(
             (t) =>
-              t.trigger.endsWith("_no_mutate") ||
-              t.trigger.endsWith("_no_truncate"),
+              readText(t.trigger).endsWith("_no_mutate") ||
+              readText(t.trigger).endsWith("_no_truncate"),
           )
           .map((t) => t.function);
 

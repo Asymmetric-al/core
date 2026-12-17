@@ -1,5 +1,13 @@
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -25,10 +33,18 @@ import {
   storeEvent,
   work,
 } from "./wp8a-rest1-harness";
-import type { Outcome, Side } from "./wp8a-rest1-harness";
+import type { Side } from "./wp8a-rest1-harness";
 import { TABLE_RULES } from "../../packages/api/admin/contribution-receipt-stub";
+import {
+  readBoolean,
+  readCommand,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -36,7 +52,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2a, item zero (issue 2857 items 1, 2, 4, 13 and 14; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -44,15 +60,17 @@ describe.skipIf(!ADMIN_URL)(
     async function eventCases(tenant: string) {
       await role(db, null);
 
-      return (
-        await db.query(
-          `SELECT c.id, c.kind, c.event_id, c.donation_id, c.payment_object_id,
+      return readRows(
+        (
+          await db.query(
+            `SELECT c.id, c.kind, c.event_id, c.donation_id, c.payment_object_id,
                   (SELECT count(*)::int FROM public.mission_control_task_links AS l
                     WHERE l.record_type = 'payment_event_case' AND l.record_id = c.id::text) AS links
              FROM public.payment_event_cases AS c WHERE c.tenant_id = $1 ORDER BY c.created_at`,
-          [tenant],
-        )
-      ).rows as Record<string, unknown>[];
+            [tenant],
+          )
+        ).rows,
+      );
     }
 
     async function coreReplay(tenant: string, eventId: string) {
@@ -60,12 +78,14 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SET LOCAL ROLE tenant_guard");
       await db.query("SELECT tenant_guard.enter($1)", [tenant]);
 
-      const r = (
-        await db.query(
-          "SELECT tenant_guard.money_apply_payment_event($1) AS r",
-          [eventId],
-        )
-      ).rows[0].r as Outcome;
+      const r = readCommand(
+        (
+          await db.query(
+            "SELECT tenant_guard.money_apply_payment_event($1) AS r",
+            [eventId],
+          )
+        ).rows[0],
+      );
 
       await role(db, null);
 
@@ -76,11 +96,14 @@ describe.skipIf(!ADMIN_URL)(
       const eventId = await accountClosedEvent(db, side);
       await role(db, "service_role");
 
-      const applied = (
-        await db.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
-          eventId,
-        ])
-      ).rows[0].r as Outcome;
+      const applied = readCommand(
+        (
+          await db.query(
+            "SELECT public.apply_account_event($1, 1, NULL) AS r",
+            [eventId],
+          )
+        ).rows[0],
+      );
 
       await role(db, null);
 
@@ -90,8 +113,9 @@ describe.skipIf(!ADMIN_URL)(
     async function parkedCreate(side: Side, outcome: "unknown" | "known") {
       const intake = await giftIntake(db, side);
 
-      const op = (await enqueue(db, side, intake.donationId)).rows[0]!
-        .id as string;
+      const op = readRowId(
+        (await enqueue(db, side, intake.donationId)).rows[0],
+      );
 
       await claim(db, op);
       await report(
@@ -153,7 +177,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(coreReplay(fx.A.tenant, event.id)).resolves.toMatchObject({
           outcome: "case_opened",
-          case_id: cases[0]!.id,
+          case_id: readRow(cases[0]).id,
         });
         await expect(eventCases(fx.A.tenant)).resolves.toHaveLength(1);
       }));
@@ -178,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "parked",
         });
         const [repair] = await casesOf(db, op);
-        const caseId = repair!.id as string;
+        const caseId = readRowId(repair);
 
         const event = await storeEvent(db, fx.A, {
           pi: paymentIntent(),
@@ -243,11 +267,13 @@ describe.skipIf(!ADMIN_URL)(
         await ageIntake(db, intake.donationId, 8);
         await role(db, "service_role");
 
-        const swept = (
-          await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
-            intake.donationId,
-          ])
-        ).rows[0].r as Outcome;
+        const swept = readCommand(
+          (
+            await db.query("SELECT public.abandon_unpaid_intake($1) AS r", [
+              intake.donationId,
+            ])
+          ).rows[0],
+        );
 
         await role(db, null);
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
@@ -267,7 +293,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(audited).toEqual([{ cancels: [swept.cancel_operation_id] }]);
         await expect(
-          requestRow(db, swept.cancel_operation_id as string),
+          requestRow(db, readText(swept.cancel_operation_id)),
         ).resolves.toMatchObject({ status: "abandoned" });
       }));
 
@@ -276,22 +302,26 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         await role(db, null);
 
-        const donation = (
-          await db.query(
-            "INSERT INTO public.donations (tenant_id, fund_id, amount, currency, status) VALUES ($1, $2, 2500, 'usd', 'completed') RETURNING id",
-            [fx.A.tenant, fx.A.fund],
-          )
-        ).rows[0].id as string;
+        const donation = readRowId(
+          (
+            await db.query(
+              "INSERT INTO public.donations (tenant_id, fund_id, amount, currency, status) VALUES ($1, $2, 2500, 'usd', 'completed') RETURNING id",
+              [fx.A.tenant, fx.A.fund],
+            )
+          ).rows[0],
+        );
 
-        const adjustment = (
-          await db.query(
-            `INSERT INTO public.contribution_adjustments
+        const adjustment = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.contribution_adjustments
                (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
              VALUES ($1, $2, 'amount_correction', 'applied', '{"amountCents": 2000}'::jsonb, 'data entry error', 'contribution_hub')
              RETURNING id`,
-            [fx.A.tenant, donation],
-          )
-        ).rows[0].id as string;
+              [fx.A.tenant, donation],
+            )
+          ).rows[0],
+        );
 
         const snapshot = (kind: string) =>
           attempt(
@@ -311,22 +341,19 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        const flags = (
-          await db.query(
-            `SELECT f.field_key, f.surface, f.visible,
+        const flags = readRows(
+          (
+            await db.query(
+              `SELECT f.field_key, f.surface, f.visible,
                     has_column_privilege('authenticated', 'public.donations', f.field_key, 'SELECT') AS granted
                FROM public.field_policies AS f
               WHERE f.record_type = 'donations'
                 AND f.field_key IN ('is_anonymous', 'abandoned_by')
                 AND f.surface IN ('donor', 'missionary')
               ORDER BY f.field_key, f.surface`,
-          )
-        ).rows as {
-          field_key: string;
-          surface: string;
-          visible: boolean;
-          granted: boolean;
-        }[];
+            )
+          ).rows,
+        );
 
         expect(flags).toHaveLength(4);
 
@@ -357,30 +384,32 @@ describe.skipIf(!ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 A2, issue 2857 items 41, 42 and 45: the receipt stub's rules are the tables' rules (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
     it("each table the stub writes has exactly the stub's NOT NULL columns, those of them without a default, and its unique keys; the send log's status is NOT NULL, so the stub's neq is the database's <> (D-18, AL-2671: send logs and staged gifts also key tenant_id and id for notification and batch references)", async () => {
       for (const [table, rules] of Object.entries(TABLE_RULES)) {
-        const columns = (
-          await db.query(
-            `SELECT column_name AS name,
+        const columns = readRows(
+          (
+            await db.query(
+              `SELECT column_name AS name,
                     (column_default IS NOT NULL OR is_identity = 'YES' OR is_generated = 'ALWAYS') AS defaulted
                FROM information_schema.columns
               WHERE table_schema = 'public' AND table_name = $1 AND is_nullable = 'NO'`,
-            [table],
-          )
-        ).rows as { name: string; defaulted: boolean }[];
+              [table],
+            )
+          ).rows,
+        );
 
-        expect(columns.map((c) => c.name).sort(), table).toEqual(
+        expect(columns.map((c) => readText(c.name)).sort(), table).toEqual(
           [...rules.notNull].sort(),
         );
         expect(
           columns
-            .filter((c) => !c.defaulted)
-            .map((c) => c.name)
+            .filter((c) => !readBoolean(c.defaulted))
+            .map((c) => readText(c.name))
             .sort(),
           table,
         ).toEqual([...rules.required].sort());
@@ -405,7 +434,8 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      expect(TABLE_RULES.email_send_logs!.notNull).toContain("status");
+      assert.isDefined(TABLE_RULES.email_send_logs);
+      expect(TABLE_RULES.email_send_logs.notNull).toContain("status");
     });
   },
 );

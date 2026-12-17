@@ -2,23 +2,18 @@ import {
   AuthRetryableFetchError,
   AuthSessionMissingError,
 } from "@supabase/supabase-js";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthContextModule from "@asym/auth/context";
-import type * as OperatorMfaModule from "@asym/auth/operator-mfa";
 
-class RedirectSignal extends Error {
-  constructor(readonly target: string) {
-    super(`REDIRECT:${target}`);
-  }
-}
+import EvePage from "../../../../../apps/admin/app/(app)/settings/eve/page";
 
 const mocks = vi.hoisted(() => ({
   getAuthContext: vi.fn(),
-  redirectInTenant: vi.fn(),
-  tenantHref: vi.fn(),
   createClient: vi.fn(),
-  confirmOperatorSession: vi.fn(),
+  rpc: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -26,37 +21,29 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: mocks.getAuthContext,
 }));
 
-vi.mock("@asym/auth/tenant-server", () => ({
-  redirectInTenant: mocks.redirectInTenant,
-  tenantHref: mocks.tenantHref,
-}));
-
-vi.mock("@asym/auth/operator-mfa", () => ({
-  confirmOperatorSession: mocks.confirmOperatorSession,
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The signed-out Eve redirect reads its tenant address from the inbound Next request, unavailable in Vitest.
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-asym-address-prefix": TENANT_PREFIX }),
 }));
 
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: mocks.createClient,
 }));
 
-vi.mock("../../../../../apps/admin/app/(app)/settings/eve/page-client", () => ({
-  default: () => null,
-}));
-
-import EvePage from "../../../../../apps/admin/app/(app)/settings/eve/page";
-
 const TENANT_PREFIX = "/00000000-0000-0000-0000-000000000001";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.tenantHref.mockImplementation(
-    async (path: string) => `${TENANT_PREFIX}${path}`,
-  );
-  mocks.redirectInTenant.mockImplementation(async (target: string) => {
-    throw new RedirectSignal(target);
+  mocks.rpc.mockResolvedValue({ data: null, error: null });
+  mocks.createClient.mockResolvedValue({
+    auth: {
+      getUser: async () => ({
+        data: { user: { id: tenantAdministrator.userId } },
+        error: null,
+      }),
+    },
+    rpc: mocks.rpc,
   });
-  mocks.createClient.mockResolvedValue({ rpc: vi.fn() });
-  mocks.confirmOperatorSession.mockResolvedValue(false);
 });
 
 const TENANT_ID = "00000000-0000-0000-0000-000000000001";
@@ -91,10 +78,21 @@ describe("Eve operations page gate", () => {
       memberships: [],
     });
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
-    expect(mocks.tenantHref).toHaveBeenCalledWith("/settings/eve");
-    expect(mocks.tenantHref).not.toHaveBeenCalledWith("/admin/eve");
-    expect(mocks.redirectInTenant).toHaveBeenCalledWith(
+    const outcome: unknown = await EvePage().catch((error: unknown) => error);
+
+    if (!isRedirectError(outcome)) {
+      throw new Error("Expected a login redirect", { cause: outcome });
+    }
+
+    const target = getURLFromRedirectError(outcome);
+
+    const next = new URL(target, "https://admin.invalid").searchParams.get(
+      "next",
+    );
+
+    expect(next).toBe(`${TENANT_PREFIX}/settings/eve`);
+    expect(next).not.toBe(`${TENANT_PREFIX}/admin/eve`);
+    expect(target).toBe(
       `/login?next=${encodeURIComponent(`${TENANT_PREFIX}/settings/eve`)}`,
     );
   });
@@ -118,25 +116,35 @@ describe("Eve operations page gate", () => {
       ],
     });
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
-    expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
+    await expect(EvePage()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
   });
 
   it("redirects a tenant administrator without a verified operator session to /no-access", async () => {
     mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
-    mocks.confirmOperatorSession.mockResolvedValue(false);
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
-    expect(mocks.confirmOperatorSession).toHaveBeenCalledOnce();
-    expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
+    await expect(EvePage()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+      "platform_operator_session",
+    );
   });
 
   it("opens the page for a tenant administrator the database confirms as an operator", async () => {
     mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
-    mocks.confirmOperatorSession.mockResolvedValue(true);
+    mocks.rpc.mockResolvedValue({
+      data: { operator_id: tenantAdministrator.userId },
+      error: null,
+    });
 
-    await expect(EvePage()).resolves.toBeTruthy();
-    expect(mocks.redirectInTenant).not.toHaveBeenCalled();
+    const page = await EvePage();
+    expect(page).toBeTruthy();
+    expect(isRedirectError(page)).toBe(false);
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+      "platform_operator_session",
+    );
   });
 
   it.each([
@@ -152,13 +160,6 @@ describe("Eve operations page gate", () => {
   ])(
     "neither opens Eve nor sends an operator to /no-access when the operator check %s",
     async (_label, answer) => {
-      const actual = await vi.importActual<typeof OperatorMfaModule>(
-        "@asym/auth/operator-mfa",
-      );
-
-      mocks.confirmOperatorSession.mockImplementation(
-        actual.confirmOperatorSession,
-      );
       mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
       mocks.createClient.mockResolvedValue({
         auth: {
@@ -173,19 +174,12 @@ describe("Eve operations page gate", () => {
       const outcome = await EvePage().catch((error: unknown) => error);
 
       expect(outcome).toBeInstanceOf(Error);
-      expect(outcome).not.toBeInstanceOf(RedirectSignal);
-      expect(mocks.redirectInTenant).not.toHaveBeenCalled();
+      expect(isRedirectError(outcome)).toBe(false);
+      expect(outcome).not.toHaveProperty("digest");
     },
   );
 
   it("neither opens Eve nor sends an operator to /no-access when the user lookup cannot answer", async () => {
-    const actual = await vi.importActual<typeof OperatorMfaModule>(
-      "@asym/auth/operator-mfa",
-    );
-
-    mocks.confirmOperatorSession.mockImplementation(
-      actual.confirmOperatorSession,
-    );
     mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
     const rpc = vi.fn();
     mocks.createClient.mockResolvedValue({
@@ -201,19 +195,13 @@ describe("Eve operations page gate", () => {
     const outcome = await EvePage().catch((error: unknown) => error);
 
     expect(outcome).toBeInstanceOf(Error);
-    expect(outcome).not.toBeInstanceOf(RedirectSignal);
-    expect(mocks.redirectInTenant).not.toHaveBeenCalled();
+    expect(isRedirectError(outcome)).toBe(false);
+    expect(outcome).not.toHaveProperty("digest");
+
     expect(rpc).not.toHaveBeenCalled();
   });
 
   it("still sends a tenant administrator with no session to /no-access", async () => {
-    const actual = await vi.importActual<typeof OperatorMfaModule>(
-      "@asym/auth/operator-mfa",
-    );
-
-    mocks.confirmOperatorSession.mockImplementation(
-      actual.confirmOperatorSession,
-    );
     mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
     mocks.createClient.mockResolvedValue({
       auth: {
@@ -225,18 +213,12 @@ describe("Eve operations page gate", () => {
       rpc: vi.fn(),
     });
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
-    expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
+    await expect(EvePage()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
   });
 
   it("still sends a tenant administrator the database refuses (42501) to /no-access", async () => {
-    const actual = await vi.importActual<typeof OperatorMfaModule>(
-      "@asym/auth/operator-mfa",
-    );
-
-    mocks.confirmOperatorSession.mockImplementation(
-      actual.confirmOperatorSession,
-    );
     mocks.getAuthContext.mockResolvedValue(tenantAdministrator);
     mocks.createClient.mockResolvedValue({
       auth: {
@@ -251,7 +233,8 @@ describe("Eve operations page gate", () => {
       })),
     });
 
-    await expect(EvePage()).rejects.toThrow(RedirectSignal);
-    expect(mocks.redirectInTenant).toHaveBeenCalledWith("/no-access");
+    await expect(EvePage()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
   });
 });

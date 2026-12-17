@@ -1,5 +1,6 @@
 import * as childProcess from "node:child_process";
 import { X509Certificate } from "node:crypto";
+import { channel } from "node:diagnostics_channel";
 import {
   chmodSync,
   existsSync,
@@ -12,9 +13,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PassThrough } from "node:stream";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, test, vi } from "vitest";
+import type { MockInstance } from "vitest";
+import { z } from "zod";
 
 import {
   createCliRunner,
@@ -32,17 +34,14 @@ import {
   sourceHash,
 } from "../../../scripts/verify/shadcn-diff.mjs";
 
-vi.mock(import("node:child_process"), async (importOriginal) => {
-  const actual = await importOriginal();
-
-  return { ...actual, spawn: vi.fn(actual.spawn) };
-});
-
 const temporaryDirectories: string[] = [];
+
+function cliJson(output: unknown) {
+  return z.json().parse(JSON.parse(z.string().parse(output)));
+}
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.mocked(childProcess.spawn).mockReset();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 
@@ -97,27 +96,39 @@ function fixture() {
     aliases: { ui: "@/components/shadcn", utils: "@/lib/utils" },
   };
 
-  const sources: Record<string, string> = {
-    "packages/ui/components.json": JSON.stringify(config),
-    "packages/ui/components/shadcn/button.tsx":
-      "export const value = 'Core';\n",
-    "packages/ui/components/shadcn/dialog.tsx":
-      "export const value = 'Core';\n",
-    "packages/ui/components/shadcn/toolbar.tsx":
-      "export const Toolbar = 'owned';\n",
-    "packages/ui/styles/globals.css": ":root { --radius: 1rem; }\n",
-    "packages/ui/lib/base-ui.ts": "export const callbackClassName = 'owned';\n",
-    "docs/ui-contract.md":
-      "Reviewed native form, styling and portal contracts.\n",
-    "docs/keyboard-contract.md":
-      "Reviewed keyboard activation and focus contracts.\n",
-  };
+  const sources = new Map(
+    Object.entries({
+      "packages/ui/components.json": JSON.stringify(config),
+      "packages/ui/components/shadcn/button.tsx":
+        "export const value = 'Core';\n",
+      "packages/ui/components/shadcn/dialog.tsx":
+        "export const value = 'Core';\n",
+      "packages/ui/components/shadcn/toolbar.tsx":
+        "export const Toolbar = 'owned';\n",
+      "packages/ui/styles/globals.css": ":root { --radius: 1rem; }\n",
+      "packages/ui/lib/base-ui.ts":
+        "export const callbackClassName = 'owned';\n",
+      "docs/ui-contract.md":
+        "Reviewed native form, styling and portal contracts.\n",
+      "docs/keyboard-contract.md":
+        "Reviewed keyboard activation and focus contracts.\n",
+    }),
+  );
 
   for (const file of SHADCN_REQUIRED_SUPPORTING_SOURCES) {
-    sources[file] ??= "export const reviewedSupport = 'owned';\n";
+    if (!sources.has(file)) {
+      sources.set(file, "export const reviewedSupport = 'owned';\n");
+    }
   }
 
-  for (const [file, source] of Object.entries(sources)) {
+  function hash(file: string) {
+    const source = sources.get(file);
+    assert.isDefined(source, file);
+
+    return sourceHash(source);
+  }
+
+  for (const [file, source] of sources) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), source);
   }
@@ -132,6 +143,7 @@ function fixture() {
     ]),
   };
 
+  const names = ["button", "dialog"] as const;
   const diffs = { button: diff("button"), dialog: diff("dialog") };
 
   const review = {
@@ -143,18 +155,14 @@ function fixture() {
     schemaVersion: 2,
     cliVersion: SHADCN_CLI_VERSION,
     config,
-    components: ["button", "dialog"].map((name) =>
-      parseDryRun(previews[name as keyof typeof previews], name, root),
-    ),
-    files: ["button", "dialog"].map((name) => ({
+    components: names.map((name) => parseDryRun(previews[name], name, root)),
+    files: names.map((name) => ({
       path: `components/shadcn/${name}.tsx`,
       diffComponent: name,
       owners: name === "button" ? ["button", "dialog"] : ["dialog"],
-      localSha256: sourceHash(
-        sources[`packages/ui/components/shadcn/${name}.tsx`],
-      ),
+      localSha256: hash(`packages/ui/components/shadcn/${name}.tsx`),
       diffSha256: parseFileDiff(
-        diffs[name as keyof typeof diffs],
+        diffs[name],
         name,
         `components/shadcn/${name}.tsx`,
         root,
@@ -164,21 +172,19 @@ function fixture() {
     localOnly: [
       {
         path: "components/shadcn/toolbar.tsx",
-        localSha256: sourceHash(
-          sources["packages/ui/components/shadcn/toolbar.tsx"],
-        ),
+        localSha256: hash("packages/ui/components/shadcn/toolbar.tsx"),
         ...review,
       },
     ],
     excludedDirectories: [{ path: "custom-kit", ...review }],
     protectedSources: SHADCN_REQUIRED_SUPPORTING_SOURCES.map((file) => ({
       path: file,
-      localSha256: sourceHash(sources[file]),
+      localSha256: hash(file),
       ...review,
     })),
     proofSources: [...review.proofs].sort().map((file) => ({
       path: file,
-      sha256: sourceHash(sources[file]),
+      sha256: hash(file),
     })),
   };
 
@@ -194,12 +200,18 @@ function fixture() {
       });
     }
 
+    const name = names.find((component) => component === args[1]);
+
     if (args[2] === "--dry-run") {
-      return previews[args[1] as keyof typeof previews];
+      assert.isDefined(name, args[1]);
+
+      return previews[name];
     }
 
     if (args[2] === "--diff") {
-      return diffs[args[1] as keyof typeof diffs];
+      assert.isDefined(name, args[1]);
+
+      return diffs[name];
     }
 
     throw new Error("Unreviewed CLI mutation");
@@ -271,10 +283,12 @@ describe("shadcn upstream review gate", () => {
       runCli(["--version"]),
     ]);
 
-    expect(versions.map((version) => version.trim())).toEqual([
-      "4.22.1",
-      "4.22.1",
-    ]);
+    expect(
+      z
+        .array(z.string())
+        .parse(versions)
+        .map((version) => version.trim()),
+    ).toEqual(["4.22.1", "4.22.1"]);
   });
 
   describe("bounded public registry retries", () => {
@@ -320,7 +334,10 @@ describe("shadcn upstream review gate", () => {
       return {
         ...input,
         command: process.execPath,
-        attempts: () => JSON.parse(readFileSync(marker, "utf-8")) as string[][],
+        attempts: () =>
+          z
+            .array(z.array(z.string()))
+            .parse(JSON.parse(readFileSync(marker, "utf-8"))),
       };
     }
 
@@ -332,7 +349,11 @@ describe("shadcn upstream review gate", () => {
         });
 
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-        const output = await createCliRunner(input)(readOnlyArgs);
+
+        const output = z
+          .string()
+          .parse(await createCliRunner(input)(readOnlyArgs));
+
         expect(parseDryRun(output, "button", input.root)).toEqual(
           parseDryRun(preview("button"), "button", input.root),
         );
@@ -431,73 +452,85 @@ describe("shadcn upstream review gate", () => {
     ])(
       "keeps the original $timeoutMs ms deadline across attempts and backoff",
       async ({ timeoutMs, attempts }) => {
-        const input = installedCliFixture();
-        const children: childProcess.ChildProcess[] = [];
+        const input = failingCli({ laterDelayMs: 15_000 });
         vi.spyOn(console, "warn").mockImplementation(() => {});
-        // Real process startup is covered above. Control this test's process
-        // events and clock so a loaded worker cannot consume the retry budget.
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
-        const spawn = vi.mocked(childProcess.spawn).mockImplementation(() => {
-          const child = new childProcess.ChildProcess();
-          const stdout = new PassThrough();
-          child.stdout = stdout;
-          child.stderr = new PassThrough();
-          vi.spyOn(child, "kill").mockImplementation(() => {
-            queueMicrotask(() => child.emit("close", null, "SIGTERM"));
+        const processes = channel("child_process");
 
-            return true;
+        const children: {
+          child: childProcess.ChildProcess;
+          kill: MockInstance<childProcess.ChildProcess["kill"]>;
+          closed: Promise<void>;
+        }[] = [];
+
+        const observe = (message: unknown) => {
+          const { process: child } = z
+            .object({
+              process: z.instanceof(childProcess.ChildProcess),
+            })
+            .parse(message);
+
+          const closed = new Promise<void>((resolve) => {
+            child.once("close", () => resolve());
           });
-          children.push(child);
 
-          if (children.length === 1) {
-            setTimeout(() => {
-              stdout.end(publicFailure(503));
-              child.emit("close", 1);
-            }, 180);
-          }
+          children.push({ child, kill: vi.spyOn(child, "kill"), closed });
+        };
 
-          return child;
-        });
-
-        let completed = false;
-
-        const outcome = createCliRunner({ ...input, timeoutMs })(
-          readOnlyArgs,
-        ).then(
-          (value: unknown) => {
-            completed = true;
-
-            return value;
-          },
-          (error: unknown) => {
-            completed = true;
-
-            return error;
-          },
-        );
+        processes.subscribe(observe);
 
         try {
-          await vi.advanceTimersByTimeAsync(timeoutMs - 1);
-          expect(spawn).toHaveBeenCalledTimes(attempts);
+          const outcome = Promise.allSettled([
+            createCliRunner({ ...input, timeoutMs })(readOnlyArgs),
+          ]);
+
+          vi.advanceTimersByTime(180);
+          const [first] = children;
+          assert.isDefined(first);
+          await first.closed;
+          await vi.advanceTimersByTimeAsync(timeoutMs - 180 - 1);
+          expect(children).toHaveLength(attempts);
           expect(children.at(-1)?.kill).not.toHaveBeenCalled();
+          await expect(
+            Promise.race([outcome, Promise.resolve("pending")]),
+          ).resolves.toBe("pending");
           await vi.advanceTimersByTimeAsync(1);
-          expect(completed).toBe(true);
-          const error = await outcome;
-          expect(error).toBeInstanceOf(Error);
-          expect(error).toHaveProperty(
-            "message",
-            "shadcn CLI coverage timed out",
+          expect(children.map(({ kill }) => kill.mock.calls.length)).toEqual(
+            attempts === 2 ? [0, 1] : [0],
           );
+          await Promise.all(children.map(({ closed }) => closed));
 
-          if (attempts === 2) {
-            expect(children[1].kill).toHaveBeenCalledOnce();
-          }
+          const result = await Promise.race([
+            outcome,
+            Promise.resolve("pending"),
+          ]);
 
+          expect(result).toMatchObject([
+            {
+              status: "rejected",
+              reason: { message: "shadcn CLI coverage timed out" },
+            },
+          ]);
+          expect(result).toHaveProperty("0.reason", expect.any(Error));
           await vi.advanceTimersByTimeAsync(2000);
-          expect(spawn).toHaveBeenCalledTimes(attempts);
+          expect(children).toHaveLength(attempts);
           expect(vi.getTimerCount()).toBe(0);
         } finally {
+          processes.unsubscribe(observe);
+
+          for (const { child } of children) {
+            if (
+              child.spawnargs[1] ===
+                path.join(input.packageDirectory, "dist/index.js") &&
+              child.exitCode === null &&
+              child.signalCode === null
+            ) {
+              child.kill();
+            }
+          }
+
+          await Promise.all(children.map(({ closed }) => closed));
           await vi.runAllTimersAsync();
           vi.useRealTimers();
         }
@@ -535,7 +568,11 @@ describe("shadcn upstream review gate", () => {
       async (reason, kind) => {
         const input = failingCli({ message: requestFailure(reason) });
         const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-        const output = await createCliRunner(input)(readOnlyArgs);
+
+        const output = z
+          .string()
+          .parse(await createCliRunner(input)(readOnlyArgs));
+
         expect(parseDryRun(output, "button", input.root)).toEqual(
           parseDryRun(preview("button"), "button", input.root),
         );
@@ -555,13 +592,13 @@ describe("shadcn upstream review gate", () => {
 
       vi.spyOn(console, "warn").mockImplementation(() => {});
 
-      const error = await createCliRunner(input)(readOnlyArgs).catch(
-        (error_: Error) => error_,
+      const error: unknown = await createCliRunner(input)(readOnlyArgs).catch(
+        (error_: unknown) => error_,
       );
 
       expect(input.attempts()).toHaveLength(3);
-      expect(error).toBeInstanceOf(Error);
-      const message = (error as Error).message;
+      assert.instanceOf(error, Error);
+      const message = error.message;
       expect(message).toBe(
         "shadcn CLI coverage failed (exit 1; public registry connect failure after 3 attempts) for button: " +
           `Request to https://ui.shadcn.com/r/styles/base-maia/button.json failed, reason: ${connectTimeout}`,
@@ -637,9 +674,11 @@ describe("shadcn upstream review gate", () => {
         const input = failingCli({ message, failures: 10 });
         vi.spyOn(console, "warn").mockImplementation(() => {});
 
-        const error = (await createCliRunner(input)(readOnlyArgs).catch(
-          (error_: Error) => error_,
-        )) as Error;
+        const error: unknown = await createCliRunner(input)(readOnlyArgs).catch(
+          (error_: unknown) => error_,
+        );
+
+        assert.instanceOf(error, Error);
 
         expect(error.message).toContain(" for button: ");
         expect(error.message).toContain(shown);
@@ -688,7 +727,7 @@ describe("shadcn upstream review gate", () => {
       runCli(["info", "--json"]),
     ]);
 
-    expect(outputs.map((output) => JSON.parse(output))).toEqual([
+    expect(outputs.map(cliJson)).toEqual([
       { runtime: "node", args: ["--version"] },
       { runtime: "node", args: ["info", "--json"] },
     ]);
@@ -845,7 +884,8 @@ describe("shadcn upstream review gate", () => {
     "rejects empty, missing, unknown or duplicate inventory: %j",
     async (components) => {
       const input = fixture();
-      const original = input.runCli.getMockImplementation()!;
+      const original = input.runCli.getMockImplementation();
+      assert.isDefined(original);
       input.runCli.mockImplementation(async (args) =>
         args[0] === "info"
           ? JSON.stringify({
@@ -872,7 +912,8 @@ describe("shadcn upstream review gate", () => {
     "rejects deprecated, incomplete or duplicate preview output",
     async (output) => {
       const input = fixture();
-      const original = input.runCli.getMockImplementation()!;
+      const original = input.runCli.getMockImplementation();
+      assert.isDefined(original);
       input.runCli.mockImplementation(async (args) =>
         args[0] === "add" && args[1] === "button" && args[2] === "--dry-run"
           ? output
@@ -1084,13 +1125,16 @@ describe("shadcn upstream review gate", () => {
 
   it("bounds simultaneous registry reads to two and stops before diffs after preview failure", async () => {
     const input = fixture();
-    const original = input.runCli.getMockImplementation()!;
+    const original = input.runCli.getMockImplementation();
+    assert.isDefined(original);
     let active = 0;
     let maximum = 0;
     input.runCli.mockImplementation(async (args) => {
       active += 1;
       maximum = Math.max(maximum, active);
-      await new Promise((resolve) => setTimeout(resolve, 2));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 2);
+      });
       active -= 1;
 
       return await original(args);
@@ -1133,7 +1177,8 @@ describe("shadcn upstream review gate", () => {
       ),
     ).not.toThrow();
     const input = fixture();
-    const original = input.runCli.getMockImplementation()!;
+    const original = input.runCli.getMockImplementation();
+    assert.isDefined(original);
     input.runCli.mockImplementation(async (args) =>
       args[0] === "info"
         ? "opaque-test-only-invalid-json"
@@ -1291,7 +1336,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         ...excluded,
       ]);
 
-      expect(JSON.parse(await runCli([]))).toEqual({
+      expect(cliJson(await runCli([]))).toEqual({
         HTTP_PROXY: true,
         HTTPS_PROXY: true,
         ...Object.fromEntries(excluded.map((key) => [key, false])),
@@ -1305,7 +1350,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       vi.stubEnv("http_proxy", proxy);
       vi.stubEnv("https_proxy", proxy);
       const runCli = observeEnvironment(["HTTP_PROXY", "HTTPS_PROXY"]);
-      expect(JSON.parse(await runCli([]))).toEqual({
+      expect(cliJson(await runCli([]))).toEqual({
         HTTP_PROXY: true,
         HTTPS_PROXY: true,
       });
@@ -1328,7 +1373,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         runCli(["--", "info", "--json"]),
       ]);
 
-      expect(outputs.map((output) => JSON.parse(output))).toEqual([
+      expect(outputs.map(cliJson)).toEqual([
         { args: ["--version"], transport: [] },
         { args: ["info", "--json"], transport: [] },
       ]);
@@ -1375,10 +1420,8 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
 
         const error = await Promise.resolve()
           .then(attempt)
-          .then(
-            () => undefined,
-            (error_: unknown) => error_,
-          );
+          .then(() => undefined)
+          .catch((error_: unknown) => error_);
 
         expect(error).toBeInstanceOf(Error);
         const message = String(error);
@@ -1449,7 +1492,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         ],
       });
 
-      expect(JSON.parse(await runCli([]))).toEqual({
+      expect(cliJson(await runCli([]))).toEqual({
         publicCaMatches: true,
         excluded: [],
       });
@@ -1461,7 +1504,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       vi.stubEnv("HTTPS_PROXY", proxy);
       vi.stubEnv("NODE_EXTRA_CA_CERTS", "");
       const runCli = observeEnvironment(["HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"]);
-      expect(JSON.parse(await runCli([]))).toEqual({
+      expect(cliJson(await runCli([]))).toEqual({
         HTTPS_PROXY: true,
         NODE_EXTRA_CA_CERTS: false,
       });
@@ -1480,7 +1523,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         );
         vi.stubEnv("SSL_CERT_FILE", input.certificate);
         expect(
-          JSON.parse(
+          cliJson(
             await observeEnvironment(["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"])(
               [],
             ),
@@ -1512,7 +1555,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         ],
       });
 
-      expect(JSON.parse(await runCli([]))).toEqual({
+      expect(cliJson(await runCli([]))).toEqual({
         sameCertificate: true,
         sameBytes: true,
       });
@@ -1551,10 +1594,8 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
               ],
             })([]),
           )
-          .then(
-            () => undefined,
-            (error: unknown) => error,
-          );
+          .then(() => undefined)
+          .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(Error);
         const message = String(failure);
@@ -1631,10 +1672,8 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
               ],
             })([]),
           )
-          .then(
-            () => undefined,
-            (error: unknown) => error,
-          );
+          .then(() => undefined)
+          .catch((error: unknown) => error);
 
         expect(failure).toBeInstanceOf(Error);
         const message = String(failure);
@@ -1650,12 +1689,12 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
       expect(new Set(failures).size).toBe(1);
     });
 
-    const itNonRootPosix =
-      process.platform !== "win32" && process.getuid?.() !== 0 ? it : it.skip;
+    const skipUnreadableFile =
+      process.platform === "win32" || process.getuid?.() === 0;
 
     // Root can read chmod(000) files. A non-root offline run supplies this
     // required readability evidence; a skip cannot establish acceptance.
-    itNonRootPosix(
+    it.skipIf(skipUnreadableFile)(
       "rejects an unreadable public CA before starting a child",
       async () => {
         clearTransport();
@@ -1677,10 +1716,8 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
                 ],
               })([]),
             )
-            .then(
-              () => undefined,
-              (error: unknown) => error,
-            );
+            .then(() => undefined)
+            .catch((error: unknown) => error);
 
           expect(failure).toBeInstanceOf(Error);
           const message = String(failure);
@@ -1708,7 +1745,14 @@ function splitFixture() {
   const hash = (file: string) =>
     sourceHash(readFileSync(path.join(input.root, file), "utf-8"));
 
-  const sourceMappings = structuredClone(SHADCN_SOURCE_MAPPINGS);
+  const sourceMappings: {
+    name: string;
+    entrypoint: string;
+    implementation: string;
+    registryPath: string;
+    support: string;
+  }[] = SHADCN_SOURCE_MAPPINGS.map((mapping) => ({ ...mapping }));
+
   const exports: Record<string, string> = {};
 
   for (const mapping of sourceMappings) {
@@ -1731,10 +1775,16 @@ function splitFixture() {
 
   const names = [
     ...new Set([
-      ...input.baseline.components.map((x) => x.name),
+      ...input.baseline.components.map((x) => z.string().parse(x.name)),
       ...sourceMappings.map((x) => x.name),
     ]),
-  ].sort();
+  ].sort((left, right) => {
+    if (left === right) {
+      return 0;
+    }
+
+    return left < right ? -1 : 1;
+  });
 
   const review = {
     reason: input.baseline.files[0].reason,
@@ -1808,7 +1858,9 @@ function splitFixture() {
     }
 
     if (args[2] === "--dry-run") {
-      return previews[args[1]];
+      const component = args[1];
+
+      return component === undefined ? undefined : previews[component];
     }
 
     if (args[2] === "--diff") {
@@ -1893,7 +1945,11 @@ describe("split TypeScript public component review", () => {
   it("rejects package export redirection", async () => {
     const input = splitFixture();
     const manifest = path.join(input.root, "packages/ui/package.json");
-    const value = JSON.parse(readFileSync(manifest, "utf-8"));
+
+    const value = z
+      .looseObject({ exports: z.record(z.string(), z.string()) })
+      .parse(JSON.parse(readFileSync(manifest, "utf-8")));
+
     value.exports["./components/shadcn/button"] =
       "./components/shadcn/button-component.tsx";
     writeFileSync(manifest, JSON.stringify(value));
@@ -1990,7 +2046,8 @@ describe("split TypeScript public component review", () => {
 
   it("cleans a failed source view only after both in-flight preview reads finish", async () => {
     const input = splitFixture();
-    const original = input.runCli.getMockImplementation()!;
+    const original = input.runCli.getMockImplementation();
+    assert.isDefined(original);
     const before = sourceViewNames();
 
     let active = 0;
@@ -2000,9 +2057,9 @@ describe("split TypeScript public component review", () => {
       }
 
       active++;
-      await new Promise((resolve) =>
-        setTimeout(resolve, args[1] === "badge" ? 2 : 8),
-      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, args[1] === "badge" ? 2 : 8);
+      });
       active--;
 
       if (args[1] === "badge") {
@@ -2029,7 +2086,7 @@ describe("split TypeScript public component review", () => {
   });
 });
 
-it.skipIf(process.platform === "win32")(
+test.skipIf(process.platform === "win32")(
   "waits for delayed CLI process close before source-view cleanup",
   async () => {
     const input = splitFixture();
@@ -2064,7 +2121,7 @@ it.skipIf(process.platform === "win32")(
   },
 );
 
-it("rejects downgrading a split source tree to a reduced legacy registry inventory", async () => {
+test("rejects downgrading a split source tree to a reduced legacy registry inventory", async () => {
   const input = splitFixture();
   const baseline = { ...input.baseline, schemaVersion: 2 };
   Reflect.deleteProperty(baseline, "sourceMappings");

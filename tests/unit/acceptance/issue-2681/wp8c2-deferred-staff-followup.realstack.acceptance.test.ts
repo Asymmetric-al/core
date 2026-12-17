@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -30,12 +38,25 @@ import {
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
 import { listContributionNeedsAttention } from "../../../../packages/api/src/admin/mission-control-tasks/store";
+import { readRow, readRows, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
-const db = new pg.Client({ connectionString: ADMIN_URL });
+const db = new Client({ connectionString: ADMIN_URL });
 
 const { deferCharge } = deferredFixtures(db);
 
@@ -44,7 +65,7 @@ async function read(who: Staff) {
     accessToken: async () => null,
     global: {
       fetch: async (input) => {
-        const url = new URL(String(input));
+        const url = new URL(input instanceof Request ? input.url : input);
         expect(url.pathname).toBe("/rest/v1/mission_control_attention_items");
         expect(Object.fromEntries(url.searchParams)).toEqual({
           select:
@@ -102,13 +123,10 @@ async function defer(
     randomUUID().replaceAll("-", ""),
   amount = 1300,
 ) {
+  const refundType = status === "failed" ? "refund.failed" : "refund.updated";
+
   const { id } = await storeEvent(db, side, {
-    type:
-      kind === "dispute"
-        ? "charge.dispute.updated"
-        : status === "failed"
-          ? "refund.failed"
-          : "refund.updated",
+    type: kind === "dispute" ? "charge.dispute.updated" : refundType,
     payload: (base) => ({
       ...base,
       data: {
@@ -134,7 +152,7 @@ async function defer(
 
   expect(answer.outcome).toBe("deferred");
 
-  if (typeof answer.task_id !== "string" || !answer.task_id) {
+  if (!isText(answer.task_id) || !answer.task_id) {
     throw new Error("Missing task ID after payment deferral");
   }
 
@@ -191,7 +209,8 @@ describe.skipIf(!ADMIN_URL)(
         const pi = paymentIntent();
 
         const first = await defer(A, pi, "refund", "succeeded");
-        const original = (await read(who)).items[0]!;
+        const [original] = (await read(who)).items;
+        assert.isDefined(original);
         await db.query(
           "update public.mission_control_tasks set status='completed' where id=$1",
           [first.task],
@@ -252,19 +271,23 @@ describe.skipIf(!ADMIN_URL)(
         const finance = await staff(db, A, "finance");
         const event = await defer(A, paymentIntent(), "refund", "succeeded");
 
-        const original = (
-          await db.query(
-            `insert into public.mission_control_attention_items
+        const original = readRow(
+          (
+            await db.query(
+              `insert into public.mission_control_attention_items
            (tenant_id,task_id,dedupe_key,issue_type,status,summary,first_seen_at)
            values ($1,$2,'older','provider_failed','open','earlier',now()-interval '1 day')
            returning id`,
-            [A.tenant, event.task],
-          )
-        ).rows[0];
+              [A.tenant, event.task],
+            )
+          ).rows[0],
+        );
 
         await reduce(event, true);
         const kept = (await read(finance)).items;
         expect(kept).toMatchObject([{ id: original.id, taskId: event.task }]);
+        const [keptItem] = kept;
+        assert.isDefined(keptItem);
         await db.query(
           "update public.mission_control_tasks set status='completed',completed_at=clock_timestamp() where id=$1",
           [event.task],
@@ -278,7 +301,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             id: original.id,
             taskId: event.task,
-            firstSeenAt: kept[0]!.firstSeenAt,
+            firstSeenAt: keptItem.firstSeenAt,
           },
         ]);
       }));
@@ -318,12 +341,15 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(opened.task).toBe(refund.task);
         await reduce(opened);
+
+        const openDisputeSummary: unknown = expect.stringMatching(
+          /dispute open.*deadline.*confirmed refund/i,
+        );
+
         expect((await read(who)).items).toMatchObject([
           {
             taskId: refund.task,
-            summary: expect.stringMatching(
-              /dispute open.*deadline.*confirmed refund/i,
-            ),
+            summary: openDisputeSummary,
           },
         ]);
         await db.query(
@@ -338,9 +364,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(items.find((row) => row.taskId === first.task)?.summary).toMatch(
           /dispute won/i,
         );
+
+        const confirmedSummary: unknown =
+          expect.stringMatching(/^confirmed refund/i);
+
         expect(items.find((row) => row.taskId === refund.task)).toMatchObject({
           issueLabel: "Refund review",
-          summary: expect.stringMatching(/^confirmed refund/i),
+          summary: confirmedSummary,
         });
 
         for (const row of items) {
@@ -394,29 +424,36 @@ describe.skipIf(!ADMIN_URL)(
         const refund = await defer(A, pi, "refund", "succeeded");
 
         const initial = await read(finance);
+        const checkingSummary: unknown = expect.stringMatching(/checking/i);
+
         expect(initial.items).toMatchObject([
           {
             taskId: refund.task,
             urgency: "high",
             contributionId: null,
-            summary: expect.stringMatching(/checking/i),
+            summary: checkingSummary,
           },
         ]);
+        const [initialItem] = initial.items;
+        assert.isDefined(initialItem);
         expect((await reduce(refund, true)).outcome).toBe("needs_review");
         const other = await defer(A, pi, "dispute", "needs_response");
         expect(other.task).toBe(refund.task);
         await reduce(other, true);
         const parked = await read(admin);
+
+        const missingCorrectionSummary: unknown = expect.stringMatching(
+          /outside Core.*no correction.*missing/i,
+        );
+
         expect(parked.items).toMatchObject([
           {
-            id: initial.items[0]!.id,
+            id: initialItem.id,
             taskId: refund.task,
             issueLabel: "Unmatched payment",
             urgency: "high",
             contributionId: null,
-            summary: expect.stringMatching(
-              /outside Core.*no correction.*missing/i,
-            ),
+            summary: missingCorrectionSummary,
           },
         ]);
         expect(parked.groups).toMatchObject([{ count: 1, urgency: "high" }]);
@@ -449,22 +486,31 @@ describe.skipIf(!ADMIN_URL)(
         const matched = await read(finance);
         expect(matched.items).toHaveLength(1);
         const [review] = matched.items;
+        assert.isDefined(review);
+
+        const confirmedSummary: unknown =
+          expect.stringMatching(/confirmed.*refund/i);
+
         expect(review).toMatchObject({
           contributionId: gift.donationId,
-          summary: expect.stringMatching(/confirmed.*refund/i),
+          summary: confirmedSummary,
         });
-        expect(review!.taskId).not.toBe(refund.task);
+        expect(review.taskId).not.toBe(refund.task);
         const failure = await defer(A, pi, "refund", "failed", refund.objectId);
         await reduce(failure);
+
+        const reinstatedSummary: unknown =
+          expect.stringMatching(/reinstated.*balance/i);
+
         expect((await read(finance)).items).toMatchObject([
           {
-            id: review!.id,
-            summary: expect.stringMatching(/reinstated.*balance/i),
+            id: review.id,
+            summary: reinstatedSummary,
           },
         ]);
         await db.query(
           "update public.mission_control_tasks set status='completed',completed_at=now() where id=$1",
-          [review!.taskId],
+          [review.taskId],
         );
         expect((await read(finance)).items).toEqual([]);
       }));
@@ -487,7 +533,8 @@ describe.skipIf(!ADMIN_URL)(
 
           const a = await (first === "refund" ? refund() : dispute());
           await reduce(a);
-          const initial = (await read(who)).items[0]!;
+          const [initial] = (await read(who)).items;
+          assert.isDefined(initial);
           const b = await (first === "refund" ? dispute() : refund());
           expect(b.task).toBe(a.task);
           await reduce(b);
@@ -509,13 +556,16 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ id: a.task, issue_type: "payment_refund_review" }]);
           const open = await read(who);
+
+          const reservedSummary: unknown = expect.stringMatching(
+            /dispute open.*deadline.*reserved.*confirmed refund/i,
+          );
+
           expect.soft(open.items).toMatchObject([
             {
               ...identity,
               issueLabel: "Payment dispute",
-              summary: expect.stringMatching(
-                /dispute open.*deadline.*reserved.*confirmed refund/i,
-              ),
+              summary: reservedSummary,
             },
           ]);
           expect
@@ -531,15 +581,22 @@ describe.skipIf(!ADMIN_URL)(
           expect(won.task).toBe(a.task);
           await reduce(won);
           const closed = await read(who);
+
+          const wonSummary: unknown = expect.stringMatching(
+            /confirmed refund.*dispute won/i,
+          );
+
           expect.soft(closed.items).toMatchObject([
             {
               ...identity,
               issueLabel: "Refund review",
-              summary: expect.stringMatching(/confirmed refund.*dispute won/i),
+              summary: wonSummary,
             },
           ]);
+          const [closedItem] = closed.items;
+          assert.isDefined(closedItem);
           expect
-            .soft(closed.items[0]!.summary)
+            .soft(closedItem.summary)
             .not.toMatch(/deadline|reserved|1000|2500/i);
           expect
             .soft(closed.groups)
@@ -587,15 +644,18 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(result.outcome).toBe("applied");
+
+          const closedSummary: unknown = expect.stringMatching(
+            new RegExp(`dispute ${label}.*deadline.*confirmed refund`, "i"),
+          );
+
           expect((await read(who)).items).toMatchObject([
             {
-              id: item!.id,
+              id: must(item).id,
               taskId: refund.task,
               contributionId: gift.donationId,
               issueLabel: "Payment dispute",
-              summary: expect.stringMatching(
-                new RegExp(`dispute ${label}.*deadline.*confirmed refund`, "i"),
-              ),
+              summary: closedSummary,
             },
           ]);
         }),
@@ -614,29 +674,41 @@ describe.skipIf(!ADMIN_URL)(
         await reduce(refund);
         await reduce(await defer(A, pi, "refund", "failed", refund.objectId));
         const active = await read(who);
+
+        const warningSummary: unknown = expect.stringMatching(
+          /dispute warning.*deadline.*reinstated/i,
+        );
+
         expect.soft(active.items).toMatchObject([
           {
             taskId: warning.task,
             issueLabel: "Payment dispute",
-            summary: expect.stringMatching(
-              /dispute warning.*deadline.*reinstated/i,
-            ),
+            summary: warningSummary,
           },
         ]);
+        const [activeItem] = active.items;
+        assert.isDefined(activeItem);
         expect
-          .soft(active.items[0]!.summary)
+          .soft(activeItem.summary)
           .not.toMatch(/reserved|confirmed refund/i);
         await reduce(
           await defer(A, pi, "dispute", "warning_closed", warning.objectId),
         );
         const closed = await read(who);
+
+        const reinstatementSummary: unknown = expect.stringMatching(
+          /reinstated.*dispute closed/i,
+        );
+
         expect.soft(closed.items).toMatchObject([
           {
-            id: active.items[0]!.id,
-            summary: expect.stringMatching(/reinstated.*dispute closed/i),
+            id: activeItem.id,
+            summary: reinstatementSummary,
           },
         ]);
-        expect.soft(closed.items[0]!.summary).not.toMatch(/deadline|reserved/i);
+        const [closedItem] = closed.items;
+        assert.isDefined(closedItem);
+        expect.soft(closedItem.summary).not.toMatch(/deadline|reserved/i);
       }));
 
     it.each([false, true])(
@@ -709,19 +781,23 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual([{ effect_kind: "refund_confirmed", amount: 4000 }]);
           const { items } = await read(who);
           expect(items).toHaveLength(1);
-          expect(items[0]!.summary).toMatch(/confirmed refund/i);
-          expect(items[0]!.summary).not.toMatch(/reinstated/i);
+          const [onlyItem] = items;
+          assert.isDefined(onlyItem);
+          expect(onlyItem.summary).toMatch(/confirmed refund/i);
+          expect(onlyItem.summary).not.toMatch(/reinstated/i);
 
-          if (!legacy) {
-            expect(
-              (
-                await db.query(
-                  "select processing_outcome->'reinstated_refund_ids' as credits from public.stripe_connect_events where id=$1",
-                  [failed],
-                )
-              ).rows,
-            ).toEqual([{ credits: [] }]);
+          if (legacy) {
+            return;
           }
+
+          expect(
+            (
+              await db.query(
+                "select processing_outcome->'reinstated_refund_ids' as credits from public.stripe_connect_events where id=$1",
+                [failed],
+              )
+            ).rows,
+          ).toEqual([{ credits: [] }]);
         }),
     );
 
@@ -778,13 +854,16 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ credits: [first.objectId] }]);
+
+          const combinedSummary: unknown = expect.stringMatching(
+            /dispute open.*confirmed refunds.*reinstated/i,
+          );
+
           expect((await read(who)).items).toMatchObject([
             {
               taskId: first.task,
               issueLabel: "Payment dispute",
-              summary: expect.stringMatching(
-                /dispute open.*confirmed refunds.*reinstated/i,
-              ),
+              summary: combinedSummary,
             },
           ]);
         }),
@@ -806,10 +885,12 @@ describe.skipIf(!ADMIN_URL)(
         await reduce(other);
         const { items } = await read(who);
         expect(items).toHaveLength(2);
-        const shared = items.find((item) => item.taskId === open.task)!;
+        const shared = items.find((item) => item.taskId === open.task);
+        assert.isDefined(shared);
         expect(shared.summary).toMatch(/dispute open.*deadline.*reserved/i);
         expect(shared.summary).not.toMatch(/lost|reinstated|confirmed refund/i);
-        const lost = items.find((item) => item.taskId === other.task)!;
+        const lost = items.find((item) => item.taskId === other.task);
+        assert.isDefined(lost);
         expect(lost.summary).toMatch(/dispute lost/i);
         expect(lost.summary).not.toMatch(/deadline|reserved|refund/i);
       }));
@@ -826,24 +907,30 @@ describe.skipIf(!ADMIN_URL)(
         const event = await defer(A, pi, "dispute", "needs_response");
         expect((await reduce(event)).outcome).toBe("applied");
         const before = await read(who);
+        const openSummary: unknown = expect.stringMatching(/dispute open/i);
+
         expect(before.items).toMatchObject([
           {
             taskId: event.task,
             contributionId: null,
-            summary: expect.stringMatching(/dispute open/i),
+            summary: openSummary,
           },
         ]);
+        const [beforeItem] = before.items;
+        assert.isDefined(beforeItem);
 
         const versions = async () =>
-          (
-            await db.query(
-              `select t.ctid::text as task, e.ctid::text as event
+          readRows(
+            (
+              await db.query(
+                `select t.ctid::text as task, e.ctid::text as event
                  from public.mission_control_tasks t
                  join public.stripe_connect_events e on e.tenant_id=t.tenant_id
                 where t.id=$1 and e.id=$2 and e.processing_status='processed'`,
-              [event.task, event.id],
-            )
-          ).rows;
+                [event.task, event.id],
+              )
+            ).rows,
+          );
 
         const prior = await versions();
         expect(prior).toHaveLength(1);
@@ -851,9 +938,9 @@ describe.skipIf(!ADMIN_URL)(
         await expect(versions()).resolves.toEqual(prior);
         expect((await read(who)).items).toMatchObject([
           {
-            id: before.items[0]!.id,
+            id: beforeItem.id,
             taskId: event.task,
-            summary: before.items[0]!.summary,
+            summary: beforeItem.summary,
             contributionId: gift.donationId,
           },
         ]);
@@ -873,26 +960,26 @@ describe.skipIf(!ADMIN_URL)(
           const event = await defer(A, pi, "dispute", "needs_response");
           await reduce(event);
 
-          if (status === "completed") {
-            await db.query(
-              "update public.mission_control_tasks set status='completed',completed_at=now() where id=$1",
-              [event.task],
-            );
-          } else {
-            await db.query(
-              "update public.mission_control_attention_items set status=$2 where task_id=$1",
-              [event.task, status],
-            );
-          }
+          await (status === "completed"
+            ? db.query(
+                "update public.mission_control_tasks set status='completed',completed_at=now() where id=$1",
+                [event.task],
+              )
+            : db.query(
+                "update public.mission_control_attention_items set status=$2 where task_id=$1",
+                [event.task, status],
+              ));
         }
 
         const history = async () =>
-          (
-            await db.query(
-              "select * from public.mission_control_attention_items where tenant_id=$1 order by id",
-              [A.tenant],
-            )
-          ).rows;
+          readRows(
+            (
+              await db.query(
+                "select * from public.mission_control_attention_items where tenant_id=$1 order by id",
+                [A.tenant],
+              )
+            ).rows,
+          );
 
         const before = await history();
         expect(before).toHaveLength(3);
@@ -912,22 +999,29 @@ describe.skipIf(!ADMIN_URL)(
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, "refund", "succeeded");
         await reduce(event, true);
+
+        const checksEndedSummary: unknown = expect.stringMatching(
+          /automatic checks ended.*before posting/i,
+        );
+
         expect((await read(who)).items).toMatchObject([
           {
             taskId: event.task,
             contributionId: null,
-            summary: expect.stringMatching(
-              /automatic checks ended.*before posting/i,
-            ),
+            summary: checksEndedSummary,
           },
         ]);
         await work(db, (await storeEvent(db, A, { pi, amount: 10_000 })).id);
         await reduce(event);
+
+        const confirmedSummary: unknown =
+          expect.stringMatching(/confirmed.*refund/i);
+
         expect((await read(who)).items).toMatchObject([
           {
             taskId: event.task,
             contributionId: gift.donationId,
-            summary: expect.stringMatching(/confirmed.*refund/i),
+            summary: confirmedSummary,
           },
         ]);
       }));
@@ -956,10 +1050,12 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const item of items) {
           expect(item.taskId).not.toBe(a.task);
+          const openSummary: unknown = expect.stringMatching(/open/i);
+
           expect(item).toMatchObject({
             contributionId: gift.donationId,
             issueLabel: "Payment dispute",
-            summary: expect.stringMatching(/open/i),
+            summary: openSummary,
           });
         }
       }));
@@ -981,9 +1077,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(group.groups).toMatchObject([
           { title: "Payment dispute", count: 2 },
         ]);
-        expect(group.items.map((i) => i.taskId).sort()).toEqual(
-          [a.task, b.task].sort(),
-        );
+        expect(
+          group.items
+            .map((i) => i.taskId)
+            .sort(
+              (left, right) =>
+                Number(String(left) > String(right)) -
+                Number(String(left) < String(right)),
+            ),
+        ).toEqual([a.task, b.task].sort());
         expect(
           group.items.every(
             (i) =>
@@ -997,11 +1099,15 @@ describe.skipIf(!ADMIN_URL)(
           [b.task],
         );
         const result = await read(who);
+        const groupItem = group.items.find((i) => i.taskId === a.task);
+        assert.isDefined(groupItem);
+        const wonSummary: unknown = expect.stringMatching(/won/i);
+
         expect(result.items).toMatchObject([
           {
-            id: group.items.find((i) => i.taskId === a.task)!.id,
+            id: groupItem.id,
             taskId: a.task,
-            summary: expect.stringMatching(/won/i),
+            summary: wonSummary,
           },
         ]);
         await db.query(
@@ -1025,6 +1131,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(open.items).toMatchObject([
           { taskId: event.task, urgency: "critical" },
         ]);
+        const [openItem] = open.items;
+        assert.isDefined(openItem);
         await db.query(
           "update public.mission_control_attention_items set status='dismissed',dismissed_at=now() where task_id=$1",
           [event.task],
@@ -1041,6 +1149,8 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }
 
+        const dismissedAt: unknown = expect.any(Date);
+
         expect(
           (
             await db.query(
@@ -1050,9 +1160,9 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([
           {
-            id: open.items[0]!.id,
+            id: openItem.id,
             status: "dismissed",
-            dismissed_at: expect.any(Date),
+            dismissed_at: dismissedAt,
           },
         ]);
       }));
@@ -1062,7 +1172,7 @@ describe.skipIf(!ADMIN_URL)(
         const count = 205;
 
         const sql = readFileSync(
-          join(
+          path.join(
             MIGRATIONS,
             "20270170020000_wp8c2_reconcile_deferred_followups.sql",
           ),
@@ -1091,7 +1201,7 @@ describe.skipIf(!ADMIN_URL)(
              select task_id from linked order by task_id`,
             [A.tenant, count],
           )
-        ).rows.map((row) => row.task_id as string);
+        ).rows.map((row) => readText(readRow(row).task_id));
 
         expect(seeded).toHaveLength(count);
         await db.query(
@@ -1101,45 +1211,54 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("commit");
 
         const snapshot = async () =>
-          (
-            await db.query(
-              `select id, task_id, dedupe_key, issue_type, urgency, status, summary, details,
+          readRows(
+            (
+              await db.query(
+                `select id, task_id, dedupe_key, issue_type, urgency, status, summary, details,
                       first_seen_at::text, last_seen_at::text, updated_at::text, ctid::text as tuple
                  from public.mission_control_attention_items
                 where tenant_id=$1
                 order by task_id`,
-              [A.tenant],
-            )
-          ).rows;
+                [A.tenant],
+              )
+            ).rows,
+          );
 
         await expect(snapshot()).resolves.toEqual([]);
 
         const runInTransaction = async () => {
           await runner.query("begin");
 
-          const beforeXid = (
-            await runner.query(
-              "select pg_catalog.pg_current_xact_id()::text as xid",
-            )
-          ).rows[0]!.xid as string;
+          const beforeXid = readText(
+            readRow(
+              (
+                await runner.query(
+                  "select pg_catalog.pg_current_xact_id()::text as xid",
+                )
+              ).rows[0],
+            ).xid,
+          );
 
-          await runner.query(sql).catch((error: pg.DatabaseError) => {
-            throw new Error(`${error.code ?? "error"}: ${error.message}`, {
-              cause: error,
-            });
+          await runner.query(sql).catch((error: unknown) => {
+            const failure = readRow(error);
+
+            throw new Error(
+              `${readText(failure.code ?? "error")}: ${readText(failure.message)}`,
+              {
+                cause: error,
+              },
+            );
           });
 
-          const after = (
-            await runner.query(
-              `select pg_catalog.pg_current_xact_id()::text as xid,
+          const after = readRow(
+            (
+              await runner.query(
+                `select pg_catalog.pg_current_xact_id()::text as xid,
                       pg_catalog.current_setting('lock_timeout') as lock_timeout,
                       pg_catalog.current_setting('search_path') as search_path`,
-            )
-          ).rows[0]! as {
-            xid: string;
-            lock_timeout: string;
-            search_path: string;
-          };
+              )
+            ).rows[0],
+          );
 
           await runner.query("commit");
           expect(after).toEqual({
@@ -1155,13 +1274,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(reconciled.map((row) => row.task_id)).toEqual(seeded);
 
         for (const row of reconciled) {
+          const checkingSummary: unknown = expect.stringMatching(/checking/i);
+
           expect(row).toMatchObject({
             dedupe_key: `deferred-payment:${String(row.task_id)}`,
             issue_type: "payment_event_deferred",
             urgency: "high",
             status: "open",
             details: {},
-            summary: expect.stringMatching(/checking/i),
+            summary: checkingSummary,
           });
         }
 

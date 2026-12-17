@@ -1,4 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  GET as readState,
+  enrolPOST,
+  removePOST,
+  verifyPOST,
+} from "../../../../packages/api/src/operator/mfa";
 
 const OPERATOR = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c5d",
@@ -23,7 +38,7 @@ const h = vi.hoisted(() => ({
   seq: 0,
   lease: null as string | null,
   leases: 0,
-  transport: vi.fn(),
+  transport: vi.fn<(transport: { fetch?: typeof fetch }) => void>(),
 }));
 
 async function pass(method: string, factorId?: string) {
@@ -38,13 +53,29 @@ async function pass(method: string, factorId?: string) {
   }
 
   const [gate] = h.gates.splice(index, 1);
-  gate!.reached();
-  await gate!.opened;
+  assert.isDefined(gate);
+  gate.reached();
+  await gate.opened;
 }
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async (_scope: unknown, transport: unknown) => {
-    h.transport(transport);
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "operator-ledger-fixture");
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Provide request stores for concurrent operator sessions without a running Next handler.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ getAll: () => [] }),
+  headers: async () => new Headers({ host: "ops.example.test" }),
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Pause individual provider factor operations to reproduce overlapping enrolment and removal without changing real factors.
+vi.mock("@supabase/ssr", () => ({
+  createServerClient: (
+    _url: string,
+    _key: string,
+    options: { global: { fetch?: typeof fetch } },
+  ) => {
+    h.transport(options.global);
     const session = { level: h.levels.shift() ?? "aal1" };
 
     return {
@@ -134,46 +165,90 @@ vi.mock("@asym/database/supabase/server", () => ({
   },
 }));
 
-vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuanceLease: async () => {
-    await Promise.resolve();
+const rejected: unknown[] = [];
 
-    if (h.lease) {
-      return null;
+const database = async (request: Request) => {
+  const url = new URL(request.url);
+
+  if (
+    url.origin !== "http://127.0.0.1:54321" ||
+    request.headers.get("authorization") !== "Bearer operator-ledger-fixture"
+  ) {
+    throw new Error("Only the offline ledger may be reached");
+  }
+
+  if (url.pathname === "/rest/v1/audit_logs" && request.method === "GET") {
+    const filters = url.searchParams;
+
+    if (
+      filters.get("select") !== "created_at" ||
+      filters.get("tenant_id") !== "is.null" ||
+      filters.get("user_id") !== `eq.${OPERATOR.id}` ||
+      filters.get("action") !== "eq.operator_mfa_code_refused" ||
+      filters.get("order") !== "created_at.desc" ||
+      filters.get("limit") !== "30" ||
+      !filters.has("created_at")
+    ) {
+      throw new Error("Unexpected audit filters");
     }
 
-    h.leases += 1;
-    h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
+    return Response.json([]);
+  }
 
-    return h.lease;
-  },
-  releaseLinkIssuanceLease: async (_account: string, token: string) => {
-    if (h.lease === token) {
+  if (request.method !== "POST") {
+    throw new Error("Expected ledger command");
+  }
+
+  const args: unknown = await request.json();
+
+  switch (url.pathname) {
+    case "/rest/v1/rpc/take_link_issuance_lease": {
+      z.strictObject({ p_account: z.literal(OPERATOR.email) }).parse(args);
+
+      if (h.lease) {
+        return Response.json(null);
+      }
+
+      h.leases += 1;
+      h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
+
+      return Response.json(h.lease);
+    }
+
+    case "/rest/v1/rpc/release_link_issuance_lease": {
+      z.strictObject({
+        p_account: z.literal(OPERATOR.email),
+        p_token: z.literal(h.lease),
+      }).parse(args);
       h.lease = null;
+
+      return new Response(null, { status: 204 });
     }
-  },
-}));
 
-vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
-  takeSignInAttempt: async (key: object) => ({ ...key, window: "w-1" }),
-  settleSignInAttempt: async () => undefined,
-}));
+    case "/rest/v1/rpc/reserve_sign_in_attempt": {
+      z.strictObject({ p_account: z.string(), p_address: z.string() }).parse(
+        args,
+      );
 
-vi.mock("../../../../packages/api/src/identity/operator-code-ledger", () => ({
-  operatorCodesLeft: async () => true,
-  recordRefusedCode: async () => undefined,
-}));
+      return Response.json("w-1");
+    }
 
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  visitorForwardingFetch: () => undefined,
-}));
+    case "/rest/v1/rpc/settle_sign_in_attempt": {
+      z.strictObject({
+        p_account: z.string(),
+        p_address: z.string(),
+        p_window: z.literal("w-1"),
+        p_outcome: z.enum(["accepted", "refused", "provider_failed"]),
+      }).parse(args);
 
-import {
-  GET as readState,
-  enrolPOST,
-  removePOST,
-  verifyPOST,
-} from "../../../../packages/api/src/operator/mfa";
+      return new Response(null, { status: 204 });
+    }
+
+    default: {
+      throw new Error(`Unexpected operator request ${url.pathname}`);
+    }
+  }
+};
 
 function call(path: string, body?: unknown) {
   return new Request(`https://ops.example.test${path}`, {
@@ -198,17 +273,37 @@ const verify = (factorId: string, code = GOOD) =>
 function hold(method: string, factorId?: string) {
   let release!: () => void;
   let reached!: () => void;
-  const opened = new Promise<void>((resolve) => (release = resolve));
-  const arrived = new Promise<void>((resolve) => (reached = resolve));
+
+  const opened = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  const arrived = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+
   h.gates.push({ method, factorId, reached, opened });
 
   return { arrived, release };
 }
 
 const ids = (status: string) =>
-  [...h.factors].filter(([, s]) => s === status).map(([id]) => id);
+  [...h.factors].flatMap(([id, s]) => (s === status ? [id] : []));
 
 beforeEach(() => {
+  rejected.length = 0;
+  vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await database(new Request(input, init));
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
+  );
   vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
   h.factors = new Map();
   h.levels = [];
@@ -224,6 +319,14 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
+
+  if (h.lease !== null) {
+    throw new Error("Operator lease was not released");
+  }
 });
 
 describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors is one serialized section, re-read before each change", () => {
@@ -293,29 +396,31 @@ describe("AL-2671 N6 PR 1 addendum 1, A1: every change to an operator's factors 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     await readState(call("/api/operator/mfa"));
 
-    const transport = h.transport.mock.calls.at(-1)?.[0] as {
-      fetch?: typeof fetch;
-    };
-
-    expect(transport?.fetch).toBeTypeOf("function");
+    const send = h.transport.mock.calls.at(-1)?.[0].fetch;
+    expect(send).toBeTypeOf("function");
+    assert.isDefined(send);
     vi.stubGlobal(
       "fetch",
       (_input: unknown, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () =>
-            reject(init.signal?.reason ?? new Error("aborted")),
+            reject(
+              init.signal?.reason instanceof Error
+                ? init.signal.reason
+                : new Error("aborted", { cause: init.signal?.reason }),
+            ),
           );
         }),
     );
     let settled = false;
 
-    const pending = transport.fetch!(
-      "https://example.supabase.co/auth/v1/factors/f-1",
-      { method: "DELETE" },
-    ).then(
-      () => (settled = true),
-      () => (settled = true),
-    );
+    const pending = send("https://example.supabase.co/auth/v1/factors/f-1", {
+      method: "DELETE",
+    })
+      .catch(() => undefined)
+      .finally(() => {
+        settled = true;
+      });
 
     await vi.advanceTimersByTimeAsync(LEASE_MS / 2);
     await pending;

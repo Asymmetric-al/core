@@ -1,7 +1,9 @@
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import type { QueryResultRow } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 import {
@@ -11,13 +13,28 @@ import {
   admissionIds,
   insertRelease,
   seedAdmission,
+  releaseFor,
 } from "./public-admission-fixture";
 
 import type { Seeded } from "./public-admission-fixture";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
+
+function compareAccess(
+  a: (string | null | undefined)[],
+  b: (string | null | undefined)[],
+) {
+  const left = a.join(",");
+  const right = b.join(",");
+
+  if (left === right) {
+    return 0;
+  }
+
+  return left < right ? -1 : 1;
+}
 
 const READ = "public.read_public_release(text,text,uuid)";
 
@@ -25,12 +42,12 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4d: the public release body read on the real database",
   () => {
     const id = admissionIds();
-    let db: pg.Client;
+    let db: Client;
     let seeded: Seeded;
     const bodies: Record<string, { path: string; marker: string }> = {};
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
@@ -55,7 +72,7 @@ describe.skipIf(!ADMIN_URL)(
       await db?.end();
     });
 
-    async function read<T extends pg.QueryResultRow>(
+    async function read<T extends QueryResultRow>(
       sql: string,
       params: unknown[] = [],
       role?: string,
@@ -88,89 +105,129 @@ describe.skipIf(!ADMIN_URL)(
     it.each(ADMITTED_PATHS)(
       "reads %s's body with its Site's name, its path and the release admission answers",
       async (path) => {
-        const release = seeded.releases[path]!;
+        const release = releaseFor(seeded.releases, path);
         await expect(body(id.hosts.a, path, release)).resolves.toEqual([
-          { body: { marker: bodies[release]!.marker } },
+          { body: { marker: readRequiredRow(bodies[release]).marker } },
         ]);
       },
     );
 
     it("reads the same body to authenticated and service_role", async () => {
-      const release = seeded.releases["/about-us"]!;
+      const release = releaseFor(seeded.releases, "/about-us");
 
       for (const role of ["authenticated", "service_role"]) {
         await expect(
           body(id.hosts.a, "/about-us", release, role),
-        ).resolves.toEqual([{ body: { marker: bodies[release]!.marker } }]);
+        ).resolves.toEqual([
+          { body: { marker: readRequiredRow(bodies[release]).marker } },
+        ]);
       }
     });
 
     it.each<[string, () => [string | null, string | null, string | null]]>([
       [
         "another organization's name with A's path and release",
-        () => [id.hosts.b, "/about-us", seeded.releases["/about-us"]!],
+        () => [
+          id.hosts.b,
+          "/about-us",
+          releaseFor(seeded.releases, "/about-us"),
+        ],
       ],
       [
         "another Site of A with A's path and release",
-        () => [id.hosts.a3, "/about-us", seeded.releases["/about-us"]!],
+        () => [
+          id.hosts.a3,
+          "/about-us",
+          releaseFor(seeded.releases, "/about-us"),
+        ],
       ],
       [
         "A's name and release on another path",
-        () => [id.hosts.a, "/a-only", seeded.releases["/about-us"]!],
+        () => [id.hosts.a, "/a-only", releaseFor(seeded.releases, "/about-us")],
       ],
       [
         "A's name and path with another live release of A",
-        () => [id.hosts.a, "/about-us", seeded.releases["/a-only"]!],
+        () => [id.hosts.a, "/about-us", releaseFor(seeded.releases, "/a-only")],
       ],
       [
         "A's name and path with B's release",
-        () => [id.hosts.a, "/about-us", seeded.releases["b /b-only"]!],
+        () => [
+          id.hosts.a,
+          "/about-us",
+          releaseFor(seeded.releases, "b /b-only"),
+        ],
       ],
       [
         "B's name and path with B's release asked on A's name",
-        () => [id.hosts.a, "/b-only", seeded.releases["b /b-only"]!],
+        () => [id.hosts.a, "/b-only", releaseFor(seeded.releases, "b /b-only")],
       ],
       [
         "a withdrawn page's release",
-        () => [id.hosts.a, "/withdrawn", seeded.releases["/withdrawn"]!],
+        () => [
+          id.hosts.a,
+          "/withdrawn",
+          releaseFor(seeded.releases, "/withdrawn"),
+        ],
       ],
       [
         "a restricted subject on a listed page",
         () => [
           id.hosts.a,
           "/w-restricted-listed",
-          seeded.releases["/w-restricted-listed"]!,
+          releaseFor(seeded.releases, "/w-restricted-listed"),
         ],
       ],
       [
         "an inactive Site's home",
-        () => [id.hosts.inactive, "/", seeded.releases["inactive /"]!],
+        () => [
+          id.hosts.inactive,
+          "/",
+          releaseFor(seeded.releases, "inactive /"),
+        ],
       ],
       [
         "a suspended organization's home",
-        () => [id.hosts.suspended, "/", seeded.releases["suspended /"]!],
+        () => [
+          id.hosts.suspended,
+          "/",
+          releaseFor(seeded.releases, "suspended /"),
+        ],
       ],
       [
         "a name that does not serve the website",
-        () => [id.hosts.account, "/", seeded.releases["/"]!],
+        () => [id.hosts.account, "/", releaseFor(seeded.releases, "/")],
       ],
-      ["a ready name", () => [id.hosts.ready, "/", seeded.releases["/"]!]],
-      ["an unknown name", () => [id.hosts.unknown, "/", seeded.releases["/"]!]],
+      [
+        "a ready name",
+        () => [id.hosts.ready, "/", releaseFor(seeded.releases, "/")],
+      ],
+      [
+        "an unknown name",
+        () => [id.hosts.unknown, "/", releaseFor(seeded.releases, "/")],
+      ],
       ["a random release", () => [id.hosts.a, "/", randomUUID()]],
       [
         "the navigation release",
         () => [id.hosts.a, "/", seeded.navigationRelease],
       ],
-      ["no name", () => [null, "/", seeded.releases["/"]!]],
-      ["no path", () => [id.hosts.a, null, seeded.releases["/"]!]],
+      ["no name", () => [null, "/", releaseFor(seeded.releases, "/")]],
+      ["no path", () => [id.hosts.a, null, releaseFor(seeded.releases, "/")]],
       ["no release", () => [id.hosts.a, "/", null]],
       [
         "a trailing slash",
-        () => [id.hosts.a, "/about-us/", seeded.releases["/about-us"]!],
+        () => [
+          id.hosts.a,
+          "/about-us/",
+          releaseFor(seeded.releases, "/about-us"),
+        ],
       ],
       [
         "another spelling of the path",
-        () => [id.hosts.a, "/About-Us", seeded.releases["/about-us"]!],
+        () => [
+          id.hosts.a,
+          "/About-Us",
+          releaseFor(seeded.releases, "/about-us"),
+        ],
       ],
     ])("reads nothing for %s", async (_label, args) => {
       await expect(body(...args())).resolves.toEqual([]);
@@ -189,7 +246,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint republish");
 
       try {
-        const old = seeded.releases["/a-only"]!;
+        const old = releaseFor(seeded.releases, "/a-only");
         await db.query(
           "delete from public.site_release_heads where tenant_id = $1 and site_id = $2 and path = '/a-only'",
           [id.TA, id.sites.a],
@@ -217,7 +274,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const paths = [
         ...new Set(
-          Object.keys(seeded.releases).map((key) => key.split(" ").pop()!),
+          Object.keys(seeded.releases).map((key) =>
+            key.slice(key.lastIndexOf(" ") + 1),
+          ),
         ),
         "/nothing-here",
         null,
@@ -253,7 +312,7 @@ describe.skipIf(!ADMIN_URL)(
         rows
           .filter((row) => row.reads)
           .map((row) => [row.host, row.path, row.release])
-          .sort(),
+          .sort(compareAccess),
       ).toEqual(
         [
           ...ADMITTED_PATHS.map((path) => [
@@ -262,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
             seeded.releases[path],
           ]),
           [id.hosts.b, "/b-only", seeded.releases["b /b-only"]],
-        ].sort(),
+        ].sort(compareAccess),
       );
     });
 
@@ -361,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
           [READ],
         );
 
-        expect(rows[0]!.grantees).toEqual([
+        expect(readRequiredRow(rows[0]).grantees).toEqual([
           "anon",
           "authenticated",
           "service_role",

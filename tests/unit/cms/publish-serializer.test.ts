@@ -5,7 +5,8 @@ import {
   CORE_SHARED_HOSTS,
   extractCoreAddressReferences,
 } from "@asym/lib/payments/checkout-designations";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { CORE_LINK_CASES } from "../acceptance/issue-2680/core-link-cases";
 import { readCheckoutLink } from "../../../apps/donor/app/(public)/(solid)/checkout/checkout-targets";
@@ -55,7 +56,7 @@ describe("AL-2680 publish serializer", () => {
       "api",
       "foo bar",
     ]) {
-      expect(() => normalizeSitePagePath(bad), bad).toThrow();
+      expect(() => normalizeSitePagePath(bad), bad).toThrow(/^Page slug /);
     }
   });
 
@@ -208,7 +209,10 @@ describe("AL-2680 publish serializer", () => {
     expect(serialized.referencedWorkerIds).toEqual([WORKER_REF]);
     expect(serialized.referencedFundIds).toEqual([FUND_REF]);
 
-    const blocks = serialized.body.blocks as Record<string, unknown>[];
+    const blocks = z
+      .array(z.looseObject({ blockType: z.string() }))
+      .parse(serialized.body.blocks);
+
     expect(blocks.map((b) => b.blockType)).toEqual([
       "hero",
       "rich-text",
@@ -290,7 +294,7 @@ describe("AL-2680 publish serializer", () => {
         },
         sitePagePaths,
       ),
-    ).toThrow();
+    ).toThrow("Navigation external href is invalid.");
   });
 
   it("computes deterministic canonical SHA-256 publish digest regardless of key order", () => {
@@ -371,15 +375,7 @@ describe("AL-2680 publish serializer", () => {
       sitePagePaths,
       sitePageSubjects,
       new Set(["hope.example"]),
-    ) as unknown as {
-      body: { label: string; items: unknown[] };
-      referencedWorkerIds: string[];
-      referencedFundIds: string[];
-      referenceSources: {
-        workers: ReadonlyMap<string, string[]>;
-        funds: ReadonlyMap<string, string[]>;
-      };
-    };
+    );
 
     expect(nav.body.label).toBe("Main Menu");
     expect(nav.referencedWorkerIds).toEqual(
@@ -855,30 +851,41 @@ describe("AL-2680 publish serializer", () => {
           },
         );
 
-      if (buttonHref === null) {
-        const dropped = publish();
-        expect({
-          blocks: dropped.body.blocks,
-          pagePaths: dropped.referencedPagePaths,
-          workerIds: dropped.referencedWorkerIds,
-          fundIds: dropped.referencedFundIds,
-        }).toEqual({ blocks: [], pagePaths: [], workerIds: [], fundIds: [] });
+      const outcome = () => {
+        try {
+          const serialized = publish();
 
-        return;
-      }
+          const targets = {
+            pagePaths: serialized.referencedPagePaths,
+            workerIds: serialized.referencedWorkerIds,
+            fundIds: serialized.referencedFundIds,
+          };
 
-      if (unreadable) {
-        expect(publish).toThrow(/an address Web Studio cannot read/);
+          return buttonHref === null
+            ? { blocks: serialized.body.blocks, ...targets }
+            : targets;
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message.includes("an address Web Studio cannot read")
+          ) {
+            return "unreadable";
+          }
 
-        return;
-      }
+          throw error;
+        }
+      };
 
-      const serialized = publish();
-      expect({
-        pagePaths: serialized.referencedPagePaths,
-        workerIds: serialized.referencedWorkerIds,
-        fundIds: serialized.referencedFundIds,
-      }).toEqual({ pagePaths, workerIds, fundIds });
+      const accepted = unreadable
+        ? "unreadable"
+        : { pagePaths, workerIds, fundIds };
+
+      const expected =
+        buttonHref === null
+          ? { blocks: [], pagePaths: [], workerIds: [], fundIds: [] }
+          : accepted;
+
+      expect(outcome()).toEqual(expected);
     },
   );
 
@@ -999,18 +1006,30 @@ describe("AL-2680 publish serializer", () => {
       { mediaAltById: new Map(), sitePagePaths: livePaths },
     );
 
-    const blocks = inlineDropped.body.blocks as {
-      body: {
-        root: {
-          children: {
-            type: string;
-            children: { type: string; text?: string }[];
-          }[];
-        };
-      };
-    }[];
+    const blocks = z
+      .array(
+        z.object({
+          body: z.object({
+            root: z.object({
+              children: z.array(
+                z.object({
+                  type: z.string(),
+                  children: z.array(
+                    z.object({ type: z.string(), text: z.string().optional() }),
+                  ),
+                }),
+              ),
+            }),
+          }),
+        }),
+      )
+      .parse(inlineDropped.body.blocks);
 
-    const paragraphChildren = blocks[0]!.body.root.children[0]!.children;
+    const block = blocks[0];
+    assert.isDefined(block);
+    const children1 = block.body.root.children[0];
+    assert.isDefined(children1);
+    const paragraphChildren = children1.children;
     expect(paragraphChildren.map((node) => node.type)).toEqual([
       "text",
       "text",

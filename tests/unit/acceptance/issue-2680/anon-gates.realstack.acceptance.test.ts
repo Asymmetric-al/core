@@ -1,7 +1,16 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import {
+  readColumn,
+  readRow,
+  readRows,
+  readStrings,
+  readText,
+} from "../../../fixtures/pg-results";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   catalogProblems,
@@ -19,13 +28,13 @@ import {
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 type Failure = { code: string; table?: string; detail?: string };
 
-const json = (file: string) => JSON.parse(readFileSync(file, "utf-8"));
+const json = (file: string) => readRow(JSON.parse(readFileSync(file, "utf-8")));
 
 const CURRENCY_COLUMNS = [
   "code",
@@ -39,11 +48,11 @@ const CURRENCY_COLUMNS = [
 describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4b NA-06: the gates hold anon to currency_metadata",
   () => {
-    let db: pg.Client;
-    const manifest = loadManifest();
+    let db: Client;
+    const manifest = readRow(loadManifest());
 
     beforeAll(async () => {
-      db = new pg.Client({ connectionString: ADMIN_URL });
+      db = new Client({ connectionString: ADMIN_URL });
       await db.connect();
     });
 
@@ -63,22 +72,29 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    const census = async () =>
-      JSON.parse(
-        String(
-          (await db.query({ text: catalogSql(manifest), rowMode: "array" }))
-            .rows[0][0],
-        ),
-      );
+    const census = async () => {
+      const result = await db.query<[string]>({
+        text: catalogSql(manifest),
+        rowMode: "array",
+      });
+
+      return readRow(JSON.parse(readText(result.rows[0]?.[0])));
+    };
 
     const catalogGate = async (): Promise<Failure[]> => {
-      const snapshot = JSON.parse(
-        String(
-          (await queryTenantRlsCatalog(db, { rowMode: "array" })).rows[0][0],
-        ),
-      );
+      const result: unknown = await queryTenantRlsCatalog(db, {
+        rowMode: "array",
+      });
 
-      return evaluateTenantRlsCatalog(
+      const rows = isRecord(result) ? result.rows : undefined;
+
+      if (!Array.isArray(rows) || !Array.isArray(rows[0])) {
+        throw new TypeError("No tenant catalog snapshot");
+      }
+
+      const snapshot: unknown = JSON.parse(String(rows[0][0]));
+
+      const evaluated: unknown = evaluateTenantRlsCatalog(
         snapshot,
         json(TENANT_RLS_EXCEPTIONS_PATH),
         json(ANON_DEFINER_ALLOWLIST_PATH),
@@ -88,7 +104,19 @@ describe.skipIf(!ADMIN_URL)(
         undefined,
         undefined,
         json(SESSION_CLAIM_REVIEW_PATH),
-      ).failures;
+      );
+
+      const failures = readColumn(evaluated, "failures");
+
+      if (!Array.isArray(failures)) {
+        throw new TypeError("Expected catalog failures");
+      }
+
+      return readRows(failures).map((failure) => ({
+        code: readText(failure.code),
+        table: isString(failure.table) ? failure.table : undefined,
+        detail: isString(failure.detail) ? failure.detail : undefined,
+      }));
     };
 
     it("the field-policy census finds anon reading only currency_metadata's six columns, each classified public, and passes", async () => {
@@ -105,7 +133,7 @@ describe.skipIf(!ADMIN_URL)(
     it("the census fails a column anon may read that the manifest keeps from the public surface (probe)", async () => {
       const problems = await inProbe(
         "grant select (host) on public.site_domains to anon",
-        async () => catalogProblems(manifest, await census()),
+        async () => readStrings(catalogProblems(manifest, await census())),
       );
 
       expect(

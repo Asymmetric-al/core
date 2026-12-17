@@ -1,34 +1,37 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { assert, describe, expect, it } from "vitest";
 
 import { exportToCSV } from "../../../../packages/ui/components/shadcn/data-table/utils/export";
 
-// Minimal Table double — cast as `never` so TypeScript does not require every
-// method on the real Table type (same pattern used in data-table-action-bars).
-function makeTable(
-  columns: { id: string; header: string; visible?: boolean }[],
-  rows: Record<string, unknown>[],
+import {
+  dataTableFeatures,
+  useTable,
+} from "../../../../packages/ui/components/shadcn/data-table/tanstack";
+
+function exportRows(
+  columns: { id: string; header: string }[],
+  data: Record<string, string>[],
 ) {
-  const leafColumns = columns.map((col) => ({
-    id: col.id,
-    columnDef: { header: col.header, meta: undefined },
-    getIsVisible: () => col.visible ?? true,
-  }));
+  const results: string[] = [];
 
-  const tableRows = rows.map((original) => ({
-    original,
-    getAllCells: () =>
-      Object.entries(original).map(([key, val]) => ({
-        column: { id: key },
-        getValue: () => val,
-      })),
-  }));
+  function ExportTable() {
+    const table = useTable({
+      features: dataTableFeatures,
+      data,
+      columns: columns.map(({ id, header }) => ({ accessorKey: id, header })),
+    });
 
-  return {
-    getAllLeafColumns: () => leafColumns,
-    getFilteredRowModel: () => ({ rows: tableRows }),
-    getSelectedRowModel: () => ({ rows: tableRows }),
-    getCoreRowModel: () => ({ rows: tableRows }),
-  } as never;
+    results.push(exportToCSV(table));
+
+    return null;
+  }
+
+  renderToStaticMarkup(createElement(ExportTable));
+  const [csv] = results;
+  assert.isDefined(csv);
+
+  return csv;
 }
 
 // Serialization goes through the shared `csvSafeCell` (@asym/lib/csv): every
@@ -37,18 +40,17 @@ function makeTable(
 // neutralized with a single-quote prefix.
 describe("exportToCSV — formula injection neutralization", () => {
   it("prefixes a cell value starting with '=' with a single quote", () => {
-    const table = makeTable(
+    const csv = exportRows(
       [{ id: "formula", header: "Formula" }],
       [{ formula: "=1+1" }],
     );
-
-    const csv = exportToCSV(table);
     // header row then data row; the cell should be neutralized to '=1+1
+
     expect(csv).toBe('"Formula"\n"\'=1+1"');
   });
 
   it("prefixes values starting with '+', '-', '@', and tab", () => {
-    const table = makeTable(
+    const csv = exportRows(
       [
         { id: "plus", header: "Plus" },
         { id: "minus", header: "Minus" },
@@ -58,13 +60,12 @@ describe("exportToCSV — formula injection neutralization", () => {
       [{ plus: "+1", minus: "-1", at: "@x", tab: "\tindented" }],
     );
 
-    const csv = exportToCSV(table);
     const dataLine = csv.split("\n")[1];
     expect(dataLine).toBe('"\'+1","\'-1","\'@x","\'\tindented"');
   });
 
   it("prefixes values starting with carriage return or line feed", () => {
-    const table = makeTable(
+    const csv = exportRows(
       [
         { id: "cr", header: "CR" },
         { id: "lf", header: "LF" },
@@ -72,33 +73,29 @@ describe("exportToCSV — formula injection neutralization", () => {
       [{ cr: "\r=1+1", lf: "\n=1+1" }],
     );
 
-    const csv = exportToCSV(table);
     expect(csv).toBe('"CR","LF"\n"\'\r=1+1","\'\n=1+1"');
   });
 
   it("quotes a formula+delimiter cell after neutralization", () => {
-    const table = makeTable([{ id: "val", header: "Val" }], [{ val: "=a,b" }]);
-    const csv = exportToCSV(table);
+    const csv = exportRows([{ id: "val", header: "Val" }], [{ val: "=a,b" }]);
     expect(csv).toBe(`"Val"\n"'=a,b"`);
   });
 
   it("quotes but does not formula-prefix a benign cell value", () => {
-    const table = makeTable(
+    const csv = exportRows(
       [{ id: "name", header: "Name" }],
       [{ name: "Acme Inc" }],
     );
 
-    const csv = exportToCSV(table);
     expect(csv).toBe('"Name"\n"Acme Inc"');
   });
 
   it("neutralizes a header that starts with '='", () => {
-    const table = makeTable(
+    const csv = exportRows(
       [{ id: "col", header: "=SUM(A1:A10)" }],
       [{ col: "safe" }],
     );
 
-    const csv = exportToCSV(table);
     const headerLine = csv.split("\n")[0];
     expect(headerLine).toBe('"\'=SUM(A1:A10)"');
   });

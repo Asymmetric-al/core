@@ -1,3 +1,10 @@
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
+import type { JsonObject } from "../../../../packages/database/types/json";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { describe, expect, it } from "vitest";
 
 import { decodeCrmRelationshipCursor } from "../../../../packages/api/src/admin/crm/relationships/query";
@@ -9,7 +16,6 @@ import type {
   CrmRelationshipDomain,
   CrmRelationshipRow,
 } from "../../../../packages/database/types/crm-relationships";
-
 /**
  * AL-2678 (WP5 rest, r6; ruling WP5 part 2 Q11): the relationships list is
  * one answer of public.crm_relationships_page on the caller's token, which
@@ -20,6 +26,7 @@ import type {
  * tests/unit/acceptance/issue-2678/crm-pages.realstack.acceptance.test.ts,
  * the routes' paging past 1,000 and the care gate in its PostgREST suite.
  */
+
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "33333333-3333-4333-8333-333333333333";
 
@@ -67,21 +74,26 @@ const REPORT = {
 };
 
 function pageClient(answer: { data: unknown; error: unknown }) {
-  const calls: [string, Record<string, unknown>][] = [];
+  const calls: [string, JsonObject][] = [];
 
-  return {
-    calls,
-    supabase: {
-      rpc: async (fn: string, args: Record<string, unknown>) => {
-        calls.push([fn, args]);
+  const supabase = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
 
-        return answer;
-      },
-      from: () => {
-        throw new Error("The list reads no table directly");
-      },
-    } as never,
-  };
+    if (!pathname.startsWith("/rest/v1/rpc/")) {
+      throw new Error("The list reads no table directly");
+    }
+
+    calls.push([
+      pathname.slice("/rest/v1/rpc/".length),
+      await parsePostgrestJsonBody(init, jsonObjectSchema),
+    ]);
+
+    return answer.error === null
+      ? Response.json(answer.data)
+      : Response.json(answer.error, { status: 400 });
+  });
+
+  return { calls, supabase };
 }
 
 function relationshipRow(

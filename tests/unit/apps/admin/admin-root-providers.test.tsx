@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "admin-font-variables" }));
-
 import GlobalNotFound from "../../../../apps/admin/app/global-not-found";
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next compiles local fonts at build time. Return a recognizable variable so the standalone global 404 must attach the app fonts even without a root layout.
+vi.mock("next/font/local", () => ({
+  default: () => ({ variable: "admin-font-variables" }),
+}));
 
 const root = new URL("../../../../", import.meta.url);
 

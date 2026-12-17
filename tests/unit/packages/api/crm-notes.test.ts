@@ -7,6 +7,7 @@ import {
 } from "../../../../packages/api/src/admin/crm/notes/service";
 import { requireCrmAccess } from "../../../../packages/api/src/crm/auth/access";
 
+import type { CreateCrmNoteCommandArgs } from "../../../../packages/api/src/admin/crm/notes/service";
 import type { ActorContext } from "../../../../packages/api/src/crm/types";
 import type { AuthContext } from "../../../../packages/auth/context";
 
@@ -33,21 +34,35 @@ type NoteRow = {
   updated_at: string;
 };
 
-type CommandLogRow = Record<string, unknown>;
+type CommandLogRow = {
+  action: string;
+  status: string;
+  tenant_id: string;
+};
+
+type NotesPageArgs = {
+  p_tenant_id: string;
+  p_search: string | null;
+  p_sort: string;
+  p_descending: boolean;
+  p_offset: number;
+  p_limit: number;
+};
 
 class MemoryCrmNotesSupabase {
   notes: NoteRow[] = [];
   commandLogs: CommandLogRow[] = [];
-  commandCalls: Record<string, unknown>[] = [];
+  commandCalls: CreateCrmNoteCommandArgs[] = [];
   refusal: string | null = null;
   refusalMessage = "refused";
 
-  pageCalls: Record<string, unknown>[] = [];
+  pageCalls: NotesPageArgs[] = [];
   pageError: { code?: string; message: string } | null = null;
 
   async rpc(
-    fn: "create_crm_note" | "crm_notes_page",
-    args: Record<string, unknown>,
+    ...[fn, args]:
+      | ["create_crm_note", CreateCrmNoteCommandArgs]
+      | ["crm_notes_page", NotesPageArgs]
   ) {
     if (fn === "crm_notes_page") {
       return this.page(args);
@@ -78,16 +93,16 @@ class MemoryCrmNotesSupabase {
     const note: NoteRow = {
       author_name: "Mission Control",
       author_profile_id: STAFF_ID,
-      body: String(args.p_body),
+      body: args.p_body,
       created_at: "2026-08-18T12:00:00.000Z",
       id: NOTE_ID,
-      idempotency_key: String(args.p_idempotency_key),
-      linked_record_id: (args.p_linked_record_id as string | null) ?? null,
-      linked_record_type: (args.p_linked_record_type as string | null) ?? null,
-      tenant_id: String(args.p_tenant_id),
-      title: String(args.p_title),
+      idempotency_key: args.p_idempotency_key,
+      linked_record_id: args.p_linked_record_id,
+      linked_record_type: args.p_linked_record_type,
+      tenant_id: args.p_tenant_id,
+      title: args.p_title,
       updated_at: "2026-08-18T12:00:00.000Z",
-      visibility: args.p_visibility as NoteRow["visibility"],
+      visibility: args.p_visibility,
     };
 
     this.notes.push(note);
@@ -107,7 +122,7 @@ class MemoryCrmNotesSupabase {
     };
   }
 
-  private page(args: Record<string, unknown>) {
+  private page(args: NotesPageArgs) {
     this.pageCalls.push(args);
 
     if (this.pageError) {
@@ -121,12 +136,12 @@ class MemoryCrmNotesSupabase {
           b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id),
       );
 
-    const offset = Number(args.p_offset);
+    const offset = args.p_offset;
 
     return {
       data: {
         totalCount: rows.length,
-        rows: rows.slice(offset, offset + Number(args.p_limit)),
+        rows: rows.slice(offset, offset + args.p_limit),
       },
       error: null,
     };

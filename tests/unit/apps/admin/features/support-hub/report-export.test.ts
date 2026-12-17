@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { buildSupportReportExportUrl } from "../../../../../../apps/admin/features/support-hub/components/reports/ReportExportMenu";
 import {
@@ -117,7 +118,10 @@ describe("serializeSupportReportExport", () => {
       null,
     );
 
-    const parsed = JSON.parse(exported.body);
+    const parsed = z
+      .object({ slice: z.string(), buckets: z.array(z.unknown()) })
+      .parse(JSON.parse(exported.body));
+
     expect(parsed.slice).toBe("volume");
     expect(parsed.buckets).toHaveLength(3);
   });

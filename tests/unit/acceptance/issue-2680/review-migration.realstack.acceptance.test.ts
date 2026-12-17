@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { Replay } from "../issue-2674/privileges-harness";
 import { fixtureIds, fixtureSql } from "../issue-2678/harness";
 import {
+  pgError,
   ADMIN_URL,
   IN_MIGRATE_JOB,
   backendPid,
@@ -13,7 +14,7 @@ import {
   waitsOn,
 } from "./harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -26,7 +27,7 @@ describe.skipIf(!ADMIN_URL)(
     let replay: Replay;
 
     beforeAll(async () => {
-      replay = new Replay(ADMIN_URL!, false);
+      replay = new Replay(ADMIN_URL, false);
       await replay.build((file) => file >= REVIEW);
       const db = await replay.db();
       await db.query("begin");
@@ -45,8 +46,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("B-115 and reads.10: a restriction open while the migration starts commits first, and every post that existed starts approved with its author, the restricted worker's withheld", async () => {
-      const restrictor = new pg.Client({ connectionString: replay.url });
-      const migrator = new pg.Client({ connectionString: replay.url });
+      const restrictor = new Client({ connectionString: replay.url });
+      const migrator = new Client({ connectionString: replay.url });
 
       try {
         await restrictor.connect();
@@ -59,13 +60,19 @@ describe.skipIf(!ADMIN_URL)(
           [id.pM2],
         );
 
-        const migrated = migrator
-          .query(readFileSync(migration("_wp7_1_review"), "utf-8"))
-          .then(
-            () => "done",
-            (error: { code?: string; message?: string }) =>
-              `${error.code} ${error.message}`,
-          );
+        const migrationSql = readFileSync(migration("_wp7_1_review"), "utf-8");
+
+        const migrate = async () => {
+          try {
+            await migrator.query(migrationSql);
+
+            return "done";
+          } catch (error) {
+            return `${pgError(error).code} ${pgError(error).message}`;
+          }
+        };
+
+        const migrated = migrate();
 
         const observer = await replay.db();
         await waitsOn(observer, migratorPid, restrictorPid);

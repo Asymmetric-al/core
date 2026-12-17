@@ -1,3 +1,9 @@
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { createServiceEveAuditIdentity } from "@asym/api/eve/audit";
 import {
   EveNotificationDeferralUnrecorded,
@@ -7,7 +13,7 @@ import {
   deliverEveNotificationRecord,
   prepareEveNotificationEnvelope,
 } from "@asym/api/eve/notifications";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import {
   NOW,
@@ -17,7 +23,14 @@ import {
   storedRecord,
 } from "./eve-notification-test-fixture";
 
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
+import type { EveNotificationRecord } from "@asym/api/eve/notifications";
+
+import type { Json } from "@asym/database/types";
+
+type RpcAnswer = {
+  data: Record<string, Json | undefined> | null;
+  error: { code?: string; message: string } | null;
+};
 
 describe("Eve operator notification delivery: the time left and the budget window's wait as the database answered them, and the one Discord organization", () => {
   afterEach(() => {
@@ -40,17 +53,6 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     let faultsLeft = lookupFaults;
 
-    const failingLookup = {
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({
-            data: null,
-            error: { message: "connection reset" },
-          }),
-        }),
-      }),
-    };
-
     vi.stubEnv(
       "EVE_DISCORD_WEBHOOK_URL",
       "https://discord.com/api/webhooks/123/notification-test",
@@ -58,10 +60,15 @@ describe("Eve operator notification delivery: the time left and the budget windo
     vi.stubEnv("EVE_GITHUB_TENANT_ID", tenantId);
     const insertAudit = vi.fn().mockResolvedValue({ error: null });
 
-    const rpc = vi.fn(async (_name: string, args: Record<string, unknown>) => ({
-      data: { tenant_id: tenantId, notification_id: args.p_notification_id },
-      error: null,
-    }));
+    const rpc = vi.fn(
+      async (
+        _name: string,
+        args: Record<string, Json>,
+      ): Promise<RpcAnswer> => ({
+        data: { tenant_id: tenantId, notification_id: args.p_notification_id },
+        error: null,
+      }),
+    );
 
     const fetchDiscord = vi.fn();
 
@@ -76,13 +83,32 @@ describe("Eve operator notification delivery: the time left and the budget windo
     const envelope = prepareEveNotificationEnvelope({ finding, now: NOW });
     const recordId = "bcdefabc-defa-4bcd-8efa-bcdefabcdefa";
 
-    const deliver = () =>
-      deliverEveNotificationRecord({
+    const deliver = () => {
+      const discordDefaults = createEveNotificationChannelDefaults({
+        policyVersion: 7,
+        tenantId,
+      })[1];
+
+      assert.isDefined(discordDefaults);
+
+      const record: EveNotificationRecord = {
+        id: recordId,
+        tenantId,
+        channel: "discord",
+        destinationClass: "discord:ops-primary",
+        envelope,
+        dedupeKey: "f".repeat(64),
+        idempotencyKey: `eve-notification/${"f".repeat(64)}`,
+        status: "sending",
+        attemptCount: 0,
+        nextAttemptAt: NOW,
+        deliveryExpiresAt: "2099-01-01T00:00:00.000Z",
+        leaseToken: "55555555-5555-4555-8555-555555555555",
+      };
+
+      return deliverEveNotificationRecord({
         config: {
-          ...createEveNotificationChannelDefaults({
-            policyVersion: 7,
-            tenantId,
-          })[1]!,
+          ...discordDefaults,
           enabled: true,
           paused: false,
         },
@@ -94,43 +120,65 @@ describe("Eve operator notification delivery: the time left and the budget windo
           serviceId: "eve-notification-delivery",
           tenantId,
         }),
-        record: {
-          id: recordId,
-          tenantId,
-          channel: "discord",
-          destinationClass: "discord:ops-primary",
-          envelope,
-          dedupeKey: "f".repeat(64),
-          idempotencyKey: `eve-notification/${"f".repeat(64)}`,
-          status: "sending",
-          attemptCount: 0,
-          nextAttemptAt: NOW,
-          deliveryExpiresAt: "2099-01-01T00:00:00.000Z",
-          leaseToken: "55555555-5555-4555-8555-555555555555",
-          ...(deliveryWindow ? { deliveryWindow } : {}),
-        },
-        supabaseAdmin: {
-          from: vi.fn((table: string) => {
-            if (table === "eve_audit_events") {
-              return { insert: insertAudit };
+        record: deliveryWindow ? { ...record, deliveryWindow } : record,
+        supabaseAdmin: createFakeSupabaseClient(async (input, init) => {
+          const { pathname, searchParams } = postgrestRequestUrl(input);
+
+          if (pathname.startsWith("/rest/v1/rpc/")) {
+            const result = await rpc(
+              pathname.slice("/rest/v1/rpc/".length),
+              await parsePostgrestJsonBody(
+                init,
+                z.record(z.string(), z.json()),
+              ),
+            );
+
+            return result.error
+              ? Response.json(result.error, { status: 400 })
+              : Response.json(result.data);
+          }
+
+          if (
+            pathname === "/rest/v1/eve_audit_events" &&
+            init?.method === "POST"
+          ) {
+            await insertAudit(await parsePostgrestJsonBody(init, z.json()));
+
+            return new Response(null, { status: 201 });
+          }
+
+          if (pathname !== "/rest/v1/eve_notification_records") {
+            throw new Error(`Unexpected table: ${pathname}`);
+          }
+
+          if (faultsLeft > 0) {
+            faultsLeft -= 1;
+
+            return Response.json(
+              { message: "connection reset" },
+              { status: 400 },
+            );
+          }
+
+          const query = storedRecord(recordId, tenantId).select(
+            searchParams.get("select") ?? "",
+          );
+
+          for (const [key, value] of searchParams) {
+            if (key !== "select") {
+              if (!value.startsWith("eq.")) {
+                throw new Error("Unexpected record filter");
+              }
+
+              query.eq(key, value.slice(3));
             }
+          }
 
-            if (table === "eve_notification_records" && faultsLeft > 0) {
-              faultsLeft -= 1;
-
-              return failingLookup;
-            }
-
-            if (table === "eve_notification_records") {
-              return storedRecord(recordId, tenantId);
-            }
-
-            throw new Error(`Unexpected table: ${table}`);
-          }),
-          rpc,
-        } as unknown as AdminSupabaseClient,
+          return Response.json((await query).data);
+        }),
         dependencies: { fetchDiscord },
       });
+    };
 
     return { consultPolicy, deliver, fetchDiscord, insertAudit, rpc };
   }
@@ -145,19 +193,25 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall);
+    expect(firstCall[0]).toBe("complete_eve_notification_attempt");
+    const firstCall1 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall1);
+    expect(firstCall1[1]).toMatchObject({
       p_status: "cancelled",
       p_provider_response_class: "policy_suppressed",
       p_retry_delay_seconds: null,
     });
     expect(run.insertAudit).toHaveBeenCalledOnce();
-    expect(run.insertAudit.mock.calls[0]![0]).toEqual(
+    const firstCall2 = run.insertAudit.mock.calls[0];
+    assert.isDefined(firstCall2);
+    expect(firstCall2[0]).toEqual(
       expect.objectContaining({ action: "notification.delivery_suppressed" }),
     );
-    expect(JSON.stringify(run.insertAudit.mock.calls[0]![0])).toContain(
-      "notification_expired",
-    );
+    const firstCall3 = run.insertAudit.mock.calls[0];
+    assert.isDefined(firstCall3);
+    expect(JSON.stringify(firstCall3[0])).toContain("notification_expired");
   });
 
   it("item 5: a record whose deadline the worker's own clock would call passed is sent while the database's answer leaves time", async () => {
@@ -167,10 +221,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     });
 
     run.fetchDiscord.mockResolvedValue(
-      new Response(JSON.stringify({ id: "provider-message" }), {
-        headers: { "content-type": "application/json" },
-        status: 200,
-      }),
+      Response.json({ id: "provider-message" }, { status: 200 }),
     );
     vi.useFakeTimers({ toFake: ["Date"], now: new Date("2100-01-01") });
 
@@ -181,7 +232,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
     }
 
     expect(run.fetchDiscord).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls.at(-1)![1]).toMatchObject({
+    const lastRpc = run.rpc.mock.calls.at(-1);
+    assert.isDefined(lastRpc);
+    expect(lastRpc[1]).toMatchObject({
       p_status: "delivered",
     });
   });
@@ -220,17 +273,19 @@ describe("Eve operator notification delivery: the time left and the budget windo
     expect(run.consultPolicy).toHaveBeenCalledOnce();
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall4 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall4);
+    expect(firstCall4[1]).toMatchObject({
       p_status: "cancelled",
       p_provider_response_class: "policy_suppressed",
       p_retry_delay_seconds: null,
     });
-    expect(run.insertAudit.mock.calls.at(-1)![0]).toEqual(
+    const lastAudit = run.insertAudit.mock.calls.at(-1);
+    assert.isDefined(lastAudit);
+    expect(lastAudit[0]).toEqual(
       expect.objectContaining({ action: "notification.delivery_suppressed" }),
     );
-    expect(JSON.stringify(run.insertAudit.mock.calls.at(-1)![0])).toContain(
-      "notification_expired",
-    );
+    expect(JSON.stringify(lastAudit[0])).toContain("notification_expired");
   });
 
   it("late item 2: any spelling of EVE_GITHUB_TENANT_ID that turns the sweep on names the same organization for the Discord check: an uppercase id with spaces posts that organization's record", async () => {
@@ -243,16 +298,15 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     vi.stubEnv("EVE_GITHUB_TENANT_ID", ` ${tenant.toUpperCase()} `);
     run.fetchDiscord.mockResolvedValue(
-      new Response(JSON.stringify({ id: "provider-message" }), {
-        headers: { "content-type": "application/json" },
-        status: 200,
-      }),
+      Response.json({ id: "provider-message" }, { status: 200 }),
     );
 
     await run.deliver();
 
     expect(run.fetchDiscord).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls.at(-1)![1]).toMatchObject({
+    const lastRpc = run.rpc.mock.calls.at(-1);
+    assert.isDefined(lastRpc);
+    expect(lastRpc[1]).toMatchObject({
       p_status: "delivered",
     });
   });
@@ -276,8 +330,12 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toEqual({
+    const firstCall5 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall5);
+    expect(firstCall5[0]).toBe("defer_eve_notification_attempt");
+    const firstCall6 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall6);
+    expect(firstCall6[1]).toEqual({
       p_notification_id: "bcdefabc-defa-4bcd-8efa-bcdefabcdefa",
       p_lease_token: "55555555-5555-4555-8555-555555555555",
       p_delay_seconds: 1234,
@@ -303,8 +361,12 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("complete_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall7 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall7);
+    expect(firstCall7[0]).toBe("complete_eve_notification_attempt");
+    const firstCall8 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall8);
+    expect(firstCall8[1]).toMatchObject({
       p_status: "suppressed",
       p_error_code: "governance_blocked",
       p_provider_response_class: "policy_denied",
@@ -328,12 +390,18 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall9 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall9);
+    expect(firstCall9[0]).toBe("defer_eve_notification_attempt");
+    const firstCall10 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall10);
+    expect(firstCall10[1]).toMatchObject({
       p_delay_seconds: 1,
       p_provider_response_class: "deadline_unconfirmed",
     });
-    expect(run.insertAudit.mock.calls.at(-1)![0]).toEqual(
+    const lastAudit = run.insertAudit.mock.calls.at(-1);
+    assert.isDefined(lastAudit);
+    expect(lastAudit[0]).toEqual(
       expect.objectContaining({ action: "notification.delivery_deferred" }),
     );
   });
@@ -368,8 +436,12 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).not.toHaveBeenCalled();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall11 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall11);
+    expect(firstCall11[0]).toBe("defer_eve_notification_attempt");
+    const firstCall12 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall12);
+    expect(firstCall12[1]).toMatchObject({
       p_delay_seconds: 1,
       p_provider_response_class: "deadline_unconfirmed",
     });
@@ -379,10 +451,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
     const answered = { secondsLeft: 600, measuredFromMs: performance.now() };
 
     const accepted = () =>
-      new Response(JSON.stringify({ id: "provider-message" }), {
-        headers: { "content-type": "application/json" },
-        status: 200,
-      });
+      Response.json({ id: "provider-message" }, { status: 200 });
 
     const once = discordDelivery(answered, TENANT_ID, 1);
     once.fetchDiscord.mockResolvedValue(accepted());
@@ -407,7 +476,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
         notification_id: "bcdefabc-defa-4bcd-8efa-bcdefabcdefa",
       },
       error: null,
-    } as never);
+    });
     await expect(stale.deliver()).rejects.toThrow(
       "stale_eve_notification_lease",
     );
@@ -418,20 +487,17 @@ describe("Eve operator notification delivery: the time left and the budget windo
     const answered = { secondsLeft: 600, measuredFromMs: performance.now() };
     const stale = discordDelivery(answered);
     stale.fetchDiscord.mockResolvedValue(
-      new Response(JSON.stringify({ id: "provider-message" }), {
-        headers: { "content-type": "application/json" },
-        status: 200,
-      }),
+      Response.json({ id: "provider-message" }, { status: 200 }),
     );
     stale.rpc.mockResolvedValue({
       data: null,
       error: { code: "55000", message: "stale_eve_notification_lease" },
-    } as never);
+    });
 
     const failure = await stale.deliver().catch((error: unknown) => error);
 
-    expect(failure).toBeInstanceOf(EveNotificationReportRefusal);
-    expect((failure as Error).message).toBe("stale_eve_notification_lease");
+    assert.instanceOf(failure, EveNotificationReportRefusal);
+    expect(failure.message).toBe("stale_eve_notification_lease");
     expect(stale.fetchDiscord).toHaveBeenCalledOnce();
     expect(stale.rpc).toHaveBeenCalledOnce();
   });
@@ -463,11 +529,13 @@ describe("Eve operator notification delivery: the time left and the budget windo
     budget.rpc.mockResolvedValueOnce({
       data: null,
       error: { message: "connection reset" },
-    } as never);
+    });
     const budgetError = await budget.deliver().catch((error: unknown) => error);
     expect(budgetError).toBeInstanceOf(DeferralUnrecorded);
     expect(budget.rpc).toHaveBeenCalledOnce();
-    expect(budget.rpc.mock.calls[0]![0]).toBe("defer_eve_notification_attempt");
+    const firstCall13 = budget.rpc.mock.calls[0];
+    assert.isDefined(firstCall13);
+    expect(firstCall13[0]).toBe("defer_eve_notification_attempt");
 
     const clock = 12_000;
     const spy = vi.spyOn(performance, "now").mockReturnValue(clock);
@@ -482,7 +550,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       deadline.rpc.mockResolvedValueOnce({
         data: null,
         error: { message: "connection reset" },
-      } as never);
+      });
 
       const deadlineError = await deadline
         .deliver()
@@ -490,9 +558,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
       expect(deadlineError).toBeInstanceOf(DeferralUnrecorded);
       expect(deadline.rpc).toHaveBeenCalledOnce();
-      expect(deadline.rpc.mock.calls[0]![0]).toBe(
-        "defer_eve_notification_attempt",
-      );
+      const deferral = deadline.rpc.mock.calls[0];
+      assert.isDefined(deferral);
+      expect(deferral[0]).toBe("defer_eve_notification_attempt");
     } finally {
       spy.mockRestore();
     }
@@ -530,10 +598,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
       };
     });
     run.fetchDiscord.mockResolvedValue(
-      new Response(JSON.stringify({ id: "provider-message" }), {
-        headers: { "content-type": "application/json" },
-        status: 200,
-      }),
+      Response.json({ id: "provider-message" }, { status: 200 }),
     );
 
     try {
@@ -544,7 +609,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
 
     expect(run.fetchDiscord).toHaveBeenCalledOnce();
     expect(run.rpc).toHaveBeenCalledOnce();
-    expect(run.rpc.mock.calls[0]![1]).toMatchObject({
+    const firstCall14 = run.rpc.mock.calls[0];
+    assert.isDefined(firstCall14);
+    expect(firstCall14[1]).toMatchObject({
       p_status: "delivered",
     });
   });

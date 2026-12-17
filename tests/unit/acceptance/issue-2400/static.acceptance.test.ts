@@ -43,7 +43,7 @@ const withHarness = (f: string, own = H.read(f)): string =>
 
 const runs = () =>
   (loadWorkflowDocument(WF).jobs?.migrate?.steps ?? [])
-    .map((s) => String(s.run ?? ""))
+    .map((s) => s.run ?? "")
     .filter((r) => H.realstackFiles(r).length > 1);
 
 const TENANT_RUN = () => runs().find((r) => r.includes(F2260)) ?? "";
@@ -86,7 +86,7 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
   it.each([
     ["M1: #2260 back on the shared URL", "connectionString: url.toString() });\n  let created", "connectionString: ADMIN_URL });\n  let created"],
     ["no template0", "TEMPLATE template0`", "`"],
-    ["no WITH (FORCE)", "${database} WITH (FORCE)", "${database}"],
+    ["no WITH (FORCE)", `\${database} WITH (FORCE)`, `\${database}`],
   ])("#2400 criterion 1 (%s) fails the guard", (_n, from, to) => {
     const own = H.read(F2260);
     expect(own, "mutation applies").toContain(from);
@@ -96,15 +96,19 @@ describe("#2400 criteria 1-2: parallel real-stack isolation", () => {
 
   it("#2400 criterion 2: #2260 runs on acc2260_<uuid> and keeps every case and assertion", () => {
     const t = H.read(F2260);
-    expect(t).toContain('`acc2260_${randomUUID().replaceAll("-", "")}`');
+    expect(t).toContain(`\`acc2260_\${randomUUID().replaceAll("-", "")}\``);
     expect(t).toMatch(/"scripts\/sql\/supabase-compat-bootstrap\.sql"/);
     expect(t).toMatch(/"supabase\/seed\.sql"/);
     expect(t).toMatch(
       /\{ connection, env \} = psqlConnection\(url\.toString\(\)\)/,
     );
     expect(t).toMatch(/\|\| "psql",\s*\[\s*connection,/);
-    const titles = [...t.matchAll(/"(\d{1,2}): [^"\n]+"/g)].map((m) => +m[1]!);
-    expect(titles).toEqual([...Array(16).keys()].map((i) => i + 1));
+
+    const titles = [...t.matchAll(/"(\d{1,2}): [^"\n]+"/g)].map((m) =>
+      Number(m[1]),
+    );
+
+    expect(titles).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
     expect(t.match(/expect\(/g)?.length).toBeGreaterThanOrEqual(38);
     expect(
       t.match(/await rerun\(\)|expect\(rerun\(\)\)\.resolves/g)?.length,
@@ -245,7 +249,9 @@ describe("#2400 criteria 5-6: doc and census chain", () => {
     const mjs = H.read(CENSUS);
     expect(H.censusProblems(mjs)).toEqual([]);
     expect(
-      H.censusProblems(mjs.replaceAll(H.MISMATCH, '"PINNED", `${source.path}')),
+      H.censusProblems(
+        mjs.replaceAll(H.MISMATCH, `"PINNED", \`\${source.path}`),
+      ),
     ).toEqual(["§1.5 message"]);
   });
 });

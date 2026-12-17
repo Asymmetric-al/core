@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   collectOverrideInventoryFindings,
@@ -9,10 +10,20 @@ import {
   runOverrideInventory,
 } from "../../../scripts/verify/cms-override-inventory.mjs";
 
+const inventoryFailures = z.array(
+  z.object({
+    line: z.number().int(),
+    rule: z.string(),
+    message: z.string(),
+  }),
+);
+
 const judge = (file: string, source: string) =>
-  judgeOverrideInventory(collectOverrideInventoryFindings(file, source), {
-    reportStale: false,
-  });
+  inventoryFailures.parse(
+    judgeOverrideInventory(collectOverrideInventoryFindings(file, source), {
+      reportStale: false,
+    }),
+  );
 
 describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () => {
   it("fails a planted overrideAccess: true outside the service port", () => {
@@ -252,7 +263,10 @@ describe("#2839 item 1 (WP6 rest, pull request 2): what the gate missed", () => 
       "a concatenated",
       'const port = await import("../ports/" + "service-port");',
     ],
-    ["a template", 'const port = await import(`../ports/${"service-port"}`);'],
+    [
+      "a template",
+      `const port = await import(\`../ports/\${"service-port"}\`);`,
+    ],
     [
       "a concatenated required",
       'const port = require("../ports/service" + "-port");',

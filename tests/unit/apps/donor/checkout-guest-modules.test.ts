@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import nodePath from "node:path";
 
 import {
   canRestoreHeldPayment,
@@ -46,8 +47,12 @@ function memory() {
   return {
     store,
     getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k),
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
     key: (i: number) => [...store.keys()][i] ?? null,
     get length() {
       return store.size;
@@ -136,10 +141,12 @@ function lockManager(): GiftLocks & { held: Set<string> } {
 
   return {
     held,
-    async request(name, options, callback) {
+    async request(name, options, onGrant) {
       if (held.has(name)) {
         if (options.ifAvailable) {
-          return await callback(null);
+          await onGrant(null);
+
+          return;
         }
 
         await new Promise<void>((resolve) => {
@@ -150,20 +157,22 @@ function lockManager(): GiftLocks & { held: Set<string> } {
       held.add(name);
 
       try {
-        return await callback({ name });
+        await onGrant({ name });
       } finally {
         held.delete(name);
         const queue = waiting.get(name) ?? [];
-        const next = queue.shift();
+        const wakeWaiter = queue.shift();
         waiting.set(name, queue);
-        next?.();
+        wakeWaiter?.();
       }
     },
   };
 }
 
 const settled = (ms = 0) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms));
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 const inputs = (over: Partial<GiftKeyInputs> = {}): GiftKeyInputs => ({
   lines: [{ fundId: FUND, amountCents: 2500 }],
@@ -422,7 +431,7 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
       )
     ).key;
 
-    forgetGiftKey(shared, first);
+    await forgetGiftKey(shared, first);
     expect((await giftKeyFor(inputs(), shared, 1000, next)).key).not.toBe(
       first,
     );
@@ -599,7 +608,8 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     const tabA = book(locks, pageA);
     await tabA.claim(inputs(), shared, { newKey: () => "kA" });
     pageA.dispatchEvent(new Event("pagehide"));
-    const name = [...shared.store.keys()][0]!;
+    const [name] = shared.store.keys();
+    assert.isDefined(name);
     shared.store.set(
       name,
       JSON.stringify({
@@ -632,7 +642,8 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
     const shared = memory();
     const other = book(lockManager());
     await other.claim(inputs(), shared, { newKey: () => "k2" });
-    const name = [...shared.store.keys()][0]!;
+    const [name] = shared.store.keys();
+    assert.isDefined(name);
     shared.store.set(
       name,
       JSON.stringify({
@@ -1084,9 +1095,12 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     shared.setItem(name, k1Record ?? "");
     let forgot = false;
 
-    const forgetting = stale.forget(shared, "k1").then(() => {
+    async function forgetStale() {
+      await stale.forget(shared, "k1");
       forgot = true;
-    });
+    }
+
+    const forgetting = forgetStale();
 
     await settled(0);
     expect(forgot).toBe(false);
@@ -1148,12 +1162,12 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
 
 describe("AL-2681 part C item zero, item 57: the amount's bounds are the server's", () => {
   it("the page's bounds are the figures the intake refuses outside, read from the latest migration that states them", () => {
-    const dir = join(process.cwd(), "supabase/migrations");
+    const dir = nodePath.join(process.cwd(), "supabase/migrations");
 
     const stated = readdirSync(dir)
       .filter((name) => name.endsWith(".sql"))
       .sort()
-      .map((name) => readFileSync(join(dir, name), "utf-8"))
+      .map((name) => readFileSync(nodePath.join(dir, name), "utf-8"))
       .flatMap((text) => [
         ...text.matchAll(
           /v_currency = 'usd' AND \(v_sum \+ p_fee_cover NOT BETWEEN (\d+) AND (\d+)\)/g,
@@ -1162,9 +1176,10 @@ describe("AL-2681 part C item zero, item 57: the amount's bounds are the server'
       .at(-1);
 
     expect(stated).toBeDefined();
+    const bounds = z.array(z.string()).parse(stated);
     expect(USD_GIFT_BOUNDS_CENTS).toEqual({
-      min: Number(stated![1]),
-      max: Number(stated![2]),
+      min: Number(bounds[1]),
+      max: Number(bounds[2]),
     });
   });
 
@@ -1235,15 +1250,15 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
     expect(
       readCheckoutLink({ fund_id: FUND, return: back }, allow).returnUrl,
     ).toBe(back);
-    expect(readCheckoutLink({ fund_id: FUND, return: back }).returnUrl).toBe(
-      null,
-    );
+    expect(
+      readCheckoutLink({ fund_id: FUND, return: back }).returnUrl,
+    ).toBeNull();
     expect(
       readCheckoutLink(
         { fund_id: FUND, return: "https://elsewhere.example/" },
         allow,
       ).returnUrl,
-    ).toBe(null);
+    ).toBeNull();
     expect(
       readCheckoutLink({ fund_id: FUND, return: [back, back] }, allow)
         .returnUrl,
@@ -1335,7 +1350,7 @@ describe("AL-2681 PR 2b: what the checkout reads from its link", () => {
     expect(
       wayBackHref("www.hope-mission.org", "https://other.example/page"),
     ).toBe("https://www.hope-mission.org");
-    expect(wayBackHref(null, back)).toBe(null);
+    expect(wayBackHref(null, back)).toBeNull();
   });
 });
 
@@ -1453,13 +1468,13 @@ describe("AL-2681 bounded addition R4: a comma group that starts with zero is no
 });
 
 describe("AL-2681 part C item 57: a 429 shows when to try again", () => {
-  const limited = (bucket: string, retryAfterSeconds?: unknown) =>
-    ({
-      status: 429,
-      error: "too_many_requests",
-      bucket,
-      ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }),
-    }) as Parameters<typeof intakeRefusalWords>[0];
+  const limited = (bucket: string, retryAfterSeconds?: number | string) => {
+    const refusal = { status: 429, error: "too_many_requests", bucket };
+
+    return retryAfterSeconds === undefined
+      ? refusal
+      : { ...refusal, retryAfterSeconds };
+  };
 
   it.each([
     [1, "1 second"],
@@ -1509,62 +1524,65 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
     };
   }
 
-  it.each([
-    { state: "foreign", tag: { mode: "signed_in", owner: "sig-1" } },
-    { state: "untagged", tag: {} },
-  ])(
-    "keeps an in-flight payment when a new session claims its gift ($state)",
-    async ({ state, tag }) => {
-      const shared = memoryStorage();
-      const gift = inputs({ mode: "signed_in", surface: "donor_account" });
-      const target = `user:donor-a|fund:${FUND}`;
+  async function claimInFlight(tag: { mode?: string; owner?: string }) {
+    const shared = memoryStorage();
+    const gift = inputs({ mode: "signed_in", surface: "donor_account" });
+    const target = `user:donor-a|fund:${FUND}`;
 
-      const slot =
-        GIFT_KEY_PREFIX +
-        (await digestGiftInputs({
-          ...gift,
-          contact: { email: "user:donor-a" },
-        }));
+    const slot =
+      GIFT_KEY_PREFIX +
+      (await digestGiftInputs({
+        ...gift,
+        contact: { email: "user:donor-a" },
+      }));
 
-      const stored = JSON.stringify({
-        key: "first-payment",
-        at: 1,
-        target,
-        sending: true,
-        handedOut: false,
-        known: false,
-        ...tag,
-      });
+    const stored = JSON.stringify({
+      key: "first-payment",
+      at: 1,
+      target,
+      sending: true,
+      handedOut: false,
+      known: false,
+      ...tag,
+    });
 
-      shared.setItem(slot, stored);
+    shared.setItem(slot, stored);
 
-      const book = createGiftBook({
-        locks: lockManager(),
-        events: null,
-        settleMs: 0,
-      });
+    const book = createGiftBook({
+      locks: lockManager(),
+      events: null,
+      settleMs: 0,
+    });
 
-      const claim = await book.claim(gift, shared, { target, owner: "sig-2" });
+    const claim = await book.claim(gift, shared, { target, owner: "sig-2" });
 
-      if (state === "foreign") {
-        expect
-          .soft(claim)
-          .toEqual({ state: "unstorable", mayHavePayment: true });
-        expect(shared.getItem(slot)).toBe(stored);
-      } else {
-        expect(claim).toMatchObject({
-          state: "held",
-          key: "first-payment",
-          reused: true,
-        });
-        expect(JSON.parse(shared.getItem(slot)!)).toEqual({
-          ...JSON.parse(stored),
-          mode: "signed_in",
-          owner: "sig-2",
-        });
-      }
-    },
-  );
+    return { claim, shared, slot, stored };
+  }
+
+  it("keeps an in-flight payment when a new session claims its gift (foreign)", async () => {
+    const { claim, shared, slot, stored } = await claimInFlight({
+      mode: "signed_in",
+      owner: "sig-1",
+    });
+
+    expect.soft(claim).toEqual({ state: "unstorable", mayHavePayment: true });
+    expect(shared.getItem(slot)).toBe(stored);
+  });
+
+  it("keeps an in-flight payment when a new session claims its gift (untagged)", async () => {
+    const { claim, shared, slot, stored } = await claimInFlight({});
+
+    expect(claim).toMatchObject({
+      state: "held",
+      key: "first-payment",
+      reused: true,
+    });
+    expect(JSON.parse(z.string().parse(shared.getItem(slot)))).toEqual({
+      ...JSON.parse(stored),
+      mode: "signed_in",
+      owner: "sig-2",
+    });
+  });
 
   it("B2 & B3: createGiftBook binds signed-in keys to an owner", async () => {
     const shared = memoryStorage();
@@ -1590,7 +1608,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
       owner: "sig-a",
       now: 1,
       newKey: () => "key-a",
-    } as never);
+    });
 
     const claimB = await book.claim(
       { ...base, contact: { email: "b@example.test" }, mode: "signed_in" },
@@ -1607,12 +1625,15 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
       const k = shared.key(i);
 
       if (k) {
+        const stored = z.string().parse(shared.getItem(k));
         rawEntries.push(
-          JSON.parse(shared.getItem(k)!) as {
-            key: string;
-            mode?: string;
-            owner?: string;
-          },
+          z
+            .object({
+              key: z.string(),
+              mode: z.string().optional(),
+              owner: z.string().optional(),
+            })
+            .parse(JSON.parse(stored)),
         );
       }
     }

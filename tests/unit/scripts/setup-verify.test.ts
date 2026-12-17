@@ -11,6 +11,12 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+
+const recordedRequest = z.object({
+  path: z.string(),
+  headers: z.record(z.string(), z.string()),
+});
 
 const verifier = path.resolve("scripts/setup-verify.mjs");
 const roots = new Set<string>();
@@ -90,7 +96,7 @@ globalThis.fetch = async (url, options = {}) => {
       ? readFileSync(calls, "utf-8")
           .trim()
           .split("\n")
-          .map((line) => JSON.parse(line))
+          .map((line) => recordedRequest.parse(JSON.parse(line)))
       : [],
   };
 }
@@ -103,8 +109,8 @@ describe("setup verification with current Supabase public keys", () => {
       "/auth/v1/health",
       "/auth/v1/settings",
     ]);
-    expect(result.requests[0].headers).toEqual({ apikey: publicKey });
-    expect(result.requests[1].headers).toEqual({ apikey: publicKey });
+    expect(result.requests[0]).toHaveProperty("headers", { apikey: publicKey });
+    expect(result.requests[1]).toHaveProperty("headers", { apikey: publicKey });
     expect(result.output).not.toContain(publicKey);
     expect(result.output).not.toContain("does not look like");
   });
@@ -113,7 +119,7 @@ describe("setup verification with current Supabase public keys", () => {
     const key = legacyKey("anon");
     const result = runSetup({ key });
     expect(result.status, result.output).toBe(0);
-    expect(result.requests[1].headers).toEqual({ apikey: key });
+    expect(result.requests[1]).toHaveProperty("headers", { apikey: key });
     expect(result.output).not.toContain(key);
   });
 
@@ -153,7 +159,7 @@ describe("setup verification with current Supabase public keys", () => {
     });
 
     expect(result.status, result.output).toBe(0);
-    expect(result.requests[1].headers).toEqual({ apikey: publicKey });
+    expect(result.requests[1]).toHaveProperty("headers", { apikey: publicKey });
   });
 
   it("supports loopback gateways with a base path", () => {

@@ -2,10 +2,10 @@ import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  expectNoSessionRead,
+  NO_SESSION_READS,
   expectSameAs,
   installProxyHarness,
   useMode,
@@ -16,16 +16,9 @@ import {
   USER,
 } from "./operator-area-proxy-harness";
 
-vi.mock("@asym/database/supabase/config", async () =>
-  (await import("./operator-area-proxy-harness")).supabaseConfigModule(),
-);
-
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The mutation harness records SSR construction, cookie reads and operator checks separately. Unrecognized writes must stop before the first of these, even if no provider request follows.
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
-);
-
-vi.mock("@supabase/supabase-js", async () =>
-  (await import("./operator-area-proxy-harness")).supabaseJsModule(),
 );
 
 const { proxy } = await import("../../../../apps/admin/proxy");
@@ -35,6 +28,22 @@ const { isOperatorApiPath } =
   await import("../../../../packages/auth/operator-area");
 
 installProxyHarness();
+
+const lookup = vi.fn(async () => {
+  throw new Error("Operator API writes must stay on the operations host");
+});
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", lookup);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (lookup.mock.calls.length > 0) {
+    throw new Error("Operator mutation triggered a lookup");
+  }
+});
 
 const UNRECOGNISED = [
   ["an upper-case API segment", "/API/operator/domains"],
@@ -82,14 +91,14 @@ describe.each(MODES)(
 
     it.each([...UNRECOGNISED, ...RECOGNISED])(
       "%s: the gate classifies %s as the operator API",
-      (_shape, path) => {
+      (_variant, path) => {
         expect(isOperatorApiPath(path)).toBe(true);
       },
     );
 
     it.each(UNRECOGNISED)(
       "%s: refuses a foreign write to %s before any session read",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
 
         const response = await proxy(
@@ -97,25 +106,25 @@ describe.each(MODES)(
         );
 
         await expectSameAs(response, frontNotFound());
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
     it.each(UNRECOGNISED)(
       "%s: refuses a signed-in operator's own write to %s with frontNotFound() before any session read",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
         await expectSameAs(
           await proxy(request(mode, path, { method: "POST", headers: OWN })),
           frontNotFound(),
         );
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
     it.each(UNRECOGNISED)(
       "%s: still holds a signed-in operator's read of %s behind the session and the operator list",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
         const response = await proxy(request(mode, path));
         expect(response.status).toBe(200);
@@ -125,7 +134,7 @@ describe.each(MODES)(
 
     it.each(RECOGNISED)(
       "%s: answers a foreign write to %s with the source check's 403 before any session read",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
 
         const response = await proxy(
@@ -133,13 +142,13 @@ describe.each(MODES)(
         );
 
         expect(response.status).toBe(403);
-        expectNoSessionRead();
+        expect(state).toMatchObject(NO_SESSION_READS);
       },
     );
 
     it.each(RECOGNISED)(
       "%s: still admits a signed-in operator's own write to %s after the session and the operator list",
-      async (_shape, path) => {
+      async (_variant, path) => {
         state.user = { id: USER };
 
         const response = await proxy(

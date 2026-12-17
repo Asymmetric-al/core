@@ -1,12 +1,22 @@
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8a-rest2a-harness";
+import { readRow, readText } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -36,7 +46,7 @@ const productFiles = (...pattern: string[]) => {
       )
       .sort();
   } catch (error) {
-    if ((error as { status?: number }).status === 1) {
+    if (isRecord(error) && error.status === 1) {
       return [];
     }
 
@@ -179,16 +189,21 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
     expect(helper).toBeGreaterThan(0);
     expect(stage).toBeGreaterThan(helper);
 
-    const [write] = chains(text, TABLE_FROM).filter((call) =>
+    const write = chains(text, TABLE_FROM).find((call) =>
       WRITE_CALL.test(call.text),
     );
 
-    expect(write!.at).toBeGreaterThan(helper);
-    expect(write!.at).toBeLessThan(stage);
+    assert.isDefined(write);
+    expect(write.at).toBeGreaterThan(helper);
+    expect(write.at).toBeLessThan(stage);
 
-    const calls = [...text.matchAll(/\bensureInitialAllocation\(/g)]
-      .map((match) => match.index)
-      .filter((at) => at !== helper + "\nasync function ".length);
+    const calls: number[] = [];
+
+    for (const match of text.matchAll(/\bensureInitialAllocation\(/g)) {
+      if (match.index !== helper + "\nasync function ".length) {
+        calls.push(match.index);
+      }
+    }
 
     expect(calls.length).toBeGreaterThan(0);
 
@@ -214,7 +229,7 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8d PR 1 (R1): the live writers of public.staged_gift_allocations are the listed ones, each with its check (real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -229,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY 1`,
           [pattern],
         )
-      ).rows.map((row) => row.fn as string);
+      ).rows.map((row) => readText(readRow(row).fn));
 
     const bodiesOf = async (fn: string) =>
       (
@@ -240,7 +255,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE n.nspname || '.' || p.proname = $1`,
           [fn],
         )
-      ).rows.map((row) => row.prosrc as string);
+      ).rows.map((row) => readText(readRow(row).prosrc));
 
     it("the functions whose body writes public.staged_gift_allocations are exactly the listed ones", async () => {
       await expect(
@@ -296,7 +311,7 @@ describe.skipIf(!ADMIN_URL)(
         "WHERE (f.is_active IS NOT TRUE OR f.public_visibility = 'hidden')",
       );
       expect(
-        review!.match(
+        readText(review).match(
           /RAISE EXCEPTION 'staged_gift_allocation_fund_unavailable'/g,
         ),
       ).toHaveLength(2);
@@ -317,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
                     END
               ORDER BY 1`,
           )
-        ).rows.map((row) => row.grant as string);
+        ).rows.map((row) => readText(readRow(row).grant));
 
       await db.query("BEGIN");
 

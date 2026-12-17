@@ -1,5 +1,17 @@
+import type { SupabaseClientOptions } from "@supabase/supabase-js";
+import type * as SupabaseSSR from "../../../../../packages/auth/node_modules/@supabase/ssr";
+
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   bulkReceiptRowsToSend,
@@ -11,15 +23,22 @@ import { parseContributionCommand } from "../../../../../packages/api/src/admin/
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
 import { loadContributionDetailFromSupabase } from "../../../../../packages/api/src/admin/contribution-operations/operations";
 import { GET } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import type { JsonObject } from "@asym/database/types";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  strictReadFetch,
+  callerHeaders,
+  callerFetch,
+  administrator,
+} from "./organization-funds-fixture";
 import {
   receiptDeliveryAction,
   receiptDeliveryMessage,
 } from "../../../../../packages/api/src/admin/contribution-shared/receipt-delivery-state";
 import { GET as listContributions } from "../../../../../packages/api/src/admin/contributions";
 import { adminContributionsListAnswerSchema } from "../../../../../packages/api/src/admin/contributions/answers";
-import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-import type * as AuthContext from "@asym/auth/context";
+import { z } from "zod";
 
 const TENANT = "10000000-0000-4000-8000-000000000001";
 const OTHER_TENANT = "10000000-0000-4000-8000-000000000002";
@@ -32,71 +51,79 @@ const FEE_FUND = "50000000-0000-4000-8000-000000000002";
 const HOLD = "60000000-0000-4000-8000-000000000001";
 const DELIVERY = "70000000-0000-4000-8000-000000000001";
 
-const state = vi.hoisted(() => ({
-  adminClients: 0,
-  session: null as unknown,
-  sessionScopes: [] as unknown[],
-  staffRole: "finance",
-}));
+const state = vi.hoisted(() => {
+  const sessionScopes: unknown[] = [];
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => ({
-    userId: "user-1",
-    email: "finance@example.test",
-    tenantId: TENANT,
-    role: "staff",
-    profileId: "profile-1",
-    isAuthenticated: true,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "staff",
-        staffRole: state.staffRole,
-        isActive: true,
-        isTenantAdmin: false,
+  return { adminClients: 0, sessionScopes };
+});
+
+const staff: import("./organization-funds-fixture").Caller = {
+  ...administrator,
+  userId: "00000000-0000-4000-8000-0000000000b1",
+  profileId: "00000000-0000-4000-8000-0000000000c1",
+  tenantId: TENANT,
+  email: "finance@example.test",
+  isTenantAdmin: false,
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+let activeSession: ReturnType<typeof sessionOver>;
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count caller client construction and inspect the resolved gift scope separately from its many reads.
+vi.mock("@supabase/ssr", async (importOriginal) => {
+  const sdk = await importOriginal<typeof SupabaseSSR>();
+
+  return {
+    ...sdk,
+    createServerClient: (
+      url: string,
+      key: string,
+      options: SupabaseClientOptions<"public"> & {
+        cookies: SupabaseSSR.CookieMethodsServer;
       },
-    ],
-    assignment: {
-      assignmentId: "assignment-1",
-      userId: "user-1",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole: "staff",
-      staffRole: state.staffRole,
-      isTenantAdmin: false,
+    ) => {
+      if (url === "http://127.0.0.1:54321") {
+        const headers = new Headers(options.global?.headers);
+        state.sessionScopes.push({
+          tenantId: headers.get("x-asym-tenant"),
+          assignmentId: headers.get("x-asym-assignment"),
+        });
+      }
+
+      return sdk.createServerClient(url, key, options);
     },
-  }),
-  requireAuth: vi.fn(),
-  requireCapability: vi.fn(),
-}));
+  };
+});
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<object>()),
-    createRequestSessionClient: async (_request: unknown, scope: unknown) => {
-      state.sessionScopes.push(scope);
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
+});
 
-      return state.session;
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect service client construction even if gift detail never sends a privileged query.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+      if (args[1] === "forbidden-admin-fixture") {
+        state.adminClients += 1;
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient(...args);
     },
-    requestCarriesSupabaseSession: () => true,
-  }),
-);
+  };
+});
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    state.adminClients += 1;
-
-    return { client: null, error: "the gift detail reads on the session" };
-  },
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({ createAuditLogger: () => ({}) }));
-
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
-
-type Row = Record<string, unknown>;
+type Row = JsonObject;
 
 function sessionOver(tables: Record<string, Row[]>, rpcOwnAnswers: Row) {
   const rpcAnswers: Row = {
@@ -104,38 +131,31 @@ function sessionOver(tables: Record<string, Row[]>, rpcOwnAnswers: Row) {
     ...rpcOwnAnswers,
   };
 
-  const strict = strictTableClient(tables);
   const selects: string[] = [];
-  const rpcs: { fn: string; args: unknown }[] = [];
+  const rpcs: { fn: string; args: Row }[] = [];
 
-  return {
-    selects,
-    rpcs,
-    from(table: string) {
-      const query = strict.from(table);
-      const select = query.select.bind(query);
-
-      query.select = ((columns: string, options?: never) => {
-        selects.push(`${table}:${columns}`);
-
-        return select(columns, options);
-      }) as typeof query.select;
-
-      return query;
+  const read = strictReadFetch(
+    tables,
+    (name, columns) => {
+      selects.push(`${name}:${columns}`);
     },
-    rpc: async (fn: string, args: unknown) => {
+    async (fn, args) => {
       rpcs.push({ fn, args });
 
       if (!(fn in rpcAnswers)) {
         throw new Error(`unexpected rpc ${fn}`);
       }
 
-      return { data: rpcAnswers[fn], error: null };
+      return Response.json(rpcAnswers[fn]);
     },
-  };
+  );
+
+  const client = createFakeSupabaseClient(read);
+
+  return Object.assign(client, { selects, rpcs, read });
 }
 
-function donation(overrides: Row = {}): Row {
+function donation(overrides: Row = {}) {
   return {
     id: GIFT,
     tenant_id: TENANT,
@@ -273,16 +293,60 @@ const HOLD_ROW = {
   resolution_reason: null,
 };
 
+function installSession(forList = false) {
+  const rejected: unknown[] = [];
+
+  const session = callerFetch(
+    staff,
+    async (url, request) => {
+      if (url.pathname === "/rest/v1/donations" && forList) {
+        expect(url.searchParams.get("or")).toContain(
+          "status.in.(processing,completed,failed,refunded)",
+        );
+        url.searchParams.delete("or");
+      }
+
+      return await activeSession.read(url, {
+        method: request.method,
+        headers: request.headers,
+        body: request.method === "POST" ? await request.text() : undefined,
+      });
+    },
+    "session-token",
+  );
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        return await session(input, init);
+      } catch (error) {
+        rejected.push(error);
+        throw error;
+      }
+    }),
+  );
+
+  return rejected;
+}
+
 async function detailOf(id: string) {
+  const rejected = installSession();
+
   const response = await GET(
     new NextRequest(
       `https://admin.example.test/api/admin/contribution-operations/${id}`,
-      { headers: { authorization: "Bearer session-token" } },
+      { headers: callerHeaders(staff, "session-token") },
     ),
     { params: Promise.resolve({ contributionId: id }) },
   );
 
-  return { status: response.status, body: (await response.json()) as Row };
+  expect(rejected).toEqual([]);
+
+  return {
+    status: response.status,
+    body: z.looseObject({}).parse(await response.json()),
+  };
 }
 
 function suppressedGiftSession(
@@ -299,17 +363,20 @@ function suppressedGiftSession(
 ) {
   const tables = tablesFor("posted", true);
 
+  assert.isDefined(tables.donations[1]);
+  assert.isDefined(tables.email_send_logs[1]);
+
   const session = sessionOver(
     {
       ...tables,
       donations: [
         donation({ refund_amount: 713, ...gift }),
-        tables.donations[1]!,
+        tables.donations[1],
       ],
       staged_gifts: [{ ...tables.staged_gifts[0], receipt_status: staged }],
       email_send_logs: [
         { ...tables.email_send_logs[0], status: "suppressed", ...log },
-        tables.email_send_logs[1]!,
+        tables.email_send_logs[1],
       ],
     },
     {
@@ -340,26 +407,7 @@ function suppressedGiftSession(
     },
   );
 
-  return {
-    ...session,
-    from(table: string) {
-      const query = session.from(table);
-
-      if (table === "donations") {
-        return Object.assign(query, {
-          or(filter: string) {
-            expect(filter).toContain(
-              "status.in.(processing,completed,failed,refunded)",
-            );
-
-            return query;
-          },
-        });
-      }
-
-      return query;
-    },
-  };
+  return session;
 }
 
 async function readReceiptDetail() {
@@ -376,9 +424,15 @@ async function readReceiptDetail() {
 }
 
 async function bulkPlan() {
+  const rejected = installSession(true);
+
   const response = await listContributions(
-    new NextRequest("https://admin.example.test/api/admin/contributions"),
+    new NextRequest("https://admin.example.test/api/admin/contributions", {
+      headers: callerHeaders(staff, "session-token"),
+    }),
   );
+
+  expect(rejected).toEqual([]);
 
   expect(response.status).toBe(200);
 
@@ -395,7 +449,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   beforeEach(() => {
     state.adminClients = 0;
     state.sessionScopes = [];
-    state.staffRole = "finance";
+    staff.staffRole = "finance";
   });
 
   it.each([
@@ -407,7 +461,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     async (current) => {
       const attempted = current.state === "failed";
 
-      state.session = suppressedGiftSession(
+      activeSession = suppressedGiftSession(
         {
           ...current,
           facts_version: 2,
@@ -428,7 +482,9 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       expect.soft(contribution.shared).not.toHaveProperty("receiptSuppressed");
       expect.soft(contribution.receipt.status).toBe(current.receipt_status);
       expect.soft(resend?.available).toBe(true);
-      expect(receiptDeliveryAction(contribution.receiptState!)).toMatchObject({
+      assert.isDefined(contribution.receiptState);
+      assert.isNotNull(contribution.receiptState);
+      expect(receiptDeliveryAction(contribution.receiptState)).toMatchObject({
         label: "Send receipt v2",
         blocked: false,
       });
@@ -445,7 +501,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   );
 
   it("requires explicit copy approval for a sent replacement of a suppressed first receipt", async () => {
-    state.session = suppressedGiftSession(
+    activeSession = suppressedGiftSession(
       {
         state: "sent",
         receipt_status: "sent",
@@ -459,7 +515,9 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     const { contribution, resend } = await readReceiptDetail();
 
     expect.soft(resend?.available).toBe(true);
-    expect(receiptDeliveryAction(contribution.receiptState!).sendsCopy).toBe(
+    assert.isDefined(contribution.receiptState);
+    assert.isNotNull(contribution.receiptState);
+    expect(receiptDeliveryAction(contribution.receiptState).sendsCopy).toBe(
       true,
     );
 
@@ -472,7 +530,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   });
 
   it("offers the current suppressed receipt in gift detail after contact repair without changing the staged record", async () => {
-    state.session = suppressedGiftSession();
+    activeSession = suppressedGiftSession();
     const { contribution, resend } = await readReceiptDetail();
     expect(resend).toMatchObject({
       available: true,
@@ -489,10 +547,12 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       factsVersion: 3,
       attemptId: DELIVERY,
     });
-    expect(receiptDeliveryMessage(contribution.receiptState!)).toBe(
+    assert.isDefined(contribution.receiptState);
+    assert.isNotNull(contribution.receiptState);
+    expect(receiptDeliveryMessage(contribution.receiptState)).toBe(
       "Receipt #41 version 3 was withheld because email was blocked. The block has been cleared.",
     );
-    const action = receiptDeliveryAction(contribution.receiptState!);
+    const action = receiptDeliveryAction(contribution.receiptState);
     expect(action).toMatchObject({ label: "Send receipt v3", blocked: false });
     expect(action.sendsCopy).toBeUndefined();
     expect(contribution.stagedGift?.receiptStatus).toBe("suppressed");
@@ -503,7 +563,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   });
 
   it("includes the repaired replacement from the grid in the default bulk plan with its reviewed parent and version", async () => {
-    state.session = suppressedGiftSession();
+    activeSession = suppressedGiftSession();
     const plan = await bulkPlan();
     expect(plan.skipped).toEqual([]);
     expect(plan.alreadySent).toEqual([]);
@@ -530,7 +590,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   ])(
     "does not release a staged suppression on unverified or changed state %o",
     async (current) => {
-      state.session = suppressedGiftSession(current);
+      activeSession = suppressedGiftSession(current);
       expect((await readReceiptDetail()).resend?.available).toBe(false);
       expect(bulkReceiptRowsToSend(await bulkPlan(), false)).toEqual([]);
     },
@@ -544,26 +604,26 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   ])(
     "keeps detail blocked if the scoped delivery no longer matches the reviewed suppression %o",
     async (log) => {
-      state.session = suppressedGiftSession({}, { log });
+      activeSession = suppressedGiftSession({}, { log });
       expect((await readReceiptDetail()).resend?.available).toBe(false);
     },
   );
 
   it("keeps the current contact block even when an earlier receipt went out", async () => {
-    state.session = suppressedGiftSession(
+    activeSession = suppressedGiftSession(
       { can_retry_suppressed: false },
       { staged: "sent" },
     );
     const { contribution, resend } = await readReceiptDetail();
     expect(resend?.available).toBe(false);
-    expect(receiptDeliveryAction(contribution.receiptState!).blocked).toBe(
-      true,
-    );
+    assert.isDefined(contribution.receiptState);
+    assert.isNotNull(contribution.receiptState);
+    expect(receiptDeliveryAction(contribution.receiptState).blocked).toBe(true);
     expect(bulkReceiptRowsToSend(await bulkPlan(), true)).toEqual([]);
   });
 
   it("requires an explicit copy when the same version was accepted before a suppressed attempt", async () => {
-    state.session = suppressedGiftSession(
+    activeSession = suppressedGiftSession(
       {
         state: "sent",
         receipt_status: "sent",
@@ -573,7 +633,9 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       { staged: "sent" },
     );
     const { contribution } = await readReceiptDetail();
-    expect(receiptDeliveryAction(contribution.receiptState!).sendsCopy).toBe(
+    assert.isDefined(contribution.receiptState);
+    assert.isNotNull(contribution.receiptState);
+    expect(receiptDeliveryAction(contribution.receiptState).sendsCopy).toBe(
       true,
     );
     const plan = await bulkPlan();
@@ -584,7 +646,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   });
 
   it("skips a withheld replacement with hidden evidence without revealing a contact block", async () => {
-    state.session = suppressedGiftSession(
+    activeSession = suppressedGiftSession(
       {
         reason: null,
         facts_version: null,
@@ -613,15 +675,15 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   it.each([{ intake_format: "legacy_header" }, { status: "processing" }])(
     "does not let contact repair override the gift's eligibility %o",
     async (gift) => {
-      state.session = suppressedGiftSession({}, { gift });
+      activeSession = suppressedGiftSession({}, { gift });
       expect((await readReceiptDetail()).resend?.available).toBe(false);
       expect(bulkReceiptRowsToSend(await bulkPlan(), true)).toEqual([]);
     },
   );
 
   it("does not grant receipt access or expose a repaired attempt to a viewer without receipt permission", async () => {
-    state.staffRole = "development";
-    state.session = suppressedGiftSession();
+    staff.staffRole = "development";
+    activeSession = suppressedGiftSession();
     const { contribution, resend } = await readReceiptDetail();
     expect(resend).toBeUndefined();
     expect(contribution.receiptAttempt).toBeNull();
@@ -641,14 +703,14 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       staff_receipt_delivery_states: [],
     });
 
-    state.session = session;
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
 
     expect(status).toBe(200);
     expect(state.adminClients).toBe(0);
     expect(state.sessionScopes).toEqual([
-      { tenantId: TENANT, assignmentId: "assignment-1" },
+      { tenantId: TENANT, assignmentId: staff.assignmentId },
     ]);
 
     const { contribution } = contributionDetailAnswerSchema.parse(body);
@@ -688,10 +750,10 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     ]);
     expect(contribution.receiptState).toBeNull();
     expect(session.selects).toContain(
-      "contribution_approval_policies:ownership_mode, suppressed_gates, stronger_approval_categories",
+      "contribution_approval_policies:ownership_mode,suppressed_gates,stronger_approval_categories",
     );
     expect(session.selects).toContain(
-      "contribution_correction_requests:id, action_type, status, reason, requested_by_profile_id, created_at",
+      "contribution_correction_requests:id,action_type,status,reason,requested_by_profile_id,created_at",
     );
     expect(session.selects).toContain(
       "email_send_logs:id,status,purpose,recipient_id,resend_of,error_code",
@@ -718,7 +780,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       ],
     });
 
-    state.session = session;
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
 
@@ -791,7 +853,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       },
     );
 
-    state.session = session;
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
 
@@ -820,10 +882,10 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   });
 
   it("answers the receipt state to staff without the receipt PDF permission but no receipt number, version or mail outcome, as it hides the receipt file from them", async () => {
-    state.staffRole = "development";
+    staff.staffRole = "development";
     const tables = tablesFor("posted", true);
 
-    state.session = sessionOver(tables, {
+    activeSession = sessionOver(tables, {
       staff_staged_gift_holds: [],
       staff_posted_contribution_rows: [
         {
@@ -866,10 +928,10 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
   });
 
   it("answers another organization's gift id with the same 404 as an id that does not exist, on the session", async () => {
-    const answers: { status: number; body: Row }[] = [];
+    const answers: { status: number; body: { error: unknown } }[] = [];
 
     for (const id of [FOREIGN_GIFT, "20000000-0000-4000-8000-0000000000ff"]) {
-      state.session = sessionOver(tablesFor("needs_review", false), {
+      activeSession = sessionOver(tablesFor("needs_review", false), {
         staff_staged_gift_holds: [],
       });
 
@@ -907,7 +969,7 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
       { staff_staged_gift_holds: [] },
     );
 
-    state.session = session;
+    activeSession = session;
 
     const { status, body } = await detailOf(GIFT);
 
@@ -922,38 +984,20 @@ describe("admin/contribution-operations GET: the gift detail on the caller's ses
     });
     expect(
       session.selects.filter((select) => select.startsWith("donors:")),
-    ).toEqual([
-      "donors:id, name, email, phone, mobile, location, organization",
-    ]);
+    ).toEqual(["donors:id,name,email,phone,mobile,location,organization"]);
   });
 });
 
 function adminOver(tables: Record<string, Row[]>) {
-  const strict = strictTableClient({
-    staged_gift_holds: [],
-    ...tables,
-  });
-
   const postedRows = POSTED_LINES.map((line) => ({
     ...line,
     donation_id: GIFT,
   }));
 
-  return {
-    from: strict.from.bind(strict),
-    rpc(fn: string) {
-      if (fn !== "line_based_gift_lines") {
-        throw new Error(`unexpected admin rpc ${fn}`);
-      }
-
-      const chain = {
-        order: () => chain,
-        range: async () => ({ data: postedRows, error: null }),
-      };
-
-      return chain;
-    },
-  };
+  return sessionOver(
+    { staged_gift_holds: [], ...tables },
+    { line_based_gift_lines: postedRows },
+  );
 }
 
 function postedGiftWithCommandHistory(operationEvents: Row[] = []) {
@@ -999,7 +1043,7 @@ describe("contribution detail revision parity across session and admin reads", (
   beforeEach(() => {
     state.adminClients = 0;
     state.sessionScopes = [];
-    state.staffRole = "finance";
+    staff.staffRole = "finance";
   });
 
   it("computes equal revisions on the session client and the admin client for a gift with staged_gift_posted command history while keeping merged history on the session detail", async () => {
@@ -1008,13 +1052,13 @@ describe("contribution detail revision parity across session and admin reads", (
     const admin = adminOver(tables);
 
     const sessionDetail = await loadContributionDetailFromSupabase({
-      sessionClient: session as never,
+      sessionClient: session,
       tenantId: TENANT,
       contributionId: GIFT,
     });
 
     const adminDetail = await loadContributionDetailFromSupabase({
-      supabaseAdmin: admin as never,
+      supabaseAdmin: admin,
       tenantId: TENANT,
       contributionId: GIFT,
     });
@@ -1027,14 +1071,14 @@ describe("contribution detail revision parity across session and admin reads", (
 
   it("allows a receipt resend that carries the revision returned by the session detail GET for a gift with command history", async () => {
     const tables = postedGiftWithCommandHistory();
-    state.session = postedSessionOver(tables);
+    activeSession = postedSessionOver(tables);
     const admin = adminOver(tables);
 
     const { status, body } = await detailOf(GIFT);
     expect(status).toBe(200);
     const { contribution } = contributionDetailAnswerSchema.parse(body);
 
-    const dependencies = createContributionActionDependencies(admin as never);
+    const dependencies = createContributionActionDependencies(admin);
 
     const sendReceipt = vi.fn(async () => ({
       sendLogId: "send-1",
@@ -1085,19 +1129,19 @@ describe("contribution detail revision parity across session and admin reads", (
     ]);
 
     const sessionBefore = await loadContributionDetailFromSupabase({
-      sessionClient: postedSessionOver(beforeTables) as never,
+      sessionClient: postedSessionOver(beforeTables),
       tenantId: TENANT,
       contributionId: GIFT,
     });
 
     const sessionAfter = await loadContributionDetailFromSupabase({
-      sessionClient: postedSessionOver(afterTables) as never,
+      sessionClient: postedSessionOver(afterTables),
       tenantId: TENANT,
       contributionId: GIFT,
     });
 
     const adminAfter = await loadContributionDetailFromSupabase({
-      supabaseAdmin: adminOver(afterTables) as never,
+      supabaseAdmin: adminOver(afterTables),
       tenantId: TENANT,
       contributionId: GIFT,
     });

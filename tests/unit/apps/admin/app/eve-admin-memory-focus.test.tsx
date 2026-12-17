@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   act,
@@ -8,6 +8,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EveAdminMemoryPanel } from "../../../../../apps/admin/app/(app)/settings/eve/admin-memory-panel";
@@ -57,7 +58,9 @@ function receipt(init: RequestInit, view: View) {
     return { ...view, mutation: { deleted: true } };
   }
 
-  const body = JSON.parse(String(init.body)) as { action?: string };
+  const body = z
+    .looseObject({ action: z.string().optional() })
+    .parse(JSON.parse(z.string().parse(init.body)));
 
   return body.action === "set_auto_save"
     ? { ...view, mutation: { stored: true } }
@@ -78,7 +81,17 @@ function stubFetch(onMutation: () => View = () => createView({}, 2)) {
 function mutationBodies(fetchMock: ReturnType<typeof stubFetch>) {
   return fetchMock.mock.calls
     .filter(([, init]) => init?.method)
-    .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
+    .map(([, init]) =>
+      z.json().parse(JSON.parse(z.string().parse(init?.body))),
+    );
+}
+
+function fieldDescription(field: HTMLElement) {
+  const id = field.getAttribute("aria-describedby");
+
+  return [...document.querySelectorAll("[id]")].find(
+    (element) => element.id === id,
+  );
 }
 
 function renderPanel() {
@@ -266,15 +279,11 @@ describe("Eve memory forms", () => {
     expect(title.getAttribute("aria-invalid")).toBe("true");
     expect(content.getAttribute("aria-invalid")).toBe("true");
 
-    const titleError = document.getElementById(
-      title.getAttribute("aria-describedby") ?? "",
-    );
+    const titleError = fieldDescription(title);
 
     expect(titleError?.textContent).toBe("Enter a title.");
 
-    const contentError = document.getElementById(
-      content.getAttribute("aria-describedby") ?? "",
-    );
+    const contentError = fieldDescription(content);
 
     expect(contentError?.textContent).toBe("Enter the advisory context.");
     expect(mutationBodies(fetchMock)).toHaveLength(0);
@@ -300,10 +309,7 @@ describe("Eve memory forms", () => {
     });
 
     expect(title.getAttribute("aria-invalid")).toBe("true");
-    expect(
-      document.getElementById(title.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("Enter a title.");
+    expect(fieldDescription(title)?.textContent).toBe("Enter a title.");
     expect(document.activeElement).toBe(title);
     expect(mutationBodies(fetchMock)).toHaveLength(0);
   });
@@ -316,9 +322,8 @@ describe("Eve memory forms", () => {
     );
 
     // updateEveAdminMemorySchema: title up to 120 characters, content up to 4,000.
-    const title = (await screen.findByDisplayValue(
-      "Project convention",
-    )) as HTMLInputElement;
+    const title =
+      await screen.findByDisplayValue<HTMLInputElement>("Project convention");
 
     expect(title.maxLength).toBe(120);
     const editor = title.closest("form");

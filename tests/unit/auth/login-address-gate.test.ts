@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   ADDRESS_CHANGE,
@@ -12,7 +13,7 @@ import {
 } from "./login-address-gate-rules";
 import type { PackageInfo, Sources } from "./login-address-gate-rules";
 
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SOURCE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|sql)$/;
 
 const SKIP_DIR =
@@ -51,10 +52,12 @@ function repositorySources(): Sources {
     }
 
     if (/^(apps|packages|tooling)\/[^/]+\/package\.json$/.test(file)) {
-      const manifest = JSON.parse(readFileSync(full, "utf-8")) as {
-        name?: string;
-        exports?: unknown;
-      };
+      const manifest = z
+        .object({
+          name: z.string().optional(),
+          exports: z.unknown().optional(),
+        })
+        .parse(JSON.parse(readFileSync(full, "utf-8")));
 
       if (manifest.name) {
         packages.push({
@@ -277,8 +280,9 @@ describe("AL-2671 N4 2c fix round R5: the rule-5 gate refuses each spelling the 
   it.each(BYPASSES)("refuses %s", (spelling, overlay) => {
     const violations = violationsWith(overlay);
     const [file] = Object.keys(overlay);
+    assert.isDefined(file);
     expect(
-      violations.some((violation) => violation.includes(file!)),
+      violations.some((violation) => violation.includes(file)),
       `${spelling}: ${JSON.stringify(violations)}`,
     ).toBe(true);
   });

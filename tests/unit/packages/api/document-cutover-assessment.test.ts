@@ -14,7 +14,10 @@ import {
   assessDocumentCutoverEnvironment,
 } from "../../../../packages/api/src/document-cutover";
 
-import type { DocumentCutoverBlockingCode } from "../../../../packages/api/src/document-cutover";
+import type {
+  DocumentCutoverBlockingCode,
+  DocumentCutoverSurfaceInspection,
+} from "../../../../packages/api/src/document-cutover";
 
 function reasonCodes(
   blockingReasons: { code: DocumentCutoverBlockingCode }[],
@@ -249,7 +252,9 @@ describe("assessDocumentCutoverEnvironment", () => {
 
   it("maps detector failures, permission errors, unknown schema, and timeouts to stop-the-line", async () => {
     const failureCases: {
-      override: () => Promise<never> | Promise<unknown>;
+      override: (
+        surfaceId: string,
+      ) => Promise<DocumentCutoverSurfaceInspection>;
       expected: DocumentCutoverBlockingCode;
     }[] = [
       {
@@ -295,7 +300,7 @@ describe("assessDocumentCutoverEnvironment", () => {
       const assessment = await assessDocumentCutoverEnvironment(
         buildAssessmentInput(fixture, {
           detectors: buildFixtureDetectors(fixture, {
-            database_table: override as never,
+            database_table: override,
           }),
           detectorTimeoutMs: 50,
         }),

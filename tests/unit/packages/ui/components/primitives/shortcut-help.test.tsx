@@ -28,9 +28,7 @@ import {
   DropdownMenuTrigger,
 } from "../../../../../../packages/ui/components/shadcn/dropdown-menu";
 
-(
-  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
-).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 beforeEach(() => {
   setPlatform("other");
@@ -185,9 +183,9 @@ describe("ShortcutHelp", () => {
     expect(rows().map(([name]) => name)).not.toContain("Next conversation");
     press(dialog(), { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
 
     help(screen.getByRole("button", { name: "Conversation" }));
@@ -201,7 +199,7 @@ describe("ShortcutHelp", () => {
     const event = help(screen.getByRole("textbox", { name: "Name" }));
 
     expect(event.defaultPrevented).toBe(false);
-    expect(screen.queryByRole("dialog")).toBe(null);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("closes on Escape and on Shift+? again, returning focus to where it was", async () => {
@@ -212,9 +210,9 @@ describe("ShortcutHelp", () => {
     await waitFor(() => expect(dialog()).toBeTruthy());
     press(dialog(), { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(before));
 
@@ -223,9 +221,9 @@ describe("ShortcutHelp", () => {
     const inside = within(dialog()).queryAllByRole("button")[0] ?? dialog();
     help(inside);
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(before));
   });
@@ -251,7 +249,7 @@ describe("ShortcutHelp", () => {
 
     fireEvent.click(item);
     await waitFor(() => expect(dialog()).toBeTruthy());
-    expect(screen.queryByRole("menu")).toBe(null);
+    expect(screen.queryByRole("menu")).toBeNull();
     expect(rows().map(([name]) => name)).toEqual([
       "Search",
       "Toggle sidebar",
@@ -260,9 +258,9 @@ describe("ShortcutHelp", () => {
 
     press(dialog(), { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
     await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
@@ -286,9 +284,9 @@ describe("ShortcutHelp", () => {
     expect(rows().map(([name]) => name)).not.toContain("Next conversation");
     press(dialog(), { key: "Escape" });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).toBe(
-        null,
-      ),
+      expect(
+        screen.queryByRole("dialog", { name: "Keyboard shortcuts" }),
+      ).toBeNull(),
     );
     cleanup();
 

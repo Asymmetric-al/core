@@ -1,3 +1,5 @@
+import { getURLFromRedirectError } from "next/dist/client/components/redirect";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -17,33 +19,10 @@ vi.mock("@asym/auth/context", () => ({
     roles.includes(context?.role ?? ""),
 }));
 
-class RedirectError extends Error {
-  constructor(public readonly target: string) {
-    super(`NEXT_REDIRECT:${target}`);
-  }
-}
-
-vi.mock("next/navigation", () => ({
-  redirect: (target: string) => {
-    throw new RedirectError(target);
-  },
-}));
-
 // `redirectInTenant` reads the request's address prefix; these pages and
 // gates have none, so it is the plain redirect (council round 1, A10).
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The role gate reads the address prefix before redirecting. These unprefixed requests have no Next request store in Vitest.
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: null }),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({}),
-}));
-
-vi.mock("@asym/lib/mission-control/bootstrap", () => ({
-  createMCBootstrapState: (input: unknown) => input,
-}));
 
 const { requireAdminAccess } =
   await import("../../../../apps/admin/lib/admin-access");
@@ -52,8 +31,8 @@ async function expectRedirect(pathname: string) {
   try {
     await requireAdminAccess(pathname);
   } catch (error) {
-    if (error instanceof RedirectError) {
-      return error.target;
+    if (isRedirectError(error)) {
+      return getURLFromRedirectError(error);
     }
 
     throw error;

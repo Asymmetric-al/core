@@ -1,5 +1,11 @@
+import { z } from "zod";
+import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import {
+  postedChangesGET,
+  postedChangesPOST,
+} from "../../../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
 
 const { rpc, auth } = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -47,12 +53,7 @@ beforeEach(() => {
   ]);
 });
 
-import {
-  postedChangesGET,
-  postedChangesPOST,
-} from "../../../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
-
-it.each([
+test.each([
   {
     hint: "SESSION_EXPIRED",
     status: 401,
@@ -83,13 +84,11 @@ it.each([
     expect(reply.status).toBe(status);
     await expect(reply.json()).resolves.toEqual(body);
 
-    if (status === 401) {
-      expect(reply.headers.get("cache-control")).toContain("no-store");
-    }
+    expect(reply.headers.get("cache-control")).toContain("no-store");
   },
 );
 
-it("uses the staff session for an explicit execution and keeps the original key and reviewed revision", async () => {
+test("uses the staff session for an explicit execution and keeps the original key and reviewed revision", async () => {
   const giftId = "10000000-0000-4000-8000-000000000001";
   const key = "10000000-0000-4000-8000-000000000002";
 
@@ -127,7 +126,7 @@ it("uses the staff session for an explicit execution and keeps the original key 
   });
 });
 
-it.each([
+test.each([
   ["refund", true, "contributions.run_refunds", 200],
   ["amount_correction", true, "contributions.apply_corrections", 200],
   ["refund", true, "contributions.request_corrections", 403],
@@ -162,17 +161,17 @@ it.each([
 
     expect(res.status).toBe(status);
 
-    if (status === 403) {
-      expect(rpc).not.toHaveBeenCalled();
-    } else {
-      expect(rpc.mock.calls[0]?.[0]).toBe(
-        execute ? "apply_posted_gift_item" : "request_contribution_change",
-      );
-    }
+    const command = execute
+      ? "apply_posted_gift_item"
+      : "request_contribution_change";
+
+    expect(rpc.mock.calls.map(([name]) => z.string().parse(name))).toEqual(
+      status === 403 ? [] : [command],
+    );
   },
 );
 
-it.each([false, true])(
+test.each([false, true])(
   "refuses an unreviewed posted change before its RPC (execute=%s)",
   async (execute) => {
     rpc.mockResolvedValue({ data: {}, error: null });
@@ -187,7 +186,7 @@ it.each([false, true])(
       confirmed: true,
     };
 
-    const req = (fields: object) =>
+    const req = (fields: Record<string, Json>) =>
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/posted-changes",
         {

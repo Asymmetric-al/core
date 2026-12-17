@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   createStripeProviderFake,
@@ -35,8 +35,26 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readDueReceipts,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
+import type { Tables } from "@asym/database/types";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -68,7 +86,7 @@ const target = (
 describe.skipIf(!ADMIN_URL)(
   "receipt owed by every money fact is recorded and released to mail (real stack, two organizations; D-18, AL-2681 RC1-9: new targets are no longer held)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -94,7 +112,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`${r.code} ${r.message}`);
       }
 
-      return r.rows[0].r as Record<string, unknown>;
+      return readCommand(r.rows[0]);
     }
 
     async function split(side: Side, missionary?: string): Promise<Line[]> {
@@ -145,7 +163,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(db, intake);
-      const row = (await giftOf(db, intake.donationId))!;
+      const row = readStagedGift(await giftOf(db, intake.donationId));
       expect(row.donor_id).toBe(donor);
 
       return {
@@ -155,7 +173,7 @@ describe.skipIf(!ADMIN_URL)(
         donor,
         pi,
         donation: intake.donationId,
-        stageId: row.id as string,
+        stageId: row.id,
       };
     }
 
@@ -169,12 +187,10 @@ describe.skipIf(!ADMIN_URL)(
       id = (kind === "refund" ? "re_" : "dp_") +
         randomUUID().replaceAll("-", ""),
     ) {
-      const type =
-        kind === "dispute"
-          ? "charge.dispute.updated"
-          : status === "failed"
-            ? "refund.failed"
-            : "refund.updated";
+      const refundType =
+        status === "failed" ? "refund.failed" : "refund.updated";
+
+      const type = kind === "dispute" ? "charge.dispute.updated" : refundType;
 
       const event = await storeEvent(db, s.side, {
         type,
@@ -195,12 +211,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const c = await claimEvent(db, event.id);
-      expect(
-        await rpc("select public.defer_payment_event($1,$2) r", [
+      await expect(
+        rpc("select public.defer_payment_event($1,$2) r", [
           event.id,
           c.attempt,
         ]),
-      ).toMatchObject({ outcome: "deferred" });
+      ).resolves.toMatchObject({ outcome: "deferred" });
 
       const claimed = await rpc(`select public.claim_deferred_${kind}($1) r`, [
         event.id,
@@ -217,20 +233,24 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function revisionOfStage(s: Stage) {
-      return (
-        await db.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [s.stageId],
-        )
-      ).rows[0].rev as string;
+      return readText(
+        readRow(
+          (
+            await db.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [s.stageId],
+            )
+          ).rows[0],
+        ).rev,
+      );
     }
 
     async function approvePost(
       s: Stage,
       key = randomUUID(),
-      revision?: string,
+      expectedRevision?: string,
     ) {
-      const rev = revision ?? (await revisionOfStage(s));
+      const rev = expectedRevision ?? (await revisionOfStage(s));
 
       return await asCaller(
         db,
@@ -244,24 +264,29 @@ describe.skipIf(!ADMIN_URL)(
       const result = await approvePost(s);
       expect(result.ok, result.message).toBe(true);
 
-      return result.rows[0].r.posted_gift_id as string;
+      return readText(readCommand(result.rows[0]).posted_gift_id);
     }
 
     async function factsOf(tenant: string, gift: string) {
       return (
-        await db.query(
+        await db.query<{
+          id: string;
+          v: number;
+          reason: string;
+          total: number;
+        }>(
           `select id, facts_version v, fact_reason reason, total_amount_cents::int total
              from public.gift_receipt_facts
             where tenant_id=$1 and posted_gift_id=$2
             order by facts_version`,
           [tenant, gift],
         )
-      ).rows as { id: string; v: number; reason: string; total: number }[];
+      ).rows;
     }
 
     async function queueOf(tenant: string, gift: string): Promise<QueueRow[]> {
       return (
-        await db.query(
+        await db.query<QueueRow>(
           `select q.previous_facts_id is not null label_row, s.facts_version version,
                   s.fact_reason fact, q.mail_reason reason, q.mail_disposition disposition,
                   q.completed_at is not null completed
@@ -284,7 +309,17 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tenantQueue(tenant: string) {
       return (
-        await db.query(
+        await db.query<{
+          id: string;
+          posted_gift_id: string;
+          previous_facts_id: string | null;
+          successor_facts_id: string | null;
+          mail_reason: string;
+          mail_disposition: string;
+          primary_delivery_id: string | null;
+          completed_at: string | null;
+          requested_at: string;
+        }>(
           "select id, posted_gift_id, previous_facts_id, successor_facts_id, mail_reason, mail_disposition, primary_delivery_id, completed_at::text, requested_at::text from private.receipt_reissues where tenant_id=$1 order by id",
           [tenant],
         )
@@ -293,7 +328,18 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tenantLogs(tenant: string) {
       return (
-        await db.query(
+        await db.query<
+          Pick<
+            Tables<"email_send_logs">,
+            | "id"
+            | "staged_gift_id"
+            | "idempotency_key"
+            | "purpose"
+            | "status"
+            | "error_code"
+            | "metadata"
+          >
+        >(
           "select id, staged_gift_id, idempotency_key, purpose, status, error_code, metadata from public.email_send_logs where tenant_id=$1 order by id",
           [tenant],
         )
@@ -305,7 +351,7 @@ describe.skipIf(!ADMIN_URL)(
       const gift = await posted(controlStage);
       const queue = await tenantQueue(side.tenant);
       const logs = await tenantLogs(side.tenant);
-      expect(await queueOf(side.tenant, gift)).toEqual([
+      await expect(queueOf(side.tenant, gift)).resolves.toEqual([
         target(1, "initial", "first"),
       ]);
       expect(logs).toEqual([]);
@@ -315,12 +361,16 @@ describe.skipIf(!ADMIN_URL)(
 
     async function expectNoMail(...tenants: string[]) {
       expect(
-        (
-          await db.query(
-            "select count(*)::int n from public.email_send_logs where tenant_id=any($1::uuid[])",
-            [tenants],
-          )
-        ).rows[0].n,
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                "select count(*)::int n from public.email_send_logs where tenant_id=any($1::uuid[])",
+                [tenants],
+              )
+            ).rows[0],
+          ).n,
+        ),
       ).toBe(0);
     }
 
@@ -335,12 +385,16 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function revision(tenant: string, gift: string) {
-      return (
-        await db.query(
-          "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
-          [tenant, gift],
-        )
-      ).rows[0].revision as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
+              [tenant, gift],
+            )
+          ).rows[0],
+        ).revision,
+      );
     }
 
     const setPolicy = (who: Staff) =>
@@ -366,16 +420,14 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "posted",
           receipt_eligibility: "eligible",
         });
-        const autoGift = autoRes.posted_gift_id as string;
-        expect(await queueOf(A.tenant, autoGift)).toEqual([
+        const autoGift = readText(autoRes.posted_gift_id);
+        await expect(queueOf(A.tenant, autoGift)).resolves.toEqual([
           target(1, "initial", "first"),
         ]);
-        expect(
-          await rpc("select public.auto_post_staged_gift($1) r", [
-            auto.stageId,
-          ]),
-        ).toMatchObject({ outcome: "already_posted" });
-        expect(await queueOf(A.tenant, autoGift)).toEqual([
+        await expect(
+          rpc("select public.auto_post_staged_gift($1) r", [auto.stageId]),
+        ).resolves.toMatchObject({ outcome: "already_posted" });
+        await expect(queueOf(A.tenant, autoGift)).resolves.toEqual([
           target(1, "initial", "first"),
         ]);
 
@@ -384,34 +436,36 @@ describe.skipIf(!ADMIN_URL)(
         const rev = await revisionOfStage(human);
         const first = await approvePost(human, key, rev);
         expect(first.ok, first.message).toBe(true);
-        const body = first.rows[0].r;
-        const gift = body.posted_gift_id as string;
+        const body = readCommand(first.rows[0]);
+        const gift = readText(body.posted_gift_id);
         const rowsBefore = await tenantQueue(A.tenant);
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first"),
         ]);
 
         const replay = await approvePost(human, key, rev);
         expect(replay.ok, replay.message).toBe(true);
-        expect(replay.rows[0].r).toEqual({ ...body, duplicate: true });
-        expect(await tenantQueue(A.tenant)).toEqual(rowsBefore);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        expect(readRow(replay.rows[0]).r).toEqual({ ...body, duplicate: true });
+        await expect(tenantQueue(A.tenant)).resolves.toEqual(rowsBefore);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
 
         const ineligible = await stage(B, "NoTaxId", { taxId: null });
         const ineligibleGift = await posted(ineligible);
         expect(
-          (
-            await db.query(
-              "select receipt_eligibility from public.posted_gifts where id=$1",
-              [ineligibleGift],
-            )
-          ).rows[0].receipt_eligibility,
+          readRow(
+            (
+              await db.query(
+                "select receipt_eligibility from public.posted_gifts where id=$1",
+                [ineligibleGift],
+              )
+            ).rows[0],
+          ).receipt_eligibility,
         ).not.toBe("eligible");
-        expect(await factsOf(B.tenant, ineligibleGift)).toEqual([]);
-        expect(await queueOf(B.tenant, ineligibleGift)).toEqual([]);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(factsOf(B.tenant, ineligibleGift)).resolves.toEqual([]);
+        await expect(queueOf(B.tenant, ineligibleGift)).resolves.toEqual([]);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -426,11 +480,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           (await factsOf(A.tenant, gift)).map((f) => [f.v, f.reason, f.total]),
         ).toEqual([[1, "initial", 7000]]);
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first"),
         ]);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
 
         const zero = await stage(B, "ZeroNet");
         await change(zero, "dispute", 6000, "lost");
@@ -438,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const zeroHolds = async () =>
           (
-            await db.query(
+            await db.query<Pick<Tables<"staged_gift_holds">, "id" | "reason">>(
               "select id, reason from public.staged_gift_holds where tenant_id=$1 and staged_gift_id=$2 and resolved_at is null order by id",
               [B.tenant, zero.stageId],
             )
@@ -464,28 +518,28 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         for (const hold of heldBefore) {
-          expect(
-            await asCaller(
+          await expect(
+            asCaller(
               db,
               zero.finance,
               "select public.resolve_gift_hold($1,$2,$3) r",
               [B.tenant, hold.id, "Reviewed pre-post hold"],
             ),
-          ).toMatchObject({
+          ).resolves.toMatchObject({
             ok: false,
             code: "23514",
             message: "staged_gift_refunded_or_closed",
           });
         }
 
-        expect(await zeroHolds()).toEqual(heldBefore);
-        expect(await approvePost(zero)).toMatchObject({
+        await expect(zeroHolds()).resolves.toEqual(heldBefore);
+        await expect(approvePost(zero)).resolves.toMatchObject({
           ok: false,
           code: "23514",
           message: "staged_gift_refunded_or_closed",
         });
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -498,7 +552,7 @@ describe.skipIf(!ADMIN_URL)(
         const gift = await posted(s);
 
         const partial = await change(s, "refund", 3000, "succeeded");
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "refund", "money"),
         ]);
@@ -507,7 +561,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await factsOf(A.tenant, gift)).map((f) => f.total)).toEqual([
           10_000, 7000,
         ]);
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "refund", "money"),
         ]);
@@ -522,14 +576,14 @@ describe.skipIf(!ADMIN_URL)(
           [3, "refund", 10_000],
           [4, "void", 0],
         ]);
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "refund", "money", "superseded"),
           target(3, "refund", "money", "not_due"),
         ]);
 
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -554,7 +608,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(requested.ok, requested.message).toBe(true);
-        const id = requested.rows[0].r.id as string;
+        const id = readText(readCommand(requested.rows[0]).id);
         const sent = await claim(db, id, 900);
         await report(db, id, Number(sent.attempt), {
           result: "unknown",
@@ -565,7 +619,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(claim(db, id, 900)).resolves.toMatchObject({
           outcome: "parked",
         });
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first"),
         ]);
 
@@ -592,12 +646,12 @@ describe.skipIf(!ADMIN_URL)(
           ["initial", 10_000],
           ["refund", 3000],
         ]);
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "refund", "money"),
         ]);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -620,7 +674,7 @@ describe.skipIf(!ADMIN_URL)(
           ["dispute", 8000],
           ["dispute", 10_000],
         ]);
-        expect(await queueOf(A.tenant, partialGift)).toEqual([
+        await expect(queueOf(A.tenant, partialGift)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "dispute", "money", "superseded"),
           target(3, "dispute", "money"),
@@ -629,7 +683,7 @@ describe.skipIf(!ADMIN_URL)(
         const full = await stage(A, "FullLoss");
         const fullGift = await posted(full);
         const lost = await change(full, "dispute", 10_000, "lost");
-        expect(await queueOf(A.tenant, fullGift)).toEqual([
+        await expect(queueOf(A.tenant, fullGift)).resolves.toEqual([
           target(1, "initial", "first", "not_due"),
         ]);
         await change(full, "dispute", 10_000, "won", lost);
@@ -640,12 +694,12 @@ describe.skipIf(!ADMIN_URL)(
           ["void", 0],
           ["dispute", 10_000],
         ]);
-        expect(await queueOf(A.tenant, fullGift)).toEqual([
+        await expect(queueOf(A.tenant, fullGift)).resolves.toEqual([
           target(1, "initial", "first", "not_due"),
           target(3, "dispute", "money"),
         ]);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -671,19 +725,23 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(amount.ok, amount.message).toBe(true);
 
-        const fund = (
-          await db.query(
-            "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Replacement fund','direct_link_only') returning id",
-            [A.tenant, A.entity],
-          )
-        ).rows[0].id as string;
+        const fund = readRowId(
+          (
+            await db.query(
+              "insert into public.funds(tenant_id,legal_entity_id,name,public_visibility) values($1,$2,'Replacement fund','direct_link_only') returning id",
+              [A.tenant, A.entity],
+            )
+          ).rows[0],
+        );
 
-        const line = (
-          await db.query(
-            "select id from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
-            [gift],
-          )
-        ).rows[0].id as string;
+        const line = readRowId(
+          (
+            await db.query(
+              "select id from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
+              [gift],
+            )
+          ).rows[0],
+        );
 
         const fundCorrection = await asCaller(
           db,
@@ -705,13 +763,13 @@ describe.skipIf(!ADMIN_URL)(
           ["correction", 9000],
           ["correction", 9000],
         ]);
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "correction", "money", "superseded"),
           target(3, "correction", "money"),
         ]);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -723,12 +781,14 @@ describe.skipIf(!ADMIN_URL)(
         const gift = await posted(s);
         expect((await setPolicy(s.admin)).ok).toBe(true);
 
-        const line = (
-          await db.query(
-            "select id from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
-            [gift],
-          )
-        ).rows[0].id as string;
+        const line = readRowId(
+          (
+            await db.query(
+              "select id from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
+              [gift],
+            )
+          ).rows[0],
+        );
 
         const designation = await asCaller(
           db,
@@ -757,12 +817,12 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows,
         ).toEqual([{ label: "Updated mission designation" }]);
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "correction", "first"),
         ]);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -772,12 +832,16 @@ describe.skipIf(!ADMIN_URL)(
         const control = await populateControl(B);
         const missionary = await worker(db, A, "standard");
 
-        const party = (
-          await db.query(
-            "select party_id from public.missionaries where tenant_id=$1 and id=$2",
-            [A.tenant, missionary],
-          )
-        ).rows[0].party_id as string;
+        const party = readText(
+          readRow(
+            (
+              await db.query(
+                "select party_id from public.missionaries where tenant_id=$1 and id=$2",
+                [A.tenant, missionary],
+              )
+            ).rows[0],
+          ).party_id,
+        );
 
         const gift = await posted(
           await stage(A, "Restricted", { lines: await split(A, missionary) }),
@@ -799,20 +863,24 @@ describe.skipIf(!ADMIN_URL)(
           (
             await db.query(
               "select previous_facts_id from private.receipt_reissues where successor_facts_id=$1",
-              [facts[1]!.id],
+              [must(facts[1]).id],
             )
           ).rows,
-        ).toEqual([{ previous_facts_id: facts[0]!.id }]);
+        ).toEqual([{ previous_facts_id: must(facts[0]).id }]);
         expect(
-          (
-            await db.query(
-              "select count(*)::int n from private.receipt_reissues where posted_gift_id=$1 and previous_facts_id is null",
-              [gift],
-            )
-          ).rows[0].n,
+          readInteger(
+            readRow(
+              (
+                await db.query(
+                  "select count(*)::int n from private.receipt_reissues where posted_gift_id=$1 and previous_facts_id is null",
+                  [gift],
+                )
+              ).rows[0],
+            ).n,
+          ),
         ).toBe(1);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -823,20 +891,22 @@ describe.skipIf(!ADMIN_URL)(
         const s = await stage(A, "Rollback");
 
         await db.query("savepoint posting");
-        expect(await queueOf(A.tenant, await posted(s))).toHaveLength(1);
+        await expect(queueOf(A.tenant, await posted(s))).resolves.toHaveLength(
+          1,
+        );
         await db.query("rollback to savepoint posting");
-        expect(await tenantQueue(A.tenant)).toEqual([]);
+        await expect(tenantQueue(A.tenant)).resolves.toEqual([]);
 
         const gift = await posted(s);
         await db.query("savepoint refunding");
         await change(s, "refund", 2500, "succeeded");
-        expect(await queueOf(A.tenant, gift)).toHaveLength(2);
+        await expect(queueOf(A.tenant, gift)).resolves.toHaveLength(2);
         await db.query("rollback to savepoint refunding");
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first"),
         ]);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -849,8 +919,8 @@ describe.skipIf(!ADMIN_URL)(
         await change(s, "refund", 2000, "succeeded");
         await holdAsHistorical(A.tenant, gift);
         const [v1, v2] = await factsOf(A.tenant, gift);
-        await markFileReady(v1!.id);
-        await markFileReady(v2!.id);
+        await markFileReady(must(v1).id);
+        await markFileReady(must(v2).id);
 
         const swept = await asRole("service_role", () =>
           db.query(
@@ -858,15 +928,19 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(swept.rows[0].r.reissues).not.toContainEqual(
+        expect(readCommand(swept.rows[0]).reissues).not.toContainEqual(
           expect.objectContaining({ staged_gift_id: s.stageId }),
         );
-        expect(swept.rows[0].r.targets).not.toContainEqual(
+        expect(readCommand(swept.rows[0]).targets).not.toContainEqual(
           expect.objectContaining({ staged_gift_id: s.stageId }),
         );
         expect(
-          (await db.query("select private.due_receipt_reissues(200) due"))
-            .rows[0].due,
+          readDueReceipts(
+            readRow(
+              (await db.query("select private.due_receipt_reissues(200) due"))
+                .rows[0],
+            ).due,
+          ),
         ).not.toContainEqual(
           expect.objectContaining({ staged_gift_id: s.stageId }),
         );
@@ -892,12 +966,16 @@ describe.skipIf(!ADMIN_URL)(
           );
 
         await db.query("savepoint forged_target");
-        expect(await forge(v2!.id)).toMatchObject({ ok: false, code: "40001" });
+        await expect(forge(must(v2).id)).resolves.toMatchObject({
+          ok: false,
+          code: "40001",
+        });
         await db.query("rollback to savepoint forged_target");
 
-        const label = (
-          await db.query(
-            `insert into public.gift_receipt_facts (
+        const label = readRowId(
+          (
+            await db.query(
+              `insert into public.gift_receipt_facts (
                tenant_id, posted_gift_id, legal_entity_id, donor_id, receipt_number, facts_version,
                fact_reason, donor_legal_name, donor_address, issuer_legal_name, issuer_country_code,
                issuer_tax_id, currency, gift_date, total_amount_cents, tax_deductible_amount_cents,
@@ -908,19 +986,23 @@ describe.skipIf(!ADMIN_URL)(
                     issued_at, lines_snapshot
                from public.gift_receipt_facts where id=$1
              returning id`,
-            [v2!.id],
-          )
-        ).rows[0].id as string;
+              [must(v2).id],
+            )
+          ).rows[0],
+        );
 
         await markFileReady(label);
         await db.query(
           `insert into private.receipt_reissues(tenant_id,posted_gift_id,previous_facts_id,successor_facts_id,completed_at,mail_reason,mail_disposition)
            values($1,$2,$3,$4,clock_timestamp(),'label','held')`,
-          [A.tenant, gift, v2!.id, label],
+          [A.tenant, gift, must(v2).id, label],
         );
 
         await db.query("savepoint forged_label");
-        expect(await forge(label)).toMatchObject({ ok: false, code: "40001" });
+        await expect(forge(label)).resolves.toMatchObject({
+          ok: false,
+          code: "40001",
+        });
         await db.query("rollback to savepoint forged_label");
 
         await db.query("savepoint released_label");
@@ -928,11 +1010,11 @@ describe.skipIf(!ADMIN_URL)(
           "update private.receipt_reissues set mail_disposition=null where successor_facts_id=$1",
           [label],
         );
-        expect(await forge(label)).toMatchObject({ ok: true });
+        await expect(forge(label)).resolves.toMatchObject({ ok: true });
         await db.query("rollback to savepoint released_label");
 
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
         await expectNoMail(A.tenant, B.tenant);
       }));
 
@@ -943,7 +1025,7 @@ describe.skipIf(!ADMIN_URL)(
         const s = await stage(A, "OrdinarySend");
         const gift = await posted(s);
         const [v1] = await factsOf(A.tenant, gift);
-        expect(await queueOf(A.tenant, gift)).toEqual([
+        await expect(queueOf(A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first"),
         ]);
         await holdAsHistorical(A.tenant, gift);
@@ -951,7 +1033,7 @@ describe.skipIf(!ADMIN_URL)(
         const pending = await asRole("service_role", () =>
           db.query(
             "select public.receipt_file_reissue_pending(r) held, r.status from public.gift_receipt_files r where r.facts_id=$1",
-            [v1!.id],
+            [must(v1).id],
           ),
         );
 
@@ -971,19 +1053,19 @@ describe.skipIf(!ADMIN_URL)(
             s.stageId,
             s.donor,
             HASH_A,
-            v1!.id,
+            must(v1).id,
           ],
         );
 
         expect(sendRow.rows).toEqual([{ status: "pending", error_code: null }]);
-        expect(await tenantQueue(B.tenant)).toEqual(control.queue);
-        expect(await tenantLogs(B.tenant)).toEqual(control.logs);
+        await expect(tenantQueue(B.tenant)).resolves.toEqual(control.queue);
+        await expect(tenantLogs(B.tenant)).resolves.toEqual(control.logs);
       }));
 
     it("never waits on a busy target: the producer skips it and a later producer for the gift closes it", async () => {
       const fx = await seedTwoTenants(db);
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
 
       try {
         await Promise.all([s1.connect(), s2.connect()]);
@@ -1018,12 +1100,14 @@ describe.skipIf(!ADMIN_URL)(
            order by facts_version desc
            limit 1`;
 
-        const busy = (
-          await db.query(
-            "select id from private.receipt_reissues where posted_gift_id=$1",
-            [gift],
-          )
-        ).rows[0].id as string;
+        const busy = readRowId(
+          (
+            await db.query(
+              "select id from private.receipt_reissues where posted_gift_id=$1",
+              [gift],
+            )
+          ).rows[0],
+        );
 
         await s1.query("BEGIN");
         await s1.query(
@@ -1034,41 +1118,50 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("BEGIN");
         await s2.query("SET LOCAL lock_timeout = '2s'");
         const first = await launch(s2, refundSql, [gift, 8000]);
-        expect(first.ok, first.message).toBe(true);
+        expect(first.ok, first.ok ? undefined : first.message).toBe(true);
         const otherWrite = await launch(s2, refundSql, [other, 9000]);
-        expect(otherWrite.ok, otherWrite.message).toBe(true);
+        expect(
+          otherWrite.ok,
+          otherWrite.ok ? undefined : otherWrite.message,
+        ).toBe(true);
         await s2.query("COMMIT");
 
-        expect(await queueOf(fx.A.tenant, gift)).toEqual([
+        await expect(queueOf(fx.A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first"),
           target(2, "refund", "money"),
         ]);
-        expect(await queueOf(fx.B.tenant, other)).toEqual([
+        await expect(queueOf(fx.B.tenant, other)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "refund", "money"),
         ]);
-        expect(await queueOf(fx.B.tenant, controlB)).toEqual(controlBQueue);
+        await expect(queueOf(fx.B.tenant, controlB)).resolves.toEqual(
+          controlBQueue,
+        );
         const bQueueBeforeSecond = await tenantQueue(fx.B.tenant);
 
         await s1.query("ROLLBACK");
         await s2.query("BEGIN");
         await s2.query("SET LOCAL lock_timeout = '2s'");
         const second = await launch(s2, refundSql, [gift, 6000]);
-        expect(second.ok, second.message).toBe(true);
+        expect(second.ok, second.ok ? undefined : second.message).toBe(true);
         await s2.query("COMMIT");
 
-        expect(await queueOf(fx.A.tenant, gift)).toEqual([
+        await expect(queueOf(fx.A.tenant, gift)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "refund", "money", "superseded"),
           target(3, "refund", "money"),
         ]);
-        expect(await queueOf(fx.B.tenant, other)).toEqual([
+        await expect(queueOf(fx.B.tenant, other)).resolves.toEqual([
           target(1, "initial", "first", "superseded"),
           target(2, "refund", "money"),
         ]);
-        expect(await queueOf(fx.B.tenant, controlB)).toEqual(controlBQueue);
-        expect(await tenantQueue(fx.B.tenant)).toEqual(bQueueBeforeSecond);
-        expect(await tenantLogs(fx.B.tenant)).toEqual(controlBLogs);
+        await expect(queueOf(fx.B.tenant, controlB)).resolves.toEqual(
+          controlBQueue,
+        );
+        await expect(tenantQueue(fx.B.tenant)).resolves.toEqual(
+          bQueueBeforeSecond,
+        );
+        await expect(tenantLogs(fx.B.tenant)).resolves.toEqual(controlBLogs);
         await expectNoMail(fx.A.tenant, fx.B.tenant);
       } finally {
         await Promise.allSettled([

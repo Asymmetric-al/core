@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import {
   canEditWhere,
@@ -410,7 +410,9 @@ describe("whereToFilterState", () => {
 
     const [read] = whereToFilterState(where, definitions).conditions;
     expect(read?.operator).toBe("on_or_after");
-    expect((read?.value as Date).toDateString()).toBe(day.toDateString());
+    assert.isDefined(read);
+    assert.instanceOf(read.value, Date);
+    expect(read.value.toDateString()).toBe(day.toDateString());
   });
 
   it("reads a plain field query, as a URL may carry", () => {

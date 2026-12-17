@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { getQueryClient } from "@asym/database/providers";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
   act,
   cleanup,
@@ -6,9 +8,9 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import React from "react";
+
 import type { ComponentType } from "react";
-import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { assert, afterEach, beforeAll, expect, test, vi } from "vitest";
 
 const loaded = { recurringGifts: [], recurringGiftsComplete: true };
 
@@ -18,38 +20,74 @@ const state = vi.hoisted(() => ({
   isPaused: false,
   error: null as Error | null,
   data: undefined as unknown,
-  refetch: vi.fn(),
+  refetch: vi.fn<() => Promise<Response>>(),
 }));
 
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
+const queryKey = ["donor", "portal"];
+const unexpected: string[] = [];
 
-vi.mock("../../../../packages/database/hooks/index", () => ({
-  // Like TanStack Query: pending while nothing has loaded or failed.
-  useDonorPortalSnapshot: () => ({
-    data: state.data,
-    isLoading: state.isLoading,
-    isPending: state.data === undefined && !state.error,
-    isPaused: state.isPaused,
-    error: state.error,
-    refetch: state.refetch,
-  }),
-  useDonorWallet: () => ({ data: { status: "not_linked", methods: [] } }),
-  useCreateDonorBillingPortalSession: () => ({
-    isPending: false,
-    error: null,
-    mutateAsync: vi.fn(),
-  }),
-}));
+function page() {
+  return (
+    <QueryClientProvider client={getQueryClient()}>
+      <RecurringGiftsPage />
+    </QueryClientProvider>
+  );
+}
+
+function renderPage() {
+  const client = getQueryClient();
+  client.setQueryDefaults(queryKey, {
+    retry: false,
+    retryOnMount: false,
+    refetchOnMount: false,
+  });
+  client.setQueryData(["donor", "wallet"], {
+    status: "not_linked",
+    methods: [],
+  });
+
+  const query = client
+    .getQueryCache()
+    .build(client, client.defaultQueryOptions({ queryKey }));
+
+  if (state.isPaused || state.isLoading) {
+    client.setQueryDefaults(queryKey, { enabled: false });
+    query.setState({
+      status: "pending",
+      fetchStatus: state.isPaused ? "paused" : "fetching",
+    });
+  } else {
+    const data = state.data;
+
+    if (data !== undefined) {
+      client.setQueryData(queryKey, data);
+    }
+
+    if (state.error) {
+      query.setState({ status: "error", error: state.error });
+    }
+  }
+
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    try {
+      if (path === "/api/donor/portal" && init.method === "GET") {
+        const response = await state.refetch();
+
+        if (response instanceof Response) {
+          return response;
+        }
+      }
+    } catch (error) {
+      unexpected.push(String(error));
+      throw error;
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected request ${path}`);
+  });
+
+  return render(page());
+}
 
 let RecurringGiftsPage: ComponentType;
 
@@ -61,17 +99,19 @@ beforeAll(async () => {
 }, 20_000);
 
 function deferred<T>() {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((settle) => {
-    resolve = settle;
-  });
-
-  return { promise, resolve };
+  return Promise.withResolvers<T>();
 }
 
 afterEach(() => {
   cleanup();
+  getQueryClient().clear();
+  getQueryClient().setQueryDefaults(queryKey, {});
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   state.isLoading = false;
   state.isPaused = false;
   state.error = null;
@@ -82,7 +122,7 @@ afterEach(() => {
 function failToLoad({ cached = false } = {}) {
   state.error = new Error("Offline fixture");
   state.data = cached ? loaded : undefined;
-  const view = render(<RecurringGiftsPage />);
+  const view = renderPage();
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
 
@@ -92,18 +132,18 @@ function failToLoad({ cached = false } = {}) {
 const heading = () =>
   screen.getByRole("heading", { level: 1, name: "Recurring gifts" });
 
-it("exposes the loading recurring gifts as a named status", () => {
+test("exposes the loading recurring gifts as a named status", () => {
   state.isLoading = true;
-  render(<RecurringGiftsPage />);
+  renderPage();
   expect(
     screen.getByRole("status", { name: "Loading recurring gifts" }),
   ).toBeTruthy();
 });
 
-it("shows the gifts loading, not an empty list, while a first load waits offline for the connection", () => {
+test("shows the gifts loading, not an empty list, while a first load waits offline for the connection", () => {
   // Nothing has loaded or failed, and nothing is fetching.
   state.isPaused = true;
-  render(<RecurringGiftsPage />);
+  renderPage();
   expect(
     screen.getByRole("status", { name: "Loading recurring gifts" }),
   ).toBeTruthy();
@@ -112,8 +152,8 @@ it("shows the gifts loading, not an empty list, while a first load waits offline
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
 });
 
-it("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
-  const pending = deferred<unknown>();
+test("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
+  const pending = deferred<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
@@ -123,7 +163,7 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
   // button stays put instead of giving way to the skeleton.
   state.error = null;
   state.isLoading = true;
-  view.rerender(<RecurringGiftsPage />);
+  view.rerender(page());
   const busy = screen.getByRole("button", { name: "Trying again…" });
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
@@ -131,20 +171,20 @@ it("keeps focus on Try again while it retries, then moves it to the heading once
 
   state.isLoading = false;
   state.data = loaded;
-  await act(async () => pending.resolve({ isError: false, data: loaded }));
+  await act(async () => pending.resolve(Response.json({ portal: loaded })));
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(document.activeElement).toBe(heading());
 });
 
-it("shows Try again as busy while it retries over cached gifts, and refetches once", async () => {
-  const pending = deferred<unknown>();
+test("shows Try again as busy while it retries over cached gifts, and refetches once", async () => {
+  const pending = deferred<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
 
   // With gifts cached, the error stays set and nothing loads while the
   // retry runs.
-  view.rerender(<RecurringGiftsPage />);
+  view.rerender(page());
   const busy = screen.getByRole("button", { name: "Trying again…" });
   expect(busy).toBe(retry);
   expect(busy.getAttribute("aria-disabled")).toBe("true");
@@ -153,20 +193,24 @@ it("shows Try again as busy while it retries over cached gifts, and refetches on
   expect(state.refetch).toHaveBeenCalledOnce();
 
   state.error = null;
-  await act(async () => pending.resolve({ isError: false, data: loaded }));
+  await act(async () => pending.resolve(Response.json({ portal: loaded })));
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(document.activeElement).toBe(heading());
 });
 
-it("returns to Try again and says so again when the retry fails", async () => {
-  const pending = deferred<unknown>();
+test("returns to Try again and says so again when the retry fails", async () => {
+  const pending = deferred<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { retry } = failToLoad({ cached: true });
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
 
   state.error = new Error("Still offline");
-  await act(async () => pending.resolve({ isError: true, error: state.error }));
+  await act(async () =>
+    pending.resolve(
+      Response.json({ error: state.error?.message }, { status: 500 }),
+    ),
+  );
   const again = screen.getByRole("button", { name: "Try again" });
   expect(again).toBe(retry);
   expect(again.getAttribute("aria-disabled")).not.toBe("true");
@@ -178,7 +222,7 @@ it("returns to Try again and says so again when the retry fails", async () => {
     "We couldn’t load your recurring gifts.",
   );
 
-  state.refetch.mockResolvedValue({ isError: false, data: loaded });
+  state.refetch.mockResolvedValue(Response.json({ portal: loaded }));
   fireEvent.click(again);
   expect(state.refetch).toHaveBeenCalledTimes(2);
   state.error = null;
@@ -187,40 +231,52 @@ it("returns to Try again and says so again when the retry fails", async () => {
   expect(document.activeElement).toBe(heading());
 });
 
-it("leaves focus alone when the gifts recover on their own after a retry that failed again", async () => {
-  const pending = deferred<unknown>();
+test("leaves focus alone when the gifts recover on their own after a retry that failed again", async () => {
+  const pending = deferred<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
-  act(() => (document.activeElement as HTMLElement).blur());
+  const focused = document.activeElement;
+  assert.instanceOf(focused, HTMLElement);
+  act(() => focused.blur());
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 
   state.error = new Error("Still offline");
-  await act(async () => pending.resolve({ isError: true, error: state.error }));
+  await act(async () =>
+    pending.resolve(
+      Response.json({ error: state.error?.message }, { status: 500 }),
+    ),
+  );
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
 
   // Later the connection returns and the query refetches by itself.
   state.error = null;
-  view.rerender(<RecurringGiftsPage />);
+  getQueryClient().setQueryData(queryKey, loaded);
+  view.rerender(page());
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(document.activeElement).toBe(document.body);
   expect(heading().hasAttribute("tabindex")).toBe(false);
 });
 
-it("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
-  const pending = deferred<unknown>();
+test("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
+  const pending = deferred<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
   state.error = new Error("Still offline");
-  await act(async () => pending.resolve({ isError: true, error: state.error }));
+  await act(async () =>
+    pending.resolve(
+      Response.json({ error: state.error?.message }, { status: 500 }),
+    ),
+  );
   expect(document.activeElement).toBe(retry);
 
   // Later the connection returns and the query refetches by itself, removing
   // the button the keyboard is on.
   state.error = null;
-  view.rerender(<RecurringGiftsPage />);
+  getQueryClient().setQueryData(queryKey, loaded);
+  view.rerender(page());
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(document.activeElement).toBe(heading());
 });

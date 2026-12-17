@@ -1,13 +1,19 @@
+import { withRequestStore } from "../../../../packages/api/tests/unit/next-request-store";
+import { offlineFetch } from "../../../../packages/api/tests/unit/offline-supabase";
+import { sessionCookiePolicyForRequest } from "@asym/database/session-cookie";
+import { NextRequest } from "next/server";
+import type { FunctionComponent, ReactElement } from "react";
+import { isAsyncFunction } from "node:util/types";
+import { z } from "zod";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { isValidElement, Suspense } from "react";
-import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  host: "",
+const state = {
   user: null as null | { id: string; email: string },
   userReads: 0,
   calls: [] as string[],
-}));
+};
 
 const A_NAME = "www.hope-mission.org";
 const CORE = "give.asymmetric.al";
@@ -15,74 +21,73 @@ const SITE_A = "a1a1a1a1-0000-4000-8000-000000000001";
 const FUND = "40000000-0000-4000-8000-000000000001";
 const WORKER = "50000000-0000-4000-8000-000000000001";
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ host: state.host }),
-}));
+function checkoutTransport() {
+  offlineFetch(async (url, request) => {
+    expect(request.headers.get("apikey")).toBe("test-anon-key");
 
-vi.mock("next/server", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  connection: async () => undefined,
-}));
+    if (url.pathname === "/auth/v1/user") {
+      expect(request.method).toBe("GET");
+      state.userReads += 1;
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createAnonymousClient: () => ({
-    rpc: async (fn: string, args: Record<string, unknown>) => {
-      state.calls.push(fn);
-
-      if (fn === "resolve_verified_host") {
-        return {
-          data:
-            args.p_host === "www.hope-mission.org"
-              ? [
-                  {
-                    site_id: "a1a1a1a1-0000-4000-8000-000000000001",
-                    surfaces: ["website"],
-                    state: "active",
-                    is_home: false,
-                  },
-                ]
-              : [],
-          error: null,
-        };
+      if (!state.user) {
+        throw new Error("Unexpected session read");
       }
 
-      if (fn === "resolve_home_host") {
-        return { data: [], error: null };
+      return Response.json(state.user);
+    }
+
+    expect(request.headers.get("authorization")).toBe("Bearer test-anon-key");
+    expect(request.method).toBe("POST");
+    const fn = url.pathname.replace("/rest/v1/rpc/", "");
+
+    const args = z
+      .object({
+        p_host: z.string().nullish(),
+        p_site_id: z.string().optional(),
+      })
+      .parse(await request.json());
+
+    state.calls.push(fn);
+
+    switch (fn) {
+      case "resolve_verified_host": {
+        return Response.json(
+          args.p_host === A_NAME
+            ? [
+                {
+                  site_id: SITE_A,
+                  surfaces: ["website"],
+                  state: "active",
+                  is_home: false,
+                },
+              ]
+            : [],
+        );
       }
 
-      if (fn === "check_website_hand_off") {
-        return {
-          data:
-            args.p_site_id === "a1a1a1a1-0000-4000-8000-000000000001"
-              ? [
-                  {
-                    tenant_id: "00000000-0000-4000-8000-0000000000a1",
-                    host_admitted: args.p_host === "www.hope-mission.org",
-                  },
-                ]
-              : [],
-          error: null,
-        };
+      case "resolve_home_host": {
+        return Response.json([]);
       }
 
-      throw new Error(`unexpected call ${fn}`);
-    },
-  }),
-  createClient: async () => ({
-    auth: {
-      getUser: async () => {
-        state.userReads += 1;
+      case "check_website_hand_off": {
+        return Response.json(
+          args.p_site_id === SITE_A
+            ? [
+                {
+                  tenant_id: "00000000-0000-4000-8000-0000000000a1",
+                  host_admitted: args.p_host === A_NAME,
+                },
+              ]
+            : [],
+        );
+      }
 
-        return { data: { user: state.user } };
-      },
-    },
-  }),
-}));
-
-vi.mock("@asym/auth/tenant-server", async (original) => ({
-  ...(await original<Record<string, unknown>>()),
-  readServerSessionSignal: async () => "session-signal",
-}));
+      default: {
+        throw new Error(`Unexpected checkout call ${fn}`);
+      }
+    }
+  });
+}
 
 const { default: CheckoutPage } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/page");
@@ -101,14 +106,19 @@ const { safeNextParam } = await import("../../../../packages/auth/demo-login");
 const { SessionDocument } =
   await import("../../../../packages/database/document-scope");
 
-type Props = Record<string, unknown> & {
-  link: Record<string, unknown>;
-  children?: unknown;
-};
+const websiteDetails = z.object({
+  accountOrigin: z.string(),
+  siteId: z.string(),
+  link: z.object({
+    amountCents: z.number(),
+    monthly: z.boolean(),
+    coverFees: z.boolean(),
+  }),
+});
 
 function findSuspense(
   node: unknown,
-): ReactElement<{ children: unknown }> | undefined {
+): ReturnType<typeof readElement> | undefined {
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findSuspense(child);
@@ -125,16 +135,26 @@ function findSuspense(
     return undefined;
   }
 
-  const element = node as ReactElement<{ children: unknown }>;
-
-  if (element.type === Suspense) {
-    return element;
+  if (!isRecord(node.props)) {
+    return undefined;
   }
 
-  return findSuspense(element.props.children);
+  if (node.type === Suspense) {
+    return { type: node.type, props: node.props };
+  }
+
+  return findSuspense(node.props.children);
 }
 
-function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
+function readElement(node: unknown) {
+  if (!isValidElement(node) || !isRecord(node.props)) {
+    throw new TypeError("Expected a checkout element with props");
+  }
+
+  return { type: node.type, props: node.props };
+}
+
+function suspenseIn(node: unknown) {
   const found = findSuspense(node);
 
   if (!found) {
@@ -144,16 +164,57 @@ function suspenseIn(node: unknown): ReactElement<{ children: unknown }> {
   return found;
 }
 
+function isComponent(
+  value: ReactElement["type"],
+): value is Extract<ReactElement["type"], FunctionComponent<never>> {
+  return isAsyncFunction(value);
+}
+
 async function page(host: string, params: Record<string, string>) {
-  state.host = host;
+  const incoming = new NextRequest(`https://${host}/checkout`, {
+    headers: { host, "x-forwarded-proto": "https" },
+  });
 
-  const body = suspenseIn(
-    CheckoutPage({ searchParams: Promise.resolve(params) }),
-  ).props.children as ReactElement<object>;
+  if (state.user) {
+    const policy = sessionCookiePolicyForRequest(incoming);
 
-  const request = body.type as (props: object) => Promise<unknown>;
+    if (!policy) {
+      throw new Error("Missing cookie policy");
+    }
 
-  return (await request(body.props)) as ReactElement<Props>;
+    const claims = Buffer.from(
+      JSON.stringify({ session_id: "checkout-session" }),
+    ).toString("base64url");
+
+    const session = {
+      access_token: `offline.${claims}.fixture`,
+      refresh_token: "offline-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      token_type: "bearer",
+      user: state.user,
+    };
+
+    incoming.cookies.set(
+      policy.name,
+      `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
+    );
+  }
+
+  return await withRequestStore(incoming, async () => {
+    const body = readElement(
+      suspenseIn(CheckoutPage({ searchParams: Promise.resolve(params) })).props
+        .children,
+    );
+
+    if (!isComponent(body.type)) {
+      throw new TypeError("Expected the checkout request component");
+    }
+
+    const request = body.type;
+    const rendered = await request(body.props);
+
+    return readElement(rendered);
+  });
 }
 
 const paramsOf = (location: string) =>
@@ -168,6 +229,7 @@ describe.each([
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
       vi.stubEnv("NEXT_PUBLIC_DONOR_URL", `https://${CORE}`);
+      checkoutTransport();
       state.user = null;
       state.userReads = 0;
       state.calls = [];
@@ -208,13 +270,15 @@ describe.each([
           sourceSiteId: null,
         })}`;
 
+        const details = websiteDetails.parse(website.props);
+
         const giveSignedIn = giftHandOffHref({
-          accountOrigin: website.props.accountOrigin as string,
-          siteId: website.props.siteId as string,
+          accountOrigin: details.accountOrigin,
+          siteId: details.siteId,
           target,
-          amountCents: website.props.link.amountCents as number,
-          monthly: website.props.link.monthly as boolean,
-          coverFees: website.props.link.coverFees as boolean,
+          amountCents: details.link.amountCents,
+          monthly: details.link.monthly,
+          coverFees: details.link.coverFees,
           returnUrl: publicReturn,
         });
 
@@ -224,13 +288,18 @@ describe.each([
           new Request(giveSignedIn, { headers: { host: CORE } }),
         );
 
-        const location = handed.headers.get("location")!;
+        const location = handed.headers.get("location");
         expect(location).toBe(
           `/checkout?${key}=${target.id}&amount=25.00&frequency=monthly&coverFees=1&sourceSiteId=${SITE_A}&return=${encodeURIComponent(publicReturn)}`,
         );
 
         state.calls = [];
-        const signedOut = await page(CORE, paramsOf(location));
+
+        const signedOut = await page(
+          CORE,
+          paramsOf(z.string().parse(location)),
+        );
+
         expect(signedOut.type).toBe(CheckoutPageClient);
 
         const carried = {
@@ -257,7 +326,7 @@ describe.each([
         state.user = { id: "user-dana", email: "dana@example.test" };
         const signedIn = await page(CORE, paramsOf(next));
         expect(signedIn.type).toBe(SessionDocument);
-        const checkout = signedIn.props.children as ReactElement<Props>;
+        const checkout = readElement(signedIn.props.children);
         expect(checkout.type).toBe(CheckoutPageClient);
         expect(checkout.props).toMatchObject({
           surface: "donor_account",

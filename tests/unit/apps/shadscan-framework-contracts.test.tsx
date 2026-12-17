@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import fs from "node:fs";
 import path from "node:path";
@@ -7,9 +7,6 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-vi.mock("@asym/ui/fonts", () => ({ fontVariables: "test-font-variables" }));
-
 import AdminError from "../../../apps/admin/app/global-error";
 import AdminNotFound from "../../../apps/admin/app/global-not-found";
 import DonorError from "../../../apps/donor/app/global-error";
@@ -18,6 +15,11 @@ import MissionaryError from "../../../apps/missionary/app/global-error";
 import MissionaryNotFound from "../../../apps/missionary/app/global-not-found";
 import { Toaster } from "../../../packages/ui/components/shadcn/sonner";
 import { ThemeProvider } from "../../../packages/ui/lib/theme-provider";
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next compiles local fonts at build time. Preserve the configured variables while rendering each real error and not-found page in jsdom.
+vi.mock("next/font/local", () => ({
+  default: ({ variable }: { variable: string }) => ({ variable }),
+}));
 
 afterEach(() => {
   cleanup();

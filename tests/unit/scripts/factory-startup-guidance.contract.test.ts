@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const canonical = "docs/ai/skills/samson-factory/SKILL.md";
@@ -15,7 +15,7 @@ const read = (relative: string) =>
 
 const normalized = (text: string) => text.replaceAll(/\s+/g, " ");
 
-it.each([canonical, protocol, guide, spec])(
+test.each([canonical, protocol, guide, spec])(
   "%s binds reviewed role validation to the instructions actually consumed",
   (file) => {
     const text = normalized(read(file));
@@ -46,7 +46,7 @@ it.each([canonical, protocol, guide, spec])(
   },
 );
 
-it("documents the validator's consumed-path and exact instruction outputs", () => {
+test("documents the validator's consumed-path and exact instruction outputs", () => {
   const text = normalized(read(guide));
 
   for (const name of [
@@ -67,7 +67,7 @@ it("documents the validator's consumed-path and exact instruction outputs", () =
 
 // Read coordinator instructions only as contract data. Never execute them or
 // snapshot the coordinator workflow; assertions select startup/safety clauses.
-it.each([canonical, guide, spec])(
+test.each([canonical, guide, spec])(
   "%s distinguishes read-only hosted validation and explicit local installation",
   (file) => {
     const text = normalized(read(file));
@@ -88,7 +88,7 @@ it.each([canonical, guide, spec])(
   },
 );
 
-it("retains the exact independent reproduction safeguard and applies it to final acceptance", () => {
+test("retains the exact independent reproduction safeguard and applies it to final acceptance", () => {
   const text = normalized(read(canonical));
   expect(text).toContain(
     "Reviewers must inspect each command and its scripts before execution, then run it from the clean committed candidate only in a disposable, credential-free sandbox with network denied by default and writes limited to the candidate checkout. If that isolation is unavailable, report the missing evidence instead of executing the command. Configuration alone does not establish isolation. Missing required evidence is INCONCLUSIVE.",
@@ -101,7 +101,7 @@ it("retains the exact independent reproduction safeguard and applies it to final
   expect(text).toContain("Give Micaiah and Luke the same actual candidate SHA");
 });
 
-it.each([canonical, guide, spec])(
+test.each([canonical, guide, spec])(
   "%s retains fresh role context, protected root merge and same-worker closeout",
   (file) => {
     // Another document cannot supply a clause missing from this required one.
@@ -120,7 +120,7 @@ it.each([canonical, guide, spec])(
   },
 );
 
-it.each([".agents", ".claude", ".cursor"])(
+test.each([".agents", ".claude", ".cursor"])(
   "%s Samson mirrors equal the canonical startup/safeguard bytes",
   (mirror) => {
     for (const relative of ["SKILL.md", "references/protocol.md"]) {
@@ -137,7 +137,7 @@ it.each([".agents", ".claude", ".cursor"])(
   },
 );
 
-it.each([guide, spec, `${change}/proposal.md`, `${change}/tasks.md`])(
+test.each([guide, spec, `${change}/proposal.md`, `${change}/tasks.md`])(
   "%s distinguishes repository acceptance from actual hosted qualification",
   (file) => {
     const text = normalized(read(file));
@@ -153,7 +153,7 @@ it.each([guide, spec, `${change}/proposal.md`, `${change}/tasks.md`])(
   },
 );
 
-it.each([guide, spec])(
+test.each([guide, spec])(
   "%s requires six real role returns, consumed assets and publication evidence",
   (file) => {
     // Detailed operational requirements belong to the guide/spec, not summaries.
@@ -168,7 +168,7 @@ it.each([guide, spec])(
   },
 );
 
-it("canonical guidance keeps postmerge qualification and the H1–H2 issue-close boundary", () => {
+test("canonical guidance keeps postmerge qualification and the H1–H2 issue-close boundary", () => {
   const text = normalized(read(canonical));
   expect(text).toMatch(
     /repository delivery.{0,100}separate from postmerge hosted qualification/i,

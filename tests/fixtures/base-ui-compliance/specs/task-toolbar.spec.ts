@@ -1,8 +1,8 @@
 import { writeFile } from "node:fs/promises";
 
-import AxeBuilder from "@axe-core/playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
-import { expect, test } from "./test";
+import { expect, test, taskActionCounts } from "./test";
 
 import type { Locator, Page } from "@playwright/test";
 
@@ -101,9 +101,13 @@ for (const viewport of [
     await expectShowing(initial);
     await expect
       .poll(() =>
-        toolbar.evaluate(
-          (element) => getComputedStyle(element.parentElement!).transform,
-        ),
+        toolbar.evaluate((element) => {
+          if (!element.parentElement) {
+            throw new Error("Missing toolbar parent");
+          }
+
+          return getComputedStyle(element.parentElement).transform;
+        }),
       )
       .toBe("none");
 
@@ -161,11 +165,9 @@ for (const viewport of [
     await page.keyboard.press("Space");
     await expect(refresh).toBeFocused();
     await expect
-      .poll(async () =>
-        JSON.parse(
-          (await page
-            .getByRole("status", { name: "Task action counts", exact: true })
-            .textContent()) || "{}",
+      .poll(() =>
+        taskActionCounts(
+          page.getByRole("status", { name: "Task action counts", exact: true }),
         ),
       )
       .toEqual({ refresh: 2, complete: 0, reopen: 0, delete: 0, move: 0 });

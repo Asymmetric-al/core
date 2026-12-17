@@ -5,7 +5,16 @@ import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "@asym/auth/web-studio";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { createWebStudioCallerResolver } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
 import {
@@ -30,6 +39,7 @@ const routeHandlers = vi.hoisted(() => {
 
 vi.mock("@payload-config", () => ({ default: {} }));
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count dispatch to each Payload REST handler without starting Payload or connecting to its database during claim checks.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",
   () => ({
@@ -123,7 +133,12 @@ function payloadEndpoints(file: string): string[] {
   const text = readFileSync(path.join(payloadRoot, "dist", file), "utf-8");
 
   return [...text.matchAll(/method: '([a-z]+)',\s+path: '([^']+)'/g)].map(
-    ([, method, pathname]) => `${method!.toUpperCase()} ${pathname}`,
+    ([, method, pathname]) => {
+      assert.isDefined(method);
+      assert.isDefined(pathname);
+
+      return `${method.toUpperCase()} ${pathname}`;
+    },
   );
 }
 
@@ -132,9 +147,13 @@ const named = (endpoints: readonly Endpoint[]) =>
 
 describe("the endpoints under Web Studio's REST route, derived from the pinned Payload and Core's config", () => {
   it("are the pinned Payload's own lists", () => {
-    const pinned = JSON.parse(
-      readFileSync(path.join(payloadRoot, "package.json"), "utf-8"),
-    ) as { version: string };
+    const pinned = z
+      .object({ version: z.string() })
+      .parse(
+        JSON.parse(
+          readFileSync(path.join(payloadRoot, "package.json"), "utf-8"),
+        ),
+      );
 
     expect(pinned.version).toBe("4.0.0-beta.9");
     expect(
@@ -244,6 +263,53 @@ const REQUESTS: readonly (readonly [
 let cookie: string;
 let signedIn: boolean;
 
+const session = JSON.stringify({
+  access_token: "studio-access",
+  refresh_token: "studio-refresh",
+  expires_at: 4_102_444_800,
+  user: { id: USER, email: "staff@example.org" },
+});
+
+const unexpected: string[] = [];
+
+function provideSession() {
+  unexpected.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      unexpected.push(input instanceof Request ? input.url : input.toString());
+      const request = new Request(input, init);
+      const operation = `${request.method} ${request.url}`;
+
+      if (request.headers.get("authorization") === "Bearer studio-access") {
+        if (operation === "GET https://example.supabase.co/auth/v1/user") {
+          unexpected.pop();
+
+          return Response.json({ id: USER, email: "staff@example.org" });
+        }
+
+        if (
+          operation ===
+          "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments"
+        ) {
+          unexpected.pop();
+
+          return readFails
+            ? Response.json(
+                { code: "57014", message: "statement timeout" },
+                { status: 500 },
+              )
+            : Response.json([ROW]);
+        }
+      }
+
+      throw new Error(operation);
+    },
+  );
+}
+
+let readFails = false;
+
 beforeEach(async () => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
@@ -252,6 +318,7 @@ beforeEach(async () => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
   signedIn = true;
+  provideSession();
   readFails = false;
 
   for (const handler of Object.values(routeHandlers)) {
@@ -263,36 +330,12 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
+  }
 });
-
-const supabaseClient = {
-  auth: {
-    getUser: async () => ({
-      data: {
-        user: signedIn ? { id: USER, email: "staff@example.org" } : null,
-      },
-    }),
-  },
-  rpc: async (fn: string) => {
-    if (fn !== "current_user_assignments") {
-      throw new Error(fn);
-    }
-
-    return readFails
-      ? { data: null, error: { code: "57014", message: "statement timeout" } }
-      : { data: [ROW], error: null };
-  },
-};
-
-let readFails = false;
-
-function resolveCaller() {
-  return createWebStudioCallerResolver({
-    createSupabaseClient: (() => supabaseClient) as unknown as Parameters<
-      typeof createWebStudioCallerResolver
-    >[0]["createSupabaseClient"],
-  });
-}
 
 const RIGHT = {
   "x-asym-tenant": TA,
@@ -308,7 +351,9 @@ function requestFor(
   return new Request(`${ORIGIN}/admin/web-studio/api${url}`, {
     method,
     headers: new Headers({
-      cookie: `sb=1; ${cookie}`,
+      cookie: signedIn
+        ? `sb=1; sb-example-auth-token=${session}; ${cookie}`
+        : `sb=1; ${cookie}`,
       origin: ORIGIN,
       "x-asym-name-tenant": TA,
       "x-asym-name-generation": "7",
@@ -320,7 +365,10 @@ function requestFor(
 function gated() {
   const handler = vi.fn(async () => new Response("served"));
 
-  return { handler, gate: claimedCallsOnly(handler, resolveCaller()) };
+  return {
+    handler,
+    gate: claimedCallsOnly(handler, createWebStudioCallerResolver()),
+  };
 }
 
 async function expectRefusal(
@@ -333,13 +381,13 @@ async function expectRefusal(
   expect(response.headers.get(WEB_STUDIO_REFUSAL_HEADER), label).toBe(refusal);
   expect(response.headers.get("cache-control"), label).toBe("no-store");
 
-  const body = (await response.json()) as {
-    errors: { message: string }[];
-  };
+  const body = z
+    .object({ errors: z.array(z.object({ message: z.string() })) })
+    .parse(await response.json());
 
-  expect(body.errors[0]!.message, label).toBe(
-    WEB_STUDIO_REFUSAL_MESSAGES[refusal],
-  );
+  const error1 = body.errors[0];
+  assert.isDefined(error1);
+  expect(error1.message, label).toBe(WEB_STUDIO_REFUSAL_MESSAGES[refusal]);
 }
 
 describe("on: no Web Studio REST handler runs for a call the claim check refuses (invariant 8)", () => {

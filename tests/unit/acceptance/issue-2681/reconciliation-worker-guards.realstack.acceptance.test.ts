@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -21,8 +22,13 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Outcome, Side, Staff } from "./wp8a-rest2a-harness";
+import { readCommand, readRow, readRows, readRowId } from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
+function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -32,9 +38,9 @@ const now = () => Math.floor(Date.now() / 1000);
 const reversalId = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 
-type Listed = Record<string, unknown> & { id: string };
+type Listed = ReturnType<typeof refundOf> | ReturnType<typeof disputeOf>;
 
-const refundOf = (pi: string): Listed => ({
+const refundOf = (pi: string) => ({
   id: reversalId("re"),
   object: "refund",
   status: "succeeded",
@@ -44,7 +50,7 @@ const refundOf = (pi: string): Listed => ({
   created: now() - 7200,
 });
 
-const disputeOf = (pi: string): Listed => ({
+const disputeOf = (pi: string) => ({
   id: reversalId("dp"),
   object: "dispute",
   status: "needs_response",
@@ -142,8 +148,8 @@ function firstRow<T>(rows: readonly T[], label: string): T {
   return row;
 }
 
-function recordOf(value: unknown): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+function recordOf(value: unknown) {
+  if (!isRecord(value)) {
     throw new Error("Expected a JSON object");
   }
 
@@ -151,23 +157,12 @@ function recordOf(value: unknown): Record<string, unknown> {
 }
 
 function errorRefusal(error: unknown): Outcome {
-  const code =
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    typeof error.code === "string"
-      ? error.code
-      : undefined;
+  const code = isRecord(error) && isText(error.code) ? error.code : undefined;
 
-  const message =
-    error instanceof Error
-      ? error.message
-      : typeof error === "object" &&
-          error !== null &&
-          "message" in error &&
-          typeof error.message === "string"
-        ? error.message
-        : undefined;
+  const detail =
+    isRecord(error) && isText(error.message) ? error.message : undefined;
+
+  const message = error instanceof Error ? error.message : detail;
 
   return { refusal: `${code} ${message}` };
 }
@@ -175,7 +170,7 @@ function errorRefusal(error: unknown): Outcome {
 describe.skipIf(!ADMIN_URL)(
   "reconciliation worker guards: a snapshot adoption refuses a payment the provider reported canceled, and a deferred reversal event hides its reversal only while the scheduler will list it again",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -199,8 +194,8 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT guards_service");
 
       try {
-        const result = await db.query<{ r: Outcome }>(sql, params);
-        const r = firstRow(result.rows, "service call").r;
+        const result = await db.query(sql, params);
+        const r = readCommand(firstRow(result.rows, "service call"));
         await db.query("RELEASE SAVEPOINT guards_service");
 
         return r;
@@ -228,18 +223,18 @@ describe.skipIf(!ADMIN_URL)(
     async function accountRowOf(tenant: string) {
       await role(db, null);
 
-      const result = await db.query<{ id: string }>(
+      const result = await db.query(
         "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false ORDER BY created_at LIMIT 1",
         [tenant],
       );
 
-      return firstRow(result.rows, "payment provider account").id;
+      return readRowId(firstRow(result.rows, "payment provider account"));
     }
 
     async function rowsOf(sql: string, tenant: string) {
       await role(db, null);
 
-      return (await db.query<Record<string, unknown>>(sql, [tenant])).rows;
+      return readRows((await db.query(sql, [tenant])).rows);
     }
 
     const casesOf = async (tenant: string) =>
@@ -358,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
           const listed = await listedCase(A);
           const cancel = await cancelOf(A, listed.pi);
 
-          if (applied) {
+          const applyCancellation = async () => {
             await work(db, cancel.id);
             await role(db, null);
             expect(
@@ -369,6 +364,10 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows,
             ).toEqual([{ effect_kind: "canceled" }]);
+          };
+
+          if (applied) {
+            await applyCancellation();
           }
 
           const stateA = await everythingOf(A.tenant);
@@ -419,7 +418,11 @@ describe.skipIf(!ADMIN_URL)(
       object: Listed,
       state: {
         processing: string;
-        outcome?: Record<string, unknown>;
+        outcome?: {
+          outcome: string;
+          awaiting_stage?: boolean;
+          recovery_attempt?: number;
+        };
         spent?: boolean;
       },
     ) {
@@ -455,7 +458,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT w.id FROM public.money_due_work(10000) w WHERE w.id = ANY($1::uuid[])",
           [eventIds],
         )
-      ).rows.map((r) => String(r.id));
+      ).rows.map(readRowId);
 
       return new Set(listed);
     }
@@ -466,7 +469,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       if (!Array.isArray(r.opened)) {
-        throw new Error(`Expected opened array, got ${typeof r.opened}`);
+        throw new TypeError("Expected opened array");
       }
 
       return new Set(r.opened.map((c) => String(recordOf(c).reversal_id)));
@@ -571,9 +574,9 @@ describe.skipIf(!ADMIN_URL)(
             states.map((s) => [s.name, s.listed]),
           );
           expect(
-            cases
-              .filter((c) => !found.has(c.id) && !listed.has(c.event))
-              .map((c) => c.name),
+            cases.flatMap((c) =>
+              !found.has(c.id) && !listed.has(c.event) ? [c.name] : [],
+            ),
             `${kind}: every hidden state is a listed one`,
           ).toEqual([]);
           await expect(everythingOf(B.tenant)).resolves.toBe(stateB);
@@ -647,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
             [fn],
           );
 
-          expect(publicAcl.rows[0].granted, fn).toBe(false);
+          expect(readRow(publicAcl.rows[0]).granted, fn).toBe(false);
         }
 
         const rowA = await accountRowOf(A.tenant);
@@ -710,7 +713,12 @@ describe.skipIf(!ADMIN_URL)(
         const stateB = await everythingOf(B.tenant);
 
         expect(
-          (await casesOf(A.tenant)).map((c) => c.resolution).sort(),
+          (await casesOf(A.tenant))
+            .map((c) => c.resolution)
+            .sort(
+              (a, b) =>
+                Number(String(a) > String(b)) - Number(String(a) < String(b)),
+            ),
         ).toEqual(["adopted", "dismissed"]);
 
         for (const [, down] of [...CHAIN].reverse()) {

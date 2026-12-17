@@ -1,57 +1,25 @@
+import { z } from "zod";
+import type { AutomationRule } from "../../../../../packages/api/src/admin/mission-control-automations/types";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  callerHeaders,
+  callerFetch,
+  administrator,
+} from "./organization-funds-fixture";
 
-import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
+const caller = {
+  ...administrator,
+  staffRole: "development",
+} satisfies typeof administrator;
 
-const getAdminClientMock = vi.fn();
-const getAuthContextMock = vi.fn();
-const requireAuthMock = vi.fn();
-const requireRoleMock = vi.fn();
-const createAuditLoggerMock = vi.fn();
-const loadMissionControlAutomationDashboardMock = vi.fn();
-const saveMissionControlAutomationRuleMock = vi.fn();
-const sessionClient = { kind: "session" };
+const saves: unknown[] = [];
+const rejected: unknown[] = [];
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-  requireAuth: requireAuthMock,
-  requireRole: requireRoleMock,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-  requestScopeOf: () => ({
-    tenantId: "tenant_1",
-    assignmentId: "assignment_1",
-  }),
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => sessionClient,
-  }),
-);
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: createAuditLoggerMock,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/admin/mission-control-automations/store",
-  () => ({
-    loadMissionControlAutomationDashboard:
-      loadMissionControlAutomationDashboardMock,
-    saveMissionControlAutomationRule: saveMissionControlAutomationRuleMock,
-  }),
-);
+const errorResponse = z.looseObject({
+  error: z.unknown(),
+  requestId: z.unknown(),
+});
 
 const validAutomationRule = {
   name: "Receipt follow-up",
@@ -61,7 +29,20 @@ const validAutomationRule = {
   actions: [{ kind: "create_task", issueType: "receipt_failed" }],
   runMode: "automatic",
   enabled: false,
-} as const;
+} satisfies AutomationRule;
+
+const expectedSave = {
+  p_tenant_id: caller.tenantId,
+  p_rule_id: null,
+  p_name: validAutomationRule.name,
+  p_mode: validAutomationRule.mode,
+  p_trigger: validAutomationRule.trigger,
+  p_conditions: validAutomationRule.conditions,
+  p_actions: validAutomationRule.actions,
+  p_run_mode: validAutomationRule.runMode,
+  p_enabled: false,
+  p_activation_status: "draft",
+};
 
 function createJsonRequest(body: unknown): NextRequest {
   return new NextRequest(
@@ -70,7 +51,7 @@ function createJsonRequest(body: unknown): NextRequest {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer fixture",
+        ...callerHeaders(caller),
       },
       body: JSON.stringify(body),
     },
@@ -84,7 +65,7 @@ function createRawRequest(body: string): NextRequest {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: "Bearer fixture",
+        ...callerHeaders(caller),
       },
       body,
     },
@@ -100,27 +81,50 @@ async function loadPostRoute() {
 
 describe("mission control automation POST route", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    getAdminClientMock.mockReturnValue({
-      client: { from: vi.fn() },
-      error: null,
+    saves.length = 0;
+    rejected.length = 0;
+
+    const send = callerFetch(caller, async (url, request) => {
+      if (
+        url.pathname !== "/rest/v1/rpc/save_mission_control_automation_rule" ||
+        request.method !== "POST" ||
+        saves.length > 0
+      ) {
+        throw new Error(`Unexpected request ${request.method} ${url.pathname}`);
+      }
+
+      saves.push(await request.json());
+
+      return Response.json({
+        id: "rule_1",
+        ...validAutomationRule,
+        run_mode: validAutomationRule.runMode,
+        activation_status: "draft",
+      });
     });
-    getAuthContextMock.mockResolvedValue({
-      userId: "user_1",
-      email: "admin@example.com",
-      tenantId: "tenant_1",
-      role: "admin",
-      // AL-2675: an administrator is the flagged staff row.
-      memberships: membershipsForRole("admin", "tenant_1"),
-      profileId: "profile_1",
-      isAuthenticated: true,
-    });
-    requireRoleMock.mockReturnValue(undefined);
-    createAuditLoggerMock.mockReturnValue({});
-    saveMissionControlAutomationRuleMock.mockResolvedValue({
-      id: "rule_1",
-      ...validAutomationRule,
-    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        try {
+          return await send(input, init);
+        } catch (error) {
+          rejected.push(error);
+          throw error;
+        }
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+
+    if (rejected.length > 0) {
+      throw new AggregateError(
+        rejected.splice(0),
+        "Unexpected offline request",
+      );
+    }
   });
 
   it("accepts wrapped rule payloads after route-level validation (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
@@ -131,11 +135,7 @@ describe("mission control automation POST route", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(saveMissionControlAutomationRuleMock).toHaveBeenCalledWith({
-      client: sessionClient,
-      tenantId: "tenant_1",
-      rule: validAutomationRule,
-    });
+    expect(saves).toEqual([expectedSave]);
   });
 
   it("accepts direct rule payloads for compatibility", async () => {
@@ -144,11 +144,7 @@ describe("mission control automation POST route", () => {
     const response = await POST(createJsonRequest(validAutomationRule));
 
     expect(response.status).toBe(201);
-    expect(saveMissionControlAutomationRuleMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        rule: validAutomationRule,
-      }),
-    );
+    expect(saves).toEqual([expectedSave]);
   });
 
   it("rejects invalid rule bodies before calling the store", async () => {
@@ -164,13 +160,10 @@ describe("mission control automation POST route", () => {
     );
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual(
-      expect.objectContaining({
-        error: expect.any(String),
-        requestId: expect.any(String),
-      }),
-    );
-    expect(saveMissionControlAutomationRuleMock).not.toHaveBeenCalled();
+    const body = errorResponse.parse(await response.json());
+    expect(body.error).toBeTypeOf("string");
+    expect(body.requestId).toBeTypeOf("string");
+    expect(saves).toEqual([]);
   });
 
   it.each(["refund", "stripe_replay"])(
@@ -188,7 +181,7 @@ describe("mission control automation POST route", () => {
       );
 
       expect(response.status).toBe(400);
-      expect(saveMissionControlAutomationRuleMock).not.toHaveBeenCalled();
+      expect(saves).toEqual([]);
     },
   );
 
@@ -208,21 +201,25 @@ describe("mission control automation POST route", () => {
 
     expect(response.status).toBe(201);
 
-    const [saveInput] =
-      saveMissionControlAutomationRuleMock.mock.calls[0] ?? [];
+    expect(saves).toEqual([expectedSave]);
+    expect(saves[0]).not.toHaveProperty("activationReady");
 
-    expect(saveInput).toEqual(
-      expect.objectContaining({
-        rule: validAutomationRule,
+    const activation = await POST(
+      createJsonRequest({
+        rule: { ...validAutomationRule, enabled: true },
+        activationReady: {
+          hasFreshPreview: true,
+          hasSuccessfulTestRun: true,
+          activityLogConfigured: true,
+        },
       }),
     );
-    expect(saveInput).not.toHaveProperty("activationReady");
+
+    expect(activation.status).toBe(400);
+    expect(saves).toHaveLength(1);
   });
 
   it("surfaces store activation readiness failures as client errors", async () => {
-    saveMissionControlAutomationRuleMock.mockRejectedValueOnce(
-      new ApiHttpError(400, "Automation activation requires a fresh preview."),
-    );
     const POST = await loadPostRoute();
 
     const response = await POST(
@@ -235,12 +232,9 @@ describe("mission control automation POST route", () => {
     );
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual(
-      expect.objectContaining({
-        error: "Automation activation requires a fresh preview.",
-        requestId: expect.any(String),
-      }),
-    );
+    const body = errorResponse.parse(await response.json());
+    expect(body.error).toBe("Automation activation requires a fresh preview.");
+    expect(body.requestId).toBeTypeOf("string");
   });
 
   it("keeps invalid JSON responses on the existing 400 path", async () => {
@@ -249,12 +243,9 @@ describe("mission control automation POST route", () => {
     const response = await POST(createRawRequest("{not-json"));
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual(
-      expect.objectContaining({
-        error: "Invalid JSON body",
-        requestId: expect.any(String),
-      }),
-    );
-    expect(saveMissionControlAutomationRuleMock).not.toHaveBeenCalled();
+    const body = errorResponse.parse(await response.json());
+    expect(body.error).toBe("Invalid JSON body");
+    expect(body.requestId).toBeTypeOf("string");
+    expect(saves).toEqual([]);
   });
 });

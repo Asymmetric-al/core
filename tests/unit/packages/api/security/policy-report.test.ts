@@ -1,3 +1,5 @@
+import { z } from "zod";
+import type { MockInstance } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,9 +23,9 @@ const ROUTES = {
 
 const ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 
-let warn: ReturnType<typeof vi.spyOn>;
-let log: ReturnType<typeof vi.spyOn>;
-let error: ReturnType<typeof vi.spyOn>;
+let warn: MockInstance<typeof console.warn>;
+let log: MockInstance<typeof console.log>;
+let error: MockInstance<typeof console.error>;
 
 beforeEach(() => {
   warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
@@ -39,7 +41,8 @@ const POLICY =
   "default-src 'self'; img-src 'self' data: blob:; report-uri /api/csp-report";
 
 function report(body: unknown, type = "application/csp-report") {
-  const text = typeof body === "string" ? body : JSON.stringify(body);
+  const raw = z.string().safeParse(body);
+  const text = raw.success ? raw.data : JSON.stringify(body);
 
   return new Request("https://give.example.org/api/csp-report", {
     method: "POST",
@@ -48,7 +51,7 @@ function report(body: unknown, type = "application/csp-report") {
   });
 }
 
-function legacy(fields: Record<string, unknown>) {
+function legacy(fields: Record<string, string>) {
   return {
     "csp-report": {
       "document-uri":
@@ -330,10 +333,15 @@ describe("the policy report route answers with no body and writes one bounded li
       (match) => match[1],
     );
 
-    expect(imports.sort()).toEqual([
-      "@asym/auth/policy-report",
-      "@asym/auth/request-headers",
-    ]);
+    expect(
+      imports.sort((left, right) => {
+        if (left === right) {
+          return 0;
+        }
+
+        return String(left) < String(right) ? -1 : 1;
+      }),
+    ).toEqual(["@asym/auth/policy-report", "@asym/auth/request-headers"]);
     expect(source).not.toMatch(/\bfetch\(|cookies\(|headers\(\)|process\.env/);
   });
 });

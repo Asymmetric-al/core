@@ -8,9 +8,8 @@ import {
   resolveAdminBaseUrlEnv,
   resolveDonorBaseUrlEnv,
 } from "../../playwright.config";
-import {
+import previewSmokeConfig, {
   buildVercelProtectionHeaders,
-  default as previewSmokeConfig,
 } from "../../playwright.development-smoke.config";
 import { resolveDonorBaseUrl } from "../../playwright.donor.config";
 import { resolveMissionaryBaseUrl } from "../../playwright.missionary.config";

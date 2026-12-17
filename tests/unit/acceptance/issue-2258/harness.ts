@@ -35,7 +35,8 @@ export const API_PRINCIPAL_DIR = "packages/api/src/principal";
 
 /** Module specifiers are strings, loaded with import(), so each test fails on its own while the module is missing. */
 export const MOD = {
-  assignment: "../../../../packages/auth/principal/assignment",
+  assignment: () =>
+    import(/* @vite-ignore */ "../../../../packages/auth/principal/assignment"),
   projection: "../../../../packages/api/src/principal/projection",
   reader: "../../../../packages/auth/principal/reader",
 } as const;
@@ -86,7 +87,7 @@ export type Row = {
   updated_at: string;
 };
 
-export type Reader = { listActiveAssignments(): Promise<readonly Row[]> };
+export type Reader = { listActiveAssignments: () => Promise<readonly Row[]> };
 
 export type Resolve = (
   input: {
@@ -97,7 +98,7 @@ export type Resolve = (
   },
   reader: Reader,
 ) => Promise<
-  | { ok: true; assignment: Record<string, unknown>; selection: string }
+  | { ok: true; assignment: ReturnType<typeof asAssignment>; selection: string }
   | { ok: false; reason: string }
 >;
 

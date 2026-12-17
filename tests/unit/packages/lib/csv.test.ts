@@ -92,7 +92,7 @@ describe("csvSafeCell — RFC 4180 quoting", () => {
 describe("CSV constants", () => {
   it("exposes a single-character UTF-8 BOM", () => {
     expect(CSV_UTF8_BOM).toHaveLength(1);
-    expect(CSV_UTF8_BOM.charCodeAt(0)).toBe(0xfe_ff);
+    expect(CSV_UTF8_BOM.codePointAt(0)).toBe(0xfe_ff);
   });
 
   it("exposes a CRLF record separator", () => {

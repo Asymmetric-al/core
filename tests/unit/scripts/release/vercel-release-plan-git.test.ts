@@ -120,29 +120,29 @@ describe("release job: Vercel steps", () => {
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
 
-      const liveByHost: Record<string, string> = {
-        [PRODUCTION_HOSTS.admin]: liveSha,
-        [PRODUCTION_HOSTS.donor]: liveSha,
-        [PRODUCTION_HOSTS.missionary]: divergedSha,
-      };
+      const liveByHost = new Map<string, string>([
+        [PRODUCTION_HOSTS.admin, liveSha],
+        [PRODUCTION_HOSTS.donor, liveSha],
+        [PRODUCTION_HOSTS.missionary, divergedSha],
+      ]);
 
-      const request = vi.fn(async (input: URL | string) => {
-        const host = new URL(String(input)).host;
+      const request = vi.fn(async (input: URL | RequestInfo) => {
+        const host = new URL(input instanceof Request ? input.url : input).host;
 
-        return {
-          status: 200,
-          json: async () => ({
-            observability: { release: { commit: liveByHost[host] } },
-          }),
-        } as Response;
+        return Response.json(
+          { observability: { release: { commit: liveByHost.get(host) } } },
+          { status: 200 },
+        );
       });
 
       process.chdir(dir);
       await runCli(
         ["plan"],
         { RELEASE_SHA: releaseHeadSha, GITHUB_OUTPUT: outputFile },
-        (line: string) => logs.push(line),
-        { request: request as unknown as typeof fetch },
+        (line: string) => {
+          logs.push(line);
+        },
+        { request },
       );
 
       expect(readFileSync(outputFile, "utf-8")).toBe("apps=admin,missionary\n");
@@ -232,19 +232,21 @@ describe("release job: Vercel steps", () => {
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
 
-      const request = vi.fn(async () => ({
-        status: 200,
-        json: async () => ({
-          observability: { release: { commit: liveSha } },
-        }),
-      }));
+      const request = vi.fn(async () =>
+        Response.json(
+          { observability: { release: { commit: liveSha } } },
+          { status: 200 },
+        ),
+      );
 
       process.chdir(dir);
       await runCli(
         ["plan"],
         { RELEASE_SHA: releaseHeadSha, GITHUB_OUTPUT: outputFile },
-        (line: string) => logs.push(line),
-        { request: request as unknown as typeof fetch },
+        (line: string) => {
+          logs.push(line);
+        },
+        { request },
       );
 
       expect(readFileSync(outputFile, "utf-8")).toBe("apps=admin\n");
@@ -360,29 +362,29 @@ describe("release job: Vercel steps", () => {
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
 
-      const liveByHost: Record<string, string> = {
-        [PRODUCTION_HOSTS.admin]: divergedSha,
-        [PRODUCTION_HOSTS.donor]: missingCommit,
-        [PRODUCTION_HOSTS.missionary]: releaseHeadSha,
-      };
+      const liveByHost = new Map<string, string>([
+        [PRODUCTION_HOSTS.admin, divergedSha],
+        [PRODUCTION_HOSTS.donor, missingCommit],
+        [PRODUCTION_HOSTS.missionary, releaseHeadSha],
+      ]);
 
-      const request = vi.fn(async (input: URL | string) => {
-        const host = new URL(String(input)).host;
+      const request = vi.fn(async (input: URL | RequestInfo) => {
+        const host = new URL(input instanceof Request ? input.url : input).host;
 
-        return {
-          status: 200,
-          json: async () => ({
-            observability: { release: { commit: liveByHost[host] } },
-          }),
-        } as Response;
+        return Response.json(
+          { observability: { release: { commit: liveByHost.get(host) } } },
+          { status: 200 },
+        );
       });
 
       process.chdir(dir);
       await runCli(
         ["plan"],
         { RELEASE_SHA: releaseHeadSha, GITHUB_OUTPUT: outputFile },
-        (line: string) => logs.push(line),
-        { request: request as unknown as typeof fetch },
+        (line: string) => {
+          logs.push(line);
+        },
+        { request },
       );
 
       expect(readFileSync(outputFile, "utf-8")).toBe("apps=admin,donor\n");
@@ -398,8 +400,10 @@ describe("release job: Vercel steps", () => {
       await runCli(
         ["plan"],
         { RELEASE_SHA: releaseHeadSha, GITHUB_OUTPUT: spawnErrOutput },
-        (line: string) => spawnErrLogs.push(line),
-        { request: request as unknown as typeof fetch },
+        (line: string) => {
+          spawnErrLogs.push(line);
+        },
+        { request },
       );
 
       expect(readFileSync(spawnErrOutput, "utf-8")).toBe(

@@ -1,5 +1,14 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 
 /**
  * Council round 1, A2 (AL-2675, WP2b slice A): the proxy itself refuses a
@@ -43,20 +52,62 @@ vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
   };
 });
 
-vi.mock("@asym/database/supabase/config", () => ({
-  getSupabasePublicConfig: () => ({
-    url: "https://example.supabase.co",
-    key: "anon-key",
-    keyType: "anon",
+const session = Buffer.from(
+  JSON.stringify({
+    access_token: "unit-session",
+    refresh_token: "unit-refresh",
+    expires_at: 4_102_444_800,
   }),
-}));
+).toString("base64url");
 
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: { id: USER } } }) },
-    rpc: async () => ({ data: state.rows, error: null }),
-  }),
-}));
+const unexpected: string[] = [];
+
+async function provider(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+
+  if (
+    request.headers.get("apikey") === "anon-key" &&
+    request.headers.get("authorization") === "Bearer unit-session"
+  ) {
+    if (
+      request.method === "GET" &&
+      request.url === "https://example.supabase.co/auth/v1/user"
+    ) {
+      return Response.json({ id: USER });
+    }
+
+    if (
+      request.method === "POST" &&
+      request.url ===
+        "https://example.supabase.co/rest/v1/rpc/check_staff_session"
+    ) {
+      return Response.json({ state: "unrestricted" });
+    }
+
+    if (
+      request.method === "POST" &&
+      request.url ===
+        "https://example.supabase.co/rest/v1/rpc/current_user_assignments" &&
+      (await request.text()) === "{}"
+    ) {
+      return Response.json(state.rows);
+    }
+  }
+
+  unexpected.push(request.url);
+  throw new Error("Unexpected membership request");
+}
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", provider);
+
+  return stubSupabasePublicEnv();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
+});
 
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
 
@@ -99,7 +150,9 @@ describe.each([
 
       const response = await proxy(
         new NextRequest(new URL(`/${TA}/x`, ORIGIN), {
-          headers: { cookie: "sb-session=member-token" },
+          headers: {
+            cookie: `sb-session=member-token; sb-example-auth-token=base64-${session}`,
+          },
         }),
       );
 
@@ -121,16 +174,15 @@ describe.each([
         new NextRequest(new URL(`/${TA}/x`, ORIGIN)),
       );
 
+      const rewrite = response.headers.get("x-middleware-rewrite");
       const location = response.headers.get("location");
 
-      if (location !== null) {
-        expect(new URL(location, ORIGIN).origin).toBe(ORIGIN);
-      }
+      for (const target of [rewrite, location]) {
+        if (target === null) {
+          continue;
+        }
 
-      const rewrite = response.headers.get("x-middleware-rewrite");
-
-      if (rewrite !== null) {
-        expect(new URL(rewrite, ORIGIN).origin).toBe(ORIGIN);
+        expect(new URL(target, ORIGIN).origin, target).toBe(ORIGIN);
       }
     },
   );

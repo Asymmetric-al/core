@@ -8,7 +8,7 @@
  * Rulings (override the spec's edit-in-place):
  * https://github.com/Asymmetric-al/core/issues/2221#issuecomment-6375027774
  */
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import * as H from "./harness";
 
@@ -79,16 +79,19 @@ describe("#2221 criterion 1: exactly one marker comment with the exact first lin
     const out = H.simulate({ values: v, result });
     expectModelled(out);
     expect(methods(out)).toEqual(["POST"]);
-    expect(out.writes[0]!.path).toBe(H.issueCommentsPath(v.number));
+    assert.isDefined(out.writes[0]);
+    expect(out.writes[0].path).toBe(H.issueCommentsPath(v.number));
     const [body] = H.posted(out);
-    expect(body!.startsWith(MARKER), body).toBe(true);
-    const lines = visibleLines(body!);
+    assert.isDefined(body);
+    expect(body.startsWith(MARKER), body).toBe(true);
+    const lines = visibleLines(body);
     expect(lines[0]).toBe(`ci-gate: ${result} on ${v.headSha}, run ${v.runId}`);
     expect(lines[1] ?? "").toContain(runUrl(v));
     expect(lines, "nothing else goes in the comment").toHaveLength(2);
     const markers = H.botMarkers(out.comments);
     expect(markers).toHaveLength(1);
-    expect(markers[0]!.body).toBe(body);
+    assert.isDefined(markers[0]);
+    expect(markers[0].body).toBe(body);
   });
 
   it("uses the PR head SHA, not github.sha (the merge commit)", () => {
@@ -142,11 +145,13 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
 
     expectModelled(out);
     expect(methods(out)).toEqual(["DELETE", "POST"]);
-    expect(out.writes[0]!.path).toBe(H.commentPath(501));
+    assert.isDefined(out.writes[0]);
+    expect(out.writes[0].path).toBe(H.commentPath(501));
     const markers = H.botMarkers(out.comments);
     expect(markers).toHaveLength(1);
-    expect(markers[0]!.id).not.toBe(501);
-    expect(visibleLines(markers[0]!.body)[0]).toBe(
+    assert.isDefined(markers[0]);
+    expect(markers[0].id).not.toBe(501);
+    expect(visibleLines(markers[0].body)[0]).toBe(
       `ci-gate: failure on ${PR_A.headSha}, run ${PR_A.runId}`,
     );
   });
@@ -177,7 +182,18 @@ describe("#2221 criterion 2 (as ruled): a later settled run replaces the marker 
     });
 
     expectModelled(out);
-    expect(deletedIds(out).sort()).toEqual([601, 603]);
+    expect(
+      deletedIds(out).sort((left, right) => {
+        const a = String(left);
+        const b = String(right);
+
+        if (a === b) {
+          return 0;
+        }
+
+        return a < b ? -1 : 1;
+      }),
+    ).toEqual([601, 603]);
     expect(methods(out)).toEqual(["DELETE", "DELETE", "POST"]);
     expect(H.botMarkers(out.comments)).toHaveLength(1);
   });
@@ -228,7 +244,7 @@ describe("#2221 ruling 1: delete-then-create; never edit in place; never touch o
     expectModelled(out);
     expect(deletedIds(out)).toEqual([108]);
 
-    for (const c of MIXED.filter((c) => c.id !== 108)) {
+    for (const c of MIXED.filter((comment) => comment.id !== 108)) {
       expect(out.comments, `comment ${c.id} must be untouched`).toContainEqual(
         c,
       );
@@ -285,15 +301,15 @@ describe("#2221 ruling 1: delete-then-create; never edit in place; never touch o
 
     expectModelled(out);
 
-    for (const call of out.writes) {
-      if (call.method === "DELETE") {
-        expect(call.path).toBe(H.commentPath(108));
-      } else {
-        expect([call.method, call.path]).toEqual([
-          "POST",
-          H.issueCommentsPath(PR_A.number),
-        ]);
-      }
+    for (const call of out.writes.filter(({ method }) => method === "DELETE")) {
+      expect(call.path).toBe(H.commentPath(108));
+    }
+
+    for (const call of out.writes.filter(({ method }) => method !== "DELETE")) {
+      expect([call.method, call.path]).toEqual([
+        "POST",
+        H.issueCommentsPath(PR_A.number),
+      ]);
     }
   });
 });
@@ -445,7 +461,8 @@ describe("#2221 criterion 5: posting errors warn and never fail", () => {
   it("the run step is continue-on-error: true", () => {
     const steps = H.runSteps(H.commentJob());
     expect(steps).toHaveLength(1);
-    expect(steps[0]!["continue-on-error"]).toBe(true);
+    assert.isDefined(steps[0]);
+    expect(steps[0]["continue-on-error"]).toBe(true);
   });
 
   it("negative: a clean run emits no warning", () => {

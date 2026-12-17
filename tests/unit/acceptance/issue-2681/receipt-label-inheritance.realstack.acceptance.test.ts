@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import path, { resolve } from "node:path";
+import path from "node:path";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { requireDisposableDatabase } from "../../../../scripts/lib/environment-marker.mjs";
 import {
@@ -36,8 +36,26 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Line, Side } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readDueReceipts,
+  readInteger,
+  readRow,
+  readRowId,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
+import type { Tables } from "@asym/database/types";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new TypeError("Missing required fixture value");
+  }
+
+  return value;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -89,7 +107,7 @@ const labelRow = (
 });
 
 function downSql(file: string) {
-  const sql = readFileSync(resolve("supabase/migrations", file), "utf-8");
+  const sql = readFileSync(path.resolve("supabase/migrations", file), "utf-8");
 
   const match =
     /^-- Down begins\r?\n-- BEGIN;\r?\n([\s\S]+?)\r?\n-- COMMIT;\r?\n-- Down ends$/m.exec(
@@ -98,7 +116,7 @@ function downSql(file: string) {
 
   expect(match, `${file} must carry an inline Down block`).not.toBeNull();
 
-  return match![1]!.replaceAll(/^-- ?/gm, "");
+  return must(must(match)[1]).replaceAll(/^-- ?/gm, "");
 }
 
 async function openReplay(adminUrl: string, stopBefore: string) {
@@ -108,11 +126,12 @@ async function openReplay(adminUrl: string, stopBefore: string) {
 
   requireDisposableDatabase({
     databaseUrl: adminUrl,
+    psqlBin: process.env.PSQL_BIN?.trim() || "psql",
     action:
       "replay migrations, whose roles migration alters roles of the whole cluster, beside",
   });
 
-  const directory = resolve("supabase/migrations");
+  const directory = path.resolve("supabase/migrations");
 
   const files = readdirSync(directory)
     .filter((file) => /^\d{14}_.+\.sql$/.test(file))
@@ -161,7 +180,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     }
   };
 
-  const admin = new pg.Client({ connectionString: adminUrl });
+  const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
 
@@ -182,12 +201,12 @@ async function openReplay(adminUrl: string, stopBefore: string) {
     runScript(
       [
         "SET synchronous_commit = off;",
-        include(resolve("scripts/sql/supabase-compat-bootstrap.sql")),
+        include(path.resolve("scripts/sql/supabase-compat-bootstrap.sql")),
         ...files
           .slice(0, foundation)
           .map((file) => include(path.join(directory, file))),
         "BEGIN;",
-        include(path.join(directory, files[foundation]!)),
+        include(path.join(directory, must(files[foundation]))),
         "COMMIT;",
         ...files
           .slice(foundation + 1, stop)
@@ -208,7 +227,7 @@ async function openReplay(adminUrl: string, stopBefore: string) {
   }
 }
 
-async function catalogOf(client: pg.Client) {
+async function catalogOf(client: Client) {
   const functions = (
     await client.query(
       `select p.oid::regprocedure::text sig, pg_get_userbyid(p.proowner) owner,
@@ -252,12 +271,12 @@ async function catalogOf(client: pg.Client) {
 describe.skipIf(!ADMIN_URL)(
   "a label reissue takes over the receipt owed for its predecessor, and money writes stop filling the old corrections table (real stack, two organizations; D-18, AL-2681 RC1-9: new mail-only targets are released, not held)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
-    async function rpcOn(client: pg.Client, sql: string, args: unknown[]) {
+    async function rpcOn(client: Client, sql: string, args: unknown[]) {
       await role(client, null);
       await client.query(
         "select pg_catalog.set_config('app.current_tenant_id','',true)",
@@ -271,27 +290,31 @@ describe.skipIf(!ADMIN_URL)(
           throw new Error(`${r.code} ${r.message}`);
         }
 
-        return r.rows[0].r as Record<string, unknown>;
+        return readCommand(r.rows[0]);
       } finally {
         await role(client, null);
       }
     }
 
-    async function missionaryPartyOn(client: pg.Client, side: Side) {
+    async function missionaryPartyOn(client: Client, side: Side) {
       const missionary = await worker(client, side, "standard");
 
-      const party = (
-        await client.query(
-          "select party_id from public.missionaries where tenant_id=$1 and id=$2",
-          [side.tenant, missionary],
-        )
-      ).rows[0].party_id as string;
+      const party = readText(
+        readRow(
+          (
+            await client.query(
+              "select party_id from public.missionaries where tenant_id=$1 and id=$2",
+              [side.tenant, missionary],
+            )
+          ).rows[0],
+        ).party_id,
+      );
 
       return { missionary, party };
     }
 
     async function stageOn(
-      client: pg.Client,
+      client: Client,
       side: Side,
       surname: string,
       missionary?: string,
@@ -332,14 +355,18 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const { pi } = await pay(client, intake);
-      const row = (await giftOf(client, intake.donationId))!;
+      const row = readStagedGift(await giftOf(client, intake.donationId));
 
-      const rev = (
-        await client.query(
-          "select updated_at::text rev from public.staged_gifts where id=$1",
-          [row.id],
-        )
-      ).rows[0].rev as string;
+      const rev = readText(
+        readRow(
+          (
+            await client.query(
+              "select updated_at::text rev from public.staged_gifts where id=$1",
+              [row.id],
+            )
+          ).rows[0],
+        ).rev,
+      );
 
       const approved = await asCaller(
         client,
@@ -357,18 +384,14 @@ describe.skipIf(!ADMIN_URL)(
         donor,
         pi,
         donation: intake.donationId,
-        stageId: row.id as string,
-        gift: approved.rows[0].r.posted_gift_id as string,
+        stageId: row.id,
+        gift: readText(readCommand(approved.rows[0]).posted_gift_id),
       };
     }
 
     type Stage = Awaited<ReturnType<typeof stageOn>>;
 
-    async function providerRefundOn(
-      client: pg.Client,
-      s: Stage,
-      amount: number,
-    ) {
+    async function providerRefundOn(client: Client, s: Stage, amount: number) {
       const id = `re_${randomUUID().replaceAll("-", "")}`;
 
       const event = await storeEvent(client, s.side, {
@@ -390,12 +413,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const c = await claimEvent(client, event.id);
-      expect(
-        await rpcOn(client, "select public.defer_payment_event($1,$2) r", [
+      await expect(
+        rpcOn(client, "select public.defer_payment_event($1,$2) r", [
           event.id,
           c.attempt,
         ]),
-      ).toMatchObject({ outcome: "deferred" });
+      ).resolves.toMatchObject({ outcome: "deferred" });
 
       const claimed = await rpcOn(
         client,
@@ -410,16 +433,16 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     }
 
-    async function restrictOn(client: pg.Client, party: string) {
+    async function restrictOn(client: Client, party: string) {
       await client.query(
         "update public.parties set do_not_publish=true where id=$1",
         [party],
       );
     }
 
-    async function queueOfOn(client: pg.Client, s: Stage): Promise<QueueRow[]> {
+    async function queueOfOn(client: Client, s: Stage): Promise<QueueRow[]> {
       return (
-        await client.query(
+        await client.query<QueueRow>(
           `select q.previous_facts_id is not null label_row, p.facts_version prev,
                   n.facts_version succ, n.fact_reason fact, q.mail_reason reason,
                   q.mail_disposition disposition, q.completed_at is not null completed
@@ -447,31 +470,39 @@ describe.skipIf(!ADMIN_URL)(
 
     async function factsOf(s: Stage) {
       return (
-        await db.query(
+        await db.query<{ id: string; reason: string }>(
           "select id, fact_reason reason from public.gift_receipt_facts where tenant_id=$1 and posted_gift_id=$2 order by facts_version",
           [s.side.tenant, s.gift],
         )
-      ).rows as { id: string; reason: string }[];
+      ).rows;
     }
 
     const queueOf = (s: Stage) => queueOfOn(db, s);
 
     async function corrections(...tenants: string[]) {
-      return (
-        await db.query(
-          "select count(*)::int n from private.refund_receipt_corrections where tenant_id=any($1::uuid[])",
-          [tenants],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "select count(*)::int n from private.refund_receipt_corrections where tenant_id=any($1::uuid[])",
+              [tenants],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     async function logsOf(...tenants: string[]) {
-      return (
-        await db.query(
-          "select count(*)::int n from public.email_send_logs where tenant_id=any($1::uuid[])",
-          [tenants],
-        )
-      ).rows[0].n as number;
+      return readInteger(
+        readRow(
+          (
+            await db.query(
+              "select count(*)::int n from public.email_send_logs where tenant_id=any($1::uuid[])",
+              [tenants],
+            )
+          ).rows[0],
+        ).n,
+      );
     }
 
     async function markFileReady(factsId: string) {
@@ -484,26 +515,28 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function receiptLog(client: pg.Client, s: Stage, factsId: string) {
-      return (
-        await client.query(
-          `insert into public.email_send_logs (
+    async function receiptLog(client: Client, s: Stage, factsId: string) {
+      return readRowId(
+        (
+          await client.query(
+            `insert into public.email_send_logs (
              tenant_id, idempotency_key, correlation_id, purpose, source_kind, source_id,
              staged_gift_id, recipient_kind, recipient_id, status, consent, request_digest, metadata
            )
            values ($1, $2, $2, 'receipt', 'staged_gift', $3, $3, 'donor', $4, 'pending',
                    '{"allowed":true}'::jsonb, $5, jsonb_build_object('receipt_facts_id', $6::text))
            returning id`,
-          [
-            s.side.tenant,
-            `donation-receipt/${randomUUID()}`,
-            s.stageId,
-            s.donor,
-            HASH_A,
-            factsId,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              s.side.tenant,
+              `donation-receipt/${randomUUID()}`,
+              s.stageId,
+              s.donor,
+              HASH_A,
+              factsId,
+            ],
+          )
+        ).rows[0],
+      );
     }
 
     const forgeOpen = (s: Stage, facts: string, key = facts) =>
@@ -539,9 +572,11 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function labelPath(s: Stage, predecessor: string, successor: string) {
-      const due = (
-        (await db.query("select private.due_receipt_reissues(200) due")).rows[0]
-          .due as { staged_gift_id: string }[]
+      const due = readDueReceipts(
+        readRow(
+          (await db.query("select private.due_receipt_reissues(200) due"))
+            .rows[0],
+        ).due,
       ).filter((entry) => entry.staged_gift_id === s.stageId);
 
       const afterDue = (
@@ -580,7 +615,9 @@ describe.skipIf(!ADMIN_URL)(
         "label_plain",
         async () =>
           (
-            await db.query(
+            await db.query<
+              Pick<Tables<"email_send_logs">, "status" | "error_code">
+            >(
               "select status, error_code from public.email_send_logs where id=$1",
               [await receiptLog(db, s, successor)],
             )
@@ -600,8 +637,8 @@ describe.skipIf(!ADMIN_URL)(
       predecessor: string,
       successor: string,
       inherited: string,
-      path: { due: number; code?: string; disposition: string },
-      basePath = path,
+      delivery: { due: number; code?: string; disposition: string },
+      basePath = delivery,
     ) {
       await markFileReady(successor);
 
@@ -620,13 +657,13 @@ describe.skipIf(!ADMIN_URL)(
         labelPath(s, predecessor, successor),
       );
 
-      expect(withReason.due).toHaveLength(path.due);
+      expect(withReason.due).toHaveLength(delivery.due);
       expect(withReason.opened.open).toEqual({
-        ok: path.code === undefined,
-        code: path.code,
+        ok: delivery.code === undefined,
+        code: delivery.code,
       });
       expect(withReason.opened.row).toEqual([
-        { mail_disposition: path.disposition },
+        { mail_disposition: delivery.disposition },
       ]);
 
       expect(
@@ -656,19 +693,20 @@ describe.skipIf(!ADMIN_URL)(
         { status: "not_sent", error_code: "receipt_delivery_requires_review" },
       ]);
 
-      if (basePath === path) {
-        expect(withReason).toEqual(base);
-      } else {
-        expect(base.due).toHaveLength(basePath.due);
-        expect(base.opened.open).toEqual({
-          ok: basePath.code === undefined,
-          code: basePath.code,
-        });
-        expect(base.opened.row).toEqual([
-          { mail_disposition: basePath.disposition },
-        ]);
-        expect(base.refusals).toEqual(withReason.refusals);
-      }
+      expect(base.due).toHaveLength(basePath.due);
+      expect(base.opened.open).toEqual({
+        ok: basePath.code === undefined,
+        code: basePath.code,
+      });
+      expect(base.opened.row).toEqual([
+        { mail_disposition: basePath.disposition },
+      ]);
+
+      const samePath = basePath === delivery;
+
+      expect(samePath ? base : base.refusals).toEqual(
+        samePath ? withReason : withReason.refusals,
+      );
     }
 
     it("hands an unsent first receipt to the label reissue and leaves the label mail path as it is", () =>
@@ -678,26 +716,26 @@ describe.skipIf(!ADMIN_URL)(
         const s = await stage(A, "InheritsFirst", missionary);
         await restrict(party);
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", null),
           labelRow(1, null, "label", false),
         ]);
 
         await db.query("select private.process_receipt_reissues(25)");
         const [v1, v2] = await factsOf(s);
-        expect(v2!.reason).toBe("worker_restricted");
+        expect(must(v2).reason).toBe("worker_restricted");
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           labelRow(1, 2, "first"),
         ]);
 
-        await expectBaseLabelOutcome(s, v1!.id, v2!.id, "first", {
+        await expectBaseLabelOutcome(s, must(v1).id, must(v2).id, "first", {
           due: 1,
           disposition: "opened",
         });
-        expect(await corrections(A.tenant, B.tenant)).toBe(0);
-        expect(await logsOf(A.tenant, B.tenant)).toBe(0);
+        await expect(corrections(A.tenant, B.tenant)).resolves.toBe(0);
+        await expect(logsOf(A.tenant, B.tenant)).resolves.toBe(0);
       }));
 
     it("hands an unsent money receipt to the label reissue, which mails it automatically even after an earlier sent receipt, while a plain label row there still parks for staff, and writes no old correction row (D-18, AL-2681 RC1-9 design scenario 12: the safe last version inherits the money debt after earlier acceptance, where this case used to park the inherited money receipt for staff)", () =>
@@ -706,16 +744,16 @@ describe.skipIf(!ADMIN_URL)(
         const { missionary, party } = await missionaryParty(A);
         const s = await stage(A, "InheritsMoney", missionary);
         const [v1] = await factsOf(s);
-        const sent = await receiptLog(db, s, v1!.id);
+        const sent = await receiptLog(db, s, must(v1).id);
 
         await db.query(
           "update public.email_send_logs set status='sent' where id=$1",
           [sent],
         );
         await providerRefund(s, 2000);
-        expect(await corrections(A.tenant, B.tenant)).toBe(0);
+        await expect(corrections(A.tenant, B.tenant)).resolves.toBe(0);
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           mailOnly(2, "refund", "money", null),
         ]);
@@ -723,9 +761,9 @@ describe.skipIf(!ADMIN_URL)(
         await restrict(party);
         await db.query("select private.process_receipt_reissues(25)");
         const [, v2, v3] = await factsOf(s);
-        expect(v3!.reason).toBe("worker_restricted");
+        expect(must(v3).reason).toBe("worker_restricted");
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           mailOnly(2, "refund", "money", "superseded"),
           labelRow(2, 3, "money"),
@@ -733,14 +771,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await expectBaseLabelOutcome(
           s,
-          v2!.id,
-          v3!.id,
+          must(v2).id,
+          must(v3).id,
           "money",
           { due: 1, disposition: "opened" },
           { due: 0, code: "40001", disposition: "staff" },
         );
-        expect(await corrections(A.tenant, B.tenant)).toBe(0);
-        expect(await logsOf(A.tenant, B.tenant)).toBe(1);
+        await expect(corrections(A.tenant, B.tenant)).resolves.toBe(0);
+        await expect(logsOf(A.tenant, B.tenant)).resolves.toBe(1);
       }));
 
     it("keeps the money reason when a refund overtakes a waiting label task", () =>
@@ -751,7 +789,7 @@ describe.skipIf(!ADMIN_URL)(
         await restrict(party);
         await providerRefund(s, 2000);
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           mailOnly(2, "refund", "money", null),
           labelRow(1, null, "label", false),
@@ -760,14 +798,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("select private.process_receipt_reissues(25)");
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           mailOnly(2, "refund", "money", "superseded"),
           labelRow(1, null),
           labelRow(2, 3, "money"),
         ]);
-        expect(await corrections(A.tenant, B.tenant)).toBe(0);
-        expect(await logsOf(A.tenant, B.tenant)).toBe(0);
+        await expect(corrections(A.tenant, B.tenant)).resolves.toBe(0);
+        await expect(logsOf(A.tenant, B.tenant)).resolves.toBe(0);
       }));
 
     async function committedSetup<T>(build: () => Promise<T>): Promise<T> {
@@ -791,8 +829,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("leaves the label task for the next pass, without waiting, while another session holds the predecessor's receipt row", async () => {
       const fx = await seedTwoTenants(db);
-      const s1 = new pg.Client({ connectionString: ADMIN_URL });
-      const s2 = new pg.Client({ connectionString: ADMIN_URL });
+      const s1 = new Client({ connectionString: ADMIN_URL });
+      const s2 = new Client({ connectionString: ADMIN_URL });
 
       try {
         await Promise.all([s1.connect(), s2.connect()]);
@@ -810,7 +848,7 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("BEGIN");
         await s1.query(
           "select 1 from private.receipt_reissues where successor_facts_id=$1 for update",
-          [v1!.id],
+          [must(v1).id],
         );
 
         await s2.query("BEGIN");
@@ -821,11 +859,11 @@ describe.skipIf(!ADMIN_URL)(
           "select private.process_receipt_reissues(25)",
         );
 
-        expect(pass.ok, pass.message).toBe(true);
+        expect(pass.ok, pass.ok ? undefined : pass.message).toBe(true);
         await s2.query("COMMIT");
 
-        expect(await factsOf(s)).toHaveLength(1);
-        expect(await queueOf(s)).toEqual([
+        await expect(factsOf(s)).resolves.toHaveLength(1);
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", null),
           labelRow(1, null, "label", false),
         ]);
@@ -833,12 +871,12 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("ROLLBACK");
         await db.query("select private.process_receipt_reissues(25)");
 
-        expect(await queueOf(s)).toEqual([
+        await expect(queueOf(s)).resolves.toEqual([
           mailOnly(1, "initial", "first", "superseded"),
           labelRow(1, 2, "first"),
         ]);
-        expect(await corrections(fx.A.tenant, fx.B.tenant)).toBe(0);
-        expect(await logsOf(fx.A.tenant, fx.B.tenant)).toBe(0);
+        await expect(corrections(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
+        await expect(logsOf(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
       } finally {
         await Promise.allSettled([
           s1.query("ROLLBACK").catch(() => undefined),
@@ -867,21 +905,23 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function startMoneyWrite(
-      client: pg.Client,
+      client: Client,
       s: Stage,
       amount = 2000,
-      waits: { lock: string; statement?: string } = { lock: "10s" },
+      waits?: { lock: string; statement?: string },
     ) {
+      const timeout = waits ?? { lock: "10s" };
       await client.query("BEGIN");
+
       await client.query(
         "select pg_catalog.set_config('lock_timeout', $1, true)",
-        [waits.lock],
+        [timeout.lock],
       );
 
-      if (waits.statement !== undefined) {
+      if (timeout.statement !== undefined) {
         await client.query(
           "select pg_catalog.set_config('statement_timeout', $1, true)",
-          [waits.statement],
+          [timeout.statement],
         );
       }
 
@@ -899,9 +939,9 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     }
 
-    async function otherGiftNotBlocked(s3: pg.Client, other: Stage) {
+    async function otherGiftNotBlocked(s3: Client, other: Stage) {
       const write = await startMoneyWrite(s3, other, 1000);
-      expect(write.ok, write.message).toBe(true);
+      expect(write.ok, write.ok ? undefined : write.message).toBe(true);
       await s3.query("COMMIT");
     }
 
@@ -909,9 +949,9 @@ describe.skipIf(!ADMIN_URL)(
       "serialises the label pass and a money write on one gift without a deadlock or a wait past the timeout (%s), and never blocks another gift",
       async (order) => {
         let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const s3 = new pg.Client({ connectionString: ADMIN_URL });
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const s3 = new Client({ connectionString: ADMIN_URL });
 
         try {
           await Promise.all([s1.connect(), s2.connect(), s3.connect()]);
@@ -921,7 +961,7 @@ describe.skipIf(!ADMIN_URL)(
           const { s, other } = pair;
           await restrict(pair.party);
 
-          if (order === "label pass first") {
+          const processLabelsThenWrite = async () => {
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '10s'");
 
@@ -930,23 +970,25 @@ describe.skipIf(!ADMIN_URL)(
               "select private.process_receipt_reissues(25)",
             );
 
-            expect(pass.ok, pass.message).toBe(true);
+            expect(pass.ok, pass.ok ? undefined : pass.message).toBe(true);
             const write = startMoneyWrite(s2, s);
-            expect(await blockedBy(db, pid2)).toBe(true);
+            await expect(blockedBy(db, pid2)).resolves.toBe(true);
             await otherGiftNotBlocked(s3, other);
             await s1.query("COMMIT");
             const done = await write;
-            expect(done.ok, done.message).toBe(true);
+            expect(done.ok, done.ok ? undefined : done.message).toBe(true);
             await s2.query("COMMIT");
 
-            expect(await queueOf(s)).toEqual([
+            await expect(queueOf(s)).resolves.toEqual([
               mailOnly(1, "initial", "first", "superseded"),
               mailOnly(3, "refund", "money", null),
               labelRow(1, 2, "first"),
             ]);
-          } else {
+          };
+
+          const writeThenProcessLabels = async () => {
             const write = await startMoneyWrite(s2, s);
-            expect(write.ok, write.message).toBe(true);
+            expect(write.ok, write.ok ? undefined : write.message).toBe(true);
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '10s'");
 
@@ -955,24 +997,28 @@ describe.skipIf(!ADMIN_URL)(
               "select private.process_receipt_reissues(25)",
             );
 
-            expect(await blockedBy(db, pid1)).toBe(true);
+            await expect(blockedBy(db, pid1)).resolves.toBe(true);
             await otherGiftNotBlocked(s3, other);
             await s2.query("COMMIT");
             const done = await pass;
-            expect(done.ok, done.message).toBe(true);
+            expect(done.ok, done.ok ? undefined : done.message).toBe(true);
             await s1.query("COMMIT");
             await db.query("select private.process_receipt_reissues(25)");
 
-            expect(await queueOf(s)).toEqual([
+            await expect(queueOf(s)).resolves.toEqual([
               mailOnly(1, "initial", "first", "superseded"),
               mailOnly(2, "refund", "money", "superseded"),
               labelRow(1, null),
               labelRow(2, 3, "money"),
             ]);
-          }
+          };
 
-          expect(await corrections(fx.A.tenant, fx.B.tenant)).toBe(0);
-          expect(await logsOf(fx.A.tenant, fx.B.tenant)).toBe(0);
+          await (order === "label pass first"
+            ? processLabelsThenWrite()
+            : writeThenProcessLabels());
+
+          await expect(corrections(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
+          await expect(logsOf(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
         } finally {
           await Promise.allSettled(
             [s1, s2, s3].map((c) => c.query("ROLLBACK").catch(() => undefined)),
@@ -990,9 +1036,9 @@ describe.skipIf(!ADMIN_URL)(
       "keeps the lock on the gift's receipt logs: a money write fails with 55P03 while another session holds them, waits for nobody, and records no old correction row (%s; D-18, AL-2681 RC1-9: the gift's first target is held as one posted before the hold lifted, so another suite's mail sweep never locks it)",
       async (order) => {
         let fx: Awaited<ReturnType<typeof seedTwoTenants>> | undefined;
-        const s1 = new pg.Client({ connectionString: ADMIN_URL });
-        const s2 = new pg.Client({ connectionString: ADMIN_URL });
-        const s3 = new pg.Client({ connectionString: ADMIN_URL });
+        const s1 = new Client({ connectionString: ADMIN_URL });
+        const s2 = new Client({ connectionString: ADMIN_URL });
+        const s3 = new Client({ connectionString: ADMIN_URL });
 
         try {
           await Promise.all([s1.connect(), s2.connect(), s3.connect()]);
@@ -1003,26 +1049,26 @@ describe.skipIf(!ADMIN_URL)(
           const [v1] = await factsOf(s);
           await db.query(
             "update private.receipt_reissues set mail_disposition='held' where successor_facts_id=$1 and previous_facts_id is null and mail_disposition is null",
-            [v1!.id],
+            [must(v1).id],
           );
-          const log = await receiptLog(db, s, v1!.id);
+          const log = await receiptLog(db, s, must(v1).id);
 
           await db.query(
             "update public.email_send_logs set status='submitting' where id=$1",
             [log],
           );
 
-          const settle = (client: pg.Client) =>
+          const settle = (client: Client) =>
             launch(
               client,
               "update public.email_send_logs set status='sent' where id=$1",
               [log],
             );
 
-          if (order === "log holder first") {
+          const settleThenWrite = async () => {
             await s1.query("BEGIN");
             const held = await settle(s1);
-            expect(held.ok, held.message).toBe(true);
+            expect(held.ok, held.ok ? undefined : held.message).toBe(true);
 
             const refused = await startMoneyWrite(s2, s, 2000, {
               lock: "0",
@@ -1038,21 +1084,29 @@ describe.skipIf(!ADMIN_URL)(
             await s1.query("COMMIT");
 
             const retried = await startMoneyWrite(s2, s);
-            expect(retried.ok, retried.message).toBe(true);
+            expect(retried.ok, retried.ok ? undefined : retried.message).toBe(
+              true,
+            );
             await s2.query("COMMIT");
-          } else {
+          };
+
+          const writeThenSettle = async () => {
             const write = await startMoneyWrite(s2, s);
-            expect(write.ok, write.message).toBe(true);
+            expect(write.ok, write.ok ? undefined : write.message).toBe(true);
             await s1.query("BEGIN");
             await s1.query("SET LOCAL lock_timeout = '10s'");
             const pending = settle(s1);
-            expect(await blockedBy(db, pid1)).toBe(true);
+            await expect(blockedBy(db, pid1)).resolves.toBe(true);
             await otherGiftNotBlocked(s3, other);
             await s2.query("COMMIT");
             const done = await pending;
-            expect(done.ok, done.message).toBe(true);
+            expect(done.ok, done.ok ? undefined : done.message).toBe(true);
             await s1.query("COMMIT");
-          }
+          };
+
+          await (order === "log holder first"
+            ? settleThenWrite()
+            : writeThenSettle());
 
           expect(
             (
@@ -1062,12 +1116,12 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows,
           ).toEqual([{ status: "sent" }]);
-          expect(await queueOf(s)).toEqual([
+          await expect(queueOf(s)).resolves.toEqual([
             mailOnly(1, "initial", "first", "superseded"),
             mailOnly(2, "refund", "money", null),
           ]);
-          expect(await corrections(fx.A.tenant, fx.B.tenant)).toBe(0);
-          expect(await logsOf(fx.A.tenant, fx.B.tenant)).toBe(1);
+          await expect(corrections(fx.A.tenant, fx.B.tenant)).resolves.toBe(0);
+          await expect(logsOf(fx.A.tenant, fx.B.tenant)).resolves.toBe(1);
         } finally {
           await Promise.allSettled(
             [s1, s2, s3].map((c) => c.query("ROLLBACK").catch(() => undefined)),
@@ -1083,14 +1137,14 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("migration Downs restore the earlier catalog and clean up rows as their SQL states", () => {
       let replay: Awaited<ReturnType<typeof openReplay>> | undefined;
-      let client: pg.Client | undefined;
+      let client: Client;
       let base: Awaited<ReturnType<typeof catalogOf>>;
       let writers: Awaited<ReturnType<typeof catalogOf>>;
       let inheritance: Awaited<ReturnType<typeof catalogOf>>;
 
       beforeAll(async () => {
-        replay = await openReplay(ADMIN_URL!, WRITERS);
-        client = new pg.Client({ connectionString: replay.url });
+        replay = await openReplay(ADMIN_URL, WRITERS);
+        client = new Client({ connectionString: replay.url });
         await client.connect();
         base = await catalogOf(client);
         replay.apply(WRITERS);
@@ -1110,20 +1164,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(inheritance.corrections).toEqual(base.corrections);
 
         try {
-          await client!.query("BEGIN");
-          await client!.query(downSql(INHERITANCE));
-          expect(await catalogOf(client!)).toEqual(writers);
-          await client!.query(downSql(WRITERS));
-          expect(await catalogOf(client!)).toEqual(base);
+          await client.query("BEGIN");
+          await client.query(downSql(INHERITANCE));
+          await expect(catalogOf(client)).resolves.toEqual(writers);
+          await client.query(downSql(WRITERS));
+          await expect(catalogOf(client)).resolves.toEqual(base);
         } finally {
-          await client!.query("ROLLBACK").catch(() => undefined);
+          await client.query("ROLLBACK").catch(() => undefined);
         }
 
-        expect(await catalogOf(client!)).toEqual(inheritance);
+        await expect(catalogOf(client)).resolves.toEqual(inheritance);
       });
 
       it("resets inherited label reasons to label and leaves superseded targets superseded on the second Down, then removes all no-predecessor targets on the first Down", async () => {
-        await client!.query("BEGIN");
+        await client.query("BEGIN");
         let heldFirst: Stage;
         let heldMoney: Stage;
         let heldSource: Stage;
@@ -1132,17 +1186,17 @@ describe.skipIf(!ADMIN_URL)(
         let controlB: Stage;
 
         try {
-          const { A, B } = await seedTwoTenants(client!);
+          const { A, B } = await seedTwoTenants(client);
 
-          heldFirst = await stageOn(client!, A, "DownFirst");
+          heldFirst = await stageOn(client, A, "DownFirst");
 
-          heldMoney = await stageOn(client!, A, "DownMoney");
-          await providerRefundOn(client!, heldMoney, 2000);
+          heldMoney = await stageOn(client, A, "DownMoney");
+          await providerRefundOn(client, heldMoney, 2000);
 
-          heldSource = await stageOn(client!, A, "DownSource");
+          heldSource = await stageOn(client, A, "DownSource");
 
           const policy = await asCaller(
-            client!,
+            client,
             heldSource.admin,
             "select public.set_contribution_approval_policy($1,'{}','{}',$2,true) r",
             ["one_approver", "Finance policy"],
@@ -1150,22 +1204,28 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(policy.ok, policy.message).toBe(true);
 
-          const rev = (
-            await client!.query(
-              "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
-              [A.tenant, heldSource.gift],
-            )
-          ).rows[0].revision as number;
+          const rev = readInteger(
+            readRow(
+              (
+                await client.query(
+                  "select revision from private.posted_gift_revision_state where tenant_id=$1 and posted_gift_id=$2",
+                  [A.tenant, heldSource.gift],
+                )
+              ).rows[0],
+            ).revision,
+          );
 
-          const line = (
-            await client!.query(
-              "select id from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
-              [heldSource.gift],
-            )
-          ).rows[0].id as string;
+          const line = readRowId(
+            (
+              await client.query(
+                "select id from public.posted_gift_lines where posted_gift_id=$1 and line_number=1",
+                [heldSource.gift],
+              )
+            ).rows[0],
+          );
 
           const correction = await asCaller(
-            client!,
+            client,
             heldSource.admin,
             "select public.correct_posted_gift($1,$2,$3,'designation_correction',$4,'Change designation',true) r",
             [
@@ -1178,61 +1238,61 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(correction.ok, correction.message).toBe(true);
 
-          const firstWorker = await missionaryPartyOn(client!, A);
+          const firstWorker = await missionaryPartyOn(client, A);
           inheritedFirst = await stageOn(
-            client!,
+            client,
             A,
             "DownInheritFirst",
             firstWorker.missionary,
           );
-          await restrictOn(client!, firstWorker.party);
-          await client!.query("select private.process_receipt_reissues(25)");
+          await restrictOn(client, firstWorker.party);
+          await client.query("select private.process_receipt_reissues(25)");
 
-          const moneyWorker = await missionaryPartyOn(client!, A);
+          const moneyWorker = await missionaryPartyOn(client, A);
           inheritedMoney = await stageOn(
-            client!,
+            client,
             A,
             "DownInheritMoney",
             moneyWorker.missionary,
           );
-          await providerRefundOn(client!, inheritedMoney, 2000);
-          await restrictOn(client!, moneyWorker.party);
-          await client!.query("select private.process_receipt_reissues(25)");
+          await providerRefundOn(client, inheritedMoney, 2000);
+          await restrictOn(client, moneyWorker.party);
+          await client.query("select private.process_receipt_reissues(25)");
 
-          controlB = await stageOn(client!, B, "DownControlB");
+          controlB = await stageOn(client, B, "DownControlB");
 
           for (const statement of GUARD_TEST_REVOKES) {
-            await client!.query(statement);
+            await client.query(statement);
           }
 
-          await client!.query("COMMIT");
+          await client.query("COMMIT");
         } catch (error) {
-          await client!.query("ROLLBACK").catch(() => undefined);
+          await client.query("ROLLBACK").catch(() => undefined);
           throw error;
         }
 
         const snapshotQueues = async () => ({
-          heldFirst: await queueOfOn(client!, heldFirst),
-          heldMoney: await queueOfOn(client!, heldMoney),
-          heldSource: await queueOfOn(client!, heldSource),
-          inheritedFirst: await queueOfOn(client!, inheritedFirst),
-          inheritedMoney: await queueOfOn(client!, inheritedMoney),
-          controlB: await queueOfOn(client!, controlB),
+          heldFirst: await queueOfOn(client, heldFirst),
+          heldMoney: await queueOfOn(client, heldMoney),
+          heldSource: await queueOfOn(client, heldSource),
+          inheritedFirst: await queueOfOn(client, inheritedFirst),
+          inheritedMoney: await queueOfOn(client, inheritedMoney),
+          controlB: await queueOfOn(client, controlB),
         });
 
         const counts = async () =>
           (
-            await client!.query(
+            await client.query<{
+              no_predecessor: number;
+              label_rows: number;
+              inherited_labels: number;
+            }>(
               `select count(*) filter (where previous_facts_id is null)::int no_predecessor,
                       count(*) filter (where previous_facts_id is not null)::int label_rows,
                       count(*) filter (where previous_facts_id is not null and mail_reason <> 'label')::int inherited_labels
                  from private.receipt_reissues`,
             )
-          ).rows[0] as {
-            no_predecessor: number;
-            label_rows: number;
-            inherited_labels: number;
-          };
+          ).rows[0];
 
         const before = await snapshotQueues();
 
@@ -1257,17 +1317,17 @@ describe.skipIf(!ADMIN_URL)(
           ],
           controlB: [mailOnly(1, "initial", "first", "held")],
         });
-        expect(await counts()).toEqual({
+        await expect(counts()).resolves.toEqual({
           no_predecessor: 9,
           label_rows: 2,
           inherited_labels: 2,
         });
 
         try {
-          await client!.query("BEGIN");
-          await client!.query(downSql(INHERITANCE));
-          expect(await catalogOf(client!)).toEqual(writers);
-          expect(await snapshotQueues()).toEqual({
+          await client.query("BEGIN");
+          await client.query(downSql(INHERITANCE));
+          await expect(catalogOf(client)).resolves.toEqual(writers);
+          await expect(snapshotQueues()).resolves.toEqual({
             heldFirst: [mailOnly(1, "initial", "first", "held")],
             heldMoney: [
               mailOnly(1, "initial", "first", "superseded"),
@@ -1288,25 +1348,25 @@ describe.skipIf(!ADMIN_URL)(
             ],
             controlB: [mailOnly(1, "initial", "first", "held")],
           });
-          expect(await counts()).toEqual({
+          await expect(counts()).resolves.toEqual({
             no_predecessor: 9,
             label_rows: 2,
             inherited_labels: 0,
           });
         } finally {
-          await client!.query("ROLLBACK").catch(() => undefined);
+          await client.query("ROLLBACK").catch(() => undefined);
         }
 
-        expect(await catalogOf(client!)).toEqual(inheritance);
-        expect(await snapshotQueues()).toEqual(before);
+        await expect(catalogOf(client)).resolves.toEqual(inheritance);
+        await expect(snapshotQueues()).resolves.toEqual(before);
 
         try {
-          await client!.query("BEGIN");
-          await client!.query(downSql(INHERITANCE));
-          expect(await catalogOf(client!)).toEqual(writers);
-          await client!.query(downSql(WRITERS));
-          expect(await catalogOf(client!)).toEqual(base);
-          expect(await snapshotQueues()).toEqual({
+          await client.query("BEGIN");
+          await client.query(downSql(INHERITANCE));
+          await expect(catalogOf(client)).resolves.toEqual(writers);
+          await client.query(downSql(WRITERS));
+          await expect(catalogOf(client)).resolves.toEqual(base);
+          await expect(snapshotQueues()).resolves.toEqual({
             heldFirst: [],
             heldMoney: [],
             heldSource: [],
@@ -1314,17 +1374,17 @@ describe.skipIf(!ADMIN_URL)(
             inheritedMoney: [labelRow(2, 3, "label")],
             controlB: [],
           });
-          expect(await counts()).toEqual({
+          await expect(counts()).resolves.toEqual({
             no_predecessor: 0,
             label_rows: 2,
             inherited_labels: 0,
           });
         } finally {
-          await client!.query("ROLLBACK").catch(() => undefined);
+          await client.query("ROLLBACK").catch(() => undefined);
         }
 
-        expect(await catalogOf(client!)).toEqual(inheritance);
-        expect(await snapshotQueues()).toEqual(before);
+        await expect(catalogOf(client)).resolves.toEqual(inheritance);
+        await expect(snapshotQueues()).resolves.toEqual(before);
       });
     });
   },

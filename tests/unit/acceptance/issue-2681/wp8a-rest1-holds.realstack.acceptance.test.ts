@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -27,8 +35,14 @@ import {
   worker,
 } from "./wp8a-rest1-harness";
 import type { GiftIntake } from "./wp8a-rest1-harness";
+import {
+  readInteger,
+  readRow,
+  readStagedGift,
+  readText,
+} from "./postgres-result";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -38,16 +52,16 @@ const ADDRESS = { street: "1 Main St", city: "Springfield", zip: "11111" };
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: the holds on a paid line-based gift, the threshold, and the one command that clears a hold (plan :1156, :1170; W8-R13, W8-R19, W8-R23, F4, ruling 4; real stack, every test rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
     async function paidGift(intake: GiftIntake) {
       await pay(db, intake);
-      const gift = await giftOf(db, intake.donationId);
+      const gift = readStagedGift(await giftOf(db, intake.donationId));
 
-      return { gift: gift!, holds: await holdsOf(db, gift!.id as string) };
+      return { gift, holds: await holdsOf(db, gift.id) };
     }
 
     describe("which gifts wait", () => {
@@ -68,7 +82,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(reasons(holds)).toEqual(["name_mismatch"]);
-          expect(holds[0]!.details).toEqual({ donor_id: donorId });
+          const [nameHold] = holds;
+          assert.isDefined(nameHold);
+          expect(nameHold.details).toEqual({ donor_id: donorId });
           expect(gift).toMatchObject({
             donor_id: donorId,
             donor_match_status: "needs_review",
@@ -123,20 +139,24 @@ describe.skipIf(!ADMIN_URL)(
 
           const byCity = await paidGift(cityIntake);
           expect(reasons(byCity.holds)).toEqual(["possible_duplicate"]);
-          expect(byCity.holds[0]!.details).toMatchObject({
+          const [cityHold] = byCity.holds;
+          assert.isDefined(cityHold);
+          expect(cityHold.details).toMatchObject({
             candidates: [twin],
           });
           await role(db, null);
 
-          const stored = (
-            await db.query(
-              `SELECT dn.id, dn.address, d.donor_id AS intake_donor
+          const stored = readRow(
+            (
+              await db.query(
+                `SELECT dn.id, dn.address, d.donor_id AS intake_donor
                  FROM public.donations AS d
                  JOIN public.donors AS dn ON dn.id = d.donor_id
                 WHERE d.id = $1`,
-              [cityIntake.donationId],
-            )
-          ).rows[0] as { id: string; address: unknown; intake_donor: string };
+                [cityIntake.donationId],
+              )
+            ).rows[0],
+          );
 
           expect(stored.id).not.toBe(twin);
           expect(stored.address).toEqual(ownAddress);
@@ -261,8 +281,10 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const { gift, holds } = await paidGift(intake);
+        const [hold] = holds;
+        assert.isDefined(hold);
 
-        return { fx, intake, gift, hold: holds[0]! };
+        return { fx, intake, gift, hold };
       }
 
       it("deleting, truncating, editing anchors of or clearing a hold outside the command is refused for every role, each with its SQLSTATE", () =>
@@ -435,11 +457,12 @@ describe.skipIf(!ADMIN_URL)(
             open_holds: 0,
             hold_reason: "restricted_worker",
           });
-          const [after] = await holdsOf(db, gift.id as string);
+          const [after] = await holdsOf(db, readStagedGift(gift).id);
+          assert.isDefined(after);
           expect(after).toMatchObject({
             resolution_reason: "Checked the worker's file",
           });
-          expect(after!.resolved_at).not.toBeNull();
+          expect(after.resolved_at).not.toBeNull();
           await role(db, null);
 
           const audit = await db.query(
@@ -448,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(audit.rows).toHaveLength(1);
-          expect(audit.rows[0].user_id).toBe(finance.user);
+          expect(readRow(audit.rows[0]).user_id).toBe(finance.user);
           expect((await resolve(finance, "Again please")).code).toBe("55000");
           await enterAs(db, "tenant_guard", fx.A.tenant);
           expect(
@@ -462,12 +485,16 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe("23514");
           await role(db, null);
 
-          const rev = (
-            await db.query(
-              "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
-              [gift.id],
-            )
-          ).rows[0]!.updated_at as string;
+          const rev = readText(
+            readRow(
+              (
+                await db.query(
+                  "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
+                  [gift.id],
+                )
+              ).rows[0],
+            ).updated_at,
+          );
 
           const approved = outcomeOf(
             await asCaller(
@@ -523,7 +550,11 @@ describe.skipIf(!ADMIN_URL)(
               db,
               finance,
               "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
-              [fx.A.tenant, holds[0]!.id, "The donor's name was corrected"],
+              [
+                fx.A.tenant,
+                readRow(holds[0]).id,
+                "The donor's name was corrected",
+              ],
             ),
           );
 
@@ -580,12 +611,16 @@ describe.skipIf(!ADMIN_URL)(
             },
           ]);
           expect(
-            (
-              await db.query(
-                "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1 AND action = 'large_gift_threshold_set'",
-                [fx.A.tenant],
-              )
-            ).rows[0].n,
+            readInteger(
+              readRow(
+                (
+                  await db.query(
+                    "SELECT count(*)::int AS n FROM public.audit_logs WHERE tenant_id = $1 AND action = 'large_gift_threshold_set'",
+                    [fx.A.tenant],
+                  )
+                ).rows[0],
+              ).n,
+            ),
           ).toBe(2);
           expect(
             (

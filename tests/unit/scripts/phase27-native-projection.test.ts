@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, test } from "vitest";
 
-it.each([
+test.each([
   ["27", "donor-development"],
   ["28", "missionary-workspace-depth"],
 ])(

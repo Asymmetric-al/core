@@ -1,43 +1,39 @@
 // @vitest-environment jsdom
+import { getQueryClient } from "@asym/database/providers";
+import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
+import { donorHistoryTransactionsCollection } from "../../../../packages/database/collections/donor-history";
+import { ViewTransitionRouteLayerContext } from "@asym/lib/view-transitions";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import React from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({
-    data: [],
-    isLoading: false,
-    isError: false,
-  }),
-  useDonorPortalSnapshot: () => ({ data: undefined }),
-}));
-
-vi.mock("@asym/lib/view-transitions", () => ({
-  useWithinViewTransitionRouteLayer: () => true,
-}));
-
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function MonthlyGivingChartStub() {
-      return <svg data-testid="monthly-giving-chart" />;
-    },
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    children,
-    href,
-    ...props
-  }: React.PropsWithChildren<{ href: string }>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
 
+function RouteLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <QueryClientProvider client={getQueryClient()}>
+      <ViewTransitionRouteLayerContext value>
+        {children}
+      </ViewTransitionRouteLayerContext>
+    </QueryClientProvider>
+  );
+}
+
+const unexpected: string[] = [];
+
+async function loadHistory() {
+  const client = getQueryClient();
+  client.setQueryData(["donor", "history", "transactions"], []);
+  await donorHistoryTransactionsCollection.preload();
+}
+
 beforeEach(() => {
+  vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+    if (path === "/api/donor/portal" && init.method === "GET") {
+      return new Promise<Response>(() => {});
+    }
+
+    unexpected.push(`${init.method} ${path}`);
+    throw new Error(`Unexpected request ${path}`);
+  });
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -51,13 +47,21 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  await donorHistoryTransactionsCollection.cleanup();
+  getQueryClient().clear();
+
+  if (unexpected.length > 0) {
+    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
+  }
+
   vi.unstubAllGlobals();
 });
 
-it("names each filter menu button by its filter as well as its value", async () => {
-  render(<DonorHistoryPage />);
+test("names each filter menu button by its filter as well as its value", async () => {
+  await loadHistory();
+  render(<DonorHistoryPage />, { wrapper: RouteLayer });
   expect(
     screen.getByRole("button", { name: "Type: All types" }).textContent,
   ).toBe("Type");

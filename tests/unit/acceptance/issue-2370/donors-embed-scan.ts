@@ -34,12 +34,12 @@ export const DONORS_EMBED = ["donors", "donor_id"].join("!");
 export const DONORS_EMBED_READ = `donor:${DONORS_EMBED}(`;
 
 /** Files allowed to contain the hint: repo-relative path -> one-line reason. */
-export const DONORS_EMBED_ALLOW_LIST: Readonly<Record<string, string>> = {
+export const DONORS_EMBED_ALLOW_LIST = {
   "tests/unit/acceptance/issue-2269/donations-embed.static.acceptance.test.ts":
     "The #2269 acceptance test names the string in its C1 check; it is not a read.",
   "tests/unit/acceptance/issue-2678/identity-keys.postgrest.acceptance.test.ts":
     "AL-2671 sends the retired follower-request read, hint included, to a real PostgREST to prove it now answers PGRST200, since follower_requests_donor_id_fkey is composite; it is that old statement under test, not a new read.",
-};
+} as const;
 
 /** The intentional reads. Each must still hit, so the allow-list can't go stale unnoticed. */
 export const DONORS_EMBED_REQUIRED_SITES: readonly string[] = [];
@@ -177,9 +177,13 @@ export function grepRepo(
     byKey.set(`${h.file}\0${h.line}`, h);
   }
 
-  return [...byKey.values()].sort((a, b) =>
-    a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1,
-  );
+  return [...byKey.values()].sort((a, b) => {
+    if (a.file === b.file) {
+      return a.line - b.line;
+    }
+
+    return a.file < b.file ? -1 : 1;
+  });
 }
 
 /** The #2370 check: repo-wide hits, those outside the allow-list, and stale allow-list sites. */

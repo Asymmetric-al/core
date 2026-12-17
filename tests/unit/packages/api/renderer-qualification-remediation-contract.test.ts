@@ -71,10 +71,16 @@ describe("renderer qualification remediation contract", () => {
       RendererCharterValidationError,
     );
 
-    const exception = structuredClone(buildFixtureContestInput());
-    Object.assign(exception.remediation_policy, {
-      permitted_change_exceptions: ["manual edit for H07"],
-    });
+    const fixture = structuredClone(buildFixtureContestInput());
+
+    const exception = {
+      ...fixture,
+      remediation_policy: {
+        ...fixture.remediation_policy,
+        permitted_change_exceptions: ["manual edit for H07"],
+      },
+    };
+
     expect(
       validateRendererQualificationCharterInput(exception).map(
         (issue) => issue.code,
@@ -91,7 +97,7 @@ describe("renderer qualification remediation contract", () => {
     for (const [index, changes] of [
       ["   "],
       ["real fix", "\t\n"],
-      ["real fix", null as unknown as string],
+      ["real fix", null],
     ].entries()) {
       const store = new InMemoryRendererQualificationStore();
       await sealSubmission(charter, store, 0, "2026-07-22T13:00:00.000Z");
@@ -103,6 +109,7 @@ describe("renderer qualification remediation contract", () => {
           actor: "operator-prince",
           operation_key: `blank-change-cycle-${index}`,
           hours_spent: 1,
+          // @ts-expect-error A null entry is not a remediation description.
           changes,
           affected_case_ids: ["O01"],
           store,
@@ -188,7 +195,8 @@ describe("renderer qualification remediation contract", () => {
           charter,
           candidate_id: "P18-R-P",
           actor: "operator-prince",
-          operation_key: operationKey as string,
+          // @ts-expect-error Operation keys must be primitive strings, including on retries.
+          operation_key: operationKey,
           hours_spent: 1,
           changes: ["repair pagination"],
           affected_case_ids: ["O04"],

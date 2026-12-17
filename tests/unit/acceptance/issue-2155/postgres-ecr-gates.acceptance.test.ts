@@ -8,9 +8,11 @@
  */
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { MIGRATION_JOBS, SMOKE_GATE_NEEDS } from "../../helpers/migrate-jobs";
+import { isObject } from "../../helpers/workflow-values";
 import * as W from "../issue-2158/workflow-yaml";
 
 type Scenario = W.EventScenario;
@@ -34,38 +36,74 @@ const OWN_SKIP =
 
 /** Every scenario a gate runs under, incl. fork PRs and merge_group. */
 const SCENARIOS = W.EVENT_SCENARIOS;
-const MG = SCENARIOS.find((s) => s.label.startsWith("merge_group"))!;
+const MG = SCENARIOS.find((s) => s.label.startsWith("merge_group"));
+
+assert.isDefined(MG);
+
 const FORKS = SCENARIOS.filter((s) => s.fork);
 
-type Containers = Record<string, Record<string, unknown>>;
+const containerSchema = z.looseObject({
+  image: z.string(),
+  credentials: z.unknown(),
+});
+
+function assertContainer(
+  value: unknown,
+): asserts value is z.infer<typeof containerSchema> {
+  containerSchema.parse(value);
+}
 
 /** Every service/container block in the workflow, keyed `job/name`. */
-const containers = (): Containers =>
+const containers = () =>
   Object.fromEntries(
     Object.entries(jobs).flatMap(([id, job]) => {
-      const services = (job.services ?? {}) as Containers;
+      const services = job.services ?? {};
 
-      const entries = Object.entries(services).map(([n, s]) => [
-        `${id}/${n}`,
-        s,
-      ]);
+      if (!isObject(services)) {
+        throw new TypeError(`Invalid services in ${id}`);
+      }
 
-      if (job.container) {
+      const entries = Object.entries(services).map(
+        ([n, service]: [string, unknown]): [
+          string,
+          z.infer<typeof containerSchema>,
+        ] => {
+          assertContainer(service);
+
+          return [`${id}/${n}`, service];
+        },
+      );
+
+      if (job.container !== undefined && job.container !== null) {
+        assertContainer(job.container);
         entries.push([`${id}/(container)`, job.container]);
       }
 
-      return entries as [string, Record<string, unknown>][];
+      return entries;
     }),
   );
 
-const combos = (ids: readonly string[]): Record<string, string>[] =>
-  ids.reduce<Record<string, string>[]>(
-    (acc, id) => acc.flatMap((c) => RESULTS.map((r) => ({ ...c, [id]: r }))),
-    [{}],
-  );
+function combos(ids: readonly string[]): Record<string, string>[] {
+  let combinations: Record<string, string>[] = [{}];
+
+  for (const id of ids) {
+    combinations = combinations.flatMap((c) =>
+      RESULTS.map((r) => ({ ...c, [id]: r })),
+    );
+  }
+
+  return combinations;
+}
+
+function jobById(id: string) {
+  const job = jobs[id];
+  assert.isDefined(job);
+
+  return job;
+}
 
 const run = (id: string, results: Record<string, string>, s: Scenario) =>
-  W.executeGateJob(jobs[id]!, { results }, s);
+  W.executeGateJob(jobById(id), { results }, s);
 
 /**
  * Every log line whose trimmed text starts with "Root cause:", with no
@@ -124,7 +162,7 @@ describe("#2155 criterion 1, amended by AL-2671 (ruling D-16): every postgres im
   it("every raw image: line is byte-identical (no anchors, expressions or Docker Hub)", () => {
     const lines = raw.split("\n").filter((l) => /^\s*image\s*:/.test(l));
     expect(lines.map((l) => l.trim())).toEqual(
-      Array(SERVICE_JOBS.length).fill(`image: ${IMAGE}`),
+      SERVICE_JOBS.map(() => `image: ${IMAGE}`),
     );
     expect(raw).not.toMatch(/docker\.io|registry-1\.docker|[\s"']postgres:\S/);
     expect(raw).not.toMatch(/[&*][A-Za-z0-9_-]+\s*$/m);
@@ -146,9 +184,9 @@ describe("#2155 criterion 2, amended by AL-2671 (ruling D-16): only the workflow
   it.each([...MIGRATION_JOBS, "smoke"])(
     "%s still passes the #2158 fork model",
     (id) => {
-      expect(W.forkRejectProblems(jobs[id]!)).toEqual([]);
-      expect(W.requiredJobFailsClosedOnFork(jobs[id]!)).toBe(true);
-      expect(W.jobLevelReferencesSecrets(jobs[id]!)).toBe(false);
+      expect(W.forkRejectProblems(jobById(id))).toEqual([]);
+      expect(W.requiredJobFailsClosedOnFork(jobById(id))).toBe(true);
+      expect(W.jobLevelReferencesSecrets(jobById(id))).toBe(false);
     },
   );
 });
@@ -172,7 +210,7 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
 });
 
 describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root cause", () => {
-  const gate = jobs["e2e-smoke-gate"]!;
+  const gate = jobById("e2e-smoke-gate");
 
   it("needs all five database jobs, smoke and browser smoke; stays always() on ubuntu-slim", () => {
     expect(W.needsList(gate)).toEqual(SMOKE_NEEDS);
@@ -322,16 +360,16 @@ describe("#2155 criterion 8: merge_group with test-e2e skipped", () => {
       smoke: { result: "success", outputs: {} },
     });
 
-    expect(W.evaluateIfCondition(W.ifExpression(jobs["test-e2e"]!), ctx)).toBe(
-      false,
-    );
+    expect(
+      W.evaluateIfCondition(W.ifExpression(jobById("test-e2e")), ctx),
+    ).toBe(false);
 
     for (const id of ["e2e-smoke-gate", "integration-gate"]) {
-      expect(W.needsList(jobs[id]!)).not.toContain("test-e2e");
-      expect(W.needsList(jobs[id]!)).not.toContain("instant-nav");
+      expect(W.needsList(jobById(id))).not.toContain("test-e2e");
+      expect(W.needsList(jobById(id))).not.toContain("instant-nav");
 
       const ok = Object.fromEntries(
-        W.needsList(jobs[id]!).map((n) => [n, "success"]),
+        W.needsList(jobById(id)).map((n) => [n, "success"]),
       );
 
       const ex = run(id, ok, MG);
@@ -346,6 +384,6 @@ describe("#2155 criterion 8: merge_group with test-e2e skipped", () => {
 
 describe("#2155 criterion 9: integration-gate wiring", () => {
   it("integration-gate needs are unchanged", () => {
-    expect(W.needsList(jobs["integration-gate"]!)).toEqual(ORDER);
+    expect(W.needsList(jobById("integration-gate"))).toEqual(ORDER);
   });
 });

@@ -1,13 +1,16 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import path from "node:path";
+
+import { afterEach, expect, test } from "vitest";
+
+import { isText } from "../../../../packages/auth/guards";
 import { readGuardReach } from "./guard-reach";
 
 const directories: string[] = [];
 
 function folder() {
-  const directory = mkdtempSync(join(tmpdir(), "guard-reach-"));
+  const directory = mkdtempSync(path.join(tmpdir(), "guard-reach-"));
   directories.push(directory);
 
   return directory;
@@ -29,12 +32,12 @@ function fragment(
   reasons: string[] = ["Added a guarded lookup."],
 ) {
   writeFileSync(
-    join(directory, `${name}.json`),
+    path.join(directory, `${name}.json`),
     JSON.stringify({ entries, reasons }),
   );
 }
 
-it("compares the entire catalog with the sorted union, including missing and extra grants", () => {
+test("compares the entire catalog with the sorted union, including missing and extra grants", () => {
   const dir = folder();
   const catalog = [known, other].join(", ");
   fragment(dir, "a", [other]);
@@ -48,61 +51,56 @@ it("compares the entire catalog with the sorted union, including missing and ext
   expect(readGuardReach(dir).join(", ")).not.toBe(catalog);
 });
 
-it("rejects two fragments recording the same grant", () => {
+test("rejects two fragments recording the same grant", () => {
   const dir = folder();
   fragment(dir, "one", [known]);
   fragment(dir, "two", [known]);
   expect(() => readGuardReach(dir)).toThrow(/(?:one|two)\.json: duplicate/i);
 });
 
-it.each([[], [" "]])(
+test.each([[], [" "]])(
   "rejects a fragment without a D-18 reason (%#)",
   (...reason) => {
     const dir = folder();
-    fragment(
-      dir,
-      "one",
-      [known],
-      reason.filter((v) => typeof v === "string"),
-    );
+    fragment(dir, "one", [known], reason.filter(isText));
     expect(() => readGuardReach(dir)).toThrow(
       /one\.json: missing D-18 reason/i,
     );
   },
 );
 
-it("rejects an empty fragment folder", () => {
+test("rejects an empty fragment folder", () => {
   const dir = folder();
   expect(() => readGuardReach(dir)).toThrow(`${dir}: no guard-reach fragments`);
 });
 
-it("rejects a non-JSON file beside a valid fragment", () => {
+test("rejects a non-JSON file beside a valid fragment", () => {
   const dir = folder();
   fragment(dir, "valid", [known]);
-  writeFileSync(join(dir, "notes.txt"), "");
+  writeFileSync(path.join(dir, "notes.txt"), "");
   expect(() => readGuardReach(dir)).toThrow(
     /Unexpected guard-reach file: notes\.txt/,
   );
 });
 
-it("identifies a subfolder as an unexpected inventory entry even with a .json suffix", () => {
+test("identifies a subfolder as an unexpected inventory entry even with a .json suffix", () => {
   const dir = folder();
   fragment(dir, "valid", [known]);
-  mkdirSync(join(dir, "nested.json"));
+  mkdirSync(path.join(dir, "nested.json"));
   expect(() => readGuardReach(dir)).toThrow(
     /Unexpected guard-reach file: nested\.json/,
   );
 });
 
-it("rejects a fragment that is not valid JSON", () => {
+test("rejects a fragment that is not valid JSON", () => {
   const dir = folder();
   fragment(dir, "valid", [known]);
-  writeFileSync(join(dir, "broken.json"), "{");
+  writeFileSync(path.join(dir, "broken.json"), "{");
   expect(() => readGuardReach(dir)).toThrow(SyntaxError);
   expect(() => readGuardReach(dir)).toThrow(/broken\.json/);
 });
 
-it.each([
+test.each([
   { label: "empty entries", entries: [], error: /at least one catalog grant/ },
   { label: "a blank grant", entries: [" "], error: /invalid catalog grant/ },
   {
@@ -123,13 +121,13 @@ it.each([
   expect(() => readGuardReach(dir)).toThrow(/invalid\.json:/);
 });
 
-it.each([
+test.each([
   null,
   [],
   { reasons: ["why"], entries: [17] },
   { reasons: [17], entries: [known] },
 ])("names the fragment when its JSON has the wrong shape", (value) => {
   const dir = folder();
-  writeFileSync(join(dir, "wrong-shape.json"), JSON.stringify(value));
+  writeFileSync(path.join(dir, "wrong-shape.json"), JSON.stringify(value));
   expect(() => readGuardReach(dir)).toThrow(/wrong-shape\.json/);
 });

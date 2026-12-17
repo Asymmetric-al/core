@@ -7,6 +7,7 @@ import type { Locator, Page } from "@playwright/test";
 import { Client } from "pg";
 import sharp from "sharp";
 
+import type { DocumentReleaseHead } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-document-release-head";
 import { publishedPageURL } from "../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/use-published-page-url";
 import { insertRelease } from "../unit/acceptance/issue-2680/public-admission-fixture";
 import {
@@ -1365,22 +1366,21 @@ test("the account checkout's way back, from the signed-in config of a giver with
 test("Web Studio's View live page for the live home page opens the Site's home page", async ({
   page,
 }) => {
-  const url = publishedPageURL(
-    {
-      id: randomUUID(),
-      status: "live",
-      path: "/",
-      releaseId: world.releases.home,
-      headRevision: 1,
-      reach: "listed",
-      sourceVersionId: null,
-      sourceUpdatedAt: null,
-      withdrawalCause: null,
-      publishedAt: null,
-      updatedAt: null,
-    },
-    world.host,
-  );
+  const head: DocumentReleaseHead = {
+    id: randomUUID(),
+    status: "live",
+    path: "/",
+    releaseId: world.releases.home,
+    headRevision: 1,
+    reach: "listed",
+    sourceVersionId: null,
+    sourceUpdatedAt: null,
+    withdrawalCause: null,
+    publishedAt: null,
+    updatedAt: null,
+  };
+
+  const url = publishedPageURL(head, world.host);
 
   expect(url).toBe(`https://${world.host}/`);
 

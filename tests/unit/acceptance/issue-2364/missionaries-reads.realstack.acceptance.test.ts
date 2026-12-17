@@ -6,6 +6,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import * as H from "./harness";
+import {
+  readBoolean,
+  readRowId,
+  readText,
+} from "../issue-2681/postgres-result";
 
 const URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -20,13 +25,10 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
   }, 600_000);
 
   afterAll(async () => {
-    if (s) {
+    if (s !== undefined) {
       await s.close();
     }
   });
-
-  const check = (name: string, fn: () => Promise<void>) =>
-    it(name, () => s.tx(fn));
 
   const select = (columns: string, filter = "") =>
     `select ${columns} from public.missionaries ${filter} order by id`;
@@ -34,9 +36,8 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
   const auth = (columns: string, filter = "", actor = "missionary") =>
     s.as("authenticated", actor, select(columns, filter));
 
-  check(
-    "#2364 criterion 1: anon has no table/column privileges or policy and SELECT raises 42501",
-    async () => {
+  it("#2364 criterion 1: anon has no table/column privileges or policy and SELECT raises 42501", () =>
+    s.tx(async () => {
       await s.apply();
       expect((await s.as("anon", null, select("*"))).code).toBe("42501");
       await expect(
@@ -59,11 +60,10 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       )) {
         expect(p.roles).toEqual(["authenticated"]);
       }
-    },
-  );
-  check(
-    "#2364 criterion 2: signed-in SELECT * is denied, own join keys alone remain readable",
-    async () => {
+    }));
+
+  it("#2364 criterion 2: signed-in SELECT * is denied, own join keys alone remain readable", () =>
+    s.tx(async () => {
       await s.apply();
       expect((await auth("*")).code).toBe("42501");
       await expect(
@@ -78,11 +78,10 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       expect(
         (await s.catalog()).table.filter((r) => r.role === "authenticated"),
       ).toEqual([]);
-    },
-  );
-  check(
-    "#2364 criterion 3: service_role ACL is unchanged and SELECT * sees both tenants",
-    async () => {
+    }));
+
+  it("#2364 criterion 3: service_role ACL is unchanged and SELECT * sees both tenants", () =>
+    s.tx(async () => {
       const before = await s.catalog();
 
       const all = () =>
@@ -97,8 +96,8 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
 
       const original = await all();
       expect(original.code).toBeNull();
-      expect(original.rows.map((r) => r.id).sort()).toEqual(
-        [s.id.mA, s.id.mOther, s.id.mB].sort(),
+      expect(original.rows.map(readRowId).sort()).toEqual(
+        [s.id.mA, s.id.mOther, s.id.mB].map(readText).sort(),
       );
       await s.apply();
       const after = await s.catalog();
@@ -110,33 +109,34 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       }
 
       await expect(all()).resolves.toEqual(original);
-    },
-  );
+    }));
 
-  for (const [actor, expected] of [
+  const giftCases = [
     ["donor", ["giftD"]],
     ["missionary", ["giftM"]],
     ["staff", ["giftD", "giftM", "giftOther"]],
-  ] as const) {
-    check(
-      `#2364 criterion 4: ${actor} gifts and pledges retain exactly their own/tenant-A rows without 42501`,
-      async () => {
+  ] as const;
+
+  function checkGifts([actor, expected]: (typeof giftCases)[number]) {
+    it(`#2364 criterion 4: ${actor} gifts and pledges retain exactly their own/tenant-A rows without 42501`, () =>
+      s.tx(async () => {
+        const expectedIds = expected.map((k) => readText(s.id[k])).sort();
+
         for (const stage of ["before", "after"]) {
           if (stage === "after") {
             await s.apply();
           }
 
           for (const table of ["donations", "donor_pledges"]) {
-            expect(
-              (await s.gifts(actor, table)).map((r) => r.id).sort(),
-            ).toEqual(expected.map((k) => s.id[k]).sort());
+            expect((await s.gifts(actor, table)).map(readRowId).sort()).toEqual(
+              expectedIds,
+            );
           }
         }
-      },
-    );
-    check(
-      `#2364 criterion 11: ${actor} SELECT * rows, column names and values match the actual predecessor`,
-      async () => {
+      }));
+
+    it(`#2364 criterion 11: ${actor} SELECT * rows, column names and values match the actual predecessor`, () =>
+      s.tx(async () => {
         const before = [
           await s.gifts(actor, "donations"),
           await s.gifts(actor, "donor_pledges"),
@@ -156,13 +156,15 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
             .filter((r) => r.tablename === "missionaries")
             .map((p) => [p.policyname, p.cmd, p.roles]),
         ).toEqual([[H.OWN, "SELECT", ["authenticated"]]]);
-      },
-    );
+      }));
   }
 
-  check(
-    "#2364 criterion 12: health_status is denied filtered and unfiltered; every column ACL is exact",
-    async () => {
+  for (const scenario of giftCases) {
+    checkGifts(scenario);
+  }
+
+  it("#2364 criterion 12: health_status is denied filtered and unfiltered; every column ACL is exact", () =>
+    s.tx(async () => {
       await s.apply();
 
       for (const filter of ["", `where id=${s.q("mOther")}`]) {
@@ -176,16 +178,15 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
 
       expect(columns.length).toBeGreaterThan(2);
       expect(
-        columns.filter((c) => c.allowed).map((c) => c.column_name),
+        columns.filter((c) => readBoolean(c.allowed)).map((c) => c.column_name),
       ).toEqual([...H.KEYS].sort());
       expect(
         columns.find((c) => c.column_name === "health_status")?.allowed,
       ).toBe(false);
-    },
-  );
-  check(
-    "#2364 criterion 13: other missionary and tenant B return zero keys; own-profile aliases work; donor gets none",
-    async () => {
+    }));
+
+  it("#2364 criterion 13: other missionary and tenant B return zero keys; own-profile aliases work; donor gets none", () =>
+    s.tx(async () => {
       await s.apply();
 
       for (const key of ["mOther", "mB"]) {
@@ -204,11 +205,10 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
         code: null,
         rows: [],
       });
-    },
-  );
-  check(
-    "#2364 criterion 14: interim anon-only change and a second run converge to identical ACL/policy/RLS state",
-    async () => {
+    }));
+
+  it("#2364 criterion 14: interim anon-only change and a second run converge to identical ACL/policy/RLS state", () =>
+    s.tx(async () => {
       await s.db.query("savepoint predecessor");
       await s.apply();
       const clean = await s.catalog();
@@ -224,11 +224,10 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       await expect(s.catalog()).resolves.toEqual(clean);
       await s.apply();
       await expect(s.catalog()).resolves.toEqual(clean);
-    },
-  );
-  check(
-    "#2364 criterion 8: pre-assert rejects missing table or disabled RLS without accepting either state",
-    async () => {
+    }));
+
+  it("#2364 criterion 8: pre-assert rejects missing table or disabled RLS without accepting either state", () =>
+    s.tx(async () => {
       for (const sql of [
         "alter table public.missionaries disable row level security",
         "alter table public.missionaries rename to acc2364_missing",
@@ -242,6 +241,5 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
           "rollback to savepoint bad_prestate; release savepoint bad_prestate",
         );
       }
-    },
-  );
+    }));
 });

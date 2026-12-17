@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { StatsStrip } from "../../../../../../../apps/admin/features/support-hub/components/stats/StatsStrip";
 import { SupportNowProvider } from "../../../../../../../apps/admin/features/support-hub/lib/now";
 import { getQueryClient } from "../../../../../../../packages/database/providers/query-client";
@@ -91,7 +91,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("moves a conversation into Past due on the inbox clock's next minute", async () => {
+test("moves a conversation into Past due on the inbox clock's next minute", async () => {
   const { container } = render(
     <QueryProvider>
       <SupportNowProvider>

@@ -13,7 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 const pack = fileURLToPath(
   new URL("../../../scripts/archon-factory/pack", import.meta.url),
@@ -48,7 +48,7 @@ const scripts = () =>
     })
     .sort();
 
-it("bundles every trusted pack script with bun, including claim, record, freeze and context", () => {
+test("bundles every trusted pack script with bun, including claim, record, freeze and context", () => {
   const out = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-bundle-")),
   );

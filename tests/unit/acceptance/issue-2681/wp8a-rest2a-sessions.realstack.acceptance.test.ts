@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -26,11 +26,17 @@ import {
   work,
 } from "./wp8a-rest2a-harness";
 import type { Fixture, GiftRequest, Hosts } from "./wp8a-rest2a-harness";
+import {
+  readCommand,
+  readInteger,
+  readRow,
+  readRowId,
+} from "./postgres-result";
 
 const outcomeOf = (a: Awaited<ReturnType<typeof launch>>) =>
-  a.ok ? (a.rows[0]!.r as { outcome: string }).outcome : said(a);
+  a.ok ? readCommand(a.rows[0]).outcome : said(a);
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -38,14 +44,14 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 2a: two sessions at once (committed, removed in finally; real stack)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
 
     describe("a change committed while the command waits on its lock", () => {
       function race(
-        change: (fx: Fixture, hosts: Hosts, s1: pg.Client) => Promise<void>,
+        change: (fx: Fixture, hosts: Hosts, s1: Client) => Promise<void>,
         request: (fx: Fixture, hosts: Hosts) => GiftRequest = (fx, hosts) => ({
           host: hosts.site,
           lines: [{ fund: fx.A.fund, amount: 1000 }],
@@ -129,12 +135,14 @@ describe.skipIf(!ADMIN_URL)(
             hosts.site,
           ]);
 
-          const siteB = (
-            await s1.query(
-              "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Taken over') RETURNING id",
-              [fx.B.tenant],
-            )
-          ).rows[0].id as string;
+          const siteB = readRowId(
+            (
+              await s1.query(
+                "INSERT INTO public.sites (tenant_id, name) VALUES ($1, 'Taken over') RETURNING id",
+                [fx.B.tenant],
+              )
+            ).rows[0],
+          );
 
           await s1.query(
             `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project,
@@ -196,8 +204,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("BEGIN");
         await s1.query("SET LOCAL ROLE service_role");
 
-        const first = (await s1.query(BEGIN_SQL, beginArgs(request))).rows[0]
-          .r as Record<string, unknown>;
+        const first = readCommand(
+          (await s1.query(BEGIN_SQL, beginArgs(request))).rows[0],
+        );
 
         await s2.query("BEGIN");
         await s2.query("SET LOCAL ROLE service_role");
@@ -210,7 +219,7 @@ describe.skipIf(!ADMIN_URL)(
           answer: "committed",
         });
         await s2.query("COMMIT");
-        expect(answer.ok && answer.rows[0]!.r).toEqual({
+        expect(answer.ok && readRow(answer.rows[0]).r).toEqual({
           ...first,
           outcome: "replayed",
         });
@@ -234,7 +243,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pi = paymentIntent();
         const claimed = await claim(db, r.operation_id);
-        await report(db, r.operation_id, claimed.attempt as number, {
+        await report(db, r.operation_id, readInteger(claimed.attempt), {
           result: "succeeded",
           provider_object_id: pi,
         });
@@ -310,12 +319,14 @@ describe.skipIf(!ADMIN_URL)(
 
     it("F5: two reconciliations of one drifted account open one drift task; the second waits and finds it", () =>
       twoSessions(db, ADMIN_URL, async (s1, s2, fx) => {
-        const account = (
-          await db.query(
-            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
-            [fx.A.tenant],
-          )
-        ).rows[0].id as string;
+        const account = readRowId(
+          (
+            await db.query(
+              "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND livemode = false",
+              [fx.A.tenant],
+            )
+          ).rows[0],
+        );
 
         const closed = JSON.stringify({
           id: fx.A.account,
@@ -341,13 +352,17 @@ describe.skipIf(!ADMIN_URL)(
         const answer = await second;
         await s2.query(answer.ok ? "COMMIT" : "ROLLBACK");
 
-        const tasks = (
-          await db.query(
-            `SELECT count(*)::int AS n FROM public.mission_control_tasks
+        const tasks = readInteger(
+          readRow(
+            (
+              await db.query(
+                `SELECT count(*)::int AS n FROM public.mission_control_tasks
               WHERE tenant_id = $1 AND issue_type = 'payment_account_drift'`,
-            [fx.A.tenant],
-          )
-        ).rows[0].n as number;
+                [fx.A.tenant],
+              )
+            ).rows[0],
+          ).n,
+        );
 
         expect({
           waited,

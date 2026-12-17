@@ -19,6 +19,11 @@ const untouchable = new Proxy(
   },
 );
 
+type RouteHandler = (
+  request: typeof untouchable,
+  context: typeof untouchable,
+) => Response | Promise<Response>;
+
 describe.each([
   ["/api/*", () => import("../../../../apps/donor/app/api/[...slug]/route")],
   ["/auth/*", () => import("../../../../apps/donor/app/auth/[...slug]/route")],
@@ -28,13 +33,11 @@ describe.each([
     it.each(METHODS)(
       "%s: 404, no-store, no body, and reads nothing",
       async (method) => {
-        const module = (await load()) as Record<
-          string,
-          (request: unknown, context: unknown) => Response | Promise<Response>
-        >;
+        const module = await load();
 
         expect(module[method]).toBeTypeOf("function");
-        const response = await module[method]!(untouchable, untouchable);
+        const handler: RouteHandler = module[method];
+        const response = await handler.call(module, untouchable, untouchable);
         expect(response.status).toBe(404);
         expect(response.headers.get("cache-control")).toBe("no-store");
         await expect(response.text()).resolves.toBe("");

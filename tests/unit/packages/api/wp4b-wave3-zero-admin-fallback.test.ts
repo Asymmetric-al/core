@@ -1,9 +1,9 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
-
-import type * as AuthModule from "@asym/auth/context";
+import type { Caller } from "./admin/organization-funds-fixture";
+import { callerFetch } from "./admin/organization-funds-fixture";
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "22222222-2222-4222-8222-222222222222";
@@ -27,10 +27,14 @@ const mocks = vi.hoisted(() => ({
   createAdminClient: vi.fn(() => {
     throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
   }),
-  getAuthContext: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  sessionFrom: vi.fn(),
-  sessionRpc: vi.fn(),
+  sessionFrom: vi.fn<(table: string, columns: string) => void>(),
+  sessionRpc:
+    vi.fn<
+      (
+        name: string,
+        args: unknown,
+      ) => Promise<{ data: unknown; error: unknown }>
+    >(),
 }));
 
 vi.mock("@asym/database/supabase/admin", () => ({
@@ -39,70 +43,76 @@ vi.mock("@asym/database/supabase/admin", () => ({
   publicAdminClientFailure: () => "Admin unavailable",
 }));
 
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (orig) => ({
-    ...(await orig<Record<string, unknown>>()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
-
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  updateTag: vi.fn(),
-}));
-
 type Role = "admin" | "staff" | "donor";
 
-function makeAuth(role: Role) {
-  const memberships = membershipsForRole(role, TENANT_ID);
+let roleClass: "staff" | "donor";
+const authTransport = vi.fn<typeof fetch>();
 
-  return {
-    isAuthenticated: true,
+async function sessionRequest(url: URL, incoming: Request) {
+  const { pathname, searchParams } = url;
+
+  if (url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    throw new Error("Unexpected settings destination");
+  }
+
+  if (incoming.method === "POST" && pathname.startsWith("/rest/v1/rpc/")) {
+    const name = pathname.slice("/rest/v1/rpc/".length);
+    const { data, error } = await mocks.sessionRpc(name, await incoming.json());
+
+    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+  }
+
+  const table = pathname.slice("/rest/v1/".length);
+  const columns = searchParams.get("select");
+
+  if (
+    incoming.method !== "GET" ||
+    !pathname.startsWith("/rest/v1/") ||
+    !columns ||
+    ![
+      "post_comments",
+      "workflow_notification_policies",
+      "tenant_email_settings",
+      "locations",
+      "email_templates",
+      "pdf_templates",
+      "mission_control_automation_rules",
+      "mission_control_automation_activity_logs",
+    ].includes(table)
+  ) {
+    throw new Error(`Unexpected data request ${incoming.method} ${pathname}`);
+  }
+
+  mocks.sessionFrom(table, columns);
+
+  if (table === "post_comments") {
+    return Response.json([COMMENT_ROW], {
+      headers: { "content-range": "0-0/1" },
+    });
+  }
+
+  return Response.json([]);
+}
+
+function actAs(role: Role) {
+  roleClass = role === "donor" ? "donor" : "staff";
+
+  const caller: Caller = {
     userId: USER_ID,
     profileId: USER_ID,
     tenantId: TENANT_ID,
     email: `${role}@w3.test`,
-    role,
-    memberships,
-    assignment: {
-      assignmentId: ASSIGNMENT_ID,
-      userId: USER_ID,
-      tenantId: TENANT_ID,
-      membershipRole: role === "donor" ? "donor" : "staff",
-      staffRole: role === "donor" ? null : "development",
-      isTenantAdmin: role === "admin",
-      revision: "rev-1",
-    },
-  };
-}
-
-function makeChain(result: { data: unknown; error: unknown; count?: number }) {
-  const singleData = Array.isArray(result.data)
-    ? (result.data[0] ?? null)
-    : result.data;
-
-  const chain: Record<string, unknown> = {
-    select: () => chain,
-    eq: () => chain,
-    neq: () => chain,
-    in: () => chain,
-    gte: () => chain,
-    order: () => chain,
-    range: () => chain,
-    limit: () => chain,
-    single: async () => ({ data: singleData, error: result.error }),
-    maybeSingle: async () => ({ data: singleData, error: result.error }),
-    then: (resolve: (v: unknown) => unknown) =>
-      Promise.resolve(result).then(resolve),
+    role: roleClass,
+    assignmentId: ASSIGNMENT_ID,
+    staffRole: role === "donor" ? null : "development",
+    isTenantAdmin: role === "admin",
+    revision: "rev-1",
   };
 
-  return chain;
+  authTransport.mockImplementation(
+    callerFetch(caller, sessionRequest, "test-token"),
+  );
+  vi.stubGlobal("fetch", authTransport);
 }
 
 const AUTHOR_ROW = {
@@ -170,7 +180,7 @@ function rpcAnswer(fn: string) {
     }
 
     default: {
-      return { data: [], error: null };
+      throw new Error(`Unexpected session RPC ${fn}`);
     }
   }
 }
@@ -178,7 +188,10 @@ function rpcAnswer(fn: string) {
 function request(path: string, init?: { method?: string; body?: unknown }) {
   return new NextRequest(`http://localhost${path}`, {
     method: init?.method ?? "GET",
-    headers: init?.body === undefined ? AUTH_HEADERS : JSON_AUTH_HEADERS,
+    headers: {
+      ...(init?.body === undefined ? AUTH_HEADERS : JSON_AUTH_HEADERS),
+      "x-asym-role-class": roleClass,
+    },
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
   });
 }
@@ -195,21 +208,22 @@ beforeEach(() => {
   mocks.createAdminClient.mockImplementation(() => {
     throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
   });
-  mocks.sessionFrom.mockImplementation((table: string) =>
-    table === "post_comments"
-      ? makeChain({ data: [COMMENT_ROW], error: null, count: 1 })
-      : makeChain({ data: [], error: null }),
-  );
+  mocks.sessionFrom.mockReset();
   mocks.sessionRpc.mockImplementation((fn: string) =>
     Promise.resolve(rpcAnswer(fn)),
   );
-  mocks.createRequestSessionClient.mockResolvedValue({
-    from: mocks.sessionFrom,
-    rpc: mocks.sessionRpc,
-    auth: {
-      getUser: async () => ({ data: { user: { id: USER_ID } }, error: null }),
-    },
-  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  for (const result of authTransport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error(`Unexpected Wave 3 request: ${String(result.value)}`, {
+        cause: result.value,
+      });
+    }
+  }
 });
 
 function expectNoAdminClient() {
@@ -219,7 +233,7 @@ function expectNoAdminClient() {
 
 describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session client", () => {
   it("reads and moderates comments through the session client and the author reader", async () => {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+    actAs("staff");
 
     const index =
       await import("../../../../packages/api/src/admin/comments/index");
@@ -227,10 +241,18 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
     const list = await index.GET(request("/api/admin/comments"));
     expect(list.status).toBe(200);
 
-    const listed = (await list.json()) as {
-      comments: { author: { id: string; full_name: string } | null }[];
-      total: number;
-    };
+    const listed = z
+      .object({
+        comments: z.array(
+          z.object({
+            author: z
+              .looseObject({ id: z.string(), full_name: z.string() })
+              .nullable(),
+          }),
+        ),
+        total: z.number(),
+      })
+      .parse(await list.json());
 
     expect(listed.total).toBe(1);
     expect(listed.comments[0]?.author).toMatchObject({
@@ -275,7 +297,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
   });
 
   it("answers 404 when the comment command reports no row in the caller's tenant", async () => {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+    actAs("staff");
     mocks.sessionRpc.mockImplementation((fn: string) =>
       Promise.resolve(
         fn === "update_admin_post_comment" ||
@@ -311,7 +333,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
   });
 
   it("refuses a donor before any comment data is read", async () => {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("donor"));
+    actAs("donor");
 
     const index =
       await import("../../../../packages/api/src/admin/comments/index");
@@ -322,7 +344,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
   });
 
   it("reads and writes locations through tenant-bound commands", async () => {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+    actAs("staff");
 
     const locations =
       await import("../../../../packages/api/src/admin/locations/index");
@@ -367,7 +389,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
   });
 
   it("serves workflow summaries to staff and the notification policy to the administrator", async () => {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+    actAs("staff");
 
     const summaries =
       await import("../../../../packages/api/src/admin/workflows/summaries");
@@ -385,7 +407,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
         .status,
     ).toBe(403);
 
-    mocks.getAuthContext.mockResolvedValue(makeAuth("admin"));
+    actAs("admin");
     expect(
       (await policy.GET(request("/api/admin/workflows/notification-policy")))
         .status,
@@ -418,7 +440,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
 
     const connect = await import("../../../../packages/api/src/email/connect");
 
-    mocks.getAuthContext.mockResolvedValue(makeAuth("staff"));
+    actAs("staff");
 
     for (const handler of [
       () => automations.GET(request("/api/admin/automations")),
@@ -431,7 +453,7 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
 
     expect(mocks.sessionFrom).not.toHaveBeenCalled();
 
-    mocks.getAuthContext.mockResolvedValue(makeAuth("admin"));
+    actAs("admin");
     expect(
       (await automations.GET(request("/api/admin/automations"))).status,
     ).toBe(200);
@@ -453,18 +475,10 @@ describe("AL-2677 WP4b Wave 3 staff settings and ops handlers run on the session
   });
 
   it("never selects the stored Resend key through the session client", async () => {
-    mocks.getAuthContext.mockResolvedValue(makeAuth("admin"));
+    actAs("admin");
     const selects: string[] = [];
-    mocks.sessionFrom.mockImplementation(() => {
-      const chain = makeChain({ data: null, error: null });
-      const select = chain.select as () => unknown;
-      chain.select = (columns: string) => {
-        selects.push(columns);
-
-        return select();
-      };
-
-      return chain;
+    mocks.sessionFrom.mockImplementation((_table, columns) => {
+      selects.push(columns);
     });
     const connect = await import("../../../../packages/api/src/email/connect");
     expect((await connect.GET(request("/api/email/connect"))).status).toBe(200);

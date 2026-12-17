@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { EventEmitter } from "node:events";
+import { ChildProcess } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -14,7 +14,8 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 
 import { runCheck } from "../../../scripts/archon-factory/pack/.shared/check-mcp.mjs";
 
@@ -24,22 +25,35 @@ import {
   planClaim,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
+import type { ClaimPlan, WorkItem } from "./archon-workitem-fixtures";
 import type * as cleanupReconciliation from "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs";
 
+type RecordItem = Omit<WorkItem, "cleanup"> & {
+  cleanup?: {
+    runId: string;
+    issue: number;
+    assignment: string;
+    step: string;
+    receipt?: { labels: Record<string, string> };
+    additionalCleanups?: unknown[];
+  };
+  cleanupReconciliation?: { confirmed: boolean };
+};
+
 const state = vi.hoisted(() => ({
-  round: null as Record<string, unknown> | null,
+  openRound: vi.fn<() => ReturnType<typeof fixture>["round"]>(),
   spawn: vi.fn(),
   fire: vi.fn(),
   emit: vi.fn(),
 }));
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  openRound: () => state.round,
-  emit: (value: unknown) => state.emit(value),
+  openRound: state.openRound,
+  emit: state.emit,
 }));
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/webhook.mjs", () => ({
-  fireRound: (input: unknown) => state.fire(input),
+  fireRound: state.fire,
 }));
 
 vi.mock(
@@ -118,7 +132,7 @@ function fixture() {
     now,
   });
 
-  const claimed = planClaim(
+  const claimed: Omit<ClaimPlan, "value"> & { value: RecordItem } = planClaim(
     {
       name: "core/issues/12",
       revision: 10,
@@ -155,7 +169,7 @@ function fixture() {
     put: vi.fn(
       async (
         name: string,
-        next: typeof claimed.value,
+        next: RecordItem,
         options: { ifRevision: number; lease?: string },
       ) => {
         expect(name).toBe(document.name);
@@ -172,13 +186,16 @@ function fixture() {
     ),
   };
 
-  const ledger: Record<string, unknown> = {
-    claim: { proceed: true },
-    "claim-lease": { taken: true },
-    context: { ok: true },
-  };
+  const ledger: Record<
+    string,
+    { proceed?: boolean; taken?: boolean; ok?: boolean; cleanup?: object }
+  > = {};
 
-  state.round = {
+  ledger.claim = { proceed: true };
+  ledger["claim-lease"] = { taken: true };
+  ledger.context = { ok: true };
+
+  const round = {
     archon,
     issue: 12,
     assignment,
@@ -192,14 +209,25 @@ function fixture() {
     ledger: { all: () => ledger, write: vi.fn() },
   };
 
-  return { root, artifacts, candidate, document, ledger, raw, outcomesFile };
+  state.openRound.mockReturnValue(round);
+
+  return {
+    root,
+    artifacts,
+    candidate,
+    document,
+    ledger,
+    raw,
+    outcomesFile,
+    round,
+  };
 }
 
 function docker(
   steps: { operation: "ps" | "rm"; code?: number; stdout?: string }[],
 ) {
   state.spawn.mockImplementation((_executable: string, args: string[]) => {
-    const child = Object.assign(new EventEmitter(), {
+    const child = Object.assign(new ChildProcess(), {
       stdout: new PassThrough(),
       stderr: new PassThrough(),
       kill: vi.fn(() => true),
@@ -223,7 +251,7 @@ function docker(
   });
 }
 
-it.each(["inline", "reference"])(
+test.each(["inline", "reference"])(
   "settles %s cleanup through record, the real adapter and the real executor",
   async (source) => {
     const current = fixture();
@@ -289,7 +317,7 @@ it.each(["inline", "reference"])(
   },
 );
 
-it("keeps cleanup priority over native reconciliation when a removal command fails", async () => {
+test("keeps cleanup priority over native reconciliation when a removal command fails", async () => {
   const current = fixture();
   current.raw.mockResolvedValue({ code: 1, json: null });
   current.ledger["executor-cleanup"] = {
@@ -321,7 +349,7 @@ it("keeps cleanup priority over native reconciliation when a removal command fai
   expect(existsSync(current.candidate)).toBe(true);
 });
 
-it("confirms cleanup but retains native ownership and views when the reader is unavailable", async () => {
+test("confirms cleanup but retains native ownership and views when the reader is unavailable", async () => {
   const current = fixture();
   current.raw.mockResolvedValue({ code: 1, json: null });
   current.ledger["executor-cleanup"] = {
@@ -361,7 +389,7 @@ it("confirms cleanup but retains native ownership and views when the reader is u
   expect(existsSync(current.candidate)).toBe(true);
 });
 
-it.each([false, true])(
+test.each([false, true])(
   "retains a persisted native hold after a fault-free read (compact: %s)",
   async (compact) => {
     const current = fixture();
@@ -376,14 +404,12 @@ it.each([false, true])(
       wait: null,
       automaticRetry: false,
       preserveOwnership: true,
-      ...(compact
-        ? {
-            artifact: {
-              path: "round/native-fault-state.json",
-              sha256: "e".repeat(64),
-            },
-          }
-        : {}),
+      ...(compact && {
+        artifact: {
+          path: "round/native-fault-state.json",
+          sha256: "e".repeat(64),
+        },
+      }),
     };
 
     current.document.value.nativeFaults = nativeFaults;
@@ -400,7 +426,7 @@ it.each([false, true])(
   },
 );
 
-it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
+test.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
   "retains native ownership and views for %s real reader evidence",
   async (mode) => {
     const current = fixture();
@@ -447,7 +473,7 @@ it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
   },
 );
 
-it.each([false, true])(
+test.each([false, true])(
   "actual MCP attempts reach record and all require cleanup proof (%s)",
   async (confirmed) => {
     const current = fixture();
@@ -506,34 +532,40 @@ it.each([false, true])(
     }
 
     for (const file of readdirSync(path.join(current.artifacts, "round"))) {
-      current.ledger[file.slice(0, -5)] = JSON.parse(
-        readFileSync(path.join(current.artifacts, "round", file), "utf-8"),
-      );
+      current.ledger[file.slice(0, -5)] = z
+        .looseObject({ cleanup: z.looseObject({}) })
+        .parse(
+          JSON.parse(
+            readFileSync(path.join(current.artifacts, "round", file), "utf-8"),
+          ),
+        );
     }
 
     docker(confirmed ? [{ operation: "ps" }, { operation: "ps" }] : []);
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
+    expect(state.fire).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+    expect(current.document.lease.live).toBe(!confirmed);
+    expect(existsSync(current.candidate)).toBe(!confirmed);
+
     if (confirmed) {
-      expect(state.fire).toHaveBeenCalledOnce();
-      expect(current.document.lease.live).toBe(false);
-      expect(existsSync(current.candidate)).toBe(false);
-    } else {
-      expect(state.fire).not.toHaveBeenCalled();
-      expect(current.document.lease.live).toBe(true);
-      expect(existsSync(current.candidate)).toBe(true);
-      const cleanup = current.document.value.cleanup;
-      expect([
-        cleanup.receipt,
-        ...cleanup.additionalCleanups.map(
-          (entry: { receipt: object }) => entry.receipt,
-        ),
-      ]).toEqual(expect.arrayContaining(receipts));
+      return;
     }
+
+    const entry = z.object({ receipt: z.looseObject({}) });
+
+    const cleanup = entry
+      .extend({ additionalCleanups: z.array(entry) })
+      .parse(current.document.value.cleanup);
+
+    expect([
+      cleanup.receipt,
+      ...cleanup.additionalCleanups.map((attempt) => attempt.receipt),
+    ]).toEqual(expect.arrayContaining(receipts));
   },
 );
 
-it.each([false, true])(
+test.each([false, true])(
   "merges a new uncertain attempt into stored cleanup and proves every attempt (%s)",
   async (proveAll) => {
     const current = fixture();
@@ -569,23 +601,20 @@ it.each([false, true])(
     );
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
+    expect(state.spawn).toHaveBeenCalledTimes(2);
+    expect(state.fire).toHaveBeenCalledTimes(proveAll ? 1 : 0);
+    expect(current.document.lease.live).toBe(!proveAll);
+    expect(existsSync(current.candidate)).toBe(!proveAll);
+
     if (proveAll) {
-      expect(state.spawn).toHaveBeenCalledTimes(2);
-      expect(state.fire).toHaveBeenCalledOnce();
-      expect(current.document.lease.live).toBe(false);
-      expect(existsSync(current.candidate)).toBe(false);
-    } else {
-      expect(state.fire).not.toHaveBeenCalled();
-      expect(current.document.lease.live).toBe(true);
-      expect(existsSync(current.candidate)).toBe(true);
-      expect(current.document.value.cleanup.additionalCleanups).toEqual([
-        second,
-      ]);
+      return;
     }
+
+    expect(current.document.value.cleanup.additionalCleanups).toEqual([second]);
   },
 );
 
-it.each([null, false, 0, "", [], "invalid"])(
+test.each([null, false, 0, "", [], "invalid"])(
   "retains malformed nested cleanup evidence and ownership (%j)",
   async (malformed) => {
     const current = fixture();
@@ -628,7 +657,7 @@ it.each([null, false, 0, "", [], "invalid"])(
   },
 );
 
-it.each([
+test.each([
   ["incoming", "labels"],
   ["stored", "labels"],
   ["incoming", "path"],
@@ -701,7 +730,7 @@ it.each([
   },
 );
 
-it("confirms both inline and valid archived evidence before advancing", async () => {
+test("confirms both inline and valid archived evidence before advancing", async () => {
   const current = fixture();
 
   const receipt = {
@@ -745,7 +774,7 @@ it("confirms both inline and valid archived evidence before advancing", async ()
   expect(existsSync(current.candidate)).toBe(false);
 });
 
-it.each(["labels", "path", "bytes"])(
+test.each(["labels", "path", "bytes"])(
   "keeps an oversized cleanup held when its inline receipt conflicts with its own reference (%s)",
   async (invalid) => {
     const current = fixture();

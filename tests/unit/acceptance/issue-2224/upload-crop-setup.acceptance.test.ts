@@ -7,9 +7,17 @@
  * the fixtures in this directory.
  * Spec: https://github.com/Asymmetric-al/core/issues/2224#issuecomment-6369737684
  */
+import assert from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 
 import { TITLES, loadSpec, pick, runFresh, runTest } from "./harness";
+
+function byTitle(reg: ReturnType<typeof loadSpec>, title: string) {
+  const testCase = reg.tests.find((t) => t.title === title);
+  assert.ok(testCase, title);
+
+  return testCase;
+}
 
 const DONOR_READY = { roles: { donor: true } };
 
@@ -70,13 +78,9 @@ describe("#2224 criterion 11: under CI, unavailable demo auth fails the auth-req
       for (const title of titles) {
         const reg = loadSpec({ env: { CI: ci } });
 
-        const r = await runTest(
-          reg,
-          reg.tests.find((t) => t.title === title)!,
-          {
-            demo: { status, body: {} },
-          },
-        );
+        const r = await runTest(reg, byTitle(reg, title), {
+          demo: { status, body: {} },
+        });
 
         expect(r.outcome, `${title}: ${r.details.join("\n")}`).toBe("failed");
       }
@@ -87,13 +91,9 @@ describe("#2224 criterion 11: under CI, unavailable demo auth fails the auth-req
     for (const t of authRequired()) {
       const reg = loadSpec();
 
-      const r = await runTest(
-        reg,
-        reg.tests.find((x) => x.title === t.title)!,
-        {
-          demo: { status: 500, body: {} },
-        },
-      );
+      const r = await runTest(reg, byTitle(reg, t.title), {
+        demo: { status: 500, body: {} },
+      });
 
       expect(r.outcome, t.title).toBe("skipped");
       expect(r.skipReason, t.title).toBeTruthy();

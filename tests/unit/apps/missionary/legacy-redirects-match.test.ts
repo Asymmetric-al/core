@@ -1,13 +1,23 @@
-import {
-  compile,
-  pathToRegexp,
-  regexpToFunction,
-} from "next/dist/compiled/path-to-regexp";
-import type { Key } from "next/dist/compiled/path-to-regexp";
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 
 import { legacyRedirects as missionaryRedirects } from "../../../../apps/missionary/lib/legacy-redirects";
 import { matchConfigRedirect } from "../../../../packages/auth/legacy-redirects";
+
+const { compile } = z
+  .object({
+    compile: z.function({
+      input: [z.string(), z.object({ validate: z.boolean() })],
+      output: z.function({
+        input: [
+          z.record(z.string(), z.union([z.string(), z.array(z.string())])),
+        ],
+        output: z.string(),
+      }),
+    }),
+  })
+  .parse(await import("next/dist/compiled/path-to-regexp"));
 
 type Redirect = { source: string; destination: string; permanent: boolean };
 
@@ -16,23 +26,13 @@ const TB = "00000000-0000-0000-0000-000000000002";
 
 function nextMatch(redirects: readonly Redirect[], pathname: string) {
   for (const redirect of redirects) {
-    const keys: Key[] = [];
-
-    const regexp = pathToRegexp(redirect.source, keys, {
-      delimiter: "/",
+    const matched = getPathMatch(redirect.source, {
       sensitive: false,
       strict: true,
-    });
+    })(pathname);
 
-    const matched = regexpToFunction<Record<string, string | string[]>>(
-      regexp,
-      keys,
-    )(pathname);
-
-    if (matched) {
-      const to = compile(redirect.destination, { validate: false })(
-        matched.params,
-      );
+    if (matched !== false) {
+      const to = compile(redirect.destination, { validate: false })(matched);
 
       return {
         destination: to === "" ? "/" : to,

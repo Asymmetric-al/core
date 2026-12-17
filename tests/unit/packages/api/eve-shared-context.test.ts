@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { createServiceEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
 import {
@@ -13,10 +13,17 @@ import {
 } from "../../../../packages/api/src/eve/shared-context/validation";
 
 import type { EveSharedContextStore } from "../../../../packages/api/src/eve/shared-context/types";
+import type { Json } from "@asym/database/types";
 
 const tenantId = "00000000-0000-4000-8000-000000000001";
 
-function validWrite(overrides: Record<string, unknown> = {}) {
+function unexpected(name: string) {
+  return async (): Promise<never> => {
+    throw new Error(`unexpected shared-context store call: ${name}`);
+  };
+}
+
+function validWrite(overrides: Record<string, Json> = {}) {
   return {
     schemaVersion: 1,
     category: "finding",
@@ -212,7 +219,12 @@ describe("Eve shared run context", () => {
     await readEveSharedContext({
       identity,
       rootSessionId: "root-session",
-      store: { loadSnapshot } as unknown as EveSharedContextStore,
+      store: {
+        appendClaim: unexpected("appendClaim"),
+        appendResolution: unexpected("appendResolution"),
+        loadConflict: unexpected("loadConflict"),
+        loadSnapshot,
+      },
     });
 
     expect(loadSnapshot).toHaveBeenCalledWith({
@@ -233,14 +245,16 @@ describe("Eve shared run context", () => {
       tenantId,
     });
 
-    const store = {
+    const store: EveSharedContextStore = {
       appendClaim,
+      appendResolution: unexpected("appendResolution"),
+      loadConflict: unexpected("loadConflict"),
       loadSnapshot: vi.fn().mockResolvedValue({
         rootSessionId: "root-session",
         claims: [],
         conflicts: [],
       }),
-    } as unknown as EveSharedContextStore;
+    };
 
     await expect(
       writeEveSharedContext({
@@ -276,7 +290,8 @@ describe("Eve shared run context", () => {
       [first],
     );
 
-    const conflict = second.conflict!;
+    const { conflict } = second;
+    assert.isDefined(conflict);
     const appendResolution = vi.fn().mockResolvedValue(undefined);
 
     const identity = createServiceEveSessionIdentity({
@@ -286,10 +301,12 @@ describe("Eve shared run context", () => {
       tenantId,
     });
 
-    const store = {
+    const store: EveSharedContextStore = {
+      appendClaim: unexpected("appendClaim"),
       appendResolution,
       loadConflict: vi.fn().mockResolvedValue(conflict),
-    } as unknown as EveSharedContextStore;
+      loadSnapshot: unexpected("loadSnapshot"),
+    };
 
     const auditAppend = vi.fn().mockResolvedValue(undefined);
 

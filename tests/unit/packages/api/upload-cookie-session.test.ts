@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as AuthModule from "@asym/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
+import { adminPOST } from "../../../../packages/api/src/upload/editor-image";
+import { POST } from "../../../../packages/api/src/upload/image";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
@@ -31,7 +33,9 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
-    ...(await importOriginal<Record<string, unknown>>()),
+    ...(await importOriginal<
+      typeof import("../../../../packages/api/src/shared/request-session-client")
+    >()),
     createRequestSessionClient: h.session,
   }),
 );
@@ -40,9 +44,6 @@ vi.mock("../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: h.issueSignedUpload,
   finalizeMediaUpload: h.finalizeMediaUpload,
 }));
-
-import { adminPOST } from "../../../../packages/api/src/upload/editor-image";
-import { POST } from "../../../../packages/api/src/upload/image";
 
 function webp(size = 1024) {
   const bytes = new Uint8Array(size);

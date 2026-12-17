@@ -9,27 +9,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const mfa = vi.hoisted(() => ({
-  readFactorState: vi.fn(),
-  startEnrolment: vi.fn(),
-  verifyCode: vi.fn(),
-  removeFactor: vi.fn(),
-  readPlatformHistory: vi.fn(),
-}));
-
-vi.mock("@asym/auth/operator-mfa-client", () => ({
-  readFactorState: mfa.readFactorState,
-  startEnrolment: mfa.startEnrolment,
-  verifyCode: mfa.verifyCode,
-  removeFactor: mfa.removeFactor,
-  readPlatformHistory: mfa.readPlatformHistory,
-}));
-
-vi.mock("@asym/auth/client-session", () => ({
-  signOutClientSession: vi.fn(),
-}));
+const mfa = { readFactorState: vi.fn(), readPlatformHistory: vi.fn() };
 
 const { OperatorAreaClient } =
   await import("../../../../apps/admin/app/(operator)/operator/operator-area-client");
@@ -87,12 +77,33 @@ beforeEach(() => {
     fn.mockReset();
   }
 
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (init?.method === "GET" && path === "/api/operator/mfa") {
+      return Response.json(await mfa.readFactorState());
+    }
+
+    if (init?.method === "GET" && path === "/api/operator/history") {
+      return Response.json(await mfa.readPlatformHistory());
+    }
+
+    unexpected = new Error(`Unexpected request: ${path}`);
+
+    throw unexpected;
+  });
   mfa.readPlatformHistory.mockResolvedValue({ kind: "rows", rows: [] });
 });
+
+let unexpected: Error | undefined;
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  const failure = unexpected;
+  unexpected = undefined;
+
+  if (failure) {
+    throw failure;
+  }
 });
 
 describe("AL-2675 WP2c rest: the history with no organization in the operator area (D-18: moved from operator-area-client.test.tsx, review of #2855 F9)", () => {
@@ -131,11 +142,21 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
     const list = await screen.findByRole("list", { name: HISTORY_TITLE });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(items[0]!.textContent).toContain("kill_switch.global.set");
-    expect(items[0]!.textContent).toContain("kill_switch.global.set changed");
-    expect(items[0]!.textContent).toContain("operator:wren");
-    expect(items[1]!.textContent).toContain("model_policy.global.update");
-    expect(within(items[0]!).getByText(/2026/).tagName).toBe("TIME");
+    const item = items[0];
+    assert.isDefined(item);
+    expect(item.textContent).toContain("kill_switch.global.set");
+    const item1 = items[0];
+    assert.isDefined(item1);
+    expect(item1.textContent).toContain("kill_switch.global.set changed");
+    const item2 = items[0];
+    assert.isDefined(item2);
+    expect(item2.textContent).toContain("operator:wren");
+    const item3 = items[1];
+    assert.isDefined(item3);
+    expect(item3.textContent).toContain("model_policy.global.update");
+    const item4 = items[0];
+    assert.isDefined(item4);
+    expect(within(item4).getByText(/2026/).tagName).toBe("TIME");
     expect(heading).toBeTruthy();
     expect(mfa.readPlatformHistory).toHaveBeenCalledOnce();
     expect(screen.queryByText(HISTORY_EMPTY)).toBeNull();
@@ -210,7 +231,7 @@ describe("AL-2675 WP2c rest: the history with no organization in the operator ar
   });
 
   it("shows a busy placeholder, and no empty text, while the history loads", async () => {
-    mfa.readPlatformHistory.mockReturnValue(new Promise(() => undefined));
+    mfa.readPlatformHistory.mockReturnValue(new Promise(() => {}));
     await showAreaWithHistory();
     const region = await screen.findByRole("region", { name: HISTORY_TITLE });
     expect(region.querySelector('[aria-busy="true"]')).not.toBeNull();

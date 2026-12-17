@@ -1,5 +1,6 @@
+import { readInteger, readText } from "../../../fixtures/pg-results";
 import { createClient } from "@supabase/supabase-js";
-import pg from "pg";
+import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -34,7 +35,7 @@ describe.skipIf(!required && !(url && anon && database))(
   () => {
     const id = admissionIds();
     const tenants = [id.TA, id.TS, id.TB];
-    let db: pg.Client | undefined;
+    let db: Client | undefined;
     let seeded: Seeded;
     let hostAGeneration: number;
     let hostA3Generation: number;
@@ -50,7 +51,7 @@ describe.skipIf(!required && !(url && anon && database))(
         throw new Error("A disposable local Supabase stack is required");
       }
 
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
 
@@ -66,8 +67,8 @@ describe.skipIf(!required && !(url && anon && database))(
           rows.map((row) => [row.host, Number(row.generation)]),
         );
 
-        hostAGeneration = byHost.get(id.hosts.a)!;
-        hostA3Generation = byHost.get(id.hosts.a3)!;
+        hostAGeneration = readInteger(byHost.get(id.hosts.a));
+        hostA3Generation = readInteger(byHost.get(id.hosts.a3));
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -113,7 +114,7 @@ describe.skipIf(!required && !(url && anon && database))(
       ["the legacy anon key", () => anon],
     ] as const)("with %s", (_name, key) => {
       const client = () =>
-        createClient(url!, key()!, {
+        createClient(readText(url), readText(key()), {
           auth: { persistSession: false, autoRefreshToken: false },
         });
 
@@ -198,10 +199,10 @@ describe.skipIf(!required && !(url && anon && database))(
         ["a hidden fund", () => id.hosts.a, "/f-hidden"],
         ["no name", () => null, "/"],
       ])("answers %s with the same empty list", async (_label, host, path) => {
-        const { data, error, status } = await admit(host(), path);
-        expect(error).toBeNull();
-        expect(status).toBe(200);
-        expect(data).toEqual([]);
+        const answer = await admit(host(), path);
+        expect(answer.error).toBeNull();
+        expect(answer.status).toBe(200);
+        expect(answer.data).toEqual([]);
       });
 
       it.each([...ADMISSION_TABLES, "tenants"])(

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 const REF = "abcdefghijklmnopqrst";
 const DEVELOPMENT = "pnmlrbgjiqzzsthsoikm";
@@ -158,6 +158,7 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
   it.each([
     [
       "another login than cms_runtime",
+      "does not address project",
       {
         PAYLOAD_DATABASE_URI: hosted.PAYLOAD_DATABASE_URI.replace(
           "cms_runtime.",
@@ -167,6 +168,7 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ],
     [
       "a project its environment refuses",
+      "must not touch Supabase project",
       {
         CMS_SWEEP_ENVIRONMENT: "preview",
         CMS_SWEEP_PROJECT_REF: DEVELOPMENT,
@@ -178,6 +180,7 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ],
     [
       "another project than the job's",
+      "does not address project",
       {
         PAYLOAD_DATABASE_URI: hosted.PAYLOAD_DATABASE_URI.replace(
           `cms_runtime.${REF}`,
@@ -187,6 +190,7 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ],
     [
       "a connection that does not verify the server",
+      "must set sslmode=verify-full",
       {
         PAYLOAD_DATABASE_URI: hosted.PAYLOAD_DATABASE_URI.replace(
           "verify-full",
@@ -194,10 +198,19 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
         ),
       },
     ],
-    ["no CA", { PAYLOAD_DATABASE_SSL_CA: "" }],
-    ["an unknown environment", { CMS_SWEEP_ENVIRONMENT: "toString" }],
+    [
+      "no CA",
+      "PAYLOAD_DATABASE_SSL_CA holds no PEM certificate",
+      { PAYLOAD_DATABASE_SSL_CA: "" },
+    ],
+    [
+      "an unknown environment",
+      "CMS_SWEEP_ENVIRONMENT must be production or preview.",
+      { CMS_SWEEP_ENVIRONMENT: "toString" },
+    ],
     [
       "a loopback database without the tests' switch",
+      "A hosted release refuses a loopback database.",
       {
         PAYLOAD_DATABASE_URI:
           "postgresql://cms_runtime:pw@127.0.0.1:5432/postgres",
@@ -205,15 +218,16 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ],
     [
       "a loopback database as another login",
+      "The Site presentation sweep logs in as cms_runtime.",
       {
         CMS_SWEEP_ALLOW_LOOPBACK: "1",
         PAYLOAD_DATABASE_URI:
           "postgresql://postgres:pw@127.0.0.1:5432/postgres",
       },
     ],
-  ])("refuses %s before Payload starts", async (_label, change) => {
+  ])("refuses %s before Payload starts", async (_label, message, change) => {
     const { assertSweepTarget } = await sweep();
-    expect(() => assertSweepTarget({ ...hosted, ...change })).toThrow();
+    expect(() => assertSweepTarget({ ...hosted, ...change })).toThrow(message);
   });
 
   it("prints a failure only through the release's redaction, without the run's Payload secret", async () => {
@@ -258,14 +272,22 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
       ),
     ).toEqual([{ id: SITE_1, tenantId: TENANT_A }]);
 
-    for (const bad of [
-      "",
-      "{}",
-      JSON.stringify([{ id: SITE_1 }]),
-      JSON.stringify([{ id: SITE_1, tenantId: TENANT_A, tenant: TENANT_B }]),
-      JSON.stringify([{ id: "x", tenantId: TENANT_A }]),
-    ]) {
-      expect(() => readSweepInput(bad)).toThrow();
+    const invalidPair =
+      "Each Site the sweep is given is exactly an id and a tenantId, both UUIDs.";
+
+    const invalidInputs: [string, string][] = [
+      ["", "The sweep's input is not JSON."],
+      ["{}", "The sweep's input is not a list of Sites."],
+      [JSON.stringify([{ id: SITE_1 }]), invalidPair],
+      [
+        JSON.stringify([{ id: SITE_1, tenantId: TENANT_A, tenant: TENANT_B }]),
+        invalidPair,
+      ],
+      [JSON.stringify([{ id: "x", tenantId: TENANT_A }]), invalidPair],
+    ];
+
+    for (const [bad, message] of invalidInputs) {
+      expect(() => readSweepInput(bad)).toThrow(message);
     }
   });
 
@@ -286,9 +308,10 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
             throw new Error("connection reset");
           }
 
-          table.set(data.id, { id: data.id, tenant: data.tenant });
+          const row = { id: data.id, tenant: data.tenant };
+          table.set(data.id, row);
 
-          return table.get(data.id)!;
+          return row;
         },
       ),
       findByID: vi.fn(),
@@ -303,13 +326,13 @@ describe("AL-2679 WP6 rest: the sweep's own Payload process", () => {
     ];
 
     await expect(
-      presentSites(payload as never, sites, { log: () => {} }),
+      presentSites(payload, sites, { log: () => {} }),
     ).rejects.toThrow(/connection reset/);
     expect([...table.keys()]).toEqual([SITE_1]);
     failOn = null;
-    await expect(
-      presentSites(payload as never, sites, { log: () => {} }),
-    ).resolves.toBe(3);
+    await expect(presentSites(payload, sites, { log: () => {} })).resolves.toBe(
+      3,
+    );
     expect([...table.values()]).toEqual([
       { id: SITE_1, tenant: TENANT_A },
       { id: SITE_2, tenant: TENANT_A },
@@ -328,7 +351,8 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
     const queue = [path.resolve(entryFile)];
 
     while (queue.length > 0) {
-      const current = queue.pop()!;
+      const current = queue.pop();
+      assert.isDefined(current);
 
       if (visited.has(current)) {
         continue;
@@ -338,7 +362,8 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
       const source = readFileSync(current, "utf-8");
 
       for (const match of source.matchAll(relativeImportPattern)) {
-        const spec = match[1]!;
+        const spec = match[1];
+        assert.isDefined(spec);
 
         if (!spec.startsWith(".")) {
           continue;

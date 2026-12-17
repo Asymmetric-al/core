@@ -1,19 +1,24 @@
-/** @vitest-environment jsdom */
-/** @vitest-environment-options {"url": "http://localhost/"} */
+// @vitest-environment jsdom
+// @vitest-environment-options {"url": "http://localhost/"}
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const { useMissionControlAutomationsMock } = vi.hoisted(() => ({
-  useMissionControlAutomationsMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionControlAutomations: useMissionControlAutomationsMock,
-}));
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const repoRoot = process.cwd();
 
@@ -52,8 +57,8 @@ const pendingControlLabels = [
   "New Flow",
 ] as const;
 
-function readRepoFile(path: string) {
-  return readFileSync(join(repoRoot, path), "utf-8");
+function readRepoFile(file: string) {
+  return readFileSync(path.join(repoRoot, file), "utf-8");
 }
 
 function createAutomationRule(
@@ -75,14 +80,12 @@ function createAutomationRule(
 
 describe("apps/admin/app/(app)/automations/page-client", () => {
   beforeEach(async () => {
-    useMissionControlAutomationsMock.mockReset();
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
     // Vitest owns the jsdom Window; its document getter cannot be replaced.
     document.body.replaceChildren();
 
-    globalThis.requestAnimationFrame = (callback) =>
-      window.setTimeout(callback, 0);
+    globalThis.requestAnimationFrame = (frame) => window.setTimeout(frame, 0);
     globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id);
     Object.defineProperty(globalThis.window, "matchMedia", {
       configurable: true,
@@ -103,7 +106,11 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       disconnect() {}
     };
 
-    if (!AutomationsPage || !AutomationsPageView || !filterAutomationRules) {
+    if (
+      AutomationsPage === undefined ||
+      AutomationsPageView === undefined ||
+      filterAutomationRules === undefined
+    ) {
       const pageClient =
         await import("../../../../../apps/admin/app/(app)/automations/page-client");
 
@@ -119,6 +126,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("explains platform rule management below the summary without linking to unrelated inbox rules", () => {
@@ -263,13 +271,15 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       "Last 24 hours",
     ]);
     const [, autoRow, reviewRow] = view.getAllByRole("row");
-    expect(autoRow!.textContent).toContain("Giving: thank you email");
-    expect(autoRow!.textContent).toContain("Donation Completed");
-    expect(autoRow!.textContent).toContain("Automatically");
-    expect(autoRow!.textContent).toContain("1 condition · 2 actions");
-    expect(autoRow!.textContent).toContain("Active");
-    expect(reviewRow!.textContent).toContain("After staff review");
-    expect(reviewRow!.textContent).toContain("No conditions · 1 action");
+    assert.isDefined(autoRow);
+    assert.isDefined(reviewRow);
+    expect(autoRow.textContent).toContain("Giving: thank you email");
+    expect(autoRow.textContent).toContain("Donation Completed");
+    expect(autoRow.textContent).toContain("Automatically");
+    expect(autoRow.textContent).toContain("1 condition · 2 actions");
+    expect(autoRow.textContent).toContain("Active");
+    expect(reviewRow.textContent).toContain("After staff review");
+    expect(reviewRow.textContent).toContain("No conditions · 1 action");
     expect(table).toBeTruthy();
     expect(view.getByText("2 rules")).toBeTruthy();
   });
@@ -463,12 +473,12 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     // Names staff wrote stay as written.
     expect(automationRuleTitle("Receipt follow-up")).toBe("Receipt follow-up");
 
-    const { filterAutomationRules } =
+    const { filterAutomationRules: filterByTitle } =
       await import("../../../../../apps/admin/app/(app)/automations/automation-rules");
 
     const rules = [createAutomationRule({ name: "giving.thank-you-email" })];
     // Searching the words on screen finds the rule.
-    expect(filterAutomationRules(rules, "thank you")).toHaveLength(1);
+    expect(filterByTitle(rules, "thank you")).toHaveLength(1);
   });
 
   it("shows a code-style rule key on screen beside its readable title", () => {
@@ -595,19 +605,29 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     expect(view.queryByText("Rule with malformed response")).toBeNull();
   });
 
-  it("normalizes non-Error hook failures in the default page export", () => {
-    useMissionControlAutomationsMock.mockReturnValue({
-      data: undefined,
-      error: "Server returned a string failure",
-      isError: true,
-      isPending: false,
-    });
+  it("normalizes non-Error hook failures in the default page export", async () => {
+    const request = vi
+      .fn<typeof fetch>()
+      .mockRejectedValue("Server returned a string failure");
 
-    const view = render(<AutomationsPage />);
+    vi.stubGlobal("fetch", request);
+    const client = new QueryClient();
 
-    expect(useMissionControlAutomationsMock).toHaveBeenCalledOnce();
-    expect(view.getByText("Could not load automations")).toBeTruthy();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <AutomationsPage />
+      </QueryClientProvider>,
+    );
+
+    await expect(
+      view.findByText("Could not load automations"),
+    ).resolves.toBeTruthy();
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      "/api/admin/mission-control/automations",
+      expect.anything(),
+    );
     expect(view.getByText("Server returned a string failure")).toBeTruthy();
+    client.clear();
   });
 
   it("names rule runs and failures by their source, not as workflow runs", () => {
@@ -669,8 +689,12 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
 
     const rows = view.getAllByRole("row");
 
-    const rowFor = (name: string) =>
-      rows.find((row) => row.textContent?.includes(name))!;
+    const rowFor = (name: string) => {
+      const match = rows.find((row) => row.textContent?.includes(name));
+      assert.isDefined(match);
+
+      return match;
+    };
 
     expect(rowFor("Failing rule").textContent).toContain("2 of 3 runs failed");
     expect(rowFor("Failing rule").textContent).toMatch(/Last failed Nov 10,/);
@@ -730,7 +754,9 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       expect(button.hasAttribute("aria-pressed")).toBe(false);
     }
 
-    fireEvent.click(showAll[1]!);
+    const showAll1 = showAll[1];
+    assert.isDefined(showAll1);
+    fireEvent.click(showAll1);
     expect(view.getByText("Clean rule")).toBeTruthy();
     expect(view.getByText("2 rules")).toBeTruthy();
     expect(
@@ -763,7 +789,9 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
 
     const toolbarShowAll = view.getAllByRole("button", {
       name: "Show all rules",
-    })[1]!;
+    })[1];
+
+    assert.isDefined(toolbarShowAll);
 
     act(() => toolbarShowAll.focus());
     fireEvent.click(toolbarShowAll);
@@ -882,8 +910,12 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
 
     const rows = view.getAllByRole("row");
 
-    const rowFor = (name: string) =>
-      rows.find((row) => row.textContent?.includes(name))!;
+    const rowFor = (name: string) => {
+      const match = rows.find((row) => row.textContent?.includes(name));
+      assert.isDefined(match);
+
+      return match;
+    };
 
     expect(rowFor("Rule A").textContent).toContain("Not reported");
     expect(rowFor("Rule A").textContent).not.toContain("No runs");
@@ -1068,16 +1100,22 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     for (const title of ["Rule", "Runs", "Status", "Last 24 hours"]) {
       const header = view
         .getAllByRole("columnheader")
-        .find((cell) => cell.textContent?.trim() === title)!;
+        .find((cell) => cell.textContent?.trim() === title);
+
+      assert.isDefined(header);
 
       expect(header.querySelector("button")).toBeTruthy();
     }
 
     const ruleHeader = view
       .getAllByRole("columnheader")
-      .find((cell) => cell.textContent?.trim() === "Rule")!;
+      .find((cell) => cell.textContent?.trim() === "Rule");
 
-    fireEvent.click(ruleHeader.querySelector("button")!);
+    assert.isDefined(ruleHeader);
+
+    const ruleButton = ruleHeader.querySelector("button");
+    assert.isNotNull(ruleButton);
+    fireEvent.click(ruleButton);
     expect(ruleNames()).toEqual(["Alpha", "Bravo"]);
   });
 
@@ -1176,11 +1214,11 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       />,
     );
 
-    const labels = Array.from(
-      view.container.querySelectorAll(
+    const labels = [
+      ...view.container.querySelectorAll(
         '[data-slot="metric-card"] [data-slot="card-description"]',
       ),
-    ).map((node) => node.textContent ?? "");
+    ].map((node) => node.textContent ?? "");
 
     expect(labels).toEqual([
       "Active rules",

@@ -1,13 +1,15 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
 const requireRoleMock = vi.fn();
-const createAuditLoggerMock = vi.fn();
 const canManageMock = vi.fn();
-const loadPoliciesMock = vi.fn();
-const loadOverridesMock = vi.fn();
+
+const loadPoliciesMock =
+  vi.fn<
+    (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>
+  >();
+
 const createDraftMock = vi.fn();
 const evaluateDraftMock = vi.fn();
 const activateMock = vi.fn();
@@ -15,14 +17,23 @@ const rollbackMock = vi.fn();
 const createOverrideMock = vi.fn();
 
 /** AL-2675 (WP2c): the shared operator check, on the caller's own session client. */
-const operatorRpcMock = vi.fn();
+const operatorRpcMock =
+  vi.fn<(name: string) => Promise<{ data: unknown; error: unknown }>>();
 
 vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({ rpc: operatorRpcMock }),
-}));
+  createClient: async () => ({
+    rpc: (name: string, args: unknown) => {
+      if (name === "platform_operator_session") {
+        return operatorRpcMock(name);
+      }
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
+      if (name === "read_eve_model_policy_catalog") {
+        return loadPoliciesMock(name, args);
+      }
+
+      throw new Error("Unexpected model policy command");
+    },
+  }),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -36,21 +47,8 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireRoleClass: requireRoleMock,
 }));
 
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: createAuditLoggerMock,
-}));
-
 vi.mock("../../../../packages/api/src/eve/model-policy/permissions", () => ({
   canManageEveModelPolicy: canManageMock,
-}));
-
-vi.mock("../../../../packages/api/src/eve/model-policy/store", () => ({
-  loadEveModelPolicies: loadPoliciesMock,
-  loadActiveEveModelBudgetOverrides: loadOverridesMock,
-  loadEveModelPolicyCatalog: async () => ({
-    policies: await loadPoliciesMock(),
-    budgetOverrides: await loadOverridesMock(),
-  }),
 }));
 
 vi.mock("../../../../packages/api/src/eve/model-policy/control", () => ({
@@ -63,15 +61,18 @@ vi.mock("../../../../packages/api/src/eve/model-policy/control", () => ({
 
 /** A signed-in request: it carries the Supabase session cookie (review WC3). */
 function request(method = "GET", body?: unknown): NextRequest {
+  const headers = new Headers({ cookie: "__Host-sb-127-auth-token=session" });
+
+  if (body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+
   return new NextRequest(
     "https://admin.example.test/api/admin/eve/model-policy",
     {
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
-      headers: {
-        cookie: "__Host-sb-127-auth-token=session",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
+      headers,
     },
   );
 }
@@ -79,10 +80,6 @@ function request(method = "GET", body?: unknown): NextRequest {
 describe("Eve model-policy admin route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAdminClientMock.mockReturnValue({
-      client: { from: vi.fn() },
-      error: null,
-    });
     getAuthContextMock.mockResolvedValue({
       userId: "user_1",
       email: "admin@example.com",
@@ -101,14 +98,15 @@ describe("Eve model-policy admin route", () => {
       profileId: "profile_1",
       isAuthenticated: true,
     });
-    createAuditLoggerMock.mockReturnValue({});
     operatorRpcMock.mockResolvedValue({
       data: { operator_id: "user_1" },
       error: null,
     });
     canManageMock.mockResolvedValue(true);
-    loadPoliciesMock.mockResolvedValue([]);
-    loadOverridesMock.mockResolvedValue([]);
+    loadPoliciesMock.mockResolvedValue({
+      data: { policies: [], budget_overrides: [] },
+      error: null,
+    });
   });
 
   it("returns the read model and dedicated permission status", async () => {
@@ -119,15 +117,21 @@ describe("Eve model-policy admin route", () => {
 
     expect(response.status).toBe(200);
     expect(requireRoleMock).toHaveBeenCalledOnce();
+    expect(loadPoliciesMock).toHaveBeenCalledExactlyOnceWith(
+      "read_eve_model_policy_catalog",
+      { p_tenant_id: "tenant_1", p_limit: 30 },
+    );
     expect(operatorRpcMock).toHaveBeenCalledWith("platform_operator_session");
     expect(canManageMock).toHaveBeenCalledWith(
       expect.objectContaining({ platformOperator: true }),
     );
+    const requestId: unknown = expect.any(String);
+
     await expect(response.json()).resolves.toEqual({
       canManage: true,
       policies: [],
       budgetOverrides: [],
-      requestId: expect.any(String),
+      requestId,
     });
   });
 
@@ -145,10 +149,19 @@ describe("Eve model-policy admin route", () => {
     );
 
     expect(response.status).toBe(201);
+
+    const draftAuthor: unknown = expect.objectContaining({
+      profileId: "profile_1",
+    });
+
+    const platformPolicy: unknown = expect.objectContaining({
+      scope: "platform",
+    });
+
     expect(createDraftMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        auth: expect.objectContaining({ profileId: "profile_1" }),
-        policy: expect.objectContaining({ scope: "platform" }),
+        auth: draftAuthor,
+        policy: platformPolicy,
       }),
     );
     await expect(response.json()).resolves.toEqual(

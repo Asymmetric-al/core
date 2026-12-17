@@ -1,8 +1,10 @@
+import { z } from "zod";
+import { readRow, readText } from "../issue-2681/postgres-result";
 import { randomUUID } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { exerciseMovedDonorPatch } from "../../../fixtures/missionary-task-patch";
 import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
@@ -15,7 +17,7 @@ import * as directory from "../../../../packages/api/src/missionaries";
 import * as profile from "../../../../packages/api/src/profile";
 import { POST_ACTIVITY } from "../../../../packages/api/src/missionary-portal/donor";
 
-import type * as EnvModule from "../../../../packages/env";
+import type { Database } from "@asym/database/types";
 
 const url = process.env.MISSIONARY_IT_SUPABASE_URL;
 const anon = process.env.MISSIONARY_IT_ANON_KEY;
@@ -25,7 +27,7 @@ const configured = Boolean(url || anon || key || database);
 let person = "";
 const tokens = new Map<string, string>();
 
-const orgs = Array.from({ length: 2 }, () => ({
+const organization = () => ({
   tenant: randomUUID(),
   assignment: randomUUID(),
   wrong: randomUUID(),
@@ -33,43 +35,18 @@ const orgs = Array.from({ length: 2 }, () => ({
   donor: randomUUID(),
   task: randomUUID(),
   follower: randomUUID(),
-}));
-
-let selected = orgs[0]!;
-let caller = "";
-let role: "donor" | "missionary" = "missionary";
-let client: ReturnType<typeof createClient>;
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client, error: null }),
-}));
-
-vi.mock("@asym/env", async (orig) => {
-  const real = await orig<typeof EnvModule>();
-
-  return {
-    ...real,
-    serverEnv: new Proxy(real.serverEnv, {
-      get: (target, prop) =>
-        prop === "NEXT_PUBLIC_SUPABASE_URL"
-          ? (process.env.MISSIONARY_IT_SUPABASE_URL ?? "http://127.0.0.1:1")
-          : prop === "NEXT_PUBLIC_SUPABASE_ANON_KEY"
-            ? (process.env.MISSIONARY_IT_ANON_KEY ?? "no-key")
-            : Reflect.get(target, prop),
-    }),
-  };
 });
 
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-  cacheLife: vi.fn(),
-  cacheTag: vi.fn(),
-}));
+function fixtureId(value: string): value is ReturnType<typeof randomUUID> {
+  return z.guid().safeParse(value).success;
+}
 
-vi.mock("../../../../packages/api/src/profile/revisions", () => ({
-  readOwnProfileRevision: async () => null,
-  submitProfileChanges: async () => null,
-}));
+const firstOrg = organization();
+const orgs = [firstOrg, organization()];
+let selected = firstOrg;
+let caller = "";
+let role: "donor" | "missionary" = "missionary";
+let client: ReturnType<typeof createClient<Database>>;
 
 vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<typeof import("@asym/auth/context")>()),
@@ -100,28 +77,41 @@ function request(method: string, path: string, body?: unknown) {
   // caller's Supabase bearer session for Wave 2A handlers; assertions unchanged.
   const token = tokens.get(caller);
 
-  return new NextRequest(`http://localhost${path}`, {
-    method,
-    headers: {
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-      "sec-fetch-site": "same-origin",
-      ...(body ? { "content-type": "application/json" } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
+  const headers: Record<string, string> = {};
+
+  if (token) {
+    headers.authorization = `Bearer ${token}`;
+  }
+
+  headers["sec-fetch-site"] = "same-origin";
+  const hasBody = Boolean(body);
+
+  if (hasBody) {
+    headers["content-type"] = "application/json";
+  }
+
+  const init = hasBody
+    ? { method, headers, body: JSON.stringify(body) }
+    : { method, headers };
+
+  return new NextRequest(`http://localhost${path}`, init);
 }
 
+const missionaryProfile = z.looseObject({
+  missionary: z.looseObject({ id: z.string() }),
+});
+
 async function json(response: Response, status: number) {
-  const body = await response.json();
+  const body: unknown = await response.json();
   expect(response.status, JSON.stringify(body)).toBe(status);
 
-  return body;
+  return z.looseObject({}).parse(body);
 }
 
 describe.skipIf(!configured)(
   "missionary handlers through PostgREST with image privileges (D-18, AL-2678: each fixture missionary names a Party, removed with its tenant)",
   () => {
-    let db: pg.Client;
+    let db: Client;
     let installed = false;
 
     const publicEnv = {
@@ -138,7 +128,7 @@ describe.skipIf(!configured)(
       const created = await fetch(`${url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
-          apikey: key!,
+          apikey: readText(key),
           Authorization: `Bearer ${key}`,
           "Content-Type": "application/json",
         },
@@ -146,12 +136,12 @@ describe.skipIf(!configured)(
       });
 
       expect(created.ok, `Auth user create: ${created.status}`).toBe(true);
-      const { id } = (await created.json()) as { id: string };
+      const { id } = z.object({ id: z.string() }).parse(await created.json());
 
       const signedIn = await fetch(`${url}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: {
-          apikey: anon!,
+          apikey: readText(anon),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(credentials),
@@ -159,9 +149,9 @@ describe.skipIf(!configured)(
 
       expect(signedIn.ok, `Auth sign-in: ${signedIn.status}`).toBe(true);
 
-      const { access_token: token } = (await signedIn.json()) as {
-        access_token: string;
-      };
+      const { access_token: token } = z
+        .object({ access_token: z.string() })
+        .parse(await signedIn.json());
 
       tokens.set(id, token);
 
@@ -188,9 +178,9 @@ describe.skipIf(!configured)(
       const primary = await createAuthUser();
       person = primary.id;
       caller = person;
-      db = new pg.Client({ connectionString: database });
+      db = new Client({ connectionString: database });
       await db.connect();
-      client = createClient(url, key, {
+      client = createClient<Database>(url, key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
       await db.query("begin");
@@ -246,7 +236,7 @@ describe.skipIf(!configured)(
     });
 
     afterAll(async () => {
-      if (!db) {
+      if (db === undefined) {
         return;
       }
 
@@ -318,7 +308,23 @@ describe.skipIf(!configured)(
             "http",
             async (scope, patch) => {
               caller = scope.person;
-              selected = { ...previous, ...scope };
+              const { tenant, assignment, task: taskId } = scope;
+
+              if (
+                !fixtureId(tenant) ||
+                !fixtureId(assignment) ||
+                !fixtureId(taskId)
+              ) {
+                throw new TypeError("Expected UUIDs for the moved donor task");
+              }
+
+              selected = {
+                ...previous,
+                ...scope,
+                tenant,
+                assignment,
+                task: taskId,
+              };
 
               const body = await json(
                 await task.PATCH(
@@ -332,9 +338,17 @@ describe.skipIf(!configured)(
                 200,
               );
 
-              expect(body.task.donor?.id ?? null).toBe(body.task.donor_id);
+              const moved = z
+                .looseObject({
+                  donor: z.looseObject({ id: z.string() }).nullish(),
+                  donor_id: z.string().nullable(),
+                  title: z.string(),
+                })
+                .parse(body.task);
 
-              return body.task;
+              expect(moved.donor?.id ?? null).toBe(moved.donor_id);
+
+              return moved;
             },
             movedUser.id,
           );
@@ -350,7 +364,7 @@ describe.skipIf(!configured)(
     );
 
     it("keeps the task but not its former donor after reassignment within the tenant (D-18, AL-2678 WP5-Expand: the new owner reaches its worker through its account link, not missionaries.profile_id)", async () => {
-      const org = orgs[0]!;
+      const org = firstOrg;
       selected = org;
       role = "missionary";
       const newOwner = randomUUID();
@@ -369,7 +383,7 @@ describe.skipIf(!configured)(
         );
         await db.query(
           "update public.donors set missionary_id=$2,ministry_assignment_id=$3 where id=$1",
-          [org.donor, newOwner, newWorker.rows[0]!.id],
+          [org.donor, newOwner, readRow(newWorker.rows[0]).id],
         );
         const path = "/api/missionary/tasks";
         expect(
@@ -428,7 +442,8 @@ describe.skipIf(!configured)(
         expect(listed.tasks).toMatchObject([
           { id: org.task, donor: { id: org.donor, name: org.donor } },
         ]);
-        const foreign = orgs.find((other) => other.tenant !== org.tenant)!;
+        const foreign = orgs.find((other) => other.tenant !== org.tenant);
+        assert.isDefined(foreign);
         expect(
           (
             await json(
@@ -490,18 +505,22 @@ describe.skipIf(!configured)(
           ).missionaries,
         ).toMatchObject([{ id: org.missionary, profile: { id: person } }]);
         expect(
-          (await json(await profile.GET(request("GET", "/api/profile")), 200))
-            .profile.missionary.id,
+          missionaryProfile.parse(
+            (await json(await profile.GET(request("GET", "/api/profile")), 200))
+              .profile,
+          ).missionary.id,
         ).toBe(org.missionary);
         expect(
-          (
-            await json(
-              await profile.PATCH(
-                request("PATCH", "/api/profile", { location: org.tenant }),
-              ),
-              200,
-            )
-          ).profile.missionary,
+          missionaryProfile.parse(
+            (
+              await json(
+                await profile.PATCH(
+                  request("PATCH", "/api/profile", { location: org.tenant }),
+                ),
+                200,
+              )
+            ).profile,
+          ).missionary,
         ).toMatchObject({ id: org.missionary, location: org.tenant });
 
         const activity = () =>
@@ -513,6 +532,7 @@ describe.skipIf(!configured)(
             { params: Promise.resolve({ donorId: org.donor }) },
           );
 
+        const activityTitle: unknown = expect.any(String);
         await json(await activity(), 201);
         expect(
           (
@@ -522,7 +542,7 @@ describe.skipIf(!configured)(
             )
           ).donors,
         ).toMatchObject([
-          { id: org.donor, activities: [{ title: expect.any(String) }] },
+          { id: org.donor, activities: [{ title: activityTitle }] },
         ]);
         expect(
           (
@@ -537,14 +557,19 @@ describe.skipIf(!configured)(
         });
         const taskPath = "/api/missionary/tasks";
 
-        const created = (
-          await json(
-            await tasks.POST(
-              request("POST", taskPath, { title: "Call", donor_id: org.donor }),
-            ),
-            201,
-          )
-        ).task;
+        const created = z.looseObject({ id: z.string() }).parse(
+          (
+            await json(
+              await tasks.POST(
+                request("POST", taskPath, {
+                  title: "Call",
+                  donor_id: org.donor,
+                }),
+              ),
+              201,
+            )
+          ).task,
+        );
 
         expect(created).toMatchObject({
           title: "Call",

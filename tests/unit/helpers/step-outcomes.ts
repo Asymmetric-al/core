@@ -1,4 +1,5 @@
 import type { EvalContext, ExprValue } from "./github-expression";
+import { isObject, isString } from "./workflow-values";
 import {
   EVENT_SCENARIOS,
   evaluateFlag,
@@ -15,14 +16,16 @@ export type JobRun = {
 };
 
 const sameRepositoryPullRequest = EVENT_SCENARIOS.find((scenario) => {
-  const github = scenario.github as { event_name: string; base_ref?: string };
+  const { github } = scenario;
 
   return (
     !scenario.fork &&
+    isObject(github) &&
+    !Array.isArray(github) &&
     github.event_name === "pull_request" &&
     github.base_ref === "develop"
   );
-})!;
+});
 
 export function runJobSteps(
   steps: readonly WorkflowStep[],
@@ -37,6 +40,10 @@ export function runJobSteps(
   let failed = false;
 
   for (const step of steps) {
+    if (!sameRepositoryPullRequest) {
+      throw new Error("Missing same-repository develop pull request scenario");
+    }
+
     const context: EvalContext = {
       contexts: { github: sameRepositoryPullRequest.github, steps: byId },
       status: {
@@ -65,15 +72,17 @@ export function runJobSteps(
     outcomes.set(step, outcome);
     conclusions.set(step, conclusion);
 
-    if (typeof step.id === "string") {
+    if (isString(step.id)) {
       byId[step.id] = { outcome, conclusion };
     }
   }
 
+  const result = failed ? "failure" : "success";
+
   return {
     outcomes,
     conclusions,
-    result: cancelled ? "cancelled" : failed ? "failure" : "success",
+    result: cancelled ? "cancelled" : result,
   };
 }
 
@@ -81,7 +90,7 @@ export function stepsWithOutcome(
   run: JobRun,
   outcome: StepOutcome,
 ): WorkflowStep[] {
-  return [...run.outcomes]
-    .filter(([, value]) => value === outcome)
-    .map(([step]) => step);
+  return [...run.outcomes].flatMap(([step, value]) =>
+    value === outcome ? [step] : [],
+  );
 }

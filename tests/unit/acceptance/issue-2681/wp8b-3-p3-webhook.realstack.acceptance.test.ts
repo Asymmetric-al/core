@@ -1,30 +1,21 @@
+import type { JsonObject } from "@asym/database/types";
 import { receiptFiles } from "./wp8b-3-mail-file-fixture";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
-const { verifyMock, admin } = vi.hoisted(() => ({
-  verifyMock: vi.fn(),
-  admin: { client: null as unknown },
-}));
-
-vi.mock("@asym/email", () => ({
-  verifyResendWebhookSignature: verifyMock,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: admin.client, error: null }),
-}));
-
-vi.mock("@asym/env", () => ({
-  serverEnv: {
-    RESEND_API_KEY: "fixture-not-a-key",
-    RESEND_WEBHOOK_SECRET: "fixture-not-a-secret",
-  },
-}));
-
+import { NextRequest } from "next/server";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -43,12 +34,27 @@ import type { MailSide } from "./wp8b-3-p3-harness";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { readInteger, readRow, readRowId, readRows } from "./postgres-result";
 
-type Row = Record<string, unknown>;
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
+
+const signingKey = vi.hoisted(() => {
+  const key = Buffer.from("fixture-not-a-secret");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://mail-replay.example.test");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "local-mail-replay");
+  vi.stubEnv("RESEND_API_KEY", "fixture-not-a-key");
+  vi.stubEnv("RESEND_WEBHOOK_SECRET", `whsec_${key.toString("base64")}`);
+
+  return key;
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const MARK = { asym_record: "1" };
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -57,7 +63,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8b 3 P3: a signed provider event changes its record and the gift in one step, in the record's organization (real stack)",
   () => {
     let replay: Awaited<ReturnType<typeof openMailReplay>>;
-    let db: pg.Client;
+    let db: Client;
     let files: ReturnType<typeof receiptFiles>;
     const side = (label: string) => files.side(label);
 
@@ -82,16 +88,21 @@ describe.skipIf(!ADMIN_URL)(
       const p = provider([accepted()]);
       await receipt(s, p.send);
       const [record] = await recordsOf(db, s.tenant);
+      assert.isDefined(record);
 
       return {
         ...s,
-        record: record as Row,
-        messageId: String(record!.resend_message_id),
-        call: p.calls[0]!,
+        record,
+        messageId: String(record.resend_message_id),
+        call: p.calls[0],
       };
     };
 
-    const outbound = (type: string, emailId: string, data: Row = {}) => ({
+    const outbound = (
+      type: string,
+      emailId: string,
+      data: JsonObject = {},
+    ) => ({
       type,
       created_at: new Date().toISOString(),
       data: {
@@ -103,47 +114,55 @@ describe.skipIf(!ADMIN_URL)(
       },
     });
 
-    const deliver = async (
-      event: unknown,
-      svixId: string = `evt_${randomUUID()}`,
-    ) => {
-      verifyMock.mockReturnValueOnce({ success: true, event });
+    const deliver = async (event: unknown, svixId = `evt_${randomUUID()}`) => {
+      const body = JSON.stringify(event);
+      const timestamp = String(Math.floor(Date.now() / 1000));
+
+      const signature = createHmac("sha256", signingKey)
+        .update(`${svixId}.${timestamp}.${body}`)
+        .digest("base64");
 
       const response = await POST(
-        new Request("https://example.test/api/email/webhooks/resend", {
+        new NextRequest("https://example.test/api/email/webhooks/resend", {
           method: "POST",
           headers: {
             "content-type": "application/json",
             "svix-id": svixId,
-            "svix-timestamp": "1700000000",
-            "svix-signature": "v1,fixture",
+            "svix-timestamp": timestamp,
+            "svix-signature": `v1,${signature}`,
           },
-          body: JSON.stringify(event),
-        }) as never,
+          body,
+        }),
       );
 
       return {
         status: response.status,
-        body: (await response.json()) as Row,
+        body: readRow(await response.json()),
       };
     };
 
     const suppressionsOf = async (tenant: string) =>
-      (
-        await db.query(
-          `SELECT email, suppression_type FROM public.email_suppressions
+      readRows(
+        (
+          await db.query(
+            `SELECT email, suppression_type FROM public.email_suppressions
             WHERE tenant_id = $1 ORDER BY suppression_type`,
-          [tenant],
-        )
-      ).rows;
+            [tenant],
+          )
+        ).rows,
+      );
 
     const eventsOf = async (tenant: string) =>
-      (
-        await db.query(
-          "SELECT count(*)::int AS n FROM public.email_events WHERE tenant_id = $1",
-          [tenant],
-        )
-      ).rows[0].n as number;
+      readInteger(
+        readRow(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.email_events WHERE tenant_id = $1",
+              [tenant],
+            )
+          ).rows[0],
+        ).n,
+      );
 
     const recordStatus = async (id: unknown, status: string) =>
       await db.query(
@@ -151,16 +170,45 @@ describe.skipIf(!ADMIN_URL)(
         [id, status],
       );
 
+    const unexpected: string[] = [];
+
     beforeAll(async () => {
-      vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in realstack test");
-      });
+      const transport: typeof fetch = async (input, init) => {
+        const request = new Request(input, init);
+
+        if (
+          request.method !== "POST" ||
+          request.url !==
+            "https://mail-replay.example.test/rest/v1/rpc/mail_delivery_apply_event"
+        ) {
+          unexpected.push(request.method);
+          throw new Error("Unexpected external fetch in realstack test");
+        }
+
+        const args = jsonObjectSchema.parse(await request.json());
+
+        const { data, error } = await serviceClient(replay.url).rpc(
+          "mail_delivery_apply_event",
+          args,
+        );
+
+        return error
+          ? Response.json(error, { status: 400 })
+          : Response.json(data);
+      };
+
+      vi.stubGlobal("fetch", transport);
       replay = await openMailReplay(ADMIN_URL);
-      db = new pg.Client({ connectionString: replay.url });
+      db = new Client({ connectionString: replay.url });
       await db.connect();
       files = receiptFiles(db);
-      admin.client = serviceClient(replay.url);
     }, MAIL_PART_WAIT_MS);
+
+    afterEach(() => {
+      if (unexpected.length > 0) {
+        throw new Error("Unexpected external fetch in realstack test");
+      }
+    });
 
     afterAll(async () => {
       vi.unstubAllGlobals();
@@ -170,6 +218,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-webhook: a delivery and then a bounce for a record's message attach to that record in its organization; the bounce suppresses the event's one recipient and the gift stays sent (Q5); the send carried only the mark", async () => {
       const s = await sent("Hook");
+      assert.isDefined(s.call);
       expect(s.call.options.tags).toEqual([
         { name: "asym_record", value: "1" },
       ]);
@@ -229,9 +278,11 @@ describe.skipIf(!ADMIN_URL)(
         mail: mailDeps(replay.url, ended.send),
       });
 
-      const opened = (await recordsOf(db, s.tenant)).find(
-        (r) => r.source_id === second.gift,
-      )!;
+      const opened = readRow(
+        (await recordsOf(db, s.tenant)).find(
+          (r) => r.source_id === second.gift,
+        ),
+      );
 
       expect(opened.status).toBe("submitting");
       await db.query(
@@ -255,19 +306,19 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       const p = provider();
       await runMailPart({
-        supabaseAdmin: fileClient() as never,
+        supabaseAdmin: fileClient(),
         deps: mailDeps(replay.url, p.send),
         limit: 200,
       });
       expect(
         p.calls.filter((c) =>
-          String(c.options.idempotencyKey ?? "").includes(s.tenant),
+          (c.options.idempotencyKey ?? "").includes(s.tenant),
         ),
       ).toHaveLength(0);
 
-      const after = (await recordsOf(db, s.tenant)).find(
-        (r) => r.id === opened.id,
-      )!;
+      const after = readRow(
+        (await recordsOf(db, s.tenant)).find((r) => r.id === opened.id),
+      );
 
       expect(after).toMatchObject({
         status: "suppressed",
@@ -459,7 +510,7 @@ describe.skipIf(!ADMIN_URL)(
           [unmarkedMessage],
         );
 
-        expect(held.rows[0].n).toBe(1);
+        expect(readRow(held.rows[0]).n).toBe(1);
         noAddress([early.body, unmarked.body, warn.mock.calls]);
       } finally {
         warn.mockRestore();
@@ -489,7 +540,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer.status).toBe(200);
         await expect(suppressionsOf(s.tenant)).resolves.toEqual([]);
         const [r] = await recordsOf(db, s.tenant);
-        expect(r!.status).toBe("bounced");
+        expect(readRow(r).status).toBe("bounced");
         noAddress(r);
         expect(warn).toHaveBeenCalledWith(
           expect.stringMatching(/suppression/i),
@@ -518,19 +569,21 @@ describe.skipIf(!ADMIN_URL)(
       const giftBefore = await giftReceipt(db, legacy.gift);
       const legacyMessage = `msg_${randomUUID()}`;
 
-      const legacyRow = (
-        await db.query(
-          `INSERT INTO public.email_send_logs
+      const legacyRow = readRowId(
+        (
+          await db.query(
+            `INSERT INTO public.email_send_logs
              (tenant_id, idempotency_key, correlation_id, status, resend_message_id)
            VALUES ($1, $2, $3, 'sent', $4) RETURNING id`,
-          [
-            legacy.tenant,
-            `legacy/${randomUUID()}`,
-            randomUUID(),
-            legacyMessage,
-          ],
-        )
-      ).rows[0].id as string;
+            [
+              legacy.tenant,
+              `legacy/${randomUUID()}`,
+              randomUUID(),
+              legacyMessage,
+            ],
+          )
+        ).rows[0],
+      );
 
       const old = await deliver(
         outbound("email.bounced", legacyMessage, { to: [legacy.email] }),

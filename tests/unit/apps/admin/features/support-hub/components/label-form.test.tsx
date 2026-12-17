@@ -6,78 +6,93 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
 import { LabelForm } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelForm";
 import { LabelManagerDialog } from "../../../../../../../apps/admin/features/support-hub/components/labels/LabelManagerDialog";
 
-const { save } = vi.hoisted(() => ({ save: vi.fn().mockResolvedValue({}) }));
+import { supportQueries, supportWriteBody } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
-  () => ({
-    useSaveSupportLabel: () => ({ mutateAsync: save, isPending: false }),
-    useDeleteSupportLabel: () => ({ mutateAsync: vi.fn() }),
-  }),
-);
+const labels = [
+  {
+    id: "a",
+    tenantId: "tenant-1",
+    name: "Receipts",
+    slug: "receipts",
+    tone: "blue",
+    description: "Giving",
+  },
+  {
+    id: "b",
+    tenantId: "tenant-1",
+    name: "Care",
+    slug: "care",
+    tone: "rose",
+    description: "Care requests",
+  },
+];
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/hooks/use-support-labels",
-  () => ({
-    useSupportLabels: () => ({
-      data: [
-        {
-          id: "a",
-          name: "Receipts",
-          slug: "receipts",
-          tone: "blue",
-          description: "Giving",
-        },
-        {
-          id: "b",
-          name: "Care",
-          slug: "care",
-          tone: "rose",
-          description: "Care requests",
-        },
-      ],
-    }),
-  }),
-);
+function renderManager() {
+  const { client, wrapper, fetchSupport } = supportQueries();
+  client.setQueryData(keys.labels, labels);
+  const save = vi.fn<(body: ReturnType<typeof supportWriteBody>) => void>();
+  fetchSupport.mockImplementation(async (path, init) => {
+    if (init.method === "POST" || init.method === "PATCH") {
+      const body = supportWriteBody(init);
+      save(body);
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
-  () => ({ useConfirm: () => vi.fn() }),
-);
+      return Response.json({
+        label: { id: "new", tenantId: "tenant-1", ...body },
+      });
+    }
+
+    if (path !== "/api/admin/support/labels") {
+      throw new Error(`Unexpected labels request: ${path}`);
+    }
+
+    return Response.json({ labels });
+  });
+  render(<LabelManagerDialog open onOpenChange={vi.fn<() => void>()} />, {
+    wrapper,
+  });
+
+  return save;
+}
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
 
-it("associates an inline required-name error and uses plain colour names", () => {
-  const view = render(<LabelForm onSaved={vi.fn()} onCancel={vi.fn()} />);
+test("associates an inline required-name error and uses plain colour names", () => {
+  const { wrapper, fetchSupport } = supportQueries();
+
+  const view = render(
+    <LabelForm onSaved={vi.fn<() => void>()} onCancel={vi.fn<() => void>()} />,
+    { wrapper },
+  );
+
   const form = view.container.querySelector("form");
   expect(form).not.toBeNull();
-  fireEvent.submit(form!);
+  assert.isNotNull(form);
+  fireEvent.submit(form);
   expect(screen.getByLabelText("Name").getAttribute("aria-invalid")).toBe(
     "true",
   );
   expect(screen.getByText("Enter a label name.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Use Red tone" })).toBeTruthy();
-  expect(save).not.toHaveBeenCalled();
+  expect(fetchSupport).not.toHaveBeenCalled();
 });
 
-it("resets the editor when switching labels without closing the dialog", async () => {
-  render(<LabelManagerDialog open onOpenChange={vi.fn()} />);
+test("resets the editor when switching labels without closing the dialog", async () => {
+  const save = renderManager();
   fireEvent.click(screen.getByRole("button", { name: "Edit Receipts" }));
   fireEvent.change(screen.getByLabelText("Name"), {
     target: { value: "Unsaved" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Edit Care" }));
-  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
-    "Care",
-  );
+  expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe("Care");
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith(
@@ -91,8 +106,8 @@ it("resets the editor when switching labels without closing the dialog", async (
   );
 });
 
-it("returns focus to the edited label's Edit button, or to New label, when the inline form closes", async () => {
-  render(<LabelManagerDialog open onOpenChange={vi.fn()} />);
+test("returns focus to the edited label's Edit button, or to New label, when the inline form closes", async () => {
+  renderManager();
   // The dialog focuses its first control one animation frame after it opens.
   // Let it finish opening first: a frame that is still pending would move
   // focus to Edit Receipts after a later step had returned it.

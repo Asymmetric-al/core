@@ -10,8 +10,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { createElement } from "react";
+import { createElement, isValidElement } from "react";
 import type { ComponentType } from "react";
+import { z } from "zod";
 import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -19,22 +20,28 @@ const root = "docs/ai/skills/nextjs-app-architecture/";
 const read = (file: string) => readFileSync(root + file, "utf-8");
 const load = createRequire(import.meta.url);
 
+interface RecipeExports {
+  PendingHint?: unknown;
+  OptimisticToggle?: unknown;
+  LikeButton?: unknown;
+}
+
 function recipe<Props extends object>(
-  name: string,
+  name: keyof RecipeExports,
   pending = false,
   options: { source?: string; fetch?: typeof fetch } = {},
-) {
+): ComponentType<Props> {
   const source = read(options.source ?? "references/ux-patterns.md");
 
   const block = [...source.matchAll(/```tsx\n([\s\S]*?)```/g)].find((match) =>
-    match[1].includes(`export function ${name}(`),
+    match[1]?.includes(`export function ${name}(`),
   );
 
-  if (!block) {
+  if (!block?.[1]) {
     throw new Error(`Missing executable recipe: ${name}`);
   }
 
-  const exports: Record<string, unknown> = {};
+  const exports: RecipeExports = {};
 
   const compiled = ts.transpileModule(block[1], {
     compilerOptions: {
@@ -52,19 +59,32 @@ function recipe<Props extends object>(
       }
 
       if (module === "react" || module === "react/jsx-runtime") {
-        return load(module);
+        const dependency: unknown = load(module);
+
+        return dependency;
       }
 
       throw new Error(`Unexpected recipe import: ${module}`);
     },
   });
-  const component = exports[name];
 
-  if (typeof component !== "function") {
-    throw new Error(`Missing export: ${name}`);
+  const component = z
+    .function({ input: [z.unknown()] })
+    .safeParse(exports[name]);
+
+  if (!component.success) {
+    throw new TypeError(`Missing export: ${name}`);
   }
 
-  return component as ComponentType<Props>;
+  return function Recipe(props: Props) {
+    const element = component.data(props);
+
+    if (!isValidElement(element)) {
+      throw new TypeError(`Invalid recipe result: ${name}`);
+    }
+
+    return element;
+  };
 }
 
 afterEach(cleanup);
@@ -192,7 +212,7 @@ describe("Next.js architecture executable reference contracts", () => {
   it("defines catchError in a client module while pages remain server-owned", () => {
     const section = read("references/pages-suspense.md")
       .split("## Error boundaries\n")[1]
-      .split("\n## ")[0];
+      ?.split("\n## ")[0];
 
     expect(section).toContain("in a `use client` module");
     expect(section).toContain("fallback");
@@ -205,9 +225,9 @@ describe("Next.js architecture executable reference contracts", () => {
       ...read("references/queries-actions.md").matchAll(
         /```tsx\n([\s\S]*?)```/g,
       ),
-    ].find((match) => match[1].includes("export type ActionResult"));
+    ].find((match) => match[1]?.includes("export type ActionResult"));
 
-    if (!block) {
+    if (!block?.[1]) {
       throw new Error("Missing ActionResult contract");
     }
 
@@ -229,7 +249,7 @@ describe("Next.js architecture executable reference contracts", () => {
     };
 
     const host = ts.createCompilerHost(options);
-    const original = host.getSourceFile;
+    const original = host.getSourceFile.bind(host);
     host.getSourceFile = (file, version, onError, createNew) =>
       file === filename
         ? ts.createSourceFile(file, source, version)

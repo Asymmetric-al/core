@@ -2,10 +2,38 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { getAdminClient } from "@asym/database/supabase/admin";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import type { JsonObject, StaffSubrole } from "@asym/database/types";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "./postgres-result";
+import { callerFetch } from "../../packages/api/admin/organization-funds-fixture";
 import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
 import {
   ADMIN_URL,
@@ -15,6 +43,7 @@ import {
   giftIntake,
   giftOf,
   pay,
+  requiredFixture,
   role,
   seedTwoTenants,
   staff,
@@ -22,7 +51,7 @@ import {
   uniqueEmail,
   worker,
 } from "./wp8a-rest2a-harness";
-import type { Line, Side } from "./wp8a-rest2a-harness";
+import type { Line, Side, Staff } from "./wp8a-rest2a-harness";
 import { serviceClient } from "./wp8b-3-p3-harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
@@ -44,47 +73,33 @@ import {
   staffReceiptFileProjectionArgs,
 } from "../../../../packages/api/src/receipt-files/staff-route";
 
-const h = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-  requestCarriesSupabaseSession: vi.fn(() => true),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "receipt-public");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "receipt-service");
+});
 
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: h.getAuthContext,
-}));
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: h.getAdminClient,
-}));
-
-vi.mock(
-  import("../../../../packages/api/src/shared/request-session-client"),
-  async (importOriginal) => ({
-    ...(await importOriginal()),
-    createRequestSessionClient: h.createRequestSessionClient,
-    requestCarriesSupabaseSession: h.requestCarriesSupabaseSession,
-  }),
-);
-
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the receipt PDF state and download database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
 const MIGRATION = "20270216010000_al2681_receipt_pdf_state_download.sql";
 
-const sha = (bytes: Uint8Array) =>
-  createHash("sha256").update(bytes).digest("hex");
+const sha = (bytes: Uint8Array | null) =>
+  createHash("sha256").update(requiredFixture(bytes)).digest("hex");
 
 type SessionActor = {
-  user: string;
+  user: Staff["user"];
   tenant: string;
   assignment: string;
   role: "donor" | "staff";
-  staffRole: string | null;
+  staffRole: StaffSubrole | null;
   isTenantAdmin: boolean;
   email: string;
 };
@@ -123,7 +138,7 @@ function memoryBucket(url: string) {
           return { data: null, error: { statusCode: "409" } };
         }
 
-        const c = new pg.Client({ connectionString: url });
+        const c = new Client({ connectionString: url });
         await c.connect();
 
         try {
@@ -206,13 +221,61 @@ function memoryBucket(url: string) {
   };
 }
 
+function workerStorage(bucket: ReturnType<typeof memoryBucket>) {
+  return createFakeSupabaseClient(async (input, init) => {
+    const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+    const match = /^\/storage\/v1\/object\/gift-files\/(.+)$/.exec(pathname);
+
+    if (origin !== FAKE_SUPABASE_URL || !match || searchParams.size !== 0) {
+      throw new Error("Unexpected receipt worker storage request");
+    }
+
+    const key = decodeURIComponent(readText(match[1]));
+    const files = bucket.storage.from("gift-files");
+
+    if (init?.method === "GET") {
+      const { data, error } = await files.download(key);
+
+      return error ? Response.json(error, { status: 404 }) : new Response(data);
+    }
+
+    const headers = new Headers(init?.headers);
+
+    if (
+      init?.method !== "POST" ||
+      !(init.body instanceof Uint8Array) ||
+      headers.get("content-type") !== "application/pdf" ||
+      headers.get("x-upsert") !== "false"
+    ) {
+      throw new Error("Expected a non-overwriting receipt PDF upload");
+    }
+
+    const encoded = headers.get("x-metadata");
+
+    const metadata =
+      encoded === null
+        ? {}
+        : z
+            .record(z.string(), z.string())
+            .parse(
+              JSON.parse(Buffer.from(encoded, "base64").toString("utf-8")),
+            );
+
+    const { data, error } = await files.upload(key, init.body, { metadata });
+
+    return error
+      ? Response.json(error, { status: 409 })
+      : Response.json({ Key: `gift-files/${data.path}` });
+  }).storage;
+}
+
 function callerSessionClient(url: string, actor: SessionActor) {
   return {
     from() {
       throw new Error("Receipt file session client must use scoped RPCs only.");
     },
-    rpc: async (fn: string, args: Record<string, unknown> = {}) => {
-      const c = new pg.Client({ connectionString: url });
+    rpc: async (fn: string, args: JsonObject = {}) => {
+      const c = new Client({ connectionString: url });
       await c.connect();
 
       try {
@@ -263,18 +326,17 @@ function callerSessionClient(url: string, actor: SessionActor) {
       } catch (error) {
         await c.query("ROLLBACK").catch(() => undefined);
 
-        const pgErr = error as {
-          code?: string;
-          message?: string;
-          hint?: string;
-        };
+        const pgErr = isRecord(error) ? error : undefined;
 
         return {
           data: null,
           error: {
-            code: pgErr.code ?? "P0001",
-            message: pgErr.message ?? String(error),
-            hint: pgErr.hint ?? null,
+            code: readText(pgErr?.code ?? "P0001"),
+            message: readText(pgErr?.message ?? String(error)),
+            hint:
+              pgErr?.hint === null || pgErr?.hint === undefined
+                ? null
+                : readText(pgErr.hint),
           },
         };
       } finally {
@@ -284,33 +346,140 @@ function callerSessionClient(url: string, actor: SessionActor) {
   };
 }
 
-function authContextFor(actor: SessionActor) {
-  return {
-    isAuthenticated: true as const,
-    userId: actor.user,
-    email: actor.email,
-    tenantId: actor.tenant,
-    role: actor.role,
-    profileId: actor.user,
-    assignment: {
-      tenantId: actor.tenant,
+function projectionClient(url: string, actor: SessionActor) {
+  const caller = callerSessionClient(url, actor);
+
+  return createFakeSupabaseClient(async (input, init) => {
+    const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+
+    if (
+      origin !== FAKE_SUPABASE_URL ||
+      pathname !== "/rest/v1/rpc/donor_own_receipt_file_projections" ||
+      init?.method !== "POST" ||
+      searchParams.size !== 0
+    ) {
+      throw new Error("Expected a caller-scoped receipt projection RPC");
+    }
+
+    const args = await parsePostgrestJsonBody(
+      init,
+      z.strictObject({
+        p_posted_gift_ids: z.array(z.string()),
+      }),
+    );
+
+    const { data, error } = await caller.rpc(
+      "donor_own_receipt_file_projections",
+      args,
+    );
+
+    return error ? Response.json(error, { status: 400 }) : Response.json(data);
+  });
+}
+
+async function receiptRequest(
+  bucket: ReturnType<typeof memoryBucket>,
+  actor: SessionActor | null,
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) {
+  const { origin, pathname, searchParams } = postgrestRequestUrl(input);
+  const headers = new Headers(init?.headers);
+
+  if (origin !== FAKE_SUPABASE_URL || !actor) {
+    throw new Error("Unexpected receipt request");
+  }
+
+  if (headers.get("apikey") === "receipt-service") {
+    const object = /^\/storage\/v1\/object\/(info\/)?gift-files\/(.+)$/.exec(
+      pathname,
+    );
+
+    if (
+      !object ||
+      headers.get("authorization") !== "Bearer receipt-service" ||
+      init?.method !== "GET" ||
+      searchParams.size !== 0
+    ) {
+      throw new Error(
+        "The receipt route may only use the service role for Storage reads",
+      );
+    }
+
+    const files = bucket.storage.from("gift-files");
+    const key = decodeURIComponent(readText(object[2]));
+
+    if (object[1]) {
+      const { data, error } = await files.info(key);
+
+      return error
+        ? Response.json(error, { status: 404 })
+        : Response.json(data);
+    }
+
+    const { data, error } = await files.download(key).asStream();
+
+    return error ? Response.json(error, { status: 404 }) : new Response(data);
+  }
+
+  if (headers.get("apikey") !== "receipt-public") {
+    throw new Error("Unexpected receipt caller key");
+  }
+
+  if (headers.has("x-asym-tenant") && !pathname.startsWith("/rest/v1/rpc/")) {
+    throw new Error("Receipt file session client must use scoped RPCs only.");
+  }
+
+  const session = callerFetch(
+    {
+      userId: actor.user,
+      email: actor.email,
+      profileId: actor.user,
       assignmentId: actor.assignment,
+      tenantId: actor.tenant,
       role: actor.role,
       staffRole: actor.staffRole,
       isTenantAdmin: actor.isTenantAdmin,
+      revision: "2026-11-01T00:00:00Z",
     },
-    memberships: [
-      {
-        id: actor.assignment,
-        tenantId: actor.tenant,
-        role: actor.role,
-        staffRole: actor.staffRole,
-        isActive: true,
-        isTenantAdmin: actor.isTenantAdmin,
-      },
-    ],
-    assignmentDenial: null,
-  };
+    async (url, request) => {
+      const fn =
+        actor.role === "staff"
+          ? "staff_receipt_file_projection"
+          : "donor_own_receipt_file_download";
+
+      if (
+        request.method !== "POST" ||
+        url.pathname !== `/rest/v1/rpc/${fn}` ||
+        url.searchParams.size !== 0
+      ) {
+        throw new Error(
+          "Receipt file session client must use scoped RPCs only.",
+        );
+      }
+
+      const args =
+        actor.role === "staff"
+          ? z
+              .strictObject({ p_contribution_id: z.string() })
+              .parse(await request.json())
+          : z
+              .strictObject({ p_posted_gift_id: z.string() })
+              .parse(await request.json());
+
+      const { data, error } = await callerSessionClient(ADMIN_URL, actor).rpc(
+        fn,
+        args,
+      );
+
+      return error
+        ? Response.json(error, { status: 400 })
+        : Response.json(data);
+    },
+    "caller-jwt",
+  );
+
+  return await session(input, init);
 }
 
 function extractInlineDown(sql: string): string {
@@ -332,7 +501,7 @@ function extractInlineDown(sql: string): string {
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 RC1-7: receipt PDF state and download through caller sessions",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     const bucket = memoryBucket(ADMIN_URL);
     let A!: Side;
     let B!: Side;
@@ -341,29 +510,49 @@ describe.skipIf(!ADMIN_URL)(
     let staffAReadOnly!: SessionActor;
     const users: string[] = [];
     const tenants: string[] = [];
-    let adminDbCalls: string[] = [];
+    let activeActor: SessionActor | null = null;
+    const transportFailures: unknown[] = [];
 
-    const trackedAdminClient = () => {
-      const base = serviceClient(ADMIN_URL);
+    function beginRequest(actor: SessionActor | null) {
+      activeActor = actor;
+
+      const admin: Pick<SupabaseClient, "from" | "rpc"> = requiredFixture(
+        getAdminClient().client,
+      );
+
+      const from = vi.spyOn(admin, "from").mockClear();
+      const rpc = vi.spyOn(admin, "rpc").mockClear();
+
+      const headers = new Headers();
+
+      if (actor) {
+        headers.set("authorization", "Bearer caller-jwt");
+        headers.set("x-asym-role-class", actor.role);
+        headers.set("x-asym-tenant", actor.tenant);
+        headers.set("x-asym-assignment", actor.assignment);
+      }
 
       return {
-        from(table: string) {
-          adminDbCalls.push(`from:${table}`);
-
-          return base.from(table);
-        },
-        rpc(fn: string, args?: Record<string, unknown>) {
-          adminDbCalls.push(`rpc:${fn}`);
-
-          return base.rpc(fn, args);
-        },
-        storage: bucket.storage,
+        headers,
+        adminDbCalls: () =>
+          [
+            ...from.mock.calls.map(([table], i) => ({
+              name: `from:${table}`,
+              order: requiredFixture(from.mock.invocationCallOrder[i]),
+            })),
+            ...rpc.mock.calls.map(([fn], i) => ({
+              name: `rpc:${fn}`,
+              order: requiredFixture(rpc.mock.invocationCallOrder[i]),
+            })),
+          ]
+            .sort((a, b) => a.order - b.order)
+            .map(({ name }) => name),
       };
-    };
+    }
 
     const jobClient = (): ReceiptFileJobClient => ({
       rpc: (fn, args) => serviceClient(ADMIN_URL).rpc(fn, args),
-      storage: bucket.storage as unknown as ReceiptFileJobClient["storage"],
+      storage: workerStorage(bucket),
     });
 
     async function runWorkerForTenant(tenantId: string) {
@@ -427,7 +616,7 @@ describe.skipIf(!ADMIN_URL)(
     async function createDonorLoginForParty(
       side: Side,
       partyId: string,
-      existingUserId?: string,
+      existingUserId?: Staff["user"],
     ): Promise<SessionActor> {
       await role(db, null);
       const userId = existingUserId ?? randomUUID();
@@ -448,13 +637,15 @@ describe.skipIf(!ADMIN_URL)(
         users.push(userId);
       }
 
-      const assignment = (
-        await db.query(
-          `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
+      const assignment = readRowId(
+        (
+          await db.query(
+            `INSERT INTO authz.memberships (tenant_id, user_id, role, is_active)
            VALUES ($1, $2, 'donor', true) RETURNING id`,
-          [side.tenant, userId],
-        )
-      ).rows[0].id as string;
+            [side.tenant, userId],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
@@ -499,17 +690,21 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const paid = await pay(db, intake);
-        const staged = (await giftOf(db, intake.donationId))!;
+        const staged = await giftOf(db, intake.donationId);
         await role(db, null);
 
-        const openHolds = (
-          await db.query(
-            `SELECT id FROM public.staged_gift_holds
+        const stagedId = readRowId(staged);
+
+        const openHolds = readRows(
+          (
+            await db.query(
+              `SELECT id FROM public.staged_gift_holds
               WHERE tenant_id = $1 AND staged_gift_id = $2 AND resolved_at IS NULL
               ORDER BY id`,
-            [side.tenant, staged.id],
-          )
-        ).rows as { id: string }[];
+              [side.tenant, stagedId],
+            )
+          ).rows,
+        );
 
         const approver = side.tenant === A.tenant ? staffA : staffB;
 
@@ -522,7 +717,7 @@ describe.skipIf(!ADMIN_URL)(
               assignment: approver.assignment,
             },
             "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
-            [side.tenant, hold.id, "Reviewed pre-post hold"],
+            [side.tenant, readRowId(hold), "Reviewed pre-post hold"],
           );
 
           expect(resolved.ok).toBe(true);
@@ -530,12 +725,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const revision = (
-          await db.query(
-            "SELECT updated_at::text FROM public.staged_gifts WHERE id = $1",
-            [staged.id],
-          )
-        ).rows[0].updated_at as string;
+        const revision = readText(
+          readRow(
+            (
+              await db.query(
+                "SELECT updated_at::text FROM public.staged_gifts WHERE id = $1",
+                [stagedId],
+              )
+            ).rows[0],
+          ).updated_at,
+        );
 
         const approved = await asCaller(
           db,
@@ -545,7 +744,7 @@ describe.skipIf(!ADMIN_URL)(
             assignment: approver.assignment,
           },
           "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
-          [side.tenant, staged.id, revision, randomUUID(), "Post for RC1-7"],
+          [side.tenant, stagedId, revision, randomUUID(), "Post for RC1-7"],
         );
 
         expect(approved.message).toBeUndefined();
@@ -553,30 +752,28 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
 
-        const row = (
-          await db.query(
-            `SELECT g.id AS posted_gift_id, g.donor_id, d.party_id
+        const row = readRow(
+          (
+            await db.query(
+              `SELECT g.id AS posted_gift_id, g.donor_id, d.party_id
                FROM public.posted_gifts AS g
                JOIN public.donors AS d
                  ON (d.tenant_id, d.id) = (g.tenant_id, g.donor_id)
               WHERE g.tenant_id = $1 AND g.donation_id = $2`,
-            [side.tenant, intake.donationId],
-          )
-        ).rows[0] as {
-          posted_gift_id: string;
-          donor_id: string;
-          party_id: string;
-        };
+              [side.tenant, intake.donationId],
+            )
+          ).rows[0],
+        );
 
         await db.query("COMMIT");
 
         return {
           side,
           donationId: intake.donationId,
-          stagedGiftId: String(staged.id),
-          postedGiftId: row.posted_gift_id,
-          donorId: row.donor_id,
-          partyId: row.party_id,
+          stagedGiftId: stagedId,
+          postedGiftId: readText(row.posted_gift_id),
+          donorId: readText(row.donor_id),
+          partyId: readText(row.party_id),
           pi: paid.pi,
         };
       } catch (error) {
@@ -594,12 +791,11 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       await role(db, null);
 
-      const eventType =
-        kind === "refund"
-          ? status === "failed"
-            ? "refund.failed"
-            : "refund.updated"
-          : "charge.dispute.updated";
+      let eventType = "charge.dispute.updated";
+
+      if (kind === "refund") {
+        eventType = status === "failed" ? "refund.failed" : "refund.updated";
+      }
 
       await db.query("BEGIN");
 
@@ -629,7 +825,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const claimed = await claimEvent(db, event.id);
         eventId = event.id;
-        claimedAttempt = claimed.attempt;
+        claimedAttempt = readInteger(claimed.attempt);
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -650,7 +846,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       expect(work.error).toBeNull();
-      const attemptNo = (work.data as { attempt: number }).attempt;
+      const attemptNo = readInteger(readRow(work.data).attempt);
 
       const reduced = await svc.rpc(`reduce_deferred_${kind}`, {
         p_event_id: eventId,
@@ -666,36 +862,12 @@ describe.skipIf(!ADMIN_URL)(
       actor: SessionActor | null,
       postedGiftId: string,
     ) {
-      adminDbCalls = [];
-      h.getAdminClient.mockReturnValue({
-        client: trackedAdminClient(),
-        error: null,
-      });
-      h.requestCarriesSupabaseSession.mockReturnValue(actor !== null);
-      h.getAuthContext.mockResolvedValue(
-        actor
-          ? authContextFor(actor)
-          : {
-              isAuthenticated: false,
-              userId: null,
-              email: null,
-              tenantId: null,
-              role: null,
-              profileId: null,
-              memberships: [],
-              assignmentDenial: null,
-            },
-      );
-      h.createRequestSessionClient.mockImplementation(async () =>
-        actor ? callerSessionClient(ADMIN_URL, actor) : null,
-      );
+      const { headers, adminDbCalls } = beginRequest(actor);
 
       const response = await GET_DONOR_RECEIPT_FILE(
         new NextRequest(
           `https://donor.example.test/api/donor/receipt-files/${postedGiftId}`,
-          {
-            headers: actor ? { authorization: "Bearer caller-jwt" } : {},
-          },
+          { headers },
         ),
         { params: Promise.resolve({ postedGiftId }) },
       );
@@ -705,60 +877,44 @@ describe.skipIf(!ADMIN_URL)(
           ? new Uint8Array(await response.arrayBuffer())
           : null;
 
-      const json = bytes ? null : await response.json();
+      const json: unknown = bytes ? null : await response.json();
 
       return {
         status: response.status,
         headers: response.headers,
         bytes,
         json,
-        adminDbCalls: [...adminDbCalls],
+        adminDbCalls: adminDbCalls(),
       };
     }
 
     async function callStaffState(actor: SessionActor, contributionId: string) {
-      adminDbCalls = [];
-      h.getAdminClient.mockReturnValue({
-        client: trackedAdminClient(),
-        error: null,
-      });
-      h.requestCarriesSupabaseSession.mockReturnValue(true);
-      h.getAuthContext.mockResolvedValue(authContextFor(actor));
-      h.createRequestSessionClient.mockImplementation(async () =>
-        callerSessionClient(ADMIN_URL, actor),
-      );
+      const { headers, adminDbCalls } = beginRequest(actor);
 
       const response = await GET_RECEIPT_FILE_STATE(
         new NextRequest(
           `https://admin.example.test/api/admin/contributions/${contributionId}/receipt-file`,
-          { headers: { authorization: "Bearer caller-jwt" } },
+          { headers },
         ),
         { params: Promise.resolve({ contributionId }) },
       );
 
+      const json: unknown = await response.json();
+
       return {
         status: response.status,
-        json: await response.json(),
-        adminDbCalls: [...adminDbCalls],
+        json,
+        adminDbCalls: adminDbCalls(),
       };
     }
 
     async function callStaffPdf(actor: SessionActor, contributionId: string) {
-      adminDbCalls = [];
-      h.getAdminClient.mockReturnValue({
-        client: trackedAdminClient(),
-        error: null,
-      });
-      h.requestCarriesSupabaseSession.mockReturnValue(true);
-      h.getAuthContext.mockResolvedValue(authContextFor(actor));
-      h.createRequestSessionClient.mockImplementation(async () =>
-        callerSessionClient(ADMIN_URL, actor),
-      );
+      const { headers, adminDbCalls } = beginRequest(actor);
 
       const response = await GET_RECEIPT_FILE_PDF(
         new NextRequest(
           `https://admin.example.test/api/admin/contributions/${contributionId}/receipt-file/pdf`,
-          { headers: { authorization: "Bearer caller-jwt" } },
+          { headers },
         ),
         { params: Promise.resolve({ contributionId }) },
       );
@@ -768,18 +924,28 @@ describe.skipIf(!ADMIN_URL)(
           ? new Uint8Array(await response.arrayBuffer())
           : null;
 
-      const json = bytes ? null : await response.json();
+      const json: unknown = bytes ? null : await response.json();
 
       return {
         status: response.status,
         headers: response.headers,
         bytes,
         json,
-        adminDbCalls: [...adminDbCalls],
+        adminDbCalls: adminDbCalls(),
       };
     }
 
     beforeAll(async () => {
+      const transport: typeof fetch = async (input, init) => {
+        try {
+          return await receiptRequest(bucket, activeActor, input, init);
+        } catch (error) {
+          transportFailures.push(error);
+          throw error;
+        }
+      };
+
+      vi.stubGlobal("fetch", transport);
       await db.connect();
       const fx = await seedTwoTenants(db);
       A = fx.A;
@@ -794,6 +960,18 @@ describe.skipIf(!ADMIN_URL)(
       staffB = await createStaffActor(B, "finance");
       staffAReadOnly = await createStaffActor(A, "member_care");
     }, 60_000);
+
+    afterEach(() => {
+      activeActor = null;
+      vi.restoreAllMocks();
+
+      if (transportFailures.length > 0) {
+        throw new AggregateError(
+          transportFailures.splice(0),
+          "Unexpected Supabase requests",
+        );
+      }
+    });
 
     afterAll(async () => {
       await role(db, null);
@@ -832,7 +1010,7 @@ describe.skipIf(!ADMIN_URL)(
       await applyFinancialEvent(giftA, "refund", "succeeded", 4000);
 
       const pendingAfterPartial = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, donorA) as never,
+        projectionClient(ADMIN_URL, donorA),
         { postedGiftIds: [giftA.postedGiftId] },
       );
 
@@ -855,13 +1033,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(v2Download.headers.get("content-disposition")).toMatch(
         /-v2\.pdf"/,
       );
-      expect(sha(v2Download.bytes!)).not.toBe(sha(firstDownload.bytes!));
+      expect(sha(v2Download.bytes)).not.toBe(sha(firstDownload.bytes));
       expect(v2Download.adminDbCalls).toEqual([]);
 
       await applyFinancialEvent(giftA, "refund", "succeeded", 6000);
 
       const donorStates = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, donorA) as never,
+        projectionClient(ADMIN_URL, donorA),
         { postedGiftIds: [giftA.postedGiftId] },
       );
 
@@ -908,7 +1086,7 @@ describe.skipIf(!ADMIN_URL)(
       const controlB = await callDonorDownload(donorB, giftB.postedGiftId);
       expect(controlB.status).toBe(200);
       expect(controlB.adminDbCalls).toEqual([]);
-      expect(sha(controlB.bytes!)).not.toBe(sha(firstDownload.bytes!));
+      expect(sha(controlB.bytes)).not.toBe(sha(firstDownload.bytes));
 
       const donorProjRpc = await callerSessionClient(ADMIN_URL, donorB).rpc(
         "donor_own_receipt_file_projections",
@@ -970,7 +1148,7 @@ describe.skipIf(!ADMIN_URL)(
       await applyFinancialEvent(gift, "dispute", "won", 8000, disputeId);
 
       const pendingV3 = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, donor) as never,
+        projectionClient(ADMIN_URL, donor),
         { postedGiftIds: [gift.postedGiftId] },
       );
 
@@ -985,11 +1163,11 @@ describe.skipIf(!ADMIN_URL)(
       const v3 = await callDonorDownload(donor, gift.postedGiftId);
       expect(v3.status).toBe(200);
       expect(v3.headers.get("content-disposition")).toMatch(/-v3\.pdf"/);
-      expect(sha(v3.bytes!)).not.toBe(sha(v1.bytes!));
+      expect(sha(v3.bytes)).not.toBe(sha(v1.bytes));
 
       const v3Staff = await callStaffPdf(staffA, gift.donationId);
       expect(v3Staff.status).toBe(200);
-      expect(sha(v3Staff.bytes!)).toBe(sha(v3.bytes!));
+      expect(sha(v3Staff.bytes)).toBe(sha(v3.bytes));
 
       await role(db, null);
       await db.query(
@@ -998,7 +1176,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const fakeRestoreDonor = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, donor) as never,
+        projectionClient(ADMIN_URL, donor),
         { postedGiftIds: [gift.postedGiftId] },
       );
 
@@ -1025,38 +1203,42 @@ describe.skipIf(!ADMIN_URL)(
 
       await role(db, null);
 
-      const v2 = (
-        await db.query(
-          `SELECT id FROM public.gift_receipt_facts
+      const v2Id = readRowId(
+        (
+          await db.query(
+            `SELECT id FROM public.gift_receipt_facts
             WHERE tenant_id = $1 AND posted_gift_id = $2 AND facts_version = 2`,
-          [A.tenant, gift.postedGiftId],
-        )
-      ).rows[0] as { id: string };
+            [A.tenant, gift.postedGiftId],
+          )
+        ).rows[0],
+      );
 
       await db.query(
         "DELETE FROM public.gift_receipt_files WHERE tenant_id = $1 AND facts_id = $2 AND template_version = 2",
-        [A.tenant, v2.id],
+        [A.tenant, v2Id],
       );
 
-      const oldTemplateRow = (
-        await db.query(
-          `INSERT INTO public.gift_receipt_files
+      const oldTemplateRow = readRow(
+        (
+          await db.query(
+            `INSERT INTO public.gift_receipt_files
              (tenant_id, facts_id, template_version, status, pending_reason, rendered_at, sha256, byte_size)
            VALUES ($1, $2, 1, 'ready', NULL, now(), $3, 64)
            RETURNING id, storage_key`,
-          [A.tenant, v2.id, "a".repeat(64)],
-        )
-      ).rows[0] as { id: string; storage_key: string };
+            [A.tenant, v2Id, "a".repeat(64)],
+          )
+        ).rows[0],
+      );
 
       await bucket.storage
         .from("gift-files")
         .upload(
-          oldTemplateRow.storage_key,
+          readText(oldTemplateRow.storage_key),
           new TextEncoder().encode("%PDF-1.7\nold-template-1-bytes\n%%EOF"),
         );
 
       const states = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, donor) as never,
+        projectionClient(ADMIN_URL, donor),
         { postedGiftIds: [gift.postedGiftId] },
       );
 
@@ -1223,7 +1405,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const states = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, donor) as never,
+        projectionClient(ADMIN_URL, donor),
         { postedGiftIds: [id] },
       );
 
@@ -1299,7 +1481,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const missing = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, noEmailDonor) as never,
+        projectionClient(ADMIN_URL, noEmailDonor),
         { postedGiftIds: [noEmailGift.postedGiftId] },
       );
 
@@ -1324,16 +1506,20 @@ describe.skipIf(!ADMIN_URL)(
 
       await role(db, null);
 
-      const b1Key = (
-        await db.query(
-          `SELECT r.storage_key
+      const b1Key = readText(
+        readRow(
+          (
+            await db.query(
+              `SELECT r.storage_key
              FROM public.gift_receipt_files AS r
              JOIN public.gift_receipt_facts AS f
                ON (f.tenant_id, f.id) = (r.tenant_id, r.facts_id)
             WHERE f.posted_gift_id = $1`,
-          [b1Gift.postedGiftId],
-        )
-      ).rows[0].storage_key as string;
+              [b1Gift.postedGiftId],
+            )
+          ).rows[0],
+        ).storage_key,
+      );
 
       const badDigest = createHash("sha256")
         .update(JSON.stringify([[1, "Leaked Name"]]))
@@ -1350,7 +1536,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const b1Withheld = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, b1Donor) as never,
+        projectionClient(ADMIN_URL, b1Donor),
         { postedGiftIds: [b1Gift.postedGiftId] },
       );
 
@@ -1368,7 +1554,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const failedState = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, failedDonor) as never,
+        projectionClient(ADMIN_URL, failedDonor),
         { postedGiftIds: [failedGift.postedGiftId] },
       );
 
@@ -1401,7 +1587,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const ineligibleMap = await loadDonorReceiptFiles(
-        callerSessionClient(ADMIN_URL, ineligibleDonor) as never,
+        projectionClient(ADMIN_URL, ineligibleDonor),
         { postedGiftIds: [ineligibleGift.postedGiftId] },
       );
 
@@ -1463,9 +1649,10 @@ describe.skipIf(!ADMIN_URL)(
 
       await role(db, null);
 
-      const afterMarks = (
-        await db.query(
-          `SELECT n.nspname AS schema_name,
+      const afterMarks = readRows(
+        (
+          await db.query(
+            `SELECT n.nspname AS schema_name,
                   p.oid::regprocedure::text AS sig,
                   pg_get_userbyid(p.proowner) AS owner,
                   p.provolatile,
@@ -1484,26 +1671,26 @@ describe.skipIf(!ADMIN_URL)(
               'public.staff_receipt_file_projection(uuid)'::regprocedure
             )
             ORDER BY 1, 2`,
-        )
-      ).rows;
+          )
+        ).rows,
+      );
 
       expect(afterMarks).toHaveLength(6);
 
       for (const row of afterMarks) {
-        expect(row.owner, row.sig).toBe("postgres");
-        expect(row.provolatile, row.sig).toBe("s");
-        expect(row.proparallel, row.sig).toBe("u");
-        expect(row.proconfig, row.sig).toEqual(['search_path=""']);
+        const sig = readText(row.sig);
+        expect(row.owner, sig).toBe("postgres");
+        expect(row.provolatile, sig).toBe("s");
+        expect(row.proparallel, sig).toBe("u");
+        expect(row.proconfig, sig).toEqual(['search_path=""']);
 
-        if (row.schema_name === "public") {
-          expect(row.prosecdef, row.sig).toBe(true);
-          expect(row.acl, row.sig).toBe(
-            "{postgres=X/postgres,authenticated=X/postgres}",
-          );
-        } else {
-          expect(row.prosecdef, row.sig).toBe(false);
-          expect(row.acl, row.sig).toBe("{postgres=X/postgres}");
-        }
+        const isPublic = row.schema_name === "public";
+        expect(row.prosecdef, sig).toBe(isPublic);
+        expect(row.acl, sig).toBe(
+          isPublic
+            ? "{postgres=X/postgres,authenticated=X/postgres}"
+            : "{postgres=X/postgres}",
+        );
       }
 
       await db.query("BEGIN");
@@ -1511,14 +1698,16 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await db.query(downBody);
 
-        const restored = (
-          await db.query(
-            `SELECT pg_get_userbyid(proowner) AS owner, provolatile, proparallel, prosecdef,
+        const restored = readRow(
+          (
+            await db.query(
+              `SELECT pg_get_userbyid(proowner) AS owner, provolatile, proparallel, prosecdef,
                     proconfig, proacl::text AS acl, pg_get_functiondef(oid) AS def
                FROM pg_proc
               WHERE oid = 'public.donor_own_receipt_file_states(uuid[])'::regprocedure`,
-          )
-        ).rows[0];
+            )
+          ).rows[0],
+        );
 
         expect(restored.owner).toBe("postgres");
         expect(restored.provolatile).toBe("s");
@@ -1531,9 +1720,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(restored.def).toContain("private.require_caller_donor_scope()");
         expect(restored.def).not.toContain("current_receipt_file_projection");
 
-        const droppedCount = (
-          await db.query(
-            `SELECT count(*)::int AS n
+        const droppedCount = readRow(
+          (
+            await db.query(
+              `SELECT count(*)::int AS n
                FROM pg_proc p
                JOIN pg_namespace n ON n.oid = p.pronamespace
               WHERE (n.nspname = 'public' AND p.proname IN (
@@ -1545,8 +1735,9 @@ describe.skipIf(!ADMIN_URL)(
                 'receipt_file_projection_proof',
                 'current_receipt_file_projection'
               ))`,
-          )
-        ).rows[0].n;
+            )
+          ).rows[0],
+        ).n;
 
         expect(droppedCount).toBe(0);
       } finally {

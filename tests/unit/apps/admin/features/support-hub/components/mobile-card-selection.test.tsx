@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { SupportTableView } from "../../../../../../../apps/admin/features/support-hub/components/table/SupportTableView";
 
+import { supportQueries } from "../support-fixture";
+import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
 // The real shared grid renders its phone cards below the md breakpoint.
@@ -26,17 +28,9 @@ beforeEach(() => {
   );
 });
 
-vi.mock(
-  "../../../../../../../apps/admin/features/support-hub/components/table/bulk-actions",
-  () => ({ useSupportBulkActions: () => ({ actions: [], overlays: null }) }),
-);
-
-vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
-  useSupportNow: () => "2026-04-15T12:00:00.000Z",
-}));
-
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -72,8 +66,13 @@ const conversation: SupportConversation = {
   updatedAt: "2026-04-15T08:00:00.000Z",
 };
 
-it("announces selection without replacing the focused card or its stable conversation ID", () => {
-  const onSelectConversation = vi.fn();
+test("announces selection without replacing the focused card or its stable conversation ID", () => {
+  const onSelectConversation = vi.fn<() => void>();
+
+  vi.setSystemTime(new Date("2026-04-15T12:00:00.000Z"));
+  const { client, staffWrapper } = supportQueries();
+  client.setQueryData(keys.agents, []);
+  client.setQueryData(keys.labels, []);
 
   const view = render(
     <SupportTableView
@@ -81,6 +80,7 @@ it("announces selection without replacing the focused card or its stable convers
       selectedConversationId={null}
       onSelectConversation={onSelectConversation}
     />,
+    { wrapper: staffWrapper },
   );
 
   const card = screen.getByRole("button", {

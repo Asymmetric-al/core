@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 /**
  * The launch readiness panel is the only human surface for the Eve release
@@ -17,7 +17,16 @@ import {
   render,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
 
 import { EveLaunchReadinessPanel } from "../../../../../apps/admin/app/(app)/settings/eve/launch-readiness-panel";
 import { createClearedEveKillSwitchState } from "../../../../../packages/api/src/eve/governance/types";
@@ -51,7 +60,7 @@ const PLATFORM_OPERATORS = [
   },
 ];
 
-function readinessBody(governance: Record<string, unknown>) {
+function readinessBody(governance: typeof CLEARED_GOVERNANCE) {
   return {
     canActivate: false,
     canReview: false,
@@ -61,14 +70,16 @@ function readinessBody(governance: Record<string, unknown>) {
   };
 }
 
-type PeopleAnswer = { status: number; operators?: unknown[] };
+type PeopleAnswer = { status: number; operators?: unknown[] | { id: string } };
 
 function stubReadinessFetch(
-  governance: Record<string, unknown>,
-  people: PeopleAnswer = { status: 200, operators: PLATFORM_OPERATORS },
+  governance: typeof CLEARED_GOVERNANCE,
+  answer?: PeopleAnswer,
 ) {
+  const people = answer ?? { status: 200, operators: PLATFORM_OPERATORS };
+
   const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
-    if (String(url).startsWith(OPERATORS_URL)) {
+    if (url.startsWith(OPERATORS_URL)) {
       const ok = people.status >= 200 && people.status < 300;
 
       return {
@@ -199,28 +210,28 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     });
 
     const emergencyOff = view.getByRole("button", { name: "Emergency off" });
-    expect((emergencyOff as HTMLButtonElement).disabled).toBe(true);
+    assert.instanceOf(emergencyOff, HTMLButtonElement);
+    expect(emergencyOff.disabled).toBe(true);
 
     fireEvent.change(reason, { target: { value: "Planned first-run stop" } });
 
-    expect((emergencyOff as HTMLButtonElement).disabled).toBe(false);
-    expect(
-      (
-        view.getByRole("button", {
-          name: "Grant: Can review launch evidence",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    expect(emergencyOff.disabled).toBe(false);
+
+    const grantReview = () => {
+      const button = view.getByRole("button", {
+        name: "Grant: Can review launch evidence",
+      });
+
+      assert.instanceOf(button, HTMLButtonElement);
+
+      return button;
+    };
+
+    expect(grantReview().disabled).toBe(true);
 
     await choosePlatformOperator(view, "Ada", /Ada Operator/);
 
-    expect(
-      (
-        view.getByRole("button", {
-          name: "Grant: Can review launch evidence",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
+    expect(grantReview().disabled).toBe(false);
   });
 
   it("says launch permissions can only go to a platform operator who belongs to this organization", async () => {
@@ -253,13 +264,11 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
 
     await view.findByText("Latest manifest");
     // Only the operators the grant accepts here are eligible, never all users.
+    expect(fetchMock.mock.calls.some(([url]) => url === OPERATORS_URL)).toBe(
+      true,
+    );
     expect(
-      fetchMock.mock.calls.some(([url]) => String(url) === OPERATORS_URL),
-    ).toBe(true);
-    expect(
-      fetchMock.mock.calls.some(([url]) =>
-        String(url).startsWith("/api/admin/users"),
-      ),
+      fetchMock.mock.calls.some(([url]) => url.startsWith("/api/admin/users")),
     ).toBe(false);
 
     fireEvent.change(
@@ -283,7 +292,8 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     );
 
     expect(post?.[0]).toBe("/api/admin/eve/launch-readiness");
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+    const body = post?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       kind: "permission",
       enabled: true,
       permission: "release.activate",
@@ -373,7 +383,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     async (_what, operators) => {
       stubReadinessFetch(CLEARED_GOVERNANCE, {
         status: 200,
-        operators: operators as unknown[],
+        operators,
       });
       const view = renderPanel();
 
@@ -425,7 +435,8 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
       ([, init]) => init?.method === "POST",
     );
 
-    expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+    const body = post?.[1]?.body;
+    expect(JSON.parse(z.string().parse(body))).toEqual({
       kind: "permission",
       enabled: false,
       permission: "release.review",
@@ -464,7 +475,7 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
       view.queryByRole("textbox", { name: "Platform operator's profile ID" }),
     ).toBeNull();
     expect(
-      fetchMock.mock.calls.filter(([url]) => String(url) === OPERATORS_URL),
+      fetchMock.mock.calls.filter(([url]) => url === OPERATORS_URL),
     ).toHaveLength(2);
   });
 
@@ -546,8 +557,9 @@ describe("Eve launch evidence import form", () => {
     });
 
     expect(
-      document.getElementById(reason.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
+      document.querySelector(
+        `[id="${reason.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
     ).toContain("Every button below needs a reason");
   });
 
@@ -576,8 +588,9 @@ describe("Eve launch evidence import form", () => {
 
       expect(evidence.getAttribute("aria-invalid")).toBe("true");
       expect(
-        document.getElementById(evidence.getAttribute("aria-describedby") ?? "")
-          ?.textContent,
+        document.querySelector(
+          `[id="${evidence.getAttribute("aria-describedby")}"]`,
+        )?.textContent,
       ).toBe(message);
       expect(document.activeElement).toBe(evidence);
       expect(
@@ -607,7 +620,8 @@ describe("Eve launch evidence import form", () => {
         ([, init]) => init?.method === "POST",
       );
 
-      expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      const body = post?.[1]?.body;
+      expect(JSON.parse(z.string().parse(body))).toMatchObject({
         kind: "manifest",
         document: { schemaVersion: "eve-launch-manifest-v1" },
       });

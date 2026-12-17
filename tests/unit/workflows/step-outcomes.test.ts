@@ -59,7 +59,7 @@ describe("the step simulator keeps a step's outcome and its conclusion apart (AL
     const skipped = {
       id: "skipped",
       name: "Never runs",
-      if: "${{ false }}",
+      if: `\${{ false }}`,
       run: "false",
       "continue-on-error": true,
     };

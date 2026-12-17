@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import {
   cleanup,
@@ -39,7 +39,7 @@ describe("follow requests Try again", () => {
     initials: "LR",
   };
 
-  const onRetry = vi.fn();
+  const onRetry = vi.fn<() => void>();
 
   // Like the page: a reload keeps the old failure flag until it answers.
   function card(props: {
@@ -89,7 +89,7 @@ describe("follow requests Try again", () => {
 });
 
 describe("published feed Try again", () => {
-  const onRetry = vi.fn();
+  const onRetry = vi.fn<() => void>();
 
   function pane(props: {
     loading: boolean;

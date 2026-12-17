@@ -57,11 +57,11 @@ function getPrivateKeyExclusionPattern(): RegExp {
     "contains_eve_admin_memory_exclusion",
   );
 
-  const patternMatch = exclusionFunction.match(/~\* '([^']*PRIVATE KEY[^']*)'/);
+  const patternMatch = /~\* '([^']*PRIVATE KEY[^']*)'/.exec(exclusionFunction);
 
   expect(patternMatch).not.toBeNull();
 
-  if (!patternMatch) {
+  if (patternMatch?.[1] === undefined) {
     throw new Error("Private-key exclusion pattern is missing");
   }
 
@@ -73,13 +73,14 @@ function getLabeledPiiExclusionPattern(): RegExp {
     "contains_eve_admin_memory_exclusion",
   );
 
-  const patternMatch = exclusionFunction.match(
-    /~\* '(\(phone\|mobile\|telephone\|street address\|mailing address\)[^']*)'/,
-  );
+  const patternMatch =
+    /~\* '(\(phone\|mobile\|telephone\|street address\|mailing address\)[^']*)'/.exec(
+      exclusionFunction,
+    );
 
   expect(patternMatch).not.toBeNull();
 
-  if (!patternMatch) {
+  if (patternMatch?.[1] === undefined) {
     throw new Error("Labeled PII exclusion pattern is missing");
   }
 

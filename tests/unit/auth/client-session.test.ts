@@ -1,5 +1,17 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+declare const jsdom: {
+  cookieJar: { setCookieSync: (cookie: string, url: string) => void };
+};
 
 const signalOf = (person: string) => `session-of-${person}`;
 
@@ -30,7 +42,10 @@ afterEach(() => {
   vi.restoreAllMocks();
   cache.dispose();
   vi.unstubAllGlobals();
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
 });
 
 type Deferred<T> = {
@@ -39,11 +54,7 @@ type Deferred<T> = {
 };
 
 function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void;
-
-  const promise = new Promise<T>((innerResolve) => {
-    resolve = innerResolve;
-  });
+  const { promise, resolve } = Promise.withResolvers<T>();
 
   return { promise, resolve };
 }
@@ -55,13 +66,19 @@ async function flushPromises() {
 }
 
 async function setSignal(userId: string | null) {
-  document.cookie = "asym-session=; max-age=0; path=/";
+  jsdom.cookieJar.setCookieSync(
+    "asym-session=; max-age=0; path=/",
+    document.URL,
+  );
 
   if (userId === null) {
     return;
   }
 
-  document.cookie = `asym-session=${signalOf(userId)}; path=/`;
+  jsdom.cookieJar.setCookieSync(
+    `asym-session=${signalOf(userId)}; path=/`,
+    document.URL,
+  );
 }
 
 function returnToTab() {
@@ -114,10 +131,15 @@ describe("client session auth state", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => await (answers.shift() ?? answers[0]!)()),
+      vi.fn(async () => {
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }),
     );
     await setSignal(firstUser.id);
-    const states = vi.fn();
+    const states = vi.fn<() => void>();
 
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
@@ -217,7 +239,12 @@ describe("client session auth state", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => await answers.shift()!()),
+      vi.fn(async () => {
+        const answer = answers.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }),
     );
     await setSignal(user.id);
     const states: unknown[] = [];
@@ -252,7 +279,7 @@ describe("client session auth state", () => {
     const { subscribeToClientAuthState } =
       await import("../../../packages/auth/client-session");
 
-    const stop = subscribeToClientAuthState(vi.fn());
+    const stop = subscribeToClientAuthState(vi.fn<() => void>());
     await vi.waitFor(() => expect(route).toHaveBeenCalledOnce());
     stop();
     await setSignal("user-2");
@@ -286,8 +313,8 @@ describe("client session sign-out", () => {
   });
 
   it("does not redirect when server sign-out fails", async () => {
-    const notify = vi.fn();
-    const redirect = vi.fn();
+    const notify = vi.fn<() => void>();
+    const redirect = vi.fn<() => void>();
 
     const signOutOnServer = vi.fn(async () => ({
       ok: false,
@@ -314,8 +341,8 @@ describe("client session sign-out", () => {
 
   it("fails closed when server sign-out rejects unexpectedly", async () => {
     const logger = { warn: vi.fn() };
-    const notify = vi.fn();
-    const redirect = vi.fn();
+    const notify = vi.fn<() => void>();
+    const redirect = vi.fn<() => void>();
     const error = new Error("network unavailable");
 
     const signOutOnServer = vi.fn(async () => {
@@ -348,7 +375,7 @@ describe("client session sign-out", () => {
   });
 
   it("redirects after server sign-out succeeds, with no browser-side provider call (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie; the browser holds nothing to clear)", async () => {
-    const redirect = vi.fn();
+    const redirect = vi.fn<() => void>();
     const signOutOnServer = vi.fn(async () => ({ ok: true }));
 
     const { signOutClientSession } =
@@ -377,8 +404,8 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       .mockReturnValueOnce(late.promise);
 
     vi.stubGlobal("fetch", read);
-    const first = vi.fn();
-    const second = vi.fn();
+    const first = vi.fn<Parameters<typeof subscribeToClientAuthState>[0]>();
+    const second = vi.fn<Parameters<typeof subscribeToClientAuthState>[0]>();
     await setSignal("user-a");
     const stopFirst = subscribeToClientAuthState(first);
     await setSignal(personB.id);
@@ -455,7 +482,9 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
 
     const policy = (
       await import("../../../packages/database/session-cookie")
-    ).browserSessionCookiePolicy()!;
+    ).browserSessionCookiePolicy();
+
+    assert.isNotNull(policy);
 
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -481,12 +510,15 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       });
 
     try {
-      document.cookie = `${policy.signalName}=sig-donor-a; Path=/`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=sig-donor-a; Path=/`,
+        document.URL,
+      );
 
       const { subscribeToClientAuthState } =
         await import("../../../packages/auth/client-session");
 
-      const first = vi.fn();
+      const first = vi.fn<() => void>();
 
       const stopFirst = subscribeToClientAuthState(first, {
         includeProfile: false,
@@ -524,9 +556,12 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
           owner: "sig-donor-a",
         }),
       );
-      document.cookie = `${policy.signalName}=sig-donor-b; Path=/`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=sig-donor-b; Path=/`,
+        document.URL,
+      );
 
-      const second = vi.fn();
+      const second = vi.fn<() => void>();
 
       const stopSecond = subscribeToClientAuthState(second, {
         includeProfile: false,
@@ -560,7 +595,10 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
         window.localStorage.getItem("asym.checkout.gift-key.v3:owner-b"),
       ).toBe(giftKey("sig-donor-b"));
     } finally {
-      document.cookie = `${policy.signalName}=; Path=/; Max-Age=0`;
+      jsdom.cookieJar.setCookieSync(
+        `${policy.signalName}=; Path=/; Max-Age=0`,
+        document.URL,
+      );
       vi.unstubAllEnvs();
     }
   });

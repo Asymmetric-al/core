@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 
-import pg from "pg";
-import { expect, it } from "vitest";
+import { Client } from "pg";
+import { expect, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB } from "./wp8b-3-p3-harness";
 import { openMailReplay } from "./wp8b-mail-migration-replay";
+import { readRow, readText } from "./postgres-result";
 
 const migration = "20261229010000_mail_gateway_anchors.sql";
 
-async function inventory(db: pg.Client) {
+async function inventory(db: Client) {
   const { rows } = await db.query(`WITH items(item) AS (
     SELECT 'relation '||c.oid::regclass||' '||c.relkind::text FROM pg_class c WHERE c.relnamespace IN ('authz'::regnamespace,'private'::regnamespace,'tenant_guard'::regnamespace,'public'::regnamespace)
     UNION ALL SELECT 'policy '||polrelid::regclass||' '||polname FROM pg_policy
@@ -19,15 +20,15 @@ async function inventory(db: pg.Client) {
     UNION ALL SELECT 'column '||c.attrelid::regclass||'.'||c.attname||' '||a.privilege_type FROM pg_attribute c,aclexplode(c.attacl) a WHERE a.grantee='tenant_guard'::regrole
   ) SELECT item FROM items ORDER BY item`);
 
-  return rows.map((r) => r.item);
+  return rows.map((r) => readText(readRow(r).item));
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
 
-it.runIf(ADMIN_URL)(
+test.runIf(ADMIN_URL)(
   "the documented pre-cutover rollback restores the prior worker grants, policies and objects",
   async () => {
     const header = readFileSync(
@@ -43,7 +44,7 @@ it.runIf(ADMIN_URL)(
 
     expect(commands).toContain("REVOKE ");
     const replay = await openMailReplay(ADMIN_URL, migration);
-    const db = new pg.Client({ connectionString: replay.url });
+    const db = new Client({ connectionString: replay.url });
 
     try {
       await db.connect();

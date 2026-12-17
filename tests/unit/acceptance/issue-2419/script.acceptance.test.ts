@@ -116,7 +116,7 @@ describe("#2419 C3: NEXT_PUBLIC_SUPABASE_URL missing-check is kept", () => {
 });
 
 /** Mixed fixture: YES, INCONCLUSIVE and ERROR verdicts, no NO → exit 0. */
-const MIXED: Record<string, Fixture> = {
+const MIXED = {
   donations: {
     status: 200,
     rows: [
@@ -133,7 +133,7 @@ const MIXED: Record<string, Fixture> = {
     rows: [{ target_amount: 20_000 }, { target_amount: "30000" }],
   },
   campaigns: { status: 200, rows: [{ goal_amount: 500, current_amount: 300 }] },
-};
+} satisfies Record<string, Fixture>;
 
 const MIXED_LINES = [
   "donations.amount: YES | samples=2 | min=1000 median=1000 max=2599 | decimals=0 nonHundredMultiples=1",

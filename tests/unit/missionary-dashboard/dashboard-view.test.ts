@@ -9,7 +9,24 @@ import { buildMissionaryDashboardView } from "../../../packages/missionary/compo
  * never fake numbers.
  */
 
-function snapshot(overrides: Record<string, unknown> = {}) {
+type PortalSnapshot = NonNullable<
+  Parameters<typeof buildMissionaryDashboardView>[0]
+>;
+
+type SnapshotOverrides = Pick<PortalSnapshot, "support" | "tasks">;
+
+const taskFields = {
+  donor_id: null,
+  donor: null,
+  description: null,
+  task_type: "other",
+  completed_at: null,
+  created_at: null,
+  updated_at: null,
+  is_auto_generated: false,
+};
+
+function snapshot(overrides: SnapshotOverrides = {}): PortalSnapshot {
   return {
     support: {
       goalCents: 500_000,
@@ -24,6 +41,8 @@ function snapshot(overrides: Record<string, unknown> = {}) {
     },
     tasks: [
       {
+        ...taskFields,
+        sort_key: 1,
         id: "t1",
         title: "Call partner",
         status: "not_started",
@@ -31,6 +50,8 @@ function snapshot(overrides: Record<string, unknown> = {}) {
         due_date: "2026-07-10",
       },
       {
+        ...taskFields,
+        sort_key: 2,
         id: "t2",
         title: "Done task",
         status: "completed",
@@ -38,6 +59,8 @@ function snapshot(overrides: Record<string, unknown> = {}) {
         due_date: null,
       },
       {
+        ...taskFields,
+        sort_key: 3,
         id: "t3",
         title: "Paused follow-up",
         status: "deferred",
@@ -45,6 +68,8 @@ function snapshot(overrides: Record<string, unknown> = {}) {
         due_date: "2026-07-01",
       },
       {
+        ...taskFields,
+        sort_key: 4,
         id: "t4",
         title: "Thank-you note",
         status: "in_progress",
@@ -56,6 +81,8 @@ function snapshot(overrides: Record<string, unknown> = {}) {
       {
         id: "u1",
         excerpt: "Reached a milestone",
+        postType: "Update",
+        imageUrl: null,
         createdAt: "2026-07-01",
         title: "Milestone reached",
         visibility: "public",
@@ -64,7 +91,7 @@ function snapshot(overrides: Record<string, unknown> = {}) {
       },
     ],
     ...overrides,
-  } as never;
+  };
 }
 
 describe("buildMissionaryDashboardView", () => {

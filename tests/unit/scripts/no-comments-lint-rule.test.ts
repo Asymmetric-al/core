@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { RuleTester } from "eslint";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   lintSamples,
@@ -41,13 +42,11 @@ const ruleTester = new RuleTester({
   },
 });
 
-const allowances: Record<string, number> = {
-  "packages/api/src/legacy.ts": 2,
-};
+const allowances = new Map([["packages/api/src/legacy.ts", 2]]);
 
 const rule = createNoCommentsRule({
   root,
-  allowance: (file: string) => allowances[file] ?? 0,
+  allowance: (file: string) => allowances.get(file) ?? 0,
 });
 
 const banned = [{ messageId: "banned" }] as const;
@@ -311,9 +310,10 @@ describe("bannedComments", () => {
     ];
 
     expect(
-      bannedComments(comments, "scripts/tool.mjs").map(
-        (comment: { value: string }) => comment.value,
-      ),
+      z
+        .array(z.object({ value: z.string() }))
+        .parse(bannedComments(comments, "scripts/tool.mjs"))
+        .map((comment: { value: string }) => comment.value),
     ).toEqual([" why this exists", " global window is patched below"]);
   });
 

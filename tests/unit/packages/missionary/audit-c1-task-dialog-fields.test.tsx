@@ -1,7 +1,7 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TaskDialog } from "../../../../packages/missionary/components/task-dialog";
 import {
@@ -9,13 +9,27 @@ import {
   toMissionaryTaskPayload,
 } from "../../../../packages/missionary/components/task-form-model";
 
-vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      if (input !== "/api/auth/session?profile=1") {
+        throw new Error("Unexpected task dialog request");
+      }
 
-afterEach(cleanup);
+      return Response.json({ user: null, profile: null }, { status: 401 });
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("Audit 3 M4: TaskDialog omits unpersisted reminder date and internal notes controls", () => {
   it("does not render Reminder date or Internal notes fields in TaskDialog", () => {
-    render(<TaskDialog open onOpenChange={vi.fn()} />);
+    render(<TaskDialog open onOpenChange={vi.fn<() => void>()} />);
 
     expect(screen.getByRole("textbox", { name: /Title/ })).toBeTruthy();
     expect(screen.getByRole("textbox", { name: "Description" })).toBeTruthy();

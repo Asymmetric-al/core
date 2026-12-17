@@ -1,48 +1,43 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import {
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { TasksPageContent } from "../../../../../../apps/admin/app/(app)/tasks/tasks-content";
 
-const state = vi.hoisted(() => ({
-  query: {
-    data: undefined as undefined | { items: unknown[]; groups: unknown[] },
-    isPending: false,
-    isError: false,
-    error: null as Error | null,
-    refetch: vi.fn(),
-  },
-}));
+import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
+import {
+  LocaleFormatProvider,
+  createLocaleFormatters,
+} from "@asym/lib/hooks/use-locale-format";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 
-vi.mock("@asym/database/hooks", () => ({
-  useMissionControlNeedsAttention: () => state.query,
-}));
+let client: QueryClient;
+const request = vi.fn<(url: string) => Promise<Response>>();
 
-vi.mock("@asym/lib/mission-control/context", () => ({
-  useMC: () => ({ user: null, tenant: null }),
-}));
-
-vi.mock("@asym/lib/hooks/use-locale-format", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@asym/lib/hooks/use-locale-format")>();
-
-  return {
-    ...actual,
-    useLocaleFormat: () =>
-      actual.createLocaleFormatters({ locale: "en-US", timeZone: "UTC" }, true),
-  };
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+function showFollowUps() {
+  return render(
+    <QueryClientProvider client={client}>
+      <LocaleFormatProvider
+        value={createLocaleFormatters(
+          { locale: "en-US", timeZone: "UTC" },
+          true,
+        )}
+      >
+        <TasksPageContent />
+      </LocaleFormatProvider>
+    </QueryClientProvider>,
+  );
+}
 
 beforeEach(() => {
   vi.stubGlobal("innerWidth", 390);
@@ -60,16 +55,18 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  state.query = {
-    data: { items: [], groups: [] },
-    isPending: false,
-    isError: false,
-    error: null,
-    refetch: vi.fn(),
-  };
+  client = new QueryClient();
+  request.mockReset().mockReturnValue(new Promise<Response>(() => {}));
+  vi.stubGlobal("fetch", request);
 });
 
-it("searches real follow-ups and keeps a phone sort control", () => {
+afterEach(() => {
+  cleanup();
+  client.clear();
+  vi.unstubAllGlobals();
+});
+
+test("searches real follow-ups and keeps a phone sort control", () => {
   const items = [
     {
       id: "receipt",
@@ -82,8 +79,11 @@ it("searches real follow-ups and keeps a phone sort control", () => {
     },
   ];
 
-  state.query.data = { items, groups: [] };
-  render(<TasksPageContent />);
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
+    items,
+    groups: [],
+  });
+  showFollowUps();
   expect(screen.getByText("Nov 1, 2026").getAttribute("datetime")).toBe(
     "2026-11-01T00:00:00Z",
   );
@@ -106,7 +106,7 @@ it("searches real follow-ups and keeps a phone sort control", () => {
   expect(screen.getByText("Receipt failed")).toBeTruthy();
 });
 
-it("shows real follow-ups with gift and donor links and no sample board", () => {
+test("shows real follow-ups with gift and donor links and no sample board", () => {
   const items = [
     {
       id: "gift",
@@ -137,11 +137,11 @@ it("shows real follow-ups with gift and donor links and no sample board", () => 
     },
   ];
 
-  state.query.data = {
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
     items,
     groups: [{ key: "receipt", title: "Receipt", urgency: "critical", items }],
-  };
-  render(<TasksPageContent />);
+  });
+  showFollowUps();
   expect(screen.getByRole("heading", { name: "Needs attention" })).toBeTruthy();
   expect(
     screen
@@ -157,7 +157,7 @@ it("shows real follow-ups with gift and donor links and no sample board", () => 
   expect(screen.getByText(/up to 100/i)).toBeTruthy();
 });
 
-it("lists more than ten follow-ups and orders urgent work before normal work", () => {
+test("lists more than ten follow-ups and orders urgent work before normal work", () => {
   const items = Array.from({ length: 12 }, (_, index) => ({
     id: `follow-up-${index}`,
     summary: `Follow-up ${index}`,
@@ -168,8 +168,11 @@ it("lists more than ten follow-ups and orders urgent work before normal work", (
     firstSeenAt: "2026-11-01T00:00:00Z",
   }));
 
-  state.query.data = { items, groups: [] };
-  render(<TasksPageContent />);
+  client.setQueryData(MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY, {
+    items,
+    groups: [],
+  });
+  showFollowUps();
   const list = screen.getByRole("list", { name: "Listed follow-ups" });
   expect(within(list).getAllByRole("link")).toHaveLength(12);
   expect(within(list).getAllByRole("link")[0]?.getAttribute("href")).toBe(
@@ -177,21 +180,25 @@ it("lists more than ten follow-ups and orders urgent work before normal work", (
   );
 });
 
-it("does not report empty or zero when loading fails and offers Retry", () => {
-  state.query.isError = true;
-  state.query.error = new Error("Service unavailable");
-  render(<TasksPageContent />);
-  expect(screen.getByRole("alert").textContent).toContain(
-    "Service unavailable",
+test("does not report empty or zero when loading fails and offers Retry", async () => {
+  request.mockImplementationOnce(async () =>
+    Response.json({ error: "Service unavailable" }, { status: 503 }),
   );
+  showFollowUps();
+  const alert = await screen.findByRole("alert");
+  expect(request).toHaveBeenCalledOnce();
+  request.mockClear();
+  expect(alert.textContent).toContain("Service unavailable");
   expect(screen.queryByText("Nothing needs follow-up")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  expect(state.query.refetch).toHaveBeenCalledOnce();
+  await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  expect(request.mock.calls[0]?.[0]).toBe(
+    "/api/admin/mission-control/needs-attention",
+  );
 });
 
-it("keeps loading distinct from an empty queue", () => {
-  state.query.isPending = true;
-  render(<TasksPageContent />);
+test("keeps loading distinct from an empty queue", () => {
+  showFollowUps();
   expect(
     screen.getByRole("status", { name: "Loading follow-ups" }),
   ).toBeTruthy();

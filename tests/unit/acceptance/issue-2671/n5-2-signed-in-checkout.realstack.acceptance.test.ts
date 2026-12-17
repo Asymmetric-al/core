@@ -1,7 +1,9 @@
+import { readRowId, readRows } from "../../../fixtures/pg-results";
+import { readRow, readText } from "../issue-2681/postgres-result";
 import { createHash, randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -41,7 +43,7 @@ import {
   guestContact,
 } from "../issue-2681/wp8a-rest2a-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -49,7 +51,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const STEPS = ["config", "limit", "check", "begin", "checked_begin"] as const;
 
 async function backfilledLink(
-  db: pg.Client,
+  db: Client,
   side: Side,
   user: string,
   party: string,
@@ -63,7 +65,7 @@ async function backfilledLink(
 }
 
 async function ownedPerson(
-  db: pg.Client,
+  db: Client,
   side: Side,
   options: NonNullable<Parameters<typeof person>[2]>,
 ) {
@@ -77,7 +79,7 @@ async function ownedPerson(
 }
 
 async function linkDonorToLogin(
-  db: pg.Client,
+  db: Client,
   side: Side,
   donor: string,
   user: string,
@@ -85,9 +87,15 @@ async function linkDonorToLogin(
 ) {
   await role(db, null);
 
-  const party = (
-    await db.query("SELECT party_id FROM public.donors WHERE id = $1", [donor])
-  ).rows[0].party_id as string;
+  const party = readText(
+    readRow(
+      (
+        await db.query("SELECT party_id FROM public.donors WHERE id = $1", [
+          donor,
+        ])
+      ).rows[0],
+    ).party_id,
+  );
 
   if (how === "link") {
     await db.query(
@@ -114,7 +122,7 @@ async function linkDonorToLogin(
 describe.skipIf(!ADMIN_URL)(
   "AL-2671 N5 part 2, PR 2: a signed-in gift on Core takes its organization from the designation and needs a live donor assignment there (real stack; every test rolled back unless it says two sessions)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -134,7 +142,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(toA.outcome).toBe("created");
           await expect(
-            giftRow(db, toA.donation_id as string),
+            giftRow(db, readText(toA.donation_id)),
           ).resolves.toMatchObject({
             tenant_id: w.A.tenant,
             site_id: null,
@@ -152,7 +160,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await expect(
-            giftRow(db, otherSite.donation_id as string),
+            giftRow(db, readText(otherSite.donation_id)),
           ).resolves.toMatchObject({ tenant_id: w.A.tenant, site_id: null });
 
           const ownSite = answer(
@@ -164,7 +172,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await expect(
-            giftRow(db, ownSite.donation_id as string),
+            giftRow(db, readText(ownSite.donation_id)),
           ).resolves.toMatchObject({
             tenant_id: w.A.tenant,
             site_id: w.siteA.siteId,
@@ -179,7 +187,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await expect(
-            giftRow(db, toB.donation_id as string),
+            giftRow(db, readText(toB.donation_id)),
           ).resolves.toMatchObject({
             tenant_id: w.B.tenant,
             site_id: null,
@@ -301,7 +309,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           await expect(
-            giftRow(db, r.donation_id as string),
+            giftRow(db, readText(r.donation_id)),
           ).resolves.toMatchObject({
             tenant_id: w.A.tenant,
           });
@@ -347,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
           const staffOfA = await giver(db, [], [w.A]);
           const nobody = await giver(db, []);
           const revoked = await giver(db, [w.A]);
-          await revoke(db, revoked.assignments[w.A.tenant]!);
+          await revoke(db, revoked.assignments[w.A.tenant]);
           const before = await writes(db, [w.A.tenant, w.B.tenant]);
 
           for (const g of [donorOfB, staffOfA, nobody, revoked]) {
@@ -468,7 +476,7 @@ describe.skipIf(!ADMIN_URL)(
             answer(await step(db, { fund: w.A.fund }, "check", fresh)).state,
           ).toBe("clear");
           await role(db, null);
-          await revoke(db, g.assignments[w.A.tenant]!);
+          await revoke(db, g.assignments[w.A.tenant]);
           const before = await writes(db, [w.A.tenant]);
 
           for (const [name, req] of [
@@ -600,21 +608,25 @@ describe.skipIf(!ADMIN_URL)(
           const g = await giver(db, [w.A]);
           await role(db, null);
 
-          const hidden = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+          const hidden = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Hidden', 'hidden') RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
 
-          const inactive = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active)
+          const inactive = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, is_active)
                VALUES ($1, $2, 'Closed', false) RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
 
           for (const anchor of [
             { fund: randomUUID() },
@@ -727,13 +739,15 @@ describe.skipIf(!ADMIN_URL)(
           const lines = [{ fund: w.A.fund, amount: 2500 }];
           await role(db, null);
 
-          const second = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+          const second = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Second entity fund', 'direct_link_only') RETURNING id`,
-              [w.A.tenant, w.A.otherEntity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.otherEntity],
+              )
+            ).rows[0],
+          );
 
           expect(
             said(
@@ -1108,7 +1122,12 @@ describe.skipIf(!ADMIN_URL)(
             await expect(blockedBy(db, pid)).resolves.toBe(true);
           } finally {
             await writer.query("COMMIT");
-            await result.finally(() => settlement.query("ROLLBACK"));
+
+            try {
+              await result;
+            } finally {
+              await settlement.query("ROLLBACK");
+            }
           }
 
           await expect(result).resolves.toMatchObject({
@@ -1199,7 +1218,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(second.outcome).toBe("created");
           expect(second.donation_id).not.toBe(first.donation_id);
           await expect(
-            giftRow(db, second.donation_id as string),
+            giftRow(db, readText(second.donation_id)),
           ).resolves.toMatchObject({ actor_user_id: other.user });
           expect(
             answer(await step(db, anchor, "begin", { giver: g, key, lines })),
@@ -1226,7 +1245,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const pi = paymentIntent();
-          await recordReference(db, earlier.donation_id as string, pi);
+          await recordReference(db, readText(earlier.donation_id), pi);
           const key = randomUUID();
           expect(
             answer(await step(db, anchor, "check", { giver: g, key, lines }))
@@ -1246,12 +1265,14 @@ describe.skipIf(!ADMIN_URL)(
           const pauses = async () => {
             await role(db, null);
 
-            return (
-              await db.query(
-                "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
-                [w.A.tenant],
-              )
-            ).rows;
+            return readRows(
+              (
+                await db.query(
+                  "SELECT key_digest, actor_user_id, terms_digest, outcome, expires_at FROM public.signed_in_repeat_checks WHERE tenant_id = $1",
+                  [w.A.tenant],
+                )
+              ).rows,
+            );
           };
 
           const held = await pauses();
@@ -1322,18 +1343,20 @@ describe.skipIf(!ADMIN_URL)(
         host: string,
         key: string,
         lines: { fund: string; amount: number }[],
-        contact: Record<string, unknown>,
+        contact: ReturnType<typeof guestContact>,
       ) => asGuest(BEGIN_SQL, beginArgs({ host, key, lines, contact }));
 
       async function keyRow(donationId: string) {
         await role(db, null);
 
-        return (
-          await db.query(
-            "SELECT key_digest, request_digest, donation_id FROM public.donation_intake_requests WHERE donation_id = $1",
-            [donationId],
-          )
-        ).rows;
+        return readRows(
+          (
+            await db.query(
+              "SELECT key_digest, request_digest, donation_id FROM public.donation_intake_requests WHERE donation_id = $1",
+              [donationId],
+            )
+          ).rows,
+        );
       }
 
       it("a guest who sends the exact text a signed-in giver's begun key becomes is answered as for an unused key: counted by the guest limit, begun as a new guest gift that replays on its own retry, and nothing of the giver's is touched", () =>
@@ -1348,7 +1371,7 @@ describe.skipIf(!ADMIN_URL)(
             await step(db, anchor, "begin", { giver: g, key, lines }),
           );
 
-          const mineId = mine.donation_id as string;
+          const mineId = readText(mine.donation_id);
           const myKey = await keyRow(mineId);
           const myGift = await giftRow(db, mineId);
           const text = asLogin(g, key);
@@ -1366,7 +1389,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(theirs.outcome).toBe("created");
           expect(theirs.donation_id).not.toBe(mineId);
           await expect(
-            giftRow(db, theirs.donation_id as string),
+            giftRow(db, readText(theirs.donation_id)),
           ).resolves.toMatchObject({
             tenant_id: w.A.tenant,
             entry_surface: "website",
@@ -1416,7 +1439,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(mine.outcome).toBe("created");
           expect(mine.donation_id).not.toBe(theirs.donation_id);
           await expect(
-            giftRow(db, mine.donation_id as string),
+            giftRow(db, readText(mine.donation_id)),
           ).resolves.toMatchObject({
             entry_surface: "donor_account",
             actor_user_id: g.user,
@@ -1441,7 +1464,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(stored.outcome).toBe("created");
-          const storedId = stored.donation_id as string;
+          const storedId = readText(stored.donation_id);
           await role(db, null);
           await db.query("SET LOCAL session_replication_role = replica");
           await db.query(
@@ -1482,13 +1505,15 @@ describe.skipIf(!ADMIN_URL)(
           const other = await giver(db, [w.A]);
           await role(db, null);
 
-          const fund = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+          const fund = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Closing fund', 'listed') RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
 
           const anchor: Anchor = { fund };
           const key = randomUUID();
@@ -1563,22 +1588,26 @@ describe.skipIf(!ADMIN_URL)(
           const other = await giver(db, [w.A]);
           await role(db, null);
 
-          const [fund, otherFund] = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+          const [firstFund, secondFund] = readRows(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Closing fund', 'listed'), ($1, $2, 'Other closing fund', 'listed')
                RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows.map((row) => row.id as string);
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows,
+          );
 
-          const anchor: Anchor = { fund: fund! };
+          const fund = readRowId(firstFund);
+          const otherFund = readRowId(secondFund);
+          const anchor: Anchor = { fund };
           const key = randomUUID();
           answer(
             await step(db, anchor, "begin", {
               giver: g,
               key,
-              lines: [{ fund: fund!, amount: 2500 }],
+              lines: [{ fund, amount: 2500 }],
             }),
           );
 
@@ -1590,8 +1619,9 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
+          const connectedAccountId: unknown = expect.any(String);
           expect(live).toMatchObject({
-            connected_account_id: expect.any(String),
+            connected_account_id: connectedAccountId,
             recipient_name: "Closing fund",
           });
 
@@ -1615,7 +1645,7 @@ describe.skipIf(!ADMIN_URL)(
             for (const [who, k, at, label] of [
               [g, randomUUID(), anchor, "a new key"],
               [other, key, anchor, "another login's"],
-              [g, key, { fund: otherFund! }, "at another fund"],
+              [g, key, { fund: otherFund }, "at another fund"],
             ] as const) {
               expect(
                 said(
@@ -1629,16 +1659,14 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe("22023 target_not_found");
             }
 
-            expect(
-              answer(
-                await step(db, anchor, "config", {
-                  giver: g,
-                  key,
-                  targets: [anchor, { fund: otherFund! }],
-                }),
-              ),
+            await expect(
+              step(db, anchor, "config", {
+                giver: g,
+                key,
+                targets: [anchor, { fund: otherFund }],
+              }),
               `${change} with another closed fund`,
-            ).toBeNull();
+            ).resolves.toMatchObject({ ok: true, rows: [{ r: null }] });
           }
         }));
 
@@ -1648,13 +1676,15 @@ describe.skipIf(!ADMIN_URL)(
           const g = await giver(db, [w.A]);
           await role(db, null);
 
-          const fund = (
-            await db.query(
-              `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+          const fund = readRowId(
+            (
+              await db.query(
+                `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
                VALUES ($1, $2, 'Other fund', 'listed') RETURNING id`,
-              [w.A.tenant, w.A.entity],
-            )
-          ).rows[0].id as string;
+                [w.A.tenant, w.A.entity],
+              )
+            ).rows[0],
+          );
 
           const key = randomUUID();
 
@@ -1672,7 +1702,7 @@ describe.skipIf(!ADMIN_URL)(
           const checked = answer(await step(db, { fund }, "check", atLive));
           expect(checked.state).toBe("existing");
           expect(JSON.stringify(checked)).not.toContain(
-            first.donation_id as string,
+            readText(first.donation_id),
           );
           expect(said(await step(db, { fund }, "begin", atLive))).toBe(
             "23505 idempotency_key_reused",

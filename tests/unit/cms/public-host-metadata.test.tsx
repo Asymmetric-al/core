@@ -3,53 +3,61 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
 
 const R1 = "00000000-0000-4000-8000-0000000000a1";
 const S1 = "00000000-0000-4000-8000-0000000000b1";
 const GEN = 1;
 const HOST = "site-a.localhost:3168";
 
-const state = vi.hoisted(() => ({
+type MetadataFixture = { headers: Headers; site: typeof SITE | null };
+
+const state = vi.hoisted((): MetadataFixture => ({
   headers: new Headers(),
-  site: null as unknown,
+  site: null,
 }));
 
-const readPublicSite = vi.hoisted(() =>
-  vi.fn(async (_host: string) => state.site),
+const unexpected: string[] = [];
+
+const siteTransport = vi.fn(
+  async (input: RequestInfo | URL, init?: RequestInit) => {
+    try {
+      const request = new Request(input, init);
+      const body: unknown = await request.json();
+
+      if (
+        request.url !==
+          "https://metadata.example.test/rest/v1/rpc/read_public_site" ||
+        request.method !== "POST" ||
+        JSON.stringify(body) !== JSON.stringify({ p_host: HOST })
+      ) {
+        throw new Error("Unexpected site metadata request");
+      }
+    } catch (error) {
+      unexpected.push(input instanceof Request ? input.url : String(input));
+      throw error;
+    }
+
+    const site = state.site;
+
+    return Response.json(
+      site
+        ? [
+            {
+              name: site.name,
+              navigation: { items: site.menu },
+              footer_credit: site.footerCredit,
+              site_id: site.siteId,
+              generation: site.generation,
+            },
+          ]
+        : [],
+    );
+  },
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Host metadata needs signed Site headers and Core host variants outside a Next request context.
 vi.mock("next/headers", () => ({
   headers: async () => state.headers,
-}));
-
-vi.mock("@asym/auth/tenant-navigation", () => ({
-  TenantLink: ({ children, ...props }: React.ComponentProps<"a">) => (
-    <a data-policy-aware="" {...props}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("next/link", () => ({
-  default: ({
-    href,
-    children,
-    prefetch: _prefetch,
-    ...rest
-  }: {
-    href: string;
-    children: ReactNode;
-    prefetch?: unknown;
-  }) => (
-    <a href={href} {...rest}>
-      {children}
-    </a>
-  ),
-}));
-
-vi.mock("@asym/api/cms/public", () => ({
-  readPublicSite,
 }));
 
 const SITE = {
@@ -95,11 +103,20 @@ beforeEach(async () => {
   vi.stubEnv("FRONT_STAMP_KEY", "test-site-chrome-signing-key-32b");
   state.headers = await liveHeaders();
   state.site = SITE;
-  readPublicSite.mockClear();
+  unexpected.length = 0;
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://metadata.example.test");
+  vi.stubGlobal("fetch", siteTransport);
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+
+  if (unexpected.length > 0) {
+    throw new Error(
+      `Unexpected site metadata request: ${unexpected.join(", ")}`,
+    );
+  }
 });
 
 describe("public layout metadata separates Core's identity from organization hosts", () => {
@@ -143,7 +160,7 @@ describe("public layout metadata separates Core's identity from organization hos
       "x-asym-pathname": "/privacy",
     });
     const metadata = await generateMetadata();
-    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(siteTransport).not.toHaveBeenCalled();
     expect(metadata.applicationName).toBe(siteConfig.name);
     expect(metadata.keywords).toEqual([...siteConfig.keywords]);
     expect(metadata.authors).toEqual([
@@ -183,7 +200,7 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
       <Footer credit={await chrome.SiteFooterCredit()} />,
     );
 
-    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(siteTransport).not.toHaveBeenCalled();
 
     for (const forbidden of [
       "keywords",
@@ -223,7 +240,7 @@ describe("Y3: organization names stay neutral when PUBLIC_RELEASES_ENABLED is of
       <Footer credit={await chrome.SiteFooterCredit()} />,
     );
 
-    expect(readPublicSite).not.toHaveBeenCalled();
+    expect(siteTransport).not.toHaveBeenCalled();
     expect(metadata.applicationName).toBe(siteConfig.name);
     expect(metadata.keywords).toEqual([...siteConfig.keywords]);
     expect(footerHtml).toContain("https://asymmetric.al/");
@@ -386,20 +403,18 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
   it("keeps /no-access metadata neutral on an organization host and keeps Core defaults on Core's host", async () => {
     const { siteConfig } = await import("@asym/config/site");
 
-    const noAccess =
-      (await import("../../../apps/donor/app/no-access/page")) as {
-        generateMetadata?: () => Promise<Record<string, unknown>>;
-        metadata?: Record<string, unknown>;
-      };
+    const noAccess = await import("../../../apps/donor/app/no-access/page");
 
     expect(noAccess.generateMetadata).toBeTypeOf("function");
-    expect(noAccess.metadata).toBeUndefined();
+    expect(
+      "metadata" in noAccess ? noAccess.metadata : undefined,
+    ).toBeUndefined();
 
     state.headers = new Headers({
       host: HOST,
       "x-asym-pathname": "/no-access",
     });
-    const orgMeta = await noAccess.generateMetadata!();
+    const orgMeta = await noAccess.generateMetadata();
     expect(orgMeta).toEqual({
       title: "No access",
       description: "Your account does not have permission to view this page.",
@@ -425,7 +440,7 @@ describe("Y5: Core routes outside the public group keep Core defaults on Core's 
       host: "localhost:3168",
       "x-asym-pathname": "/no-access",
     });
-    const coreMeta = await noAccess.generateMetadata!();
+    const coreMeta = await noAccess.generateMetadata();
     expect(coreMeta.title).toBe(`No access | ${siteConfig.name}`);
     expect(coreMeta.applicationName).toBe(siteConfig.name);
     expect(coreMeta.openGraph).toMatchObject({ siteName: siteConfig.name });

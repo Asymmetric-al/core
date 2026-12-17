@@ -1,54 +1,56 @@
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-const queryRows = vi.hoisted((): Record<string, unknown>[] => []);
-
-const { fromMock, eqMock, upsertMock } = vi.hoisted(() => {
-  const eq = vi.fn();
-  const order = vi.fn();
-  const selectAfterUpsert = vi.fn();
-  const single = vi.fn();
-
-  const query = {
-    eq,
-    order,
-    then(resolve: (value: { data: unknown[]; error: null }) => void) {
-      resolve({ data: queryRows, error: null });
-    },
-  };
-
-  eq.mockReturnValue(query);
-  order.mockReturnValue(query);
-  single.mockImplementation(() => {
-    const payload = upsert.mock.calls.at(-1)?.[0] ?? {};
-
-    return Promise.resolve({
-      data: {
-        created_at: "2026-05-15T00:00:00.000Z",
-        updated_at: "2026-05-15T00:00:00.000Z",
-        ...payload,
-      },
-      error: null,
-    });
-  });
-  selectAfterUpsert.mockReturnValue({ single });
-  const upsert = vi.fn(() => ({ select: selectAfterUpsert }));
-
-  const from = vi.fn(() => ({
-    select: vi.fn(() => query),
-    upsert,
-  }));
-
-  return {
-    fromMock: from,
-    eqMock: eq,
-    upsertMock: upsert,
-  };
-});
-
 import { supabaseSupportHubAdapter } from "../../../../../../packages/api/src/admin/support-hub/adapter/supabase";
 import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 
-const sessionClient = { from: fromMock } as never;
+interface AgentRow {
+  tenant_id: string;
+  id: string;
+  user_id: string | null;
+  name: string;
+  email: string;
+  avatar_url: string | null;
+  title: string | null;
+}
+
+const queryRows = vi.hoisted((): AgentRow[] => []);
+
+const fromMock = vi.fn();
+const eqMock = vi.fn();
+const upsertMock = vi.fn();
+
+const sessionClient = createFakeSupabaseClient(async (input, init) => {
+  const { pathname, searchParams } = postgrestRequestUrl(input);
+  fromMock(pathname.split("/").at(-1));
+
+  for (const [key, value] of searchParams) {
+    if (value.startsWith("eq.")) {
+      eqMock(key, value.slice(3));
+    }
+  }
+
+  if (init?.method === "POST") {
+    const payload = await parsePostgrestJsonBody(
+      init,
+      z.record(z.string(), z.json()),
+    );
+
+    upsertMock(payload, { onConflict: searchParams.get("on_conflict") });
+
+    return Response.json({
+      created_at: "2026-05-15T00:00:00.000Z",
+      updated_at: "2026-05-15T00:00:00.000Z",
+      ...payload,
+    });
+  }
+
+  return Response.json(queryRows);
+});
 
 const runWithSupportHubTenant = <T>(tenantId: string, fn: () => Promise<T>) =>
   runWithSupportHubRequestContext({ tenantId, sessionClient }, fn);

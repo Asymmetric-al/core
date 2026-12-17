@@ -1,8 +1,14 @@
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+  parsePostgrestJsonBody,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { z } from "zod";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, vi } from "vitest";
 
 import { createStripeClient } from "../../../../packages/api/src/stripe/client";
 import {
@@ -14,16 +20,32 @@ const SECRET = "whsec_wp8a_payment_events_test_secret";
 const TENANT_A = "00000000-0000-0000-0000-00000000000a";
 const stripeHelper = createStripeClient("sk_test_dummy");
 
+type EventObject = {
+  id: string;
+  object: string;
+  amount?: number;
+  amount_received?: number;
+  amount_paid?: number;
+  currency?: string;
+  livemode?: boolean;
+  payment_intent?: string;
+  customer?: string;
+  subscription?: string;
+  metadata?: Record<string, string>;
+};
+
 function snapshotEvent(
   over: Partial<{
     id: string;
     type: string;
     livemode: boolean;
     account: string | null;
-    object: Record<string, unknown>;
+    object: EventObject;
   }> = {},
 ) {
-  const event: Record<string, unknown> = {
+  const account = over.account === undefined ? "acct_alpha1" : over.account;
+
+  const event = {
     id: over.id ?? "evt_pay_001",
     object: "event",
     api_version: "2026-10-28.acacia",
@@ -43,10 +65,8 @@ function snapshotEvent(
     },
   };
 
-  const account = over.account === undefined ? "acct_alpha1" : over.account;
-
   if (account !== null) {
-    event.account = account;
+    return { ...event, account };
   }
 
   return event;
@@ -60,13 +80,10 @@ function signed(rawBody: string, secret = SECRET) {
 }
 
 function request(rawBody: string, signature?: string) {
-  const headers: Record<string, string> = {
+  const headers = {
     "content-type": "application/json",
+    ...(signature !== undefined && { "stripe-signature": signature }),
   };
-
-  if (signature !== undefined) {
-    headers["stripe-signature"] = signature;
-  }
 
   return new NextRequest(
     "https://admin.asymmetric.al/api/webhooks/stripe-payment-events",
@@ -78,12 +95,31 @@ function request(rawBody: string, signature?: string) {
   );
 }
 
+type StoredEvent = {
+  id: string;
+  tenant_id: string | null;
+  stripe_event_id: string;
+  payload_sha256: string;
+  livemode: boolean;
+  processing_status: string;
+};
+
+type EventArgs = {
+  p_event_id?: string;
+  p_attempt?: number;
+  p_snapshot?: { id: string; livemode: boolean } | null;
+};
+
 function fakeDatabase(
   options: {
-    claim?: Record<string, unknown>;
+    claim?: { claimed: boolean; terminal: boolean; outcome: string };
     applyError?: { code?: string; message: string };
     applyOutcome?: string;
-    applyData?: Record<string, unknown>;
+    applyData?: {
+      outcome: string | number | null;
+      reason?: string;
+      cancel_operation_id?: string | number;
+    };
   } = {},
 ) {
   const mappings = [
@@ -94,125 +130,150 @@ function fakeDatabase(
     },
   ];
 
-  const stored: Record<string, unknown>[] = [];
-  const rpcCalls: { fn: string; args: Record<string, unknown> }[] = [];
-  const lookups: Record<string, unknown>[] = [];
+  const stored: StoredEvent[] = [];
+  const rpcCalls: { fn: string; args: EventArgs }[] = [];
+  const lookups: Partial<(typeof mappings)[number]>[] = [];
   const touched: string[] = [];
   let seq = 0;
 
-  const client = {
-    from: (table: string) => {
-      touched.push(table);
+  const rpc = async (fn: string, args: EventArgs) => {
+    rpcCalls.push({ fn, args });
 
-      if (table === "payment_provider_accounts") {
-        let rows = [...mappings];
-        const filter: Record<string, unknown> = {};
+    if (fn === "claim_provider_event") {
+      return {
+        data: options.claim ?? {
+          claimed: true,
+          terminal: false,
+          outcome: "claimed",
+          attempt: 1,
+        },
+        error: null,
+      };
+    }
 
-        const q = {
-          select: () => q,
-          eq: (column: string, value: unknown) => {
-            filter[column] = value;
-            rows = rows.filter(
-              (row) => (row as Record<string, unknown>)[column] === value,
-            );
-
-            return q;
-          },
-          maybeSingle: async () => {
-            lookups.push({ ...filter });
-
-            return { data: rows[0] ?? null, error: null };
-          },
-        };
-
-        return q;
+    if (fn === "apply_payment_outcome") {
+      if (options.applyError) {
+        return { data: null, error: options.applyError };
       }
 
-      if (table === "stripe_connect_events") {
-        return {
-          insert: (row: Record<string, unknown>) => ({
-            select: () => ({
-              single: async () => {
-                if (
-                  stored.some((e) => e.stripe_event_id === row.stripe_event_id)
-                ) {
-                  return {
-                    data: null,
-                    error: { code: "23505", message: "duplicate" },
-                  };
-                }
+      return {
+        data: options.applyData ?? {
+          outcome: options.applyOutcome ?? "staged",
+        },
+        error: null,
+      };
+    }
 
-                seq += 1;
+    if (fn === "defer_payment_event") {
+      return { data: { outcome: "deferred" }, error: null };
+    }
 
-                const saved = {
-                  id: `00000000-0000-0000-0000-0000000002${String(seq).padStart(2, "0")}`,
-                  ...row,
-                };
+    if (fn === "record_provider_event_failure") {
+      return { data: { outcome: "failed" }, error: null };
+    }
 
-                stored.push(saved);
-
-                return { data: saved, error: null };
-              },
-            }),
-          }),
-          select: () => {
-            let rows = [...stored];
-
-            const q = {
-              eq: (column: string, value: unknown) => {
-                rows = rows.filter((row) => row[column] === value);
-
-                return q;
-              },
-              maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
-            };
-
-            return q;
-          },
-        };
-      }
-
-      throw new Error(`The payment-event destination must not touch ${table}`);
-    },
-    rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      rpcCalls.push({ fn, args });
-
-      if (fn === "claim_provider_event") {
-        return {
-          data: options.claim ?? {
-            claimed: true,
-            terminal: false,
-            outcome: "claimed",
-            attempt: 1,
-          },
-          error: null,
-        };
-      }
-
-      if (fn === "apply_payment_outcome") {
-        if (options.applyError) {
-          return { data: null, error: options.applyError };
-        }
-
-        return {
-          data: options.applyData ?? {
-            outcome: options.applyOutcome ?? "staged",
-          },
-          error: null,
-        };
-      }
-
-      if (fn === "defer_payment_event") {
-        return { data: { outcome: "deferred" }, error: null };
-      }
-
-      if (fn === "record_provider_event_failure") {
-        return { data: { outcome: "failed" }, error: null };
-      }
-
-      return { data: null, error: { message: `unexpected ${fn}` } };
-    }),
+    return { data: null, error: { message: `unexpected ${fn}` } };
   };
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname, searchParams } = postgrestRequestUrl(input);
+    const table = pathname.replace("/rest/v1/", "");
+
+    if (table.startsWith("rpc/")) {
+      const args = await parsePostgrestJsonBody(
+        init,
+        z.looseObject({
+          p_event_id: z.string().optional(),
+          p_attempt: z.number().optional(),
+          p_snapshot: z
+            .looseObject({ id: z.string(), livemode: z.boolean() })
+            .nullish(),
+        }),
+      );
+
+      const result = await rpc(table.slice(4), args);
+
+      return result.error
+        ? Response.json(result.error, { status: 400 })
+        : Response.json(result.data);
+    }
+
+    touched.push(table);
+
+    if (table === "payment_provider_accounts") {
+      const filter: Partial<(typeof mappings)[number]> = {};
+
+      for (const [key, value] of searchParams) {
+        if (key === "provider_account_id" && value.startsWith("eq.")) {
+          filter.provider_account_id = value.slice(3);
+        } else if (
+          key === "livemode" &&
+          (value === "eq.false" || value === "eq.true")
+        ) {
+          filter.livemode = value === "eq.true";
+        } else if (key !== "select") {
+          throw new Error(`Unexpected account filter: ${key}`);
+        }
+      }
+
+      lookups.push({ ...filter });
+
+      return Response.json(
+        mappings
+          .filter(
+            (row) =>
+              (filter.provider_account_id === undefined ||
+                row.provider_account_id === filter.provider_account_id) &&
+              (filter.livemode === undefined ||
+                row.livemode === filter.livemode),
+          )
+          .slice(0, 1),
+      );
+    }
+
+    if (table !== "stripe_connect_events") {
+      throw new Error(`The payment-event destination must not touch ${table}`);
+    }
+
+    if (init?.method === "POST") {
+      const row = await parsePostgrestJsonBody(
+        init,
+        z.looseObject({
+          tenant_id: z.string().nullable(),
+          stripe_event_id: z.string(),
+          payload_sha256: z.string(),
+          livemode: z.boolean(),
+          processing_status: z.string(),
+        }),
+      );
+
+      if (stored.some((e) => e.stripe_event_id === row.stripe_event_id)) {
+        return Response.json(
+          { code: "23505", message: "duplicate" },
+          { status: 409 },
+        );
+      }
+
+      seq += 1;
+
+      const saved = {
+        id: `00000000-0000-0000-0000-0000000002${String(seq).padStart(2, "0")}`,
+        ...row,
+      };
+
+      stored.push(saved);
+
+      return Response.json(saved, { status: 201 });
+    }
+
+    const eventId = searchParams.get("stripe_event_id");
+
+    return Response.json(
+      stored
+        .filter((row) => eventId === `eq.${row.stripe_event_id}`)
+        .slice(0, 1),
+    );
+  });
 
   return { client, stored, rpcCalls, lookups, touched };
 }
@@ -224,7 +285,7 @@ function handlerWith(
 ) {
   return createStripePaymentEventsWebhookHandler({
     getWebhookSecret: () => secret ?? undefined,
-    adminClientFactory: () => ({ client: db.client, error: null }) as never,
+    adminClientFactory: () => ({ client: db.client, error: null }),
     sendCancel,
   });
 }
@@ -272,7 +333,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       livemode: true,
       processing_status: "ignored",
       processing_outcome: { outcome: "mode_mismatch" },
-      raw_payload: JSON.parse(raw),
+      raw_payload: z.json().parse(JSON.parse(raw)),
     });
     expect(db.lookups).toEqual([]);
     expect(db.rpcCalls).toEqual([]);
@@ -325,13 +386,19 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       provider_account_id: "acct_alpha1",
       processing_status: "received",
     });
-    expect(db.stored[0]!.payload_sha256).toMatch(/^[0-9a-f]{64}$/);
+    const stored1 = db.stored[0];
+    assert.isDefined(stored1);
+    expect(stored1.payload_sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(db.rpcCalls.map((c) => c.fn)).toEqual([
       "claim_provider_event",
       "apply_payment_outcome",
     ]);
-    expect(db.rpcCalls[1]!.args).toEqual({
-      p_event_id: db.stored[0]!.id,
+    const rpcCall = db.rpcCalls[1];
+    assert.isDefined(rpcCall);
+    const stored2 = db.stored[0];
+    assert.isDefined(stored2);
+    expect(rpcCall.args).toEqual({
+      p_event_id: stored2.id,
       p_attempt: 1,
     });
   });
@@ -409,8 +476,12 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       "claim_provider_event",
       "claim_provider_event",
     ]);
-    expect(db.rpcCalls[1]!.args).toMatchObject({
-      p_event_id: db.stored[0]!.id,
+    const rpcCall1 = db.rpcCalls[1];
+    assert.isDefined(rpcCall1);
+    const stored3 = db.stored[0];
+    assert.isDefined(stored3);
+    expect(rpcCall1.args).toMatchObject({
+      p_event_id: stored3.id,
     });
   });
 
@@ -424,11 +495,13 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
       "apply_payment_outcome",
       "record_provider_event_failure",
     ]);
+    const stored = db.stored[0];
+    assert.isDefined(stored);
     expect(
       db.rpcCalls.at(-1)?.args,
       "a Stripe payment event with a transient apply error must remain retryable on redelivery",
     ).toMatchObject({
-      p_event_id: db.stored[0]!.id,
+      p_event_id: stored.id,
       p_attempt: 1,
       p_retryable: true,
       p_retry_delay_seconds: 60,
@@ -438,7 +511,7 @@ describe("AL-2681 PR 2a: the payment-event destination (mounted; refuses without
   it("a tenant named in the metadata is never believed: the organization is the account's (W8-R39)", async () => {
     const db = fakeDatabase();
     const event = snapshotEvent();
-    const object = (event.data as { object: Record<string, unknown> }).object;
+    const object = event.data.object;
     object.metadata = {
       tenant_id: "00000000-0000-0000-0000-00000000000b",
       asym_intake: "x",
@@ -459,7 +532,7 @@ function latestApplyFunction() {
   const head =
     "CREATE OR REPLACE FUNCTION tenant_guard.money_apply_payment_event(";
 
-  const dir = join(repoRoot, "supabase/migrations");
+  const dir = path.join(repoRoot, "supabase/migrations");
 
   const migrations = readdirSync(dir)
     .filter((name) => /^\d{14}_.*\.sql$/.test(name))
@@ -467,7 +540,7 @@ function latestApplyFunction() {
     .reverse();
 
   for (const name of migrations) {
-    const sql = readFileSync(join(dir, name), "utf-8").replaceAll(
+    const sql = readFileSync(path.join(dir, name), "utf-8").replaceAll(
       /^[ \t]*--.*$/gm,
       "",
     );
@@ -488,11 +561,14 @@ function appRouteFiles() {
   const files: string[] = [];
 
   for (const app of ["admin", "donor", "missionary"]) {
-    const dir = join(repoRoot, "apps", app, "app");
+    const dir = path.join(repoRoot, "apps", app, "app");
 
-    for (const entry of readdirSync(dir, { recursive: true }) as string[]) {
+    for (const entry of readdirSync(dir, {
+      recursive: true,
+      encoding: "utf-8",
+    })) {
       if (/(^|[\\/])route\.tsx?$/.test(entry)) {
-        files.push(join(dir, entry));
+        files.push(path.join(dir, entry));
       }
     }
   }
@@ -568,7 +644,7 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
 
   it("no app route mounts the retired webhook that moved pledge counters, and its pledge writer is gone", () => {
     expect(
-      existsSync(join(repoRoot, "packages/api/src/stripe/recurring.ts")),
+      existsSync(path.join(repoRoot, "packages/api/src/stripe/recurring.ts")),
     ).toBe(false);
 
     const mounts = appRouteFiles().filter((file) =>

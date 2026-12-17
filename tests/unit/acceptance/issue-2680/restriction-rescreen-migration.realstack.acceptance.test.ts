@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import nodePath from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   createGivingWorld,
@@ -18,6 +18,12 @@ import { insertRelease } from "./public-admission-fixture";
 
 import type { ReleaseWorld } from "../../../e2e/helpers/public-release";
 import type pg from "pg";
+import {
+  readColumn,
+  readRequiredRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
 
 const SUFFIX = "_wp7_restriction_rescreen_linear";
 
@@ -74,7 +80,7 @@ async function afterRestriction(
   }
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job provides its database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
@@ -82,10 +88,10 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
   it("preserves every old head decision on the same releases, including retained paths and other Sites", async () => {
     const file = migration(SUFFIX);
-    const replay = new Replay(ADMIN_URL!, true);
+    const replay = new Replay(ADMIN_URL, true);
 
     try {
-      await replay.build((name) => name >= basename(file));
+      await replay.build((name) => name >= nodePath.basename(file));
       const db = await replay.db();
       const giving = await createGivingWorld(db, journeyAccounts());
       const world = await seedReleaseWorld(db, giving, 2);
@@ -138,19 +144,23 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       await withdrawPath(db, world, "/worker-restricted-archive");
       const descendant = await add("/index/team", { title: "Team" });
 
-      const { id: worker, legal_entity_id: entity } = (
-        await db.query(
-          "select id, legal_entity_id from public.missionaries where tenant_id=$1 and party_id=$2",
-          [world.tenant, world.restrictParty],
-        )
-      ).rows[0];
+      const { id: worker, legal_entity_id: entity } = readRequiredRow(
+        (
+          await db.query<{ id: string; legal_entity_id: string | null }>(
+            "select id, legal_entity_id from public.missionaries where tenant_id=$1 and party_id=$2",
+            [world.tenant, world.restrictParty],
+          )
+        ).rows[0],
+      );
 
-      const fund = (
-        await db.query(
-          "insert into public.funds (tenant_id,legal_entity_id,name,fund_kind,is_active,public_visibility,missionary_id) values ($1,$2,'Field team','missionary',true,'direct_link_only',$3) returning id",
-          [world.tenant, entity, worker],
-        )
-      ).rows[0].id;
+      const fund = readRowId(
+        (
+          await db.query(
+            "insert into public.funds (tenant_id,legal_entity_id,name,fund_kind,is_active,public_visibility,missionary_id) values ($1,$2,'Field team','missionary',true,'direct_link_only',$3) returning id",
+            [world.tenant, entity, worker],
+          )
+        ).rows[0],
+      );
 
       const directFund = await add(
         "/the-fund",
@@ -191,7 +201,11 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       );
 
       const dnp = await afterRestriction(db, world, "do_not_publish");
-      const sharedHead = before.find((h) => h.release_id === indirect)!.id;
+
+      const sharedHead = readRequiredRow(
+        before.find((h) => h.release_id === indirect),
+      ).id;
+
       expect(nonstructural.find((h) => h.id === sharedHead)?.status).toBe(
         "live",
       );
@@ -204,8 +218,15 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       ) => {
         const initial = before.find((row) => row.release_id === release);
         expect(initial).toBeDefined();
-        const result = old.find((row) => row.id === initial!.id);
-        expect(result, initial!.path ?? initial!.id).toMatchObject({
+
+        const result = old.find(
+          (row) => row.id === readRequiredRow(initial).id,
+        );
+
+        expect(
+          result,
+          readRequiredRow(initial).path ?? readRequiredRow(initial).id,
+        ).toMatchObject({
           status,
           withdrawal_cause: cause,
         });
@@ -233,12 +254,14 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       );
 
       expect(archived?.status).toBe("withdrawn");
-      expect(old.find((row) => row.id === archived!.id)?.path).toBeNull();
+      expect(
+        old.find((row) => row.id === readRequiredRow(archived).id)?.path,
+      ).toBeNull();
       const legacyIndex = await add("/index", { title: "Old index" });
 
-      const legacyHead = (await heads(db)).find(
-        (head) => head.release_id === legacyIndex,
-      )!;
+      const legacyHead = readRequiredRow(
+        (await heads(db)).find((head) => head.release_id === legacyIndex),
+      );
 
       expect(legacyHead.status).toBe("live");
       await db.query(await readFile(file, "utf-8"));
@@ -279,20 +302,25 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
 
   it("screens already-published index links on upgrade and again when home is restricted", async () => {
     const file = migration(SUFFIX);
-    const replay = new Replay(ADMIN_URL!, true);
+    const replay = new Replay(ADMIN_URL, true);
 
     try {
-      await replay.build((name) => name >= basename(file));
+      await replay.build((name) => name >= nodePath.basename(file));
       const db = await replay.db();
       const giving = await createGivingWorld(db, journeyAccounts());
       const world = await seedReleaseWorld(db, giving, 0);
 
-      const worker = (
-        await db.query(
-          "select ministry_assignment_id from public.site_releases where id=$1",
-          [world.releases.restrict],
-        )
-      ).rows[0].ministry_assignment_id;
+      const worker = readText(
+        readColumn(
+          (
+            await db.query(
+              "select ministry_assignment_id from public.site_releases where id=$1",
+              [world.releases.restrict],
+            )
+          ).rows[0],
+          "ministry_assignment_id",
+        ),
+      );
 
       await withdrawPath(db, world, "/");
       await restrictWorker(db, world);
@@ -348,21 +376,25 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         active: boolean,
         visibility: "listed" | "hidden",
       ) => {
-        const site = (
-          await db.query<{ id: string }>(
-            "insert into public.sites (tenant_id, name) values ($1,$2) returning id",
-            [world.tenant, name],
-          )
-        ).rows[0]!.id;
+        const site = readRequiredRow(
+          (
+            await db.query<{ id: string }>(
+              "insert into public.sites (tenant_id, name) values ($1,$2) returning id",
+              [world.tenant, name],
+            )
+          ).rows[0],
+        ).id;
 
-        const fund = (
-          await db.query<{ id: string }>(
-            `insert into public.funds (tenant_id, legal_entity_id, name, fund_kind, is_active, public_visibility)
+        const fund = readRequiredRow(
+          (
+            await db.query<{ id: string }>(
+              `insert into public.funds (tenant_id, legal_entity_id, name, fund_kind, is_active, public_visibility)
            select tenant_id, legal_entity_id, $2, 'organization', $3, $4
            from public.funds where id = $1 returning id`,
-            [giving.funds.A1, name, active, visibility],
-          )
-        ).rows[0]!.id;
+              [giving.funds.A1, name, active, visibility],
+            )
+          ).rows[0],
+        ).id;
 
         await add("/", {}, { site, subject: { kind: "project", fund } });
 
@@ -422,7 +454,9 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
 
       const lookup = (rows: Head[], release: string) =>
         rows.find(
-          (h) => h.id === before.find((b) => b.release_id === release)!.id,
+          (h) =>
+            h.id ===
+            readRequiredRow(before.find((b) => b.release_id === release)).id,
         );
 
       expect.soft(lookup(upgraded, legacySelf)).toMatchObject({

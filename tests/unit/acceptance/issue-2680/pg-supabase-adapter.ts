@@ -1,12 +1,8 @@
-import pg from "pg";
-
-type PgErrorLike = {
-  code?: string;
-  message?: string;
-  detail?: string;
-  details?: string;
-  hint?: string;
-};
+import { readRows } from "../../../fixtures/pg-results";
+import { pgError } from "./harness";
+import { isString } from "../../../../apps/admin/lib/value-guards";
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { Client } from "pg";
 
 type Filter =
   | { kind: "eq"; col: string; val: unknown }
@@ -38,21 +34,18 @@ function parseSelectColumns(selectExpr: string): string[] {
     .map((col) => assertIdent(col));
 }
 
-function toRpcError(error: unknown): {
-  code?: string;
-  message: string;
-  details?: string;
-  detail?: string;
-  hint?: string;
-} {
-  const err = error as PgErrorLike;
+function toRpcError(error: unknown) {
+  const err = pgError(error);
+  const fields = isRecord(error) ? error : undefined;
+  const detail = fields?.detail ?? fields?.details;
+  const details = isString(detail) ? detail : undefined;
 
   return {
-    code: err?.code,
-    message: err?.message ?? String(error),
-    details: err?.detail ?? err?.details,
-    detail: err?.detail ?? err?.details,
-    hint: err?.hint,
+    code: err.code,
+    message: err.message ?? String(error),
+    details,
+    detail: details,
+    hint: err.hint,
   };
 }
 
@@ -67,9 +60,9 @@ async function withPgRole<T>(
   connectionString: string,
   role: "authenticated" | "service_role",
   session: RealPgSessionSpec | null,
-  fn: (client: pg.Client) => Promise<T>,
+  fn: (client: Client) => Promise<T>,
 ): Promise<T> {
-  const client = new pg.Client({ connectionString });
+  const client = new Client({ connectionString });
   await client.connect();
 
   try {
@@ -116,7 +109,7 @@ export function createRealPgSupabaseClient(
     | { role: "authenticated"; session: RealPgSessionSpec }
     | { role: "service_role" },
 ) {
-  const run = <T>(fn: (client: pg.Client) => Promise<T>) =>
+  const run = <T>(fn: (client: Client) => Promise<T>) =>
     withPgRole(
       connectionString,
       mode.role,
@@ -163,17 +156,16 @@ export function createRealPgSupabaseClient(
                 ? ` where ${whereClauses.join(" and ")}`
                 : "";
 
+            const implicitLimit =
+              singleMode === "maybeSingle" ? " limit 2" : "";
+
             const limitSql =
-              limitCount === null
-                ? singleMode === "maybeSingle"
-                  ? " limit 2"
-                  : ""
-                : ` limit ${limitCount}`;
+              limitCount === null ? implicitLimit : ` limit ${limitCount}`;
 
             const sql = `select ${selectCols.join(", ")} from public.${safeTable}${whereSql}${limitSql}`;
             const res = await pgClient.query(sql, values);
 
-            return res.rows as Record<string, unknown>[];
+            return readRows(res.rows);
           });
 
           if (singleMode === "maybeSingle") {
@@ -223,8 +215,13 @@ export function createRealPgSupabaseClient(
 
       return chain;
     },
-    rpc: async (name: string, params: Record<string, unknown> = {}) => {
+    rpc: async (name: string, params: unknown = {}) => {
       const safeName = assertIdent(name);
+
+      if (!isRecord(params)) {
+        throw new TypeError("Expected named PostgreSQL RPC arguments");
+      }
+
       const entries = Object.entries(params);
 
       const argsSql = entries
@@ -241,10 +238,10 @@ export function createRealPgSupabaseClient(
               values,
             );
 
-            return queryRes.rows;
+            return readRows(queryRes.rows);
           }
 
-          const queryRes = await pgClient.query(
+          const queryRes = await pgClient.query<{ res: unknown }>(
             `select public.${safeName}(${argsSql}) as res`,
             values,
           );

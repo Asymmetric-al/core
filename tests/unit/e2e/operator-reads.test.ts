@@ -10,7 +10,7 @@ import type { APIRequestContext, Request } from "@playwright/test";
 
 const ROUTE_DATA = "http://localhost:3130/operator?_rsc=t6mUerBowmZM7s7p";
 
-type Shape = {
+type FailedRequestOptions = {
   method: string;
   url: string;
   resourceType: string;
@@ -19,8 +19,8 @@ type Shape = {
   failure: string;
 };
 
-function failedRequest(overrides: Partial<Shape> = {}): Request {
-  const shape: Shape = {
+function failedRequest(overrides: Partial<FailedRequestOptions> = {}): Request {
+  const options: FailedRequestOptions = {
     method: "GET",
     url: ROUTE_DATA,
     resourceType: "fetch",
@@ -32,17 +32,17 @@ function failedRequest(overrides: Partial<Shape> = {}): Request {
 
   return {
     response: async () => ({ status: () => 200 }),
-    method: () => shape.method,
-    url: () => shape.url,
-    resourceType: () => shape.resourceType,
-    isNavigationRequest: () => shape.navigation,
-    headers: () => shape.headers,
+    method: () => options.method,
+    url: () => options.url,
+    resourceType: () => options.resourceType,
+    isNavigationRequest: () => options.navigation,
+    headers: () => options.headers,
     allHeaders: async () => ({
-      ...shape.headers,
+      ...options.headers,
       cookie: "sb-auth-token=abc",
       host: "localhost:3130",
     }),
-    failure: () => ({ errorText: shape.failure }),
+    failure: () => ({ errorText: options.failure }),
   } as unknown as Request;
 }
 
@@ -167,16 +167,20 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
 });
 
 describe("operator document coverage", () => {
-  const replies: Read[] = (
-    ["enrolment", "challenge", "delisting"] as const
-  ).map((navigation) => ({
+  const delivered = (navigation: NonNullable<Read["navigation"]>): Read => ({
     where: "GET /operator",
     named: true,
     text: "document",
     reason: "",
     navigation,
     documentStatus: navigation === "delisting" ? 404 : 200,
-  }));
+  });
+
+  const replies: [Read, Read, Read] = [
+    delivered("enrolment"),
+    delivered("challenge"),
+    delivered("delisting"),
+  ];
 
   const canceled: Read = {
     where: "GET /operator",
@@ -196,25 +200,25 @@ describe("operator document coverage", () => {
 
   it("requires a delivered document for each navigation even if another navigation delivered twice", () => {
     const routeData = {
-      ...replies[1]!,
+      ...replies[1],
       navigation: undefined,
       readAgain: true,
     };
 
     expect(
       operatorDocumentProblems([
-        replies[0]!,
-        replies[0]!,
+        replies[0],
+        replies[0],
         routeData,
-        replies[2]!,
+        replies[2],
         canceled,
       ]),
     ).toEqual(["challenge: no delivered operator document"]);
     expect(
       operatorDocumentProblems([
-        replies[0]!,
-        replies[1]!,
-        { ...replies[2]!, documentStatus: 200 },
+        replies[0],
+        replies[1],
+        { ...replies[2], documentStatus: 200 },
       ]),
     ).toEqual(["delisting: no delivered operator document"]);
   });

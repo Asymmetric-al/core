@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   buildNeedsYou,
@@ -6,41 +6,23 @@ import {
   recentGifts,
 } from "../../../packages/missionary/components/home/home-model";
 
+import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
+
+type HomeFields = Pick<
+  MissionaryPortalSnapshot,
+  "donorRelationships" | "recentGifts"
+> & {
+  tasks: Pick<
+    NonNullable<MissionaryPortalSnapshot["tasks"]>[number],
+    "id" | "title" | "status" | "priority" | "due_date"
+  >[];
+};
+
 const NOW = new Date(2026, 10, 10, 12);
 
-it("retains gift currency in home cards and thank-you prompts", () => {
-  for (const [currency, expected] of [
-    ["JPY", "¥1,000"],
-    ["BHD", "BHD 1.000"],
-    [null, "their gift"],
-  ]) {
-    const source = snapshot({
-      recentGifts: [
-        {
-          id: "known",
-          donorId: "taylor",
-          amountCents: 1000,
-          currency,
-          type: "One-Time",
-          date: "2026-11-05",
-        },
-      ],
-    });
-
-    expect(recentGifts(source)[0]?.currency).toBe(currency);
-
-    const title = buildNeedsYou({
-      snapshot: source,
-      followRequestCount: 0,
-      now: NOW,
-    }).find((item) => item.kind === "thank")?.title;
-
-    expect(title).toContain(expected);
-    expect(title).not.toContain("$");
-  }
-});
-
-const partner = (overrides: Record<string, unknown>) => ({
+const partner = (
+  overrides: Partial<NonNullable<HomeFields["donorRelationships"]>[number]>,
+): NonNullable<HomeFields["donorRelationships"]>[number] => ({
   id: "p",
   displayName: "Partner",
   email: null,
@@ -59,8 +41,10 @@ const partner = (overrides: Record<string, unknown>) => ({
   ...overrides,
 });
 
-const snapshot = (overrides: Record<string, unknown> = {}) =>
-  ({
+function snapshot(
+  overrides: Partial<HomeFields> = {},
+): MissionaryPortalSnapshot {
+  const fields: HomeFields = {
     donorRelationships: [
       partner({
         id: "taylor",
@@ -156,7 +140,56 @@ const snapshot = (overrides: Record<string, unknown> = {}) =>
       },
     ],
     ...overrides,
-  }) as never;
+  };
+
+  return {
+    ...fields,
+    tasks: fields.tasks.map((task, sort_key) => ({
+      ...task,
+      sort_key,
+      donor_id: null,
+      description: null,
+      task_type: "other",
+      completed_at: null,
+      is_auto_generated: false,
+      created_at: null,
+      updated_at: null,
+      donor: null,
+    })),
+  };
+}
+
+test("retains gift currency in home cards and thank-you prompts", () => {
+  for (const [currency, expected] of [
+    ["JPY", "¥1,000"],
+    ["BHD", "BHD 1.000"],
+    [null, "their gift"],
+  ] as const) {
+    const source = snapshot({
+      recentGifts: [
+        {
+          id: "known",
+          donorId: "taylor",
+          amountCents: 1000,
+          currency,
+          type: "One-Time",
+          date: "2026-11-05",
+        },
+      ],
+    });
+
+    expect(recentGifts(source)[0]?.currency).toBe(currency);
+
+    const title = buildNeedsYou({
+      snapshot: source,
+      followRequestCount: 0,
+      now: NOW,
+    }).find((item) => item.kind === "thank")?.title;
+
+    expect(title).toContain(expected);
+    expect(title).not.toContain("$");
+  }
+});
 
 describe("buildNeedsYou", () => {
   it("lists what needs action today, most urgent first, each with a way to act", () => {

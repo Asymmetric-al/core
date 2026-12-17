@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { runEveBuild } from "../../../packages/eve-runtime/scripts/build.mjs";
 
@@ -287,15 +288,26 @@ describe("Eve build dispatch", () => {
   });
 
   it("keeps full qualification explicit and distinct from cached artifacts", () => {
-    const packageJson = JSON.parse(
-      readFileSync("packages/eve-runtime/package.json", "utf-8"),
-    );
+    const packageJson = z
+      .object({ scripts: z.record(z.string(), z.string()) })
+      .parse(
+        JSON.parse(readFileSync("packages/eve-runtime/package.json", "utf-8")),
+      );
 
-    const turbo = JSON.parse(readFileSync("turbo.json", "utf-8"));
+    const turbo = z
+      .object({
+        tasks: z.object({ build: z.object({ env: z.array(z.string()) }) }),
+      })
+      .parse(JSON.parse(readFileSync("turbo.json", "utf-8")));
 
-    const eveTurbo = JSON.parse(
-      readFileSync("packages/eve-runtime/turbo.json", "utf-8"),
-    );
+    const eveTurbo = z
+      .object({
+        extends: z.array(z.string()),
+        tasks: z.object({ build: z.object({ cache: z.boolean() }) }),
+      })
+      .parse(
+        JSON.parse(readFileSync("packages/eve-runtime/turbo.json", "utf-8")),
+      );
 
     expect(packageJson.scripts["build:full"]).toBe(
       "node scripts/build.mjs --full",

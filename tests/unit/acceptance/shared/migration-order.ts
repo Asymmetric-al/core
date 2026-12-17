@@ -10,15 +10,14 @@
  * Its better home is a migration verifier under `scripts/verify/`; it stays
  * in the acceptance suite until one owns it.
  */
+import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
+import { isString } from "../../helpers/workflow-values";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 export const MIGRATIONS = "supabase/migrations";
 const FORWARD = /^\d{14}_.+\.sql$/;
 const version = (file: string) => file.slice(0, 14);
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The base commit in the CI event payload, or undefined when the run has none. */
 export function ciBaseCommit(
@@ -47,7 +46,7 @@ export function ciBaseCommit(
     sha = isRecord(group) ? group.base_sha : undefined;
   }
 
-  return typeof sha === "string" && sha !== "" ? sha : undefined;
+  return isString(sha) && sha !== "" ? sha : undefined;
 }
 
 /**

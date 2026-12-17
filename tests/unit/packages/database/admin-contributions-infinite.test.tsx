@@ -1,8 +1,16 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   parseAdminContributionsListResponse,
@@ -93,7 +101,7 @@ const CONTRIBUTIONS: ContributionGridRow[] = [
 ];
 
 function contributionsFetch() {
-  return vi.fn(async (input: RequestInfo | URL) => {
+  return vi.fn(async (input: string | URL) => {
     const url = new URL(String(input), "http://localhost");
 
     if (url.pathname === "/api/admin/contributions/summary") {
@@ -134,7 +142,10 @@ class CaptureErrors extends React.Component<
   { children: React.ReactNode; errors: Error[] },
   BoundaryState
 > {
-  state: BoundaryState = { error: null };
+  constructor(props: { children: React.ReactNode; errors: Error[] }) {
+    super(props);
+    this.state = { error: null };
+  }
 
   static getDerivedStateFromError(error: Error): BoundaryState {
     return { error };
@@ -178,12 +189,16 @@ async function expectRows(
   });
 }
 
-let consoleError: ReturnType<typeof vi.spyOn>;
+function captureConsoleErrors() {
+  return vi.spyOn(console, "error").mockImplementation(() => {});
+}
+
+let consoleError: ReturnType<typeof captureConsoleErrors>;
 
 beforeEach(() => {
   getQueryClient().clear();
   // React logs every error a boundary catches; the assertions read `errors`.
-  consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  consoleError = captureConsoleErrors();
 });
 
 afterEach(() => {
@@ -288,6 +303,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
     expect(entries()).toHaveLength(2);
     expect(entries().at(-1)?.queryKey).toBe(raw);
     await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(result.current.isError).toBe(false);
   });
 
   it("returns to every contribution when a column filter is cleared", async () => {
@@ -301,6 +317,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
     await expectRows(rows, errors, ["gift-1"]);
     act(() => result.current.onFiltersChange([]));
     await expectRows(rows, errors, ALL_IDS);
+    expect(result.current.isError).toBe(false);
   });
 
   it("goes back to a filter it already showed", async () => {
@@ -316,6 +333,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
     await expectRows(rows, errors, ["gift-1"]);
     act(() => result.current.onFiltersChange(PENDING));
     await expectRows(rows, errors, ["gift-2", "gift-4"]);
+    expect(result.current.isError).toBe(false);
   });
 
   it("goes back to the default sort after sorting by amount", async () => {
@@ -331,6 +349,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
     await expectRows(rows, errors, ["gift-2", "gift-4", "gift-3", "gift-1"]);
     act(() => result.current.onSortingChange([{ id: "date", desc: true }]));
     await expectRows(rows, errors, ALL_IDS);
+    expect(result.current.isError).toBe(false);
   });
 
   it("mounts again over cached contributions without inserting a row twice", async () => {
@@ -345,6 +364,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
 
     const { result } = renderGrid(errors);
     await expectRows(() => result.current.rows, errors, ALL_IDS);
+    expect(result.current.isError).toBe(false);
   });
 
   it("retains reversed payments in the same page as processing payments", () => {
@@ -376,7 +396,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.fn(async (input: string | URL) => {
         const url = new URL(String(input), "http://localhost");
 
         if (url.pathname === "/api/admin/contributions/summary") {
@@ -407,38 +427,20 @@ describe("useAdminContributionsInfiniteGrid", () => {
     const errors: Error[] = [];
     const { result } = renderGrid(errors);
     await expectRows(() => result.current.rows, errors, ["gift-ach-1"]);
-    const loaded = result.current.rows[0]!;
+    const loaded = result.current.rows[0];
+    assert.isDefined(loaded);
     expect(loaded.status).toBe("processing");
 
-    const statusLabel = (status: typeof loaded.status): string => {
-      switch (status) {
-        case "completed": {
-          return "Completed";
-        }
+    const statusLabels = {
+      completed: "Completed",
+      pending: "Pending",
+      processing: "Processing",
+      failed: "Failed",
+      refunded: "Refunded",
+      reversed: "Reversed",
+    } satisfies Record<typeof loaded.status, string>;
 
-        case "pending": {
-          return "Pending";
-        }
-
-        case "processing": {
-          return "Processing";
-        }
-
-        case "failed": {
-          return "Failed";
-        }
-
-        case "refunded": {
-          return "Refunded";
-        }
-
-        case "reversed": {
-          return "Reversed";
-        }
-      }
-    };
-
-    expect(statusLabel(loaded.status)).toBe("Processing");
+    expect(statusLabels[loaded.status]).toBe("Processing");
 
     const knownStatus = makeContributionRow({
       id: "gift-bad",
@@ -447,7 +449,7 @@ describe("useAdminContributionsInfiniteGrid", () => {
 
     const unknownStatus = { ...knownStatus, status: "unknown_state" };
 
-    const page = (row: unknown) => ({
+    const page = (row: typeof unknownStatus) => ({
       rows: [row],
       hasMore: false,
       nextCursor: null,
@@ -458,12 +460,12 @@ describe("useAdminContributionsInfiniteGrid", () => {
     );
     expect(() =>
       parseAdminContributionsListResponse(page(unknownStatus)),
-    ).toThrow();
+    ).toThrow(/status/);
 
     getQueryClient().clear();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
+      vi.fn(async (input: string | URL) => {
         const url = new URL(String(input), "http://localhost");
 
         if (url.pathname === "/api/admin/contributions/summary") {
@@ -518,6 +520,6 @@ describe("useAdminContributionsInfiniteGrid", () => {
         nextCursor: null,
         hasMore: false,
       }),
-    ).toThrow();
+    ).toThrow(/donorId/);
   });
 });

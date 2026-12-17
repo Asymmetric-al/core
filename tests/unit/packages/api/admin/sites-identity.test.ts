@@ -1,5 +1,19 @@
+import { z } from "zod";
+import { isText } from "../../../../../packages/auth/guards";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { POST as identityPOST } from "../../../../../packages/api/src/admin/sites/identity";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
@@ -9,18 +23,14 @@ const SITE = "00000000-0000-4000-8000-00000000c0c1";
 
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
-  session: vi.fn(),
+  session:
+    vi.fn<
+      (
+        name: string,
+        args: unknown,
+      ) => Promise<{ data: unknown; error: unknown }>
+    >(),
   serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
-}));
-
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
-  }),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -28,9 +38,16 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "site-identity-fixture");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Site identity changes must only use the selected session. The service-client trap detects access even before an RPC is sent.
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () =>
+    new Proxy(
       {},
       {
         get: (_target, key) => {
@@ -39,27 +56,72 @@ vi.mock("@asym/database/supabase/admin", () => ({
         },
       },
     ),
-    error: null,
-  }),
 }));
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
+const transportErrors: unknown[] = [];
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.session,
-  }),
-);
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+        const token = request.headers.get("authorization");
 
-import { POST as identityPOST } from "../../../../../packages/api/src/admin/sites/identity";
+        if (
+          url.origin !== "http://127.0.0.1:54321" ||
+          request.method !== "POST" ||
+          token !== "Bearer sites-fixture" ||
+          request.headers.get("x-asym-tenant") !== TENANT ||
+          request.headers.get("x-asym-assignment") !== ADMIN_ROW
+        ) {
+          throw new Error("Unexpected site identity session");
+        }
 
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
+        const args = z.record(z.string(), z.json()).parse(await request.json());
+
+        if (
+          url.pathname === "/rest/v1/rpc/check_staff_session" &&
+          args.p_tenant_id === TENANT
+        ) {
+          return Response.json({
+            state: "active",
+            user_id: "00000000-0000-4000-9000-000000000001",
+            session_id: "session",
+            proof: "password",
+          });
+        }
+
+        if (url.pathname === "/rest/v1/rpc/set_site_identity") {
+          const result = await h.session("set_site_identity", args);
+
+          return result.error === null
+            ? Response.json(result.data)
+            : Response.json(result.error, { status: 400 });
+        }
+
+        throw new Error(
+          `Unexpected site identity request: ${request.method} ${url.pathname}`,
+        );
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
+    },
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (transportErrors.length > 0) {
+    throw new AggregateError(
+      transportErrors.splice(0),
+      "Unexpected site identity transport",
+    );
+  }
+});
 
 function makeAuth(
   membershipRole: "staff" | "missionary" | "donor",
@@ -107,7 +169,7 @@ function postIdentity(body: unknown, contentType = "application/json") {
         authorization: "Bearer sites-fixture",
         "x-asym-tenant": OTHER_TENANT,
       },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body: isText(body) ? body : JSON.stringify(body),
     },
   );
 }
@@ -118,7 +180,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
   });
 
   afterEach(() => {
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    assert.deepEqual(h.serviceKeyUsed.mock.calls, []);
   });
 
   it("calls set_site_identity once with auth.tenantId and returns 200 with Cache-Control: no-store", async () => {
@@ -137,7 +199,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
       error: null,
     });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const res = await identityPOST(
       postIdentity({
@@ -170,7 +232,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
   it("refuses unacceptable names and malformed payloads before calling RPC", async () => {
     h.auth.mockResolvedValue(makeAuth("staff", true));
     const rpc = vi.fn();
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const badName = await identityPOST(
       postIdentity({ siteId: SITE, name: "  Leading", footerCredit: false }),
@@ -240,7 +302,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         error: null,
       });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const notFound = await identityPOST(
       postIdentity({ siteId: SITE, name: "Alpha", footerCredit: false }),
@@ -281,7 +343,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
 
   it("refuses callers without sites.manage before touching RPC", async () => {
     const rpc = vi.fn();
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     for (const caller of [
       makeAuth("staff", false),
@@ -330,7 +392,7 @@ describe("AL-2671 N2 part 3 PR A: admin Site identity route and contract", () =>
         error: null,
       });
 
-    h.session.mockResolvedValue({ rpc });
+    h.session.mockImplementation(rpc);
 
     const nameOnly = await identityPOST(
       postIdentity({ siteId: SITE, name: "Renamed Only" }),

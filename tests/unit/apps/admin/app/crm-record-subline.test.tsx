@@ -1,4 +1,4 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,11 +11,11 @@ import { CrmRecordSubline } from "../../../../../apps/admin/app/(app)/crm/column
  * spacing must come from the separator's own margin, not from whitespace.
  */
 function separators(container: HTMLElement) {
-  return Array.from(
-    container.querySelectorAll<HTMLElement>(
+  return [
+    ...container.querySelectorAll<HTMLElement>(
       '[data-slot="crm-subline-separator"]',
     ),
-  );
+  ];
 }
 
 function expectMarginSpaced(separator: HTMLElement) {

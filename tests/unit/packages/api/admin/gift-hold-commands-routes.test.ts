@@ -1,5 +1,28 @@
+import { getCurrentScope } from "@sentry/nextjs";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import { z } from "zod";
+import {
+  giftHoldResolutionAnswerSchema,
+  largeGiftThresholdAnswerSchema,
+} from "../../../../../packages/api/src/admin/contribution-operations/answers";
+import {
+  largeGiftThresholdPATCH,
+  resolveHoldPOST,
+} from "../../../../../packages/api/src/admin/contributions/posting-commands";
+import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
+import type * as AuthModule from "../../../../../packages/auth/context";
+import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
@@ -12,17 +35,10 @@ const RAW_DATABASE_TEXT =
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   session: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
-}));
-
-vi.mock("@asym/auth/staff-session", () => ({
-  readStaffSession: async () => ({
-    state: "active",
-    userId: "00000000-0000-4000-9000-000000000001",
-    sessionId: "session",
-    proof: "password",
+  serviceKeyUsed: vi.fn(() => {
+    throw new Error("Forbidden service client");
   }),
+  captureError: vi.fn(),
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => ({
@@ -30,28 +46,12 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   getAuthContext: h.auth,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: vi.fn() })),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
+aroundEach(async (run) => {
+  await runWithOperationResources(
+    { createAuditLogger, getAdminClient: h.serviceKeyUsed },
+    run,
+  );
+});
 
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
@@ -60,19 +60,6 @@ vi.mock(
     createRequestSessionClient: h.session,
   }),
 );
-
-import {
-  giftHoldResolutionAnswerSchema,
-  largeGiftThresholdAnswerSchema,
-} from "../../../../../packages/api/src/admin/contribution-operations/answers";
-import {
-  largeGiftThresholdPATCH,
-  resolveHoldPOST,
-} from "../../../../../packages/api/src/admin/contributions/posting-commands";
-
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 function makeAuth(
   staffRole: "finance" | "development",
@@ -138,12 +125,20 @@ const RESOLVED = {
   open_holds: 0,
 };
 
+const responseBody = z.looseObject({ error: z.string().optional() });
+
 async function bodyOf(response: Response) {
-  return (await response.json()) as Record<string, unknown>;
+  return responseBody.parse(await response.json());
 }
 
 describe("AL-2681: caller-token gift hold and large-gift threshold commands", () => {
-  const rpc = vi.fn();
+  const rpc =
+    vi.fn<
+      (
+        name: string,
+        args: unknown,
+      ) => Promise<{ data: unknown; error: unknown }>
+    >();
 
   beforeEach(() => {
     vi.stubGlobal("fetch", () => {
@@ -155,7 +150,27 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
     h.session.mockReset();
     h.serviceKeyUsed.mockReset();
     h.captureError.mockReset();
-    h.session.mockReturnValue({ rpc });
+    vi.spyOn(getCurrentScope(), "captureException").mockImplementation(
+      (exception, hint) => {
+        h.captureError(exception, hint);
+
+        return "offline";
+      },
+    );
+    h.session.mockReturnValue({
+      rpc: (name: string, args: unknown) =>
+        name === "check_staff_session"
+          ? Promise.resolve({
+              data: {
+                state: "active",
+                user_id: "00000000-0000-4000-9000-000000000001",
+                session_id: "session",
+                proof: "password",
+              },
+              error: null,
+            })
+          : rpc(name, args),
+    });
   });
 
   afterEach(() => {
@@ -174,8 +189,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       });
 
       expect(res.status).toBe(200);
-      expect(rpc).toHaveBeenCalledOnce();
-      expect(rpc).toHaveBeenCalledWith("resolve_gift_hold", {
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("resolve_gift_hold", {
         p_tenant_id: TENANT,
         p_hold_id: HOLD,
         p_reason: "Confirmed the large gift with the donor",
@@ -473,9 +487,9 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
       ],
     ])(
       "maps database refusal %o to a fixed message",
-      async (error, status, message) => {
+      async (refusal, status, message) => {
         h.auth.mockResolvedValue(makeAuth("finance", true));
-        rpc.mockResolvedValueOnce({ data: null, error });
+        rpc.mockResolvedValueOnce({ data: null, error: refusal });
 
         const res = await setThreshold({
           thresholdCents: 100_000,
@@ -485,7 +499,7 @@ describe("AL-2681: caller-token gift hold and large-gift threshold commands", ()
         expect(res.status).toBe(status);
         const body = await bodyOf(res);
         expect(body.error).toBe(message);
-        expect(JSON.stringify(body)).not.toContain(error.message);
+        expect(JSON.stringify(body)).not.toContain(refusal.message);
       },
     );
 

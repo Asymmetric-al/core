@@ -15,10 +15,11 @@ import type { CrmGiftInlineActionType } from "@asym/database/types";
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000003";
 
-function persona(input: { name: string; role: string; staffRole?: string }): {
+function persona(input: {
   name: string;
-  auth: AuthenticatedContext;
-} {
+  role: AuthenticatedContext["role"];
+  staffRole?: "finance" | "care";
+}) {
   const memberships =
     input.staffRole === undefined
       ? []

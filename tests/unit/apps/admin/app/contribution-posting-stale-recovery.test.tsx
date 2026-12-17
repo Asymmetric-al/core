@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { z } from "zod";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import {
   afterEach,
@@ -9,19 +10,8 @@ import {
   it,
   vi,
 } from "vitest";
-
-const toastMocks = vi.hoisted(() => ({
-  error: vi.fn(),
-  success: vi.fn(),
-}));
-
-vi.mock("sonner", () => ({
-  toast: toastMocks,
-}));
-
 import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-
 import { ContributionDetailOverlay } from "../../../../../apps/admin/app/(app)/contributions/contribution-detail-overlay";
 import { ContributionOperationShell } from "../../../../../apps/admin/app/(app)/contributions/operation-shell";
 import { ADMIN_CONTRIBUTIONS_QUERY_KEY } from "../../../../../apps/admin/app/(app)/contributions/use-admin-contributions";
@@ -31,6 +21,13 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { readActionBody } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
+
+import { toast } from "sonner";
+
+const postedAction = z.looseObject({
+  expectedStagedGiftUpdatedAt: z.string(),
+  expectedRevision: z.string().optional(),
+});
 
 const DONATION_ID = "00000000-0000-4000-8000-000000000901";
 const STAGED_GIFT_ID = "00000000-0000-4000-8000-000000000902";
@@ -163,19 +160,44 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
   let fetchDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.spyOn(toast, "error");
+    vi.spyOn(toast, "success");
     fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
   });
 
   afterEach(() => {
     cleanup();
     getQueryClient().clear();
+    const requests = vi.mocked(fetch).mock;
     vi.restoreAllMocks();
 
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
       Reflect.deleteProperty(globalThis, "fetch");
+    }
+
+    for (const [url, init] of requests.calls) {
+      const method = init?.method ?? "GET";
+
+      if (
+        !(
+          method === "GET" &&
+          url === `/api/admin/contribution-operations/${DONATION_ID}`
+        ) &&
+        !(
+          method === "POST" &&
+          url === "/api/admin/contribution-operations/actions"
+        )
+      ) {
+        throw new Error("Unexpected contribution request");
+      }
+    }
+
+    for (const result of requests.settledResults) {
+      if (result.type === "rejected") {
+        throw result.value;
+      }
     }
   });
 
@@ -196,7 +218,9 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes("/actions")) {
-          actionBodies.push(readActionBody(init));
+          const body = readActionBody(init);
+          postedAction.parse(body);
+          actionBodies.push(body);
           await new Promise<void>((resolve) => {
             finish = resolve;
           });
@@ -240,7 +264,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
         <ContributionDetailOverlay
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />
       </QueryProvider>,
     );
@@ -261,7 +285,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
     finish();
 
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith(
+      expect(toast.error).toHaveBeenCalledWith(
         expect.stringMatching(/another person changed this gift/i),
       );
     });
@@ -281,7 +305,9 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes("/actions")) {
-          actionBodies.push(readActionBody(init));
+          const body = readActionBody(init);
+          postedAction.parse(body);
+          actionBodies.push(body);
 
           return {
             ok: true,
@@ -316,7 +342,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.approve_staged_gift}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"
@@ -384,7 +410,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
         <ContributionDetailOverlay
           donationId={DONATION_ID}
           sourceSurface="contribution_hub"
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
         />
       </QueryProvider>,
     );
@@ -398,7 +424,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
     fireEvent.click(approveButton);
 
     await waitFor(() => {
-      expect(toastMocks.error).toHaveBeenCalledWith(RETURNED_GIFT_MESSAGE);
+      expect(toast.error).toHaveBeenCalledWith(RETURNED_GIFT_MESSAGE);
     });
 
     const invalidatedKeys = invalidateSpy.mock.calls.map(
@@ -443,7 +469,7 @@ describe("WP8b PR 2b R2 & R5 UI: page sends expectedStagedGiftUpdatedAt and refr
       <QueryProvider>
         <ContributionOperationShell
           open
-          onClose={vi.fn()}
+          onClose={vi.fn<() => void>()}
           operation={OPERATION_DEFINITIONS.approve_staged_gift}
           donationId={DONATION_ID}
           sourceSurface="donor_crm_record"

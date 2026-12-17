@@ -1,21 +1,23 @@
+import type { JsonObject } from "@asym/database/types";
+import { z } from "zod";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { createAuditLogger } from "@asym/lib/audit/logger";
+import { NextRequest } from "next/server";
 import { captureError } from "@asym/lib/monitoring/sentry";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GET } from "../../../../packages/api/src/admin/support-hub/report-export";
-import { policies } from "../../packages/api/projection/fixtures";
+import type { FieldPolicyRow } from "../../../../packages/api/src/field-policies/reader";
 
 const { auditRpc, policy, data } = vi.hoisted(() => ({
   auditRpc: vi.fn(),
-  policy: vi.fn(),
+  policy: vi.fn<() => Promise<ReturnType<typeof policies>>>(),
   data: {
-    conversations: [] as Record<string, unknown>[],
-    messages: [] as Record<string, unknown>[],
-    labels: [] as Record<string, unknown>[],
-    businessHours: [] as Record<string, unknown>[],
+    conversations: new Array<JsonObject>(),
+    messages: new Array<JsonObject>(),
+    labels: new Array<JsonObject>(),
+    businessHours: new Array<JsonObject>(),
   },
 }));
 
@@ -28,143 +30,136 @@ vi.mock("@asym/database/supabase/admin", () => ({
   },
 }));
 
-vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-}));
-
-vi.mock("../../../../packages/api/src/field-policies/reader", () => ({
-  loadFieldPolicies: policy,
-}));
-
-function makeSessionClient() {
-  const query = (rows: Record<string, unknown>[]) => {
-    const predicates: ((row: Record<string, unknown>) => boolean)[] = [];
-    const orders: [string, boolean][] = [];
-    let rangeSlice: [number, number] | null = null;
-
-    const chain: Record<string, unknown> = {
-      select: () => chain,
-      eq: (col: string, val: unknown) => {
-        predicates.push((row) => (col in row ? row[col] === val : true));
-
-        return chain;
-      },
-      neq: (col: string, val: unknown) => {
-        predicates.push((row) => (col in row ? row[col] !== val : true));
-
-        return chain;
-      },
-      in: (col: string, vals: unknown[]) => {
-        predicates.push((row) => (col in row ? vals.includes(row[col]) : true));
-
-        return chain;
-      },
-      gte: (col: string, val: unknown) => {
-        predicates.push((row) =>
-          col in row && row[col] != null
-            ? String(row[col]) >= String(val)
-            : false,
-        );
-
-        return chain;
-      },
-      lt: (col: string, val: unknown) => {
-        predicates.push((row) =>
-          col in row && row[col] != null
-            ? String(row[col]) < String(val)
-            : false,
-        );
-
-        return chain;
-      },
-      order: (col: string, opts?: { ascending?: boolean }) => {
-        orders.push([col, opts?.ascending ?? true]);
-
-        return chain;
-      },
-      limit: () => chain,
-      range: (from: number, to: number) => {
-        rangeSlice = [from, to];
-
-        return chain;
-      },
-      then(
-        resolve: (v: { data: Record<string, unknown>[]; error: null }) => void,
-      ) {
-        let filtered = rows.filter((row) => predicates.every((fn) => fn(row)));
-
-        if (orders.length > 0) {
-          filtered = [...filtered].sort((a, b) => {
-            for (const [col, asc] of orders) {
-              const av = String(a[col] ?? "");
-              const bv = String(b[col] ?? "");
-
-              if (av !== bv) {
-                return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
-              }
-            }
-
-            return 0;
-          });
-        }
-
-        if (rangeSlice) {
-          filtered = filtered.slice(rangeSlice[0], rangeSlice[1] + 1);
-        }
-
-        resolve({ data: filtered, error: null });
-      },
-    };
-
-    return chain;
-  };
-
-  return {
-    from: vi.fn((table: string) => {
-      if (table === "support_conversations") {
-        return query(data.conversations);
-      }
-
-      if (table === "support_messages") {
-        return query(data.messages);
-      }
-
-      if (table === "support_labels") {
-        return query(data.labels);
-      }
-
-      if (table === "support_business_hours") {
-        return query(data.businessHours);
-      }
-
-      return query([]);
-    }),
-  };
+function policies(
+  surface: string,
+  recordType: string,
+  rows: (Partial<FieldPolicyRow> & Pick<FieldPolicyRow, "fieldKey">)[],
+) {
+  return rows.map((row) => ({
+    record_type: recordType,
+    surface,
+    field_key: row.fieldKey,
+    tenant_id: null,
+    visible: row.visible ?? true,
+    editable: row.editable ?? false,
+    exportable: row.exportable ?? true,
+    sensitivity_category: row.sensitivityCategory ?? "public",
+  }));
 }
 
-function loadManifestSupportReportPolicies() {
-  const manifest = JSON.parse(
-    readFileSync(
-      path.resolve("docs/security/field-policies/manifest.json"),
-      "utf-8",
-    ),
-  ) as {
-    derived_record_types: {
-      support_hub_report_buckets: Record<
-        string,
-        {
-          category:
-            | "public"
-            | "contact"
-            | "internal"
-            | "financial"
-            | "care"
-            | "security";
-          mission_control: string;
+const scalar = z.union([z.string(), z.boolean(), z.number()]);
+
+const tables = new Map([
+  ["support_conversations", () => data.conversations],
+  ["support_messages", () => data.messages],
+  ["support_labels", () => data.labels],
+  ["support_business_hours", () => data.businessHours],
+  ["support_agents", () => []],
+  ["support_teams", () => []],
+  ["support_conversation_labels", () => []],
+]);
+
+function reportRows(rows: JsonObject[], params: URLSearchParams) {
+  let filtered = [...rows];
+  const offset = Number(params.get("offset") ?? 0);
+  const limit = Number(params.get("limit") ?? rows.length);
+
+  for (const [col, predicate] of params) {
+    if (["select", "order", "limit", "offset"].includes(col)) {
+      continue;
+    }
+
+    const dot = predicate.indexOf(".");
+    const op = predicate.slice(0, dot);
+    const value = predicate.slice(dot + 1);
+
+    if (!["eq", "neq", "in", "gte", "lt"].includes(op)) {
+      throw new Error(`Unsupported report predicate ${predicate}`);
+    }
+
+    filtered = filtered.filter((row) => {
+      const field = row[col];
+
+      if (op === "gte" || op === "lt") {
+        if (field === null || field === undefined) {
+          return false;
         }
-      >;
-    };
-  };
+
+        const actual = scalar.parse(field);
+
+        return op === "gte" ? String(actual) >= value : String(actual) < value;
+      }
+
+      if (!(col in row)) {
+        return true;
+      }
+
+      if (op === "in") {
+        return value.slice(1, -1).split(",").includes(z.string().parse(field));
+      }
+
+      const expected =
+        col === "is_private" ? z.stringbool().parse(value) : value;
+
+      return op === "eq" ? field === expected : field !== expected;
+    });
+  }
+
+  const orders = params.get("order")?.split(",") ?? [];
+  filtered.sort((a, b) => {
+    for (const order of orders) {
+      const [col, direction] = order.split(".");
+
+      if (!col || (direction !== "asc" && direction !== "desc")) {
+        throw new Error(`Unexpected report order ${order}`);
+      }
+
+      const av = String(scalar.parse(a[col] ?? ""));
+      const bv = String(scalar.parse(b[col] ?? ""));
+
+      if (av !== bv) {
+        const ascending = av < bv ? -1 : 1;
+
+        return direction === "asc" ? ascending : -ascending;
+      }
+    }
+
+    return 0;
+  });
+
+  return filtered.slice(offset, offset + limit);
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+function loadManifestSupportReportPolicies() {
+  const manifest = z
+    .object({
+      derived_record_types: z.object({
+        support_hub_report_buckets: z.record(
+          z.string(),
+          z.object({
+            category: z.enum([
+              "public",
+              "contact",
+              "internal",
+              "financial",
+              "care",
+              "security",
+            ]),
+            mission_control: z.string(),
+          }),
+        ),
+      }),
+    })
+    .parse(
+      JSON.parse(
+        readFileSync(
+          path.resolve("docs/security/field-policies/manifest.json"),
+          "utf-8",
+        ),
+      ),
+    );
 
   const entries = manifest.derived_record_types.support_hub_report_buckets;
 
@@ -181,10 +176,7 @@ function loadManifestSupportReportPolicies() {
   );
 }
 
-function run(
-  queryString: string,
-  headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
-) {
+async function run(queryString: string, headers?: Record<string, string>) {
   const auth = {
     isAuthenticated: true,
     tenantId: "11111111-1111-4111-8111-111111111111",
@@ -200,18 +192,126 @@ function run(
     },
   };
 
-  const request = new Request(
+  const assignment = auth.assignment;
+  const authorization = "Bearer support-export";
+
+  const request = new NextRequest(
     `http://localhost/api/admin/support/reports/export?${queryString}`,
-    { headers },
+    {
+      headers: {
+        authorization,
+        "x-asym-role-class": "staff",
+        "x-asym-tenant": auth.tenantId,
+        "x-asym-assignment": assignment.assignmentId,
+        ...(headers ?? { "sec-fetch-site": "same-origin" }),
+      },
+    },
   );
 
-  return GET({
-    auth,
-    request,
-    audit: createAuditLogger(auth as never),
-    requestId: "req-support-export-1",
-    sessionClient: makeSessionClient(),
-  } as never);
+  const failures: unknown[] = [];
+
+  const transport: typeof fetch = async (input, init) => {
+    try {
+      const req = new Request(input, init);
+      const { origin, pathname, searchParams } = new URL(req.url);
+
+      if (
+        origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+        req.headers.get("authorization") !== authorization
+      ) {
+        throw new Error("Unexpected export origin or caller");
+      }
+
+      if (req.method === "GET" && pathname === "/auth/v1/user") {
+        return Response.json({ id: auth.userId, email: "staff@example.test" });
+      }
+
+      if (
+        req.method === "GET" &&
+        pathname === "/rest/v1/profiles" &&
+        searchParams.get("user_id") === `eq.${auth.userId}`
+      ) {
+        return Response.json({ id: auth.userId });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname === "/rest/v1/rpc/current_user_assignments"
+      ) {
+        return Response.json([
+          {
+            id: assignment.assignmentId,
+            user_id: assignment.userId,
+            tenant_id: assignment.tenantId,
+            role: assignment.membershipRole,
+            staff_role: assignment.staffRole,
+            is_tenant_admin: assignment.isTenantAdmin,
+            updated_at: assignment.revision,
+          },
+        ]);
+      }
+
+      if (
+        req.headers.get("x-asym-tenant") !== auth.tenantId ||
+        req.headers.get("x-asym-assignment") !== assignment.assignmentId
+      ) {
+        throw new Error("Unexpected export scope");
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname === "/rest/v1/rpc/check_staff_session"
+      ) {
+        return Response.json({
+          state: "active",
+          user_id: auth.userId,
+          session_id: "req-support-export-1",
+          proof: "password",
+        });
+      }
+
+      if (
+        req.method === "GET" &&
+        pathname === "/rest/v1/field_policies" &&
+        searchParams.get("record_type") === "eq.support_hub_report_buckets" &&
+        searchParams.get("surface") === "eq.mission_control" &&
+        searchParams.get("tenant_id") === "is.null"
+      ) {
+        try {
+          return Response.json(await policy());
+        } catch (error) {
+          if (error instanceof Error && error.message === "policy db offline") {
+            return Response.json({ message: error.message }, { status: 400 });
+          }
+
+          throw error;
+        }
+      }
+
+      const rows = tables.get(pathname.slice("/rest/v1/".length));
+
+      if (
+        req.method === "GET" &&
+        pathname.startsWith("/rest/v1/") &&
+        rows &&
+        searchParams.get("tenant_id") === `eq.${auth.tenantId}`
+      ) {
+        return Response.json(reportRows(rows(), searchParams));
+      }
+
+      throw new Error(`Unexpected export request: ${req.method} ${req.url}`);
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  };
+
+  vi.stubGlobal("fetch", transport);
+  const result = await GET(request);
+
+  expect(failures).toEqual([]);
+
+  return result;
 }
 
 describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
@@ -455,11 +555,13 @@ describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
 
     expect(jsonRes.status).toBe(200);
 
-    const parsed = (await jsonRes.json()) as {
-      total?: number;
-      columns: string[];
-      buckets: Record<string, unknown>[];
-    };
+    const parsed = z
+      .object({
+        total: z.number(),
+        columns: z.array(z.string()),
+        buckets: z.array(z.looseObject({})),
+      })
+      .parse(await jsonRes.json());
 
     expect(parsed.columns).toEqual(["key", "label", "value", "secondary"]);
     expect(parsed.total).toBe(15);

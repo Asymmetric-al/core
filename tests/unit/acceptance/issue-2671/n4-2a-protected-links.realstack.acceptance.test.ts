@@ -1,11 +1,39 @@
+import { z } from "zod";
+import {
+  readBoolean,
+  readInteger,
+  readRow,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import { randomBytes, randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  assert,
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
-import { CORE, protectedLinkFixtures } from "./protected-links-fixtures";
+import {
+  CORE,
+  compareStatus,
+  protectedLinkFixtures,
+} from "./protected-links-fixtures";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+function readDigest(value: unknown) {
+  if (!Buffer.isBuffer(value)) {
+    throw new TypeError("Expected the verifier digest as bytes");
+  }
+
+  return value;
+}
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -82,9 +110,14 @@ describe.skipIf(!ADMIN_URL)(
           cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER'), ('MAINTAIN')) as p(privilege)`,
       );
 
-      const granted = privileges.rows
-        .filter((row) => row.on_table || row.on_columns)
-        .map((row) => `${row.rolname} ${row.name} ${row.privilege}`);
+      const granted = readRows(privileges.rows)
+        .filter(
+          (row) => readBoolean(row.on_table) || readBoolean(row.on_columns),
+        )
+        .map(
+          (row) =>
+            `${readText(row.rolname)} ${readText(row.name)} ${readText(row.privilege)}`,
+        );
 
       expect(granted).toEqual([
         "service_role public.protected_action_links SELECT",
@@ -97,7 +130,7 @@ describe.skipIf(!ADMIN_URL)(
           order by a.attname`,
       );
 
-      expect(columns.rows.map((row) => row.attname)).toEqual([
+      expect(readRows(columns.rows).map((row) => row.attname)).toEqual([
         "selector",
         "tenant_id",
       ]);
@@ -109,16 +142,18 @@ describe.skipIf(!ADMIN_URL)(
           order by a.attname`,
       );
 
-      expect(nameColumns.rows.map((row) => row.attname)).toEqual([
+      expect(readRows(nameColumns.rows).map((row) => row.attname)).toEqual([
         "generation",
         "tenant_id",
       ]);
       expect(
-        (
-          await admin.query(
-            "select has_table_privilege('service_role', 'public.site_domains', 'SELECT') as t",
-          )
-        ).rows[0].t,
+        readRow(
+          (
+            await admin.query(
+              "select has_table_privilege('service_role', 'public.site_domains', 'SELECT') as t",
+            )
+          ).rows[0],
+        ).t,
       ).toBe(false);
     });
 
@@ -141,10 +176,10 @@ describe.skipIf(!ADMIN_URL)(
           order by 1`,
       );
 
-      expect(calls.rows).toHaveLength(25);
+      expect(readRows(calls.rows)).toHaveLength(25);
       expect(
-        calls.rows
-          .map((row) => row.signature)
+        readRows(calls.rows)
+          .map((row) => readText(row.signature))
           .filter((s) =>
             /^public\.(issue_protected_link|admit_recovery_recipient)\(/.test(
               s,
@@ -153,10 +188,11 @@ describe.skipIf(!ADMIN_URL)(
         "the generation-anchored wrappers are gone (N5 part 2)",
       ).toEqual([]);
 
-      for (const row of calls.rows) {
-        expect(row.anon, row.signature).toBe(false);
-        expect(row.authenticated, row.signature).toBe(false);
-        expect(row.service_role, row.signature).toBe(true);
+      for (const row of readRows(calls.rows)) {
+        const signature = readText(row.signature);
+        expect(row.anon, signature).toBe(false);
+        expect(row.authenticated, signature).toBe(false);
+        expect(row.service_role, signature).toBe(true);
       }
 
       const helper = await admin.query(
@@ -187,7 +223,7 @@ describe.skipIf(!ADMIN_URL)(
         recipient_user_id: who.user,
       });
       expect(
-        (row.rows[0].verifier_digest as Buffer).indexOf(link.verifier),
+        readDigest(readRow(row.rows[0]).verifier_digest).indexOf(link.verifier),
       ).toBe(-1);
 
       const anchored = await issue(who, {
@@ -268,7 +304,7 @@ describe.skipIf(!ADMIN_URL)(
         [[outsider.user, operator.user, revoked.user, stranger.user]],
       );
 
-      expect(rows.rows[0].n).toBe(0);
+      expect(readRow(rows.rows[0]).n).toBe(0);
     });
 
     it("refuses a wrong verifier, another organization's name, another surface, an expired link and a link replaced by a newer one of its kind, all alike (fix round F3)", async () => {
@@ -418,14 +454,15 @@ describe.skipIf(!ADMIN_URL)(
         existing: mine,
       });
 
+      const landingSeconds: unknown = expect.any(Number);
       expect(again).toEqual({
         status: "resumed",
         kind: "recovery",
         surface: "staff",
-        landing_seconds: expect.any(Number),
+        landing_seconds: landingSeconds,
       });
       expect(again.landing_seconds).toBeLessThanOrEqual(
-        first.landing_seconds as number,
+        readInteger(first.landing_seconds),
       );
       await expect(redeem(link, CORE, landing())).resolves.toEqual({
         status: "replayed",
@@ -481,7 +518,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await asService((c) =>
         c.query("select public.advance_login_link_epoch($1)", [
-          movedOwner.rows[0].recipient_user_id,
+          readRow(movedOwner.rows[0]).recipient_user_id,
         ]),
       );
       await expect(redeem(moved, CORE, landing())).resolves.toEqual({
@@ -498,7 +535,7 @@ describe.skipIf(!ADMIN_URL)(
         redeem(link, CORE, landing()),
       ]);
 
-      expect(answers.map((a) => a.status).sort()).toEqual([
+      expect(answers.map((a) => a.status).sort(compareStatus)).toEqual([
         "redeemed",
         "replayed",
       ]);
@@ -574,11 +611,13 @@ describe.skipIf(!ADMIN_URL)(
 
       const advanced = await asService(
         async (c) =>
-          (
-            await c.query("select public.advance_login_link_epoch($1) as r", [
-              who.user,
-            ])
-          ).rows[0].r,
+          readRow(
+            (
+              await c.query("select public.advance_login_link_epoch($1) as r", [
+                who.user,
+              ])
+            ).rows[0],
+          ).r,
       );
 
       expect(Number(advanced)).toBe(1);
@@ -598,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
           recipient_user_id: who.user,
         });
         expect(
-          Buffer.from(opening.sealed_credential as string, "base64").equals(
+          Buffer.from(readText(opening.sealed_credential), "base64").equals(
             resealed,
           ),
         ).toBe(true);
@@ -676,7 +715,7 @@ describe.skipIf(!ADMIN_URL)(
         [who.user],
       );
 
-      expect(Number(epoch.rows[0].epoch)).toBe(1);
+      expect(Number(readRow(epoch.rows[0]).epoch)).toBe(1);
       await expect(
         consume(link, mine, CORE, ["recovery", who.user]),
       ).resolves.toEqual({
@@ -719,14 +758,15 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const origin = (selector: string) =>
-        asService(
-          async (c) =>
+        asService(async (c) =>
+          readRows(
             (
               await c.query(
                 "select tenant_id, host, surface from public.protected_link_origin($1)",
                 [selector],
               )
             ).rows,
+          ),
         );
 
       await expect(origin(fresh.selector)).resolves.toEqual([
@@ -801,14 +841,17 @@ describe.skipIf(!ADMIN_URL)(
       const began = new Date(Date.now() - 60_000).toISOString();
 
       const unused = (at: string) =>
-        asService(
-          async (c) =>
-            (
-              await c.query(
-                "select public.login_recovery_unused($1, $2) as r",
-                [who.user, at],
-              )
-            ).rows[0].r as boolean,
+        asService(async (c) =>
+          readBoolean(
+            readRow(
+              (
+                await c.query(
+                  "select public.login_recovery_unused($1, $2) as r",
+                  [who.user, at],
+                )
+              ).rows[0],
+            ).r,
+          ),
         );
 
       await expect(unused(began)).resolves.toBe(true);
@@ -828,14 +871,17 @@ describe.skipIf(!ADMIN_URL)(
         trackWindowKey(who);
         trackWindowKey(address);
 
-        return asService(
-          async (c) =>
-            (
-              await c.query("select public.take_link_issuance($1, $2) as r", [
-                who,
-                address,
-              ])
-            ).rows[0].r as boolean,
+        return asService(async (c) =>
+          readBoolean(
+            readRow(
+              (
+                await c.query("select public.take_link_issuance($1, $2) as r", [
+                  who,
+                  address,
+                ])
+              ).rows[0],
+            ).r,
+          ),
         );
       };
 
@@ -868,13 +914,20 @@ describe.skipIf(!ADMIN_URL)(
       trackLeaseAccount(account);
 
       const take = (who = account) =>
-        asService(
-          async (c) =>
-            (
-              await c.query("select public.take_link_issuance_lease($1) as r", [
-                who,
-              ])
-            ).rows[0].r as string | null,
+        asService(async (c) =>
+          z
+            .string()
+            .nullable()
+            .parse(
+              readRow(
+                (
+                  await c.query(
+                    "select public.take_link_issuance_lease($1) as r",
+                    [who],
+                  )
+                ).rows[0],
+              ).r,
+            ),
         );
 
       const release = (token: string, who = account) =>
@@ -887,7 +940,8 @@ describe.skipIf(!ADMIN_URL)(
 
       const [first, second] = await Promise.all([take(), take()]);
       expect([first, second].filter(Boolean)).toHaveLength(1);
-      const held = (first ?? second)!;
+      const held = first ?? second;
+      assert.isNotNull(held);
       await expect(take()).resolves.toBeNull();
       await expect(take(` ${account.toUpperCase()} `)).resolves.toBeNull();
       await release(randomUUID());
@@ -902,14 +956,15 @@ describe.skipIf(!ADMIN_URL)(
       const after = await take();
       expect(after).toMatch(/^[0-9a-f-]{36}$/);
       expect(after).not.toBe(next);
-      await release(after!);
+      assert.isNotNull(after);
+      await release(after);
 
-      const stored = await admin.query(
+      const remainingLeases = await admin.query(
         "select count(*)::int as n from private.link_issuance_leases where account_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')",
         [account],
       );
 
-      expect(stored.rows[0].n).toBe(0);
+      expect(readRow(remainingLeases.rows[0]).n).toBe(0);
       await expect(
         callCode("select public.take_link_issuance_lease('')", []),
       ).resolves.toBe("22023");

@@ -6,9 +6,11 @@ import type { KnownSelectDefect } from "./known-defects";
 import type { SelectSite } from "./select-inventory";
 import type { SessionReadSelect } from "./session-read-selects";
 
+export type ResolvedSelectSite = SelectSite & { table: string; select: string };
+
 /** One distinct select (all its call sites) that PostgREST refused. */
 export type SelectFailure = {
-  sites: SelectSite[];
+  sites: [ResolvedSelectSite, ...ResolvedSelectSite[]];
   code: string;
   message: string;
   details: string;
@@ -96,8 +98,10 @@ export function triageFailures(
       continue;
     }
 
-    if (explaining.length === 1) {
-      triage.known.push({ entry: explaining[0]!, failure });
+    const [entry] = explaining;
+
+    if (entry && explaining.length === 1) {
+      triage.known.push({ entry, failure });
     } else {
       triage.unexpected.push(failure);
     }
@@ -111,7 +115,7 @@ export type SelectProbeError = Omit<SelectFailure, "sites">;
 export async function verifySessionSelects(
   serviceFailures: readonly SelectFailure[],
   entries: readonly SessionReadSelect[],
-  runAsUser: (site: SelectSite) => Promise<SelectProbeError | null>,
+  runAsUser: (site: ResolvedSelectSite) => Promise<SelectProbeError | null>,
 ) {
   const triage = triageFailures(
     serviceFailures,
@@ -124,10 +128,10 @@ export async function verifySessionSelects(
   );
 
   const failures = [...triage.unexpected];
-  const verified: SelectSite[][] = [];
+  const verified: SelectFailure["sites"][] = [];
 
   for (const { failure } of triage.known) {
-    const error = await runAsUser(failure.sites[0]!);
+    const error = await runAsUser(failure.sites[0]);
 
     if (error) {
       failures.push({ sites: failure.sites, ...error });

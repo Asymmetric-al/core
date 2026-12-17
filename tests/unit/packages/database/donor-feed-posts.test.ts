@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   DONOR_FEED_POSTS_QUERY_KEY,
@@ -271,7 +271,8 @@ describe("fetchDonorFeedPosts", () => {
 
     const result = await fetchDonorFeedPosts(options);
 
-    const url = fetchMock.mock.calls[0][0] as string;
+    const url: unknown = fetchMock.mock.calls[0]?.[0];
+    assert.isString(url);
     expect(url).toContain("/api/posts?");
     expect(url).toContain("limit=5");
     expect(url).toContain("status=published");

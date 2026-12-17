@@ -1,9 +1,10 @@
+import { requiredFixture } from "./wp8a-rest1-harness";
+import { readBoolean, readRow, readRows } from "./postgres-result";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { EventEmitter } from "node:events";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   databaseRunner,
@@ -39,7 +40,7 @@ const idOn = (shard: number) =>
   (Math.floor(Math.random() * 16) * 16 + shard).toString(16).padStart(2, "0") +
   randomUUID().slice(2);
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
@@ -47,7 +48,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2681 giving month backfill: the --months mode rebuilds one organization's month buckets from the ledger to coverage complete and never touches another organization",
   { timeout: 300_000 },
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
 
     afterAll(() => db.end());
@@ -84,7 +85,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function give(side: Side, books: Books, gifts: Gift[]) {
-      const rows = gifts.map((g) => ({ ...g, id: randomUUID() }));
+      const giftRows = gifts.map((g) => ({ ...g, id: randomUUID() }));
       await db.query(
         `INSERT INTO public.posted_gifts(id,tenant_id,source_occurrence_key,posting_kind,donor_id,legal_entity_id,
            amount,fee_cover_amount_cents,currency,gift_date,is_anonymous,recorded_outside_asym,import_batch_id,
@@ -92,7 +93,7 @@ describe.skipIf(!ADMIN_URL)(
          SELECT g.id,$1,g.id::text,'manual',g.donor,$2,g.amount,0,$3,g.day,false,false,NULL,
                 'issuer_tax_id_missing','issuer_tax_id_missing','human'
            FROM jsonb_to_recordset($4::jsonb) AS g(id uuid,donor uuid,amount bigint,day date)`,
-        [side.tenant, books.entity, books.currency, JSON.stringify(rows)],
+        [side.tenant, books.entity, books.currency, JSON.stringify(giftRows)],
       );
       await db.query(
         `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,
@@ -104,7 +105,7 @@ describe.skipIf(!ADMIN_URL)(
           books.entity,
           books.currency,
           books.fund,
-          JSON.stringify(rows),
+          JSON.stringify(giftRows),
         ],
       );
       await db.query(`SET CONSTRAINTS ${BALANCE} IMMEDIATE`);
@@ -122,8 +123,11 @@ describe.skipIf(!ADMIN_URL)(
           fund: s.fund,
         });
 
-        const [a1, a9, a14] = await donors(fx.A, [1, 9, 14]);
-        const [b4] = await donors(fx.B, [4]);
+        const a = await donors(fx.A, [1, 9, 14]);
+        const a1 = requiredFixture(a[0]);
+        const a9 = requiredFixture(a[1]);
+        const a14 = requiredFixture(a[2]);
+        const b4 = requiredFixture((await donors(fx.B, [4]))[0]);
         await give(fx.A, usd(fx.A), [
           { donor: a1, day: "2026-01-05", amount: 1050 },
           { donor: a9, day: "2026-01-20", amount: 2075 },
@@ -151,24 +155,26 @@ describe.skipIf(!ADMIN_URL)(
     async function rows(tenant: string) {
       await role(db, null);
 
-      return (await db.query(ROWS, [tenant])).rows as Record<string, unknown>[];
+      return readRows((await db.query(ROWS, [tenant])).rows);
     }
 
-    const figures = (list: Record<string, unknown>[]) =>
+    const figures = (list: Awaited<ReturnType<typeof rows>>) =>
       list.map(({ at: _at, ...rest }) => rest);
 
     async function coverage(tenant: string) {
       await role(db, null);
 
-      const row = (
-        await db.query(
-          "SELECT * FROM private.check_giving_month_coverage($1)",
-          [tenant],
-        )
-      ).rows[0];
+      const row = readRow(
+        (
+          await db.query(
+            "SELECT * FROM private.check_giving_month_coverage($1)",
+            [tenant],
+          )
+        ).rows[0],
+      );
 
       return {
-        complete: row.complete as boolean,
+        complete: readBoolean(row.complete),
         expected: Number(row.expected_buckets),
         missing: Number(row.missing_buckets),
       };
@@ -192,7 +198,7 @@ describe.skipIf(!ADMIN_URL)(
       argv: string[],
       hooks: { stopAfter?: number; sleep?: () => Promise<void> } = {},
     ) {
-      const signals = new EventEmitter();
+      const signals = new EventTarget();
       const lines: string[] = [];
       const real = databaseRunner(ADMIN_URL, process.env);
       let batches = 0;
@@ -212,7 +218,7 @@ describe.skipIf(!ADMIN_URL)(
               batches += 1;
 
               if (batches === hooks.stopAfter) {
-                signals.emit("SIGINT");
+                signals.dispatchEvent(new Event("SIGINT"));
               }
             }
 
@@ -221,7 +227,10 @@ describe.skipIf(!ADMIN_URL)(
           log: (l: string) => lines.push(l),
           error: (l: string) => lines.push(l),
           sleep: hooks.sleep ?? (async () => undefined),
-          signals,
+          signals: {
+            on: signals.addEventListener.bind(signals),
+            off: signals.removeEventListener.bind(signals),
+          },
         },
       );
 
@@ -251,8 +260,8 @@ describe.skipIf(!ADMIN_URL)(
         const other = await rows(fx.B.tenant);
         expect(other).toHaveLength(2);
         await emptyMonths(fx.A.tenant);
-        expect(await rows(fx.A.tenant)).toEqual([]);
-        expect(await coverage(fx.A.tenant)).toEqual({
+        await expect(rows(fx.A.tenant)).resolves.toEqual([]);
+        await expect(coverage(fx.A.tenant)).resolves.toEqual({
           complete: false,
           expected: 6,
           missing: 6,
@@ -296,8 +305,10 @@ describe.skipIf(!ADMIN_URL)(
           "coverage: complete",
         );
         expect(figures(await rows(fx.A.tenant))).toEqual(figures(rebuilt));
+        const otherAfterBackfill = await rows(fx.B.tenant);
+
         expect(
-          await rows(fx.B.tenant),
+          otherAfterBackfill,
           "the second organization's rows, updated_at included",
         ).toEqual(other);
       } finally {
@@ -329,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
           )?.[1];
 
         expect(cursor, stopped.output).toMatch(/^usd:2026-01-01:\d{1,2}$/);
-        expect(await coverage(fx.A.tenant)).toMatchObject({
+        await expect(coverage(fx.A.tenant)).resolves.toMatchObject({
           complete: false,
           missing: 4,
         });
@@ -349,7 +360,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(resumed.output.trim().split(/\r?\n/).at(-1)).toBe(
           "coverage: complete",
         );
-        expect(await rows(fx.B.tenant)).toEqual(other);
+        await expect(rows(fx.B.tenant)).resolves.toEqual(other);
       } finally {
         await cleanup(fx);
       }
@@ -357,7 +368,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("meets 55P03 on a bucket another session holds, retries after that session ends and ends complete, the second organization untouched", async () => {
       let fx: Fixture | undefined;
-      const holder = new pg.Client({ connectionString: ADMIN_URL });
+      const holder = new Client({ connectionString: ADMIN_URL });
 
       try {
         fx = await world();
@@ -379,7 +390,7 @@ describe.skipIf(!ADMIN_URL)(
           `organization ${fx.A.tenant}: batch after the start met SQLSTATE 55P03; retry 1 of 5.`,
         );
         expect(result.lines.at(-1)).toBe("coverage: complete");
-        expect(await rows(fx.B.tenant)).toEqual(other);
+        await expect(rows(fx.B.tenant)).resolves.toEqual(other);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end().catch(() => undefined);

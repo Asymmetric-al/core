@@ -17,8 +17,6 @@ function write(path: string, headers: Record<string, string>) {
 }
 
 async function expectRefused(path: string, headers: Record<string, string>) {
-  const signed = path === SIGNED_ROUTE;
-  expect(trustedMutationSource(write(path, headers), signed)).toBe(false);
   const refusal = await admitApiMutation(write(path, headers), path);
   expect(refusal?.status).toBe(403);
   await expect(refusal?.json()).resolves.toEqual({
@@ -27,8 +25,6 @@ async function expectRefused(path: string, headers: Record<string, string>) {
 }
 
 async function expectAdmitted(path: string, headers: Record<string, string>) {
-  const signed = path === SIGNED_ROUTE;
-  expect(trustedMutationSource(write(path, headers), signed)).toBe(true);
   await expect(
     admitApiMutation(write(path, headers), path),
   ).resolves.toBeNull();
@@ -53,14 +49,24 @@ describe("AL-2671 A-G8: a write with no Origin is refused when Fetch Metadata sa
       { cookie: "asym-session=fixture" },
     ],
   ] as const)("refuses it with %s", async (_label, path, headers) => {
-    await expectRefused(path, { "sec-fetch-site": "same-site", ...headers });
+    const source = { "sec-fetch-site": "same-site", ...headers };
+
+    expect(
+      trustedMutationSource(write(path, source), path === SIGNED_ROUTE),
+    ).toBe(false);
+    await expectRefused(path, source);
   });
 
   it("admits the same write when Fetch Metadata says same-origin", async () => {
-    await expectAdmitted("/api/profile", {
+    const source = {
       "sec-fetch-site": "same-origin",
       cookie: "asym-session=fixture",
-    });
+    };
+
+    expect(trustedMutationSource(write("/api/profile", source), false)).toBe(
+      true,
+    );
+    await expectAdmitted("/api/profile", source);
   });
 });
 
@@ -75,16 +81,26 @@ describe("AL-2671 A-G8: a write's Origin must be the page's exact address, schem
       `https://${HOST}.example`,
     ],
   ])("refuses an Origin of %s", async (_label, origin) => {
-    await expectRefused("/api/profile", {
+    const source = {
       origin,
       cookie: "asym-session=fixture",
-    });
+    };
+
+    expect(trustedMutationSource(write("/api/profile", source), false)).toBe(
+      false,
+    );
+    await expectRefused("/api/profile", source);
   });
 
   it("admits an Origin equal to the page's own", async () => {
-    await expectAdmitted("/api/profile", {
+    const source = {
       origin: PAGE,
       cookie: "asym-session=fixture",
-    });
+    };
+
+    expect(trustedMutationSource(write("/api/profile", source), false)).toBe(
+      true,
+    );
+    await expectAdmitted("/api/profile", source);
   });
 });
