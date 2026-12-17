@@ -1,3 +1,7 @@
+import { GoTrueClient } from "@supabase/supabase-js";
+import { isNumeric } from "../../../../../packages/auth/guards";
+import { SupabaseClient } from "../../../../../node_modules/@supabase/supabase-js/dist/index.cjs";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { administrator, callerFetch } from "./organization-funds-fixture";
 import {
   createE2EAuthCookieValue,
@@ -10,12 +14,18 @@ import { NextRequest } from "next/server";
 import { afterEach, aroundEach, describe, expect, it, vi } from "vitest";
 import { GET as summaryGET } from "../../../../../packages/api/src/admin/contributions/summary";
 
-const routeMocks = vi.hoisted(() => ({
+const routeMocks = {
   getAdminClient: vi.fn(() => {
     throw new Error("Forbidden service client");
   }),
-  createRequestSessionClient: vi.fn(),
-}));
+  sessionScope:
+    vi.fn<
+      (
+        request: Request,
+        scope: { tenantId: string | null; assignmentId: string | null },
+      ) => void
+    >(),
+};
 
 const transportFailures: unknown[] = [];
 
@@ -31,6 +41,12 @@ function checkedFetch(handler: typeof fetch): typeof fetch {
 }
 
 function useCaller(tenantId: string, role: "staff" | "donor" = "staff") {
+  const summary = vi.fn<() => Response>(() =>
+    Response.json([defined(FIGURES.get(tenantId))]),
+  );
+
+  const rpc = vi.spyOn(SupabaseClient.prototype, "rpc");
+  const from = vi.spyOn(SupabaseClient.prototype, "from");
   vi.stubGlobal(
     "fetch",
     checkedFetch(
@@ -47,13 +63,28 @@ function useCaller(tenantId: string, role: "staff" | "donor" = "staff") {
           isTenantAdmin: false,
           revision: "2026-11-19T00:00:00Z",
         },
-        async (url) => {
-          throw new Error(`Unexpected caller request ${url.pathname}`);
+        async (url, request) => {
+          if (
+            request.method !== "POST" ||
+            url.pathname !== "/rest/v1/rpc/staff_contributions_summary" ||
+            (await request.text()) !== "{}"
+          ) {
+            throw new Error(`Unexpected caller request ${url.pathname}`);
+          }
+
+          routeMocks.sessionScope(request, {
+            tenantId: request.headers.get("x-asym-tenant"),
+            assignmentId: request.headers.get("x-asym-assignment"),
+          });
+
+          return summary();
         },
         "contributions-fixture",
       ),
     ),
   );
+
+  return { rpc, from, summary };
 }
 
 async function sessionlessRequest(path: string) {
@@ -89,6 +120,7 @@ async function sessionlessRequest(path: string) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
   const rejected = transportFailures.splice(0);
 
@@ -103,14 +135,6 @@ aroundEach(async (run) => {
     run,
   );
 });
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: routeMocks.createRequestSessionClient,
-  }),
-);
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
 const TENANT_B = "99999999-9999-4999-8999-999999999999";
@@ -142,23 +166,27 @@ const FIGURES = new Map([
   ],
 ]);
 
-function sessionFor(tenantId: string) {
-  const rpc = vi.fn(async (...args: unknown[]) => {
-    if (args[0] !== "staff_contributions_summary" || args.length !== 1) {
-      return {
-        data: null,
-        error: { code: "PGRST202", message: "no such function" },
-      };
-    }
+function nonFiniteSummary(total: number) {
+  const client = createFakeSupabaseClient(
+    checkedFetch(async () => {
+      throw new Error("Unexpected request for a decoded summary row");
+    }),
+  );
 
-    return { data: [FIGURES.get(tenantId)], error: null };
+  const query = client.rpc("staff_contributions_summary");
+
+  const result = Promise.resolve({
+    success: true as const,
+    status: 200,
+    statusText: "OK",
+    count: null,
+    error: null,
+    data: [{ ...defined(FIGURES.get(TENANT_A)), total_received: total }],
   });
 
-  const from = vi.fn(() => {
-    throw new Error("the summary reads no table");
-  });
+  vi.spyOn(query, "then").mockImplementation(result.then.bind(result));
 
-  return { rpc, from };
+  return query;
 }
 
 const request = (role = "staff") =>
@@ -171,9 +199,8 @@ const request = (role = "staff") =>
 
 describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 P1-7)", () => {
   it("calls staff_contributions_summary once with no argument on the session client and never reaches the service-role client", async () => {
-    const session = sessionFor(TENANT_A);
-    useCaller(TENANT_A);
-    routeMocks.createRequestSessionClient.mockResolvedValue(session);
+    const clients = vi.spyOn(GoTrueClient.prototype, "onAuthStateChange");
+    const session = useCaller(TENANT_A);
 
     const response = await summaryGET(request());
 
@@ -186,19 +213,18 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
       averageGift: 50.83,
       recurringCount: 1,
     });
+    expect(new Set(clients.mock.contexts).size).toBe(2);
     expect(session.rpc.mock.calls).toEqual([["staff_contributions_summary"]]);
     expect(session.from).not.toHaveBeenCalled();
-    expect(routeMocks.createRequestSessionClient).toHaveBeenCalledWith(
-      expect.anything(),
-      { tenantId: TENANT_A, assignmentId: ASSIGNMENT },
-    );
+    expect(routeMocks.sessionScope).toHaveBeenCalledWith(expect.anything(), {
+      tenantId: TENANT_A,
+      assignmentId: ASSIGNMENT,
+    });
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("answers each organization's staff their own figures only: the organization comes from the session, never a parameter", async () => {
-    const sessionB = sessionFor(TENANT_B);
-    useCaller(TENANT_B);
-    routeMocks.createRequestSessionClient.mockResolvedValue(sessionB);
+    const sessionB = useCaller(TENANT_B);
 
     const response = await summaryGET(request());
 
@@ -210,34 +236,38 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
   });
 
   it("refuses a request without a Supabase session with 401 SESSION_REQUIRED and reads nothing", async () => {
+    const session = vi.spyOn(GoTrueClient.prototype, "onAuthStateChange");
     const response = await summaryGET(await sessionlessRequest("/summary"));
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toMatchObject({
       code: "SESSION_REQUIRED",
     });
-    expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(new Set(session.mock.contexts).size).toBe(1);
+    expect(routeMocks.sessionScope).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses a donor assignment, which holds no admin.gifts.manage, before any read", async () => {
+    const session = vi.spyOn(GoTrueClient.prototype, "onAuthStateChange");
     useCaller(TENANT_A, "donor");
 
     const response = await summaryGET(request("donor"));
 
     expect(response.status).toBe(403);
-    expect(routeMocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(new Set(session.mock.contexts).size).toBe(1);
+    expect(routeMocks.sessionScope).not.toHaveBeenCalled();
     expect(routeMocks.getAdminClient).not.toHaveBeenCalled();
   });
 
   it("surfaces a refusal of the database reader as an error, never as zero figures", async () => {
-    useCaller(TENANT_A);
-    routeMocks.createRequestSessionClient.mockResolvedValue({
-      rpc: vi.fn(async () => ({
-        data: null,
-        error: { code: "42501", message: "permission denied" },
-      })),
-    });
+    const { summary } = useCaller(TENANT_A);
+    summary.mockReturnValueOnce(
+      Response.json(
+        { code: "42501", message: "permission denied" },
+        { status: 403 },
+      ),
+    );
 
     const response = await summaryGET(request());
 
@@ -260,25 +290,28 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
   ])(
     "rejects an invalid total %j (case %#) instead of reporting zero gifts",
     async (total) => {
-      useCaller(TENANT_A);
-      routeMocks.createRequestSessionClient.mockResolvedValue({
-        rpc: vi.fn(async () => ({
-          data: [
-            {
-              total_received: total,
-              successful_count: 3,
-              pending_amount: 80,
-              pending_count: 2,
-              average_gift: 50.83,
-              recurring_count: 1,
-            },
-          ],
-          error: null,
-        })),
-      });
+      const decoded =
+        isNumeric(total) && !Number.isFinite(total)
+          ? nonFiniteSummary(total)
+          : null;
+
+      const { rpc, summary } = useCaller(TENANT_A);
+
+      if (decoded) {
+        rpc.mockReturnValueOnce(decoded);
+      } else {
+        summary.mockReturnValueOnce(
+          Response.json([
+            { ...defined(FIGURES.get(TENANT_A)), total_received: total },
+          ]),
+        );
+      }
 
       const response = await summaryGET(request());
 
+      expect(rpc).toHaveBeenCalledExactlyOnceWith(
+        "staff_contributions_summary",
+      );
       expect(response.status).toBe(500);
     },
   );
@@ -288,10 +321,8 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
     { data: [{ total_received: 1200 }] },
     { data: [{ ...defined(FIGURES.get(TENANT_A)), recurring_count: false }] },
   ])("rejects an incomplete or invalid summary row %j", async ({ data }) => {
-    useCaller(TENANT_A);
-    routeMocks.createRequestSessionClient.mockResolvedValue({
-      rpc: vi.fn(async () => ({ data, error: null })),
-    });
+    const { summary } = useCaller(TENANT_A);
+    summary.mockReturnValueOnce(Response.json(data));
 
     const response = await summaryGET(request());
 
@@ -299,22 +330,19 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
   });
 
   it("preserves zero, negative, fractional, stringified numeric/bigint figures, and empty summary rows", async () => {
-    useCaller(TENANT_A);
-    routeMocks.createRequestSessionClient.mockResolvedValue({
-      rpc: vi.fn(async () => ({
-        data: [
-          {
-            total_received: "15250",
-            successful_count: "0",
-            pending_amount: "-250",
-            pending_count: 0,
-            average_gift: "50.83",
-            recurring_count: "3",
-          },
-        ],
-        error: null,
-      })),
-    });
+    const { summary } = useCaller(TENANT_A);
+    summary.mockReturnValueOnce(
+      Response.json([
+        {
+          total_received: "15250",
+          successful_count: "0",
+          pending_amount: "-250",
+          pending_count: 0,
+          average_gift: "50.83",
+          recurring_count: "3",
+        },
+      ]),
+    );
 
     const stringifiedResponse = await summaryGET(request());
 
@@ -328,12 +356,7 @@ describe("GET /api/admin/contributions/summary on the caller's session (AL-2681 
       recurringCount: 3,
     });
 
-    routeMocks.createRequestSessionClient.mockResolvedValue({
-      rpc: vi.fn(async () => ({
-        data: [],
-        error: null,
-      })),
-    });
+    summary.mockReturnValueOnce(Response.json([]));
 
     const emptyResponse = await summaryGET(request());
 

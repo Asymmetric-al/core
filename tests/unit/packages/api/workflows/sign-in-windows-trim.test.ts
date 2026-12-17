@@ -1,25 +1,25 @@
 import { serverEnv } from "@asym/env";
 import { InngestTestEngine } from "@inngest/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { createDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "trim-fixture");
 });
 
-const state = vi.hoisted(() => ({
-  trim: vi.fn(),
-  scan: vi.fn(),
-  client: vi.fn<() => object>(),
-}));
-
-vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
-  requireWorkflowAdminClient: () => state.client(),
-}));
-
-vi.mock("../../../../../packages/api/src/workflows/recovery", () => ({
-  runDispatchRecoveryScan: state.scan,
-}));
+const state = {
+  trim: vi.fn<() => Promise<number>>(),
+  scan: vi.fn(async () => ({
+    retried: 0,
+    scanned: 0,
+    dispatched: 0,
+    failed: 0,
+    deadLettered: 0,
+    skippedClaimed: 0,
+  })),
+  client: vi.fn(() => createFakeSupabaseClient(trimRequest)),
+};
 
 const trimRequest = vi.fn<typeof fetch>(async (input, init) => {
   const request = new Request(input, init);
@@ -48,26 +48,27 @@ const trimRequest = vi.fn<typeof fetch>(async (input, init) => {
   }
 });
 
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep",
-  () => ({
-    sweepAgedPendingContributionRefunds: async () => ({
-      scanned: 0,
-      outcomes: [],
-    }),
-  }),
-);
+const dispatchRecoveryScan = createDispatchRecoveryScan({
+  requireClient: state.client,
+  scan: state.scan,
+  sweep: async () => ({ scanned: 0, adopted: 0, failed: 0, outcomes: [] }),
+});
 
 beforeEach(() => {
   vi.stubGlobal("fetch", trimRequest);
   state.trim.mockReset().mockResolvedValue(4);
-  state.scan.mockReset().mockResolvedValue({ retried: 0 });
-  state.client.mockReset().mockReturnValue({});
+  state.scan.mockReset();
+  state.client.mockReset();
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+
+  if (trimRequest.mock.calls.length !== 1) {
+    throw new Error("Expected one sign-in trim request per tick");
+  }
 
   for (const result of trimRequest.mock.settledResults) {
     if (result.type !== "fulfilled") {
@@ -90,7 +91,12 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
     expect(state.trim).toHaveBeenCalledOnce();
     expect(result).toEqual({
       retried: 0,
-      refunds: { scanned: 0, outcomes: [] },
+      scanned: 0,
+      dispatched: 0,
+      failed: 0,
+      deadLettered: 0,
+      skippedClaimed: 0,
+      refunds: { scanned: 0, adopted: 0, failed: 0, outcomes: [] },
     });
   });
 

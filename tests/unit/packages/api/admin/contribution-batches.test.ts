@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
 import {
@@ -5,10 +6,22 @@ import {
   parsePostgrestJsonBody,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { SupabaseQuery } from "../../../../../packages/api/tests/fixtures/supabase-query";
+import type { AuthenticatedContext } from "../../../../../packages/auth/context";
+import {
+  createBatchHandler,
+  createProcessBatchHandler,
+} from "../../../../../packages/api/src/admin/contribution-batches/route";
 import { createHash } from "node:crypto";
 
-import { assert, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
@@ -28,37 +41,55 @@ import {
 } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 
 import { strictReadFetch } from "./organization-funds-fixture";
-import { StrictTableQuery } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-const spies = vi.hoisted(() => ({
-  proof: vi.fn(),
-  action: vi.fn(),
-  task: vi.fn(),
-}));
+type BatchEffects = Parameters<typeof createBatchHandler>[0];
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withPlatformOperation: (handler: unknown) => handler,
-}));
+const spies = {
+  proof: vi.fn<() => void>(),
+  action: vi.fn<BatchEffects["executeAction"]>(),
+  task: vi.fn<BatchEffects["createTask"]>(),
+};
 
-vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
-  requireFreshProof: spies.proof,
-}));
+const effects = { executeAction: spies.action, createTask: spies.task };
+const POST = createBatchHandler(effects);
+const runStoredBatch = createProcessBatchHandler(effects);
 
-vi.mock(
-  "../../../../../packages/api/src/admin/contribution-operations/actions",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    executeContributionAction: spies.action,
-  }),
-);
+const transportFailures: unknown[] = [];
 
-vi.mock(
-  "../../../../../packages/api/src/admin/mission-control-tasks/store",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createMissionControlTaskInSupabase: spies.task,
-  }),
-);
+function checkedFetch(fetcher: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      return await fetcher(input, init);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    checkedFetch(async (input) => {
+      const { pathname } = postgrestRequestUrl(input);
+
+      if (pathname === "/rest/v1/rpc/check_staff_session") {
+        spies.proof();
+      }
+
+      throw new Error(`Unexpected batch request ${pathname}`);
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
 
 type MemoryRow = JsonObject;
 
@@ -155,96 +186,102 @@ function summaryItem(
   return { id, status, task_id: taskId, updated_at: updatedAt };
 }
 
-function memoryClient(tables: Record<string, MemoryRow[]>) {
+function memoryClient(tables: Record<string, MemoryRow[]>, conflict = false) {
   const calls: string[] = [];
   const writes: { table: string; kind: string; rows: unknown }[] = [];
+  const read = strictReadFetch(tables);
 
-  const rowsOf = (table: string) => {
-    const rows = tables[table];
+  const client = createFakeSupabaseClient(
+    checkedFetch(async (input, init) => {
+      const { pathname, searchParams } = postgrestRequestUrl(input);
+      const table = z.string().parse(pathname.split("/").at(-1));
 
-    if (!rows) {
-      throw new Error(`memory client: unknown table "${table}"`);
-    }
+      if (pathname.includes("/rpc/")) {
+        writes.push({ table: `rpc:${table}`, kind: "rpc", rows: null });
 
-    return rows;
-  };
+        if (table === "check_staff_session") {
+          spies.proof();
+        }
 
-  return {
-    calls,
-    writes,
-    tables,
-    rpc(name: string) {
-      writes.push({ table: `rpc:${name}`, kind: "rpc", rows: null });
+        throw new Error(`Unexpected batch RPC ${table}`);
+      }
 
-      return Promise.resolve({ data: null, error: { message: "no rpc" } });
-    },
-    from(table: string) {
       calls.push(`from:${table}`);
-      const rows = rowsOf(table);
 
-      return Object.assign(new StrictTableQuery(table, rows), {
-        insert(values: MemoryRow | MemoryRow[]) {
-          writes.push({ table, kind: "insert", rows: values });
+      if (init?.method === "GET") {
+        return await read(input, init);
+      }
 
-          const added = [values].flat().map((value) => ({
-            id: `${table}_${rows.length + 1}`,
-            created_at: new Date().toISOString(),
-            ...value,
-          }));
+      const rows = tables[table];
 
-          rows.push(...added);
+      if (!rows || (table !== batchTable && table !== itemTable)) {
+        throw new Error(`Unexpected write to ${table}`);
+      }
 
-          const settled = Promise.resolve({ data: null, error: null });
+      if (init?.method === "POST") {
+        if (conflict && table === batchTable) {
+          return Response.json({ code: "23505" }, { status: 409 });
+        }
 
-          return Object.assign(settled, {
-            select: () => ({
-              single: async () => ({ data: added[0], error: null }),
-            }),
-          });
-        },
-        update(payload: MemoryRow) {
-          writes.push({ table, kind: "update", rows: payload });
-          const filters: ((row: MemoryRow) => boolean)[] = [];
+        const values = await parsePostgrestJsonBody(
+          init,
+          z.union([change, z.array(change)]),
+        );
 
-          const apply = () => {
-            const matched = rows.filter((row) =>
-              filters.every((keep) => keep(row)),
-            );
+        writes.push({ table, kind: "insert", rows: values });
 
-            for (const row of matched) {
-              Object.assign(row, payload);
-            }
+        const added = [values].flat().map((value, index) => ({
+          id: `${table}_${rows.length + index + 1}`,
+          created_at: new Date().toISOString(),
+          ...value,
+        }));
 
-            return {
-              data: matched.map((row) => ({ id: row.id })),
-              error: null,
-            };
-          };
+        rows.push(...added);
 
-          class Update extends SupabaseQuery<ReturnType<typeof apply>> {
-            eq(column: string, value: unknown) {
-              filters.push((row) => row[column] === value);
+        return searchParams.has("select")
+          ? Response.json(added[0])
+          : new Response(null, { status: 201 });
+      }
 
-              return this;
-            }
-            in(column: string, values: unknown[]) {
-              filters.push((row) => values.includes(row[column]));
+      if (
+        init?.method !== "PATCH" ||
+        searchParams.get("tenant_id") !== `eq.${ROUTE_TENANT}`
+      ) {
+        throw new Error("Unexpected or unscoped batch write");
+      }
 
-              return this;
-            }
-            select() {
-              return this;
-            }
-            protected result() {
-              return Promise.resolve(apply());
-            }
+      const payload = await parsePostgrestJsonBody(init, change);
+      writes.push({ table, kind: "update", rows: payload });
+      const filters = [...searchParams].filter(([key]) => key !== "select");
+
+      const matched = rows.filter((row) =>
+        filters.every(([key, filter]) => {
+          if (filter.startsWith("eq.")) {
+            return row[key] === filter.slice(3);
           }
 
-          return new Update();
-        },
-      });
-    },
-  };
+          const members = z
+            .string()
+            .regex(/^in\.\(.+\)$/)
+            .parse(filter)
+            .slice(4, -1)
+            .split(",");
+
+          return members.includes(z.string().parse(row[key]));
+        }),
+      );
+
+      for (const row of matched) {
+        Object.assign(row, payload);
+      }
+
+      return searchParams.has("select")
+        ? Response.json(matched.map(({ id }) => ({ id })))
+        : new Response(null, { status: 204 });
+    }),
+  );
+
+  return { supabaseAdmin: client, calls, writes, tables };
 }
 
 const ROUTE_TENANT = "tenant_route";
@@ -257,7 +294,8 @@ const routeGift = (n: number) =>
 const routeStaged = (n: number) =>
   `5a000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 
-const routeAuth = {
+const routeAuth: AuthenticatedContext = {
+  email: null,
   tenantId: ROUTE_TENANT,
   profileId: ROUTE_ACTOR,
   userId: "user_route",
@@ -290,19 +328,6 @@ function routeTables(
     contribution_operation_batches: [],
     contribution_operation_batch_items: [],
   };
-}
-
-async function routeModule() {
-  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
-
-  const route =
-    await import("../../../../../packages/api/src/admin/contribution-batches/route");
-
-  return route as unknown as Record<
-    "POST" | "POST_PROCESS_BATCH",
-    (context: unknown) => Promise<Response>
-  >;
 }
 
 const RETIRED_REFUND_TEXT =
@@ -1633,11 +1658,14 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
   ])(
     "answers 400 to a %s batch and writes no batch, item, task or audit row",
     async (actionType) => {
-      const { POST } = await routeModule();
       const client = memoryClient(routeTables(1));
-      spies.proof.mockReset().mockResolvedValue(null);
-      spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
-      spies.task.mockReset().mockResolvedValue({ taskId: "task" });
+      spies.proof.mockClear();
+      spies.action
+        .mockReset()
+        .mockResolvedValue({ auditEventId: "audit", taskIds: [] });
+      spies.task
+        .mockReset()
+        .mockResolvedValue({ taskId: "task", urgency: "normal" });
 
       const records = [
         {
@@ -1659,12 +1687,15 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
       const response = await POST({
         auth: routeAuth,
         requestId: "request_route",
-        supabaseAdmin: client,
-        request: new Request(
+        supabaseAdmin: client.supabaseAdmin,
+        request: new NextRequest(
           "https://admin.example.test/api/admin/contribution-batches",
           {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: {
+              "content-type": "application/json",
+              authorization: "Bearer fixture",
+            },
             body: JSON.stringify({
               actionType,
               confirmationToken: ROUTE_TOKEN,
@@ -1695,7 +1726,6 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
   );
 
   it("refuses a donor before reading or writing a receipt batch", async () => {
-    const { POST } = await routeModule();
     const client = memoryClient(routeTables(1));
 
     const response = await POST({
@@ -1705,12 +1735,15 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
         memberships: membershipsForRole("donor", ROUTE_TENANT),
       },
       requestId: "request_route",
-      supabaseAdmin: client,
-      request: new Request(
+      supabaseAdmin: client.supabaseAdmin,
+      request: new NextRequest(
         "https://admin.example.test/api/admin/contribution-batches",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer fixture",
+          },
           body: JSON.stringify({
             actionType: "resend_receipt",
             confirmationToken: ROUTE_TOKEN,
@@ -1727,7 +1760,6 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
   });
 
   it("leaves the id to the database for a non-GUID token and preserves preview extras", async () => {
-    const { POST } = await routeModule();
     const client = memoryClient(routeTables(11));
 
     const previewSnapshot = {
@@ -1740,12 +1772,15 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
     const response = await POST({
       auth: routeAuth,
       requestId: "request_route",
-      supabaseAdmin: client,
-      request: new Request(
+      supabaseAdmin: client.supabaseAdmin,
+      request: new NextRequest(
         "https://admin.example.test/api/admin/contribution-batches",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer fixture",
+          },
           body: JSON.stringify({
             actionType: "resend_receipt",
             confirmationToken: "confirm",
@@ -1771,38 +1806,22 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
   it.each([1, 11])(
     "propagates a competing insert conflict for %i gifts to the operation handler",
     async (count) => {
-      const { POST } = await routeModule();
-      const client = memoryClient(routeTables(count));
-
-      const conflict = { data: null, error: { code: "23505" } };
-
-      const supabaseAdmin = {
-        from(table: string) {
-          const query = client.from(table);
-
-          if (table !== "contribution_operation_batches") {
-            return query;
-          }
-
-          return Object.assign(query, {
-            insert: () =>
-              Object.assign(Promise.resolve(conflict), {
-                select: () => ({ single: async () => conflict }),
-              }),
-          });
-        },
-      };
+      const client = memoryClient(routeTables(count), true);
+      const supabaseAdmin = client.supabaseAdmin;
 
       await expect(
         POST({
           auth: routeAuth,
           requestId: "request_route",
           supabaseAdmin,
-          request: new Request(
+          request: new NextRequest(
             "https://admin.example.test/api/admin/contribution-batches",
             {
               method: "POST",
-              headers: { "content-type": "application/json" },
+              headers: {
+                "content-type": "application/json",
+                authorization: "Bearer fixture",
+              },
               body: JSON.stringify({
                 actionType: "resend_receipt",
                 confirmationToken: ROUTE_TOKEN,
@@ -1838,8 +1857,6 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
   ])(
     "rejects a malformed stored $column as a server error before claiming work",
     async ({ operation, source }) => {
-      const { POST_PROCESS_BATCH } = await routeModule();
-
       const client = memoryClient({
         ...routeTables(1),
         contribution_operation_batches: [
@@ -1865,11 +1882,15 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
         ],
       });
 
-      const response = await POST_PROCESS_BATCH({
+      const response = await runStoredBatch({
         auth: routeAuth,
         requestId: "request_route",
-        supabaseAdmin: client,
+        supabaseAdmin: client.supabaseAdmin,
         routeContext: { params: Promise.resolve({ batchId: ROUTE_TOKEN }) },
+        request: new NextRequest(
+          `https://admin.example.test/api/admin/contribution-batches/${ROUTE_TOKEN}/process`,
+          { method: "POST", headers: { authorization: "Bearer fixture" } },
+        ),
       });
 
       expect(response.status).toBe(500);
@@ -1883,8 +1904,6 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
   );
 
   it("returns zero, missing and signed counts for a closed batch without writing", async () => {
-    const { POST_PROCESS_BATCH } = await routeModule();
-
     const client = memoryClient({
       ...routeTables(0),
       contribution_operation_batches: [
@@ -1902,10 +1921,14 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
       ],
     });
 
-    const response = await POST_PROCESS_BATCH({
+    const response = await runStoredBatch({
       auth: routeAuth,
       requestId: "request_route",
-      supabaseAdmin: client,
+      supabaseAdmin: client.supabaseAdmin,
+      request: new NextRequest(
+        `https://admin.example.test/api/admin/contribution-batches/${ROUTE_TOKEN}/process`,
+        { method: "POST", headers: { authorization: "Bearer fixture" } },
+      ),
       routeContext: {
         params: Promise.resolve({ batchId: [ROUTE_TOKEN, "other"] }),
       },
@@ -1931,21 +1954,27 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
   });
 
   it("answers a resend_receipt batch of 3 gifts at once, as before", async () => {
-    const { POST } = await routeModule();
     const client = memoryClient(routeTables(3));
-    spies.proof.mockReset().mockResolvedValue(null);
-    spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
-    spies.task.mockReset().mockResolvedValue({ taskId: "task" });
+    spies.proof.mockClear();
+    spies.action
+      .mockReset()
+      .mockResolvedValue({ auditEventId: "audit", taskIds: [] });
+    spies.task
+      .mockReset()
+      .mockResolvedValue({ taskId: "task", urgency: "normal" });
 
     const response = await POST({
       auth: routeAuth,
       requestId: "request_route",
-      supabaseAdmin: client,
-      request: new Request(
+      supabaseAdmin: client.supabaseAdmin,
+      request: new NextRequest(
         "https://admin.example.test/api/admin/contribution-batches",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer fixture",
+          },
           body: JSON.stringify({
             actionType: "resend_receipt",
             confirmationToken: ROUTE_TOKEN,
@@ -2002,21 +2031,27 @@ describe("AL-2681: the contribution batch API sends receipts only", () => {
   }, 30_000);
 
   it("answers a resend_receipt batch of 11 gifts with a background batch and its next step, as before", async () => {
-    const { POST } = await routeModule();
     const client = memoryClient(routeTables(11));
-    spies.proof.mockReset().mockResolvedValue(null);
-    spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
-    spies.task.mockReset().mockResolvedValue({ taskId: "task" });
+    spies.proof.mockClear();
+    spies.action
+      .mockReset()
+      .mockResolvedValue({ auditEventId: "audit", taskIds: [] });
+    spies.task
+      .mockReset()
+      .mockResolvedValue({ taskId: "task", urgency: "normal" });
 
     const response = await POST({
       auth: routeAuth,
       requestId: "request_route",
-      supabaseAdmin: client,
-      request: new Request(
+      supabaseAdmin: client.supabaseAdmin,
+      request: new NextRequest(
         "https://admin.example.test/api/admin/contribution-batches",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer fixture",
+          },
           body: JSON.stringify({
             actionType: "resend_receipt",
             confirmationToken: ROUTE_TOKEN,
@@ -2134,24 +2169,28 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
   ])(
     "fails each item of a running %s batch with the base's answer and one task, calls no action, reads no gift, and finalizes the batch",
     async (operation, payload, text) => {
-      const { POST_PROCESS_BATCH } = await routeModule();
       const client = previousReleaseBatch(operation, payload);
-      spies.proof.mockReset().mockResolvedValue(null);
-      spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
+      spies.proof.mockClear();
+      spies.action
+        .mockReset()
+        .mockResolvedValue({ auditEventId: "audit", taskIds: [] });
       spies.task.mockReset();
 
       for (const n of [1, 2, 3]) {
-        spies.task.mockResolvedValueOnce({ taskId: `task_${n}` });
+        spies.task.mockResolvedValueOnce({
+          taskId: `task_${n}`,
+          urgency: "high",
+        });
       }
 
-      const response = await POST_PROCESS_BATCH({
+      const response = await runStoredBatch({
         auth: routeAuth,
         requestId: "request_route",
-        supabaseAdmin: client,
+        supabaseAdmin: client.supabaseAdmin,
         routeContext: { params: Promise.resolve({ batchId: ROUTE_TOKEN }) },
-        request: new Request(
+        request: new NextRequest(
           `https://admin.example.test/api/admin/contribution-batches/${ROUTE_TOKEN}/process`,
-          { method: "POST" },
+          { method: "POST", headers: { authorization: "Bearer fixture" } },
         ),
       });
 
@@ -2203,7 +2242,7 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
 
       for (const n of [1, 2, 3]) {
         expect(spies.task).toHaveBeenCalledWith({
-          supabaseAdmin: client,
+          supabaseAdmin: client.supabaseAdmin,
           tenantId: ROUTE_TENANT,
           title: "Resolve bulk contribution action failure",
           description: text,
@@ -2232,20 +2271,23 @@ describe("AL-2681: /process closes a batch of another kind without acting", () =
   );
 
   it("skips each item of a running receipt_correction batch with the base's answer and opens no task", async () => {
-    const { POST_PROCESS_BATCH } = await routeModule();
     const client = previousReleaseBatch("receipt_correction", {});
-    spies.proof.mockReset().mockResolvedValue(null);
-    spies.action.mockReset().mockResolvedValue({ auditEventId: "audit" });
-    spies.task.mockReset().mockResolvedValue({ taskId: "task" });
+    spies.proof.mockClear();
+    spies.action
+      .mockReset()
+      .mockResolvedValue({ auditEventId: "audit", taskIds: [] });
+    spies.task
+      .mockReset()
+      .mockResolvedValue({ taskId: "task", urgency: "normal" });
 
-    const response = await POST_PROCESS_BATCH({
+    const response = await runStoredBatch({
       auth: routeAuth,
       requestId: "request_route",
-      supabaseAdmin: client,
+      supabaseAdmin: client.supabaseAdmin,
       routeContext: { params: Promise.resolve({ batchId: ROUTE_TOKEN }) },
-      request: new Request(
+      request: new NextRequest(
         `https://admin.example.test/api/admin/contribution-batches/${ROUTE_TOKEN}/process`,
-        { method: "POST" },
+        { method: "POST", headers: { authorization: "Bearer fixture" } },
       ),
     });
 

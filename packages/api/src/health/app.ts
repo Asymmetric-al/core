@@ -129,7 +129,10 @@ function degradedResponse(
   );
 }
 
-export function createAppHealthHandler(surface: HealthSurface) {
+export function createAppHealthHandler(
+  surface: HealthSurface,
+  connect = createClient,
+) {
   return async function GET() {
     if (process.env.SKIP_ENV_VALIDATION === "1") {
       return healthyResponse(surface, null);
@@ -140,7 +143,7 @@ export function createAppHealthHandler(surface: HealthSurface) {
     try {
       // Since WP1 anon has no table grant. Its permission denial proves both
       // PostgREST and the database answered this connectivity probe.
-      const supabase = await createClient(null);
+      const supabase = await connect(null);
       const { error } = await supabase.from("profiles").select("id").limit(1);
       const latencyMs = Date.now() - startedAt;
 

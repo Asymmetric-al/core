@@ -1,38 +1,23 @@
+import { AuthClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const made = vi.hoisted(() => ({ anonymous: 0, admin: 0 }));
+const configRequest = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: null } }) },
-  }),
-  createAnonymousClient: () => {
-    made.anonymous += 1;
+  if (
+    request.url !==
+      "http://127.0.0.1:54321/rest/v1/rpc/checkout_giving_config" ||
+    request.method !== "POST" ||
+    request.headers.get("authorization") !== "Bearer test-anon-key" ||
+    request.headers.get("apikey") !== "test-anon-key"
+  ) {
+    throw new Error("Unexpected giving request");
+  }
 
-    return {
-      rpc: async () => ({
-        data: [{ connected_account_id: "acct_1", way_back_host: null }],
-        error: null,
-      }),
-    };
-  },
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    made.admin += 1;
-
-    return {
-      client: {
-        rpc: async () => ({
-          data: { admitted: true, retry_after_seconds: null },
-          error: null,
-        }),
-      },
-      error: null,
-    };
-  },
-}));
+  return Response.json([
+    { connected_account_id: "acct_1", way_back_host: null },
+  ]);
+});
 
 const FUND = "11111111-1111-4111-8111-111111111111";
 
@@ -79,22 +64,25 @@ async function routes() {
 
 beforeEach(() => {
   vi.resetModules();
-  made.anonymous = 0;
-  made.admin = 0;
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "giving-fixture");
 
   for (const [name, value] of Object.entries(OPEN)) {
     vi.stubEnv(name, value);
   }
 
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () => Response.json({ success: true }, { status: 200 })),
-  );
+  vi.stubGlobal("fetch", configRequest);
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+
+  for (const result of configRequest.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected config request", { cause: result.value });
+    }
+  }
 });
 
 describe("AL-2681 B fix round X9: giving is open is one question, asked the same way by the proxy and by both routes", () => {
@@ -111,6 +99,7 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
     "without %s, the config read and the intake answer 503 giving_unavailable before any client is made",
     async (_control, missing) => {
       const { configRead, intake } = await routes();
+      const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
 
       for (const [name, value] of Object.entries(missing)) {
         vi.stubEnv(name, value);
@@ -129,19 +118,22 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
         503,
         { error: "giving_unavailable" },
       ]);
-      expect(made).toEqual({ anonymous: 0, admin: 0 });
+      expect(registrations).not.toHaveBeenCalled();
+      expect(configRequest).not.toHaveBeenCalled();
     },
   );
 
   it("with every control set, the config read makes its client and answers", async () => {
     const { configRead } = await routes();
+    const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
 
     const read = await configRead(
       post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
     );
 
     expect(read.status).toBe(200);
-    expect(made.anonymous).toBe(1);
+    expect(registrations).toHaveBeenCalledOnce();
+    expect(configRequest).toHaveBeenCalledOnce();
   });
 
   it("the proxy asks the very predicate the routes ask", async () => {

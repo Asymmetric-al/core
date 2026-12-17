@@ -428,15 +428,30 @@ type StripeRefundProviderOutcome<Status extends string = string> = {
   errorMessage?: string;
 };
 
-export async function reconcileStripeRefundLifecycle(params: {
+const refundStore = {
+  loadContributionRefundAttemptByProviderReference,
+  convergePendingContributionRefundWorkflow,
+  advanceContributionRefundAttempt,
+  releaseContributionRefundClaim,
+  isContributionRefundReplayCurrent,
+  noteContributionRefundRecovery,
+  finalizeContributionRefundAttempt,
+};
+
+type RefundLifecycleInput = {
   supabaseAdmin: AdminSupabaseClient;
   tenantId: string;
   refund: Stripe.Refund;
   stripe?: StripeRefundReconciliationApi;
-}): Promise<StripeRefundOutcome> {
+};
+
+async function reconcileLifecycle(
+  params: RefundLifecycleInput,
+  store: typeof refundStore,
+): Promise<StripeRefundOutcome> {
   const { supabaseAdmin, tenantId, refund } = params;
 
-  const attempt = await loadContributionRefundAttemptByProviderReference({
+  const attempt = await store.loadContributionRefundAttemptByProviderReference({
     supabaseAdmin,
     tenantId,
     providerReferenceId: refund.id,
@@ -472,7 +487,7 @@ export async function reconcileStripeRefundLifecycle(params: {
       attempt.providerOutcome?.status === "pending" &&
       refund.status === "requires_action"
     ) {
-      await convergePendingContributionRefundWorkflow({
+      await store.convergePendingContributionRefundWorkflow({
         supabaseAdmin,
         attempt,
         providerOutcome: {
@@ -493,7 +508,7 @@ export async function reconcileStripeRefundLifecycle(params: {
 
   if (refund.status !== "succeeded") {
     const terminalStatus = refund.status === "canceled" ? "canceled" : "failed";
-    await convergePendingContributionRefundWorkflow({
+    await store.convergePendingContributionRefundWorkflow({
       supabaseAdmin,
       attempt,
       providerOutcome: {
@@ -567,7 +582,7 @@ export async function reconcileStripeRefundLifecycle(params: {
     providerOutcome.errorMessage = localFailure;
   }
 
-  const { converged } = await convergePendingContributionRefundWorkflow({
+  const { converged } = await store.convergePendingContributionRefundWorkflow({
     supabaseAdmin,
     attempt,
     providerOutcome,
@@ -725,15 +740,18 @@ async function findProviderRefundForClaimedAttempt(params: {
   return null;
 }
 
-async function recoverClaimedRefund({
-  supabaseAdmin,
-  attempt,
-  stripe,
-}: {
-  supabaseAdmin: AdminSupabaseClient;
-  attempt: ContributionRefundAttempt;
-  stripe?: StripeRefundReconciliationApi;
-}): Promise<
+async function recoverClaimedRefund(
+  {
+    supabaseAdmin,
+    attempt,
+    stripe,
+  }: {
+    supabaseAdmin: AdminSupabaseClient;
+    attempt: ContributionRefundAttempt;
+    stripe?: StripeRefundReconciliationApi;
+  },
+  store: typeof refundStore,
+): Promise<
   | StripeRefundOutcome
   | { matchedRefund: Stripe.Refund }
   | { reason: string; needsPerson: boolean }
@@ -798,7 +816,7 @@ async function recoverClaimedRefund({
       !attempt.recoveryContext.legacy &&
       !parameters
     ) {
-      const released = await releaseContributionRefundClaim({
+      const released = await store.releaseContributionRefundClaim({
         supabaseAdmin,
         attempt,
         correctionRequestId: attempt.recoveryContext.approvalId,
@@ -819,7 +837,9 @@ async function recoverClaimedRefund({
       stripe.refunds.create &&
       Date.now() - Date.parse(attempt.claimedAt) < REFUND_REPLAY_WINDOW_MS
     ) {
-      if (!(await isContributionRefundReplayCurrent(supabaseAdmin, attempt))) {
+      if (
+        !(await store.isContributionRefundReplayCurrent(supabaseAdmin, attempt))
+      ) {
         return waiting(
           "The original refund decision is no longer current. Posting remains blocked.",
         );
@@ -859,7 +879,7 @@ async function recoverClaimedRefund({
           throw error;
         }
 
-        const result = await finalizeContributionRefundAttempt({
+        const result = await store.finalizeContributionRefundAttempt({
           recovered: true,
           supabaseAdmin,
           attempt,
@@ -896,26 +916,31 @@ async function recoverClaimedRefund({
   }
 }
 
-export async function reconcileAgedClaimedContributionRefundAttempt(params: {
+type ClaimedRefundInput = {
   supabaseAdmin: AdminSupabaseClient;
   attempt: ContributionRefundAttempt;
   stripe?: StripeRefundReconciliationApi;
-}): Promise<StripeRefundOutcome> {
+};
+
+async function reconcileClaim(
+  params: ClaimedRefundInput,
+  store: typeof refundStore,
+): Promise<StripeRefundOutcome> {
   const { supabaseAdmin, stripe } = params;
-  const attempt = await advanceContributionRefundAttempt(params);
+  const attempt = await store.advanceContributionRefundAttempt(params);
 
   if (!attempt) {
     return { action: "refund_claim_already_resolved", handled: true };
   }
 
-  const recovery = await recoverClaimedRefund({ ...params, attempt });
+  const recovery = await recoverClaimedRefund({ ...params, attempt }, store);
 
   if ("action" in recovery) {
     return recovery;
   }
 
   if ("needsPerson" in recovery) {
-    await noteContributionRefundRecovery({
+    await store.noteContributionRefundRecovery({
       supabaseAdmin,
       attempt,
       ...recovery,
@@ -988,7 +1013,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       succeededOutcome.errorMessage = errorMessage;
     }
 
-    const result = await finalizeContributionRefundAttempt({
+    const result = await store.finalizeContributionRefundAttempt({
       recovered: true,
       supabaseAdmin,
       attempt,
@@ -1023,7 +1048,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
     nonSucceededOutcome.errorCode = matchedRefund.failure_reason;
   }
 
-  const result = await finalizeContributionRefundAttempt({
+  const result = await store.finalizeContributionRefundAttempt({
     recovered: true,
     supabaseAdmin,
     attempt,
@@ -1050,3 +1075,18 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
     tenantId: attempt.tenantId,
   };
 }
+
+export function createRefundReconciler(store: typeof refundStore) {
+  return {
+    reconcileStripeRefundLifecycle: (params: RefundLifecycleInput) =>
+      reconcileLifecycle(params, store),
+    reconcileAgedClaimedContributionRefundAttempt: (
+      params: ClaimedRefundInput,
+    ) => reconcileClaim(params, store),
+  };
+}
+
+export const {
+  reconcileStripeRefundLifecycle,
+  reconcileAgedClaimedContributionRefundAttempt,
+} = createRefundReconciler(refundStore);

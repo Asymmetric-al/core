@@ -19,37 +19,35 @@ import {
   applyRefundedChargeToDonation,
   describeStripeRefundError,
   submitRefundParameters,
-  reconcileAgedClaimedContributionRefundAttempt,
-  reconcileStripeRefundLifecycle,
+  createRefundReconciler,
 } from "../../../../packages/api/src/stripe/refunds";
 
-const h = vi.hoisted(() => ({
-  converge: vi.fn(),
-  finalizeAttempt: vi.fn(),
-  release: vi.fn(),
-  audit: vi.fn(),
-  note: vi.fn(),
-  standing: vi.fn(),
-  loadAttempt: vi.fn(),
-}));
+import type { ContributionRefundAttempt } from "../../../../packages/api/src/admin/contribution-operations/store";
 
-vi.mock(
-  "../../../../packages/api/src/admin/contribution-operations/store",
-  () => ({
-    convergePendingContributionRefundWorkflow: h.converge,
-    finalizeContributionRefundAttempt: h.finalizeAttempt,
-    advanceContributionRefundAttempt: async ({
-      attempt,
-    }: {
-      attempt: unknown;
-    }) => attempt,
-    releaseContributionRefundClaim: h.release,
-    appendContributionOperationAuditEvent: h.audit,
-    noteContributionRefundRecovery: h.note,
-    isContributionRefundReplayCurrent: h.standing,
-    loadContributionRefundAttemptByProviderReference: h.loadAttempt,
-  }),
-);
+type RefundStore = Parameters<typeof createRefundReconciler>[0];
+
+const h = {
+  converge: vi.fn<RefundStore["convergePendingContributionRefundWorkflow"]>(),
+  finalizeAttempt: vi.fn<RefundStore["finalizeContributionRefundAttempt"]>(),
+  release: vi.fn<RefundStore["releaseContributionRefundClaim"]>(),
+  note: vi.fn<RefundStore["noteContributionRefundRecovery"]>(async () => true),
+  standing: vi.fn<RefundStore["isContributionRefundReplayCurrent"]>(),
+  loadAttempt:
+    vi.fn<RefundStore["loadContributionRefundAttemptByProviderReference"]>(),
+};
+
+const {
+  reconcileAgedClaimedContributionRefundAttempt,
+  reconcileStripeRefundLifecycle,
+} = createRefundReconciler({
+  convergePendingContributionRefundWorkflow: h.converge,
+  finalizeContributionRefundAttempt: h.finalizeAttempt,
+  advanceContributionRefundAttempt: async ({ attempt }) => attempt,
+  releaseContributionRefundClaim: h.release,
+  noteContributionRefundRecovery: h.note,
+  isContributionRefundReplayCurrent: h.standing,
+  loadContributionRefundAttemptByProviderReference: h.loadAttempt,
+});
 
 const TENANT_A = "00000000-0000-4000-8000-00000000000a";
 const TENANT_B = "00000000-0000-4000-8000-00000000000b";
@@ -495,8 +493,17 @@ describe("AL-2681 part C-2b, record 955: a refunded charge is applied only to th
 });
 
 describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers, not the retired webhook", () => {
-  const pending = {
+  const pending: ContributionRefundAttempt = {
     id: "attempt-1",
+    state: "finalized",
+    idempotencyKey: "key-1",
+    requestedAmount: 5000,
+    providerReferenceId: "re_1",
+    correctionId: null,
+    claimedAt: "2026-12-01T00:00:00Z",
+    createdAt: "2026-12-01T00:00:00Z",
+    finalizedAt: "2026-12-01T00:01:00Z",
+    updatedAt: "2026-12-01T00:01:00Z",
     tenantId: TENANT_B,
     donationId: "don_b",
     providerOutcome: {
@@ -526,7 +533,11 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       };
 
       h.loadAttempt.mockResolvedValue(pending);
-      h.finalizeAttempt.mockResolvedValue({ applied: true, attempt });
+      h.finalizeAttempt.mockResolvedValue({
+        applied: true,
+        attempt,
+        reason: "finalized",
+      });
 
       const a = {
         id: "re_a",
@@ -628,7 +639,12 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
   it("AL-2681 part C-2b fix round F3: a succeeded refund whose expanded charge lists no refunds still records its own id on the gift", async () => {
     h.loadAttempt.mockResolvedValue({
       ...pending,
-      providerOutcome: { ...pending.providerOutcome, referenceId: "re_9" },
+      providerReferenceId: "re_9",
+      providerOutcome: {
+        provider: "stripe",
+        status: "pending",
+        referenceId: "re_9",
+      },
     });
     const db = donationsDb();
     await reconcileStripeRefundLifecycle({
@@ -700,7 +716,9 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       throw new Error("A failed refund must not read or write a gift");
     });
 
-    const supabaseAdmin = createFakeSupabaseClient(unexpectedRead);
+    const supabaseAdmin = createFakeSupabaseClient(
+      checkedFetch(unexpectedRead),
+    );
 
     const outcome = await reconcileStripeRefundLifecycle({
       supabaseAdmin,
@@ -741,8 +759,9 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
   });
 
   it("K3: reconciles a requires_action refund that Stripe later cancels instead of treating it as already reconciled", async () => {
-    const requiresActionAttempt = {
+    const requiresActionAttempt: ContributionRefundAttempt = {
       ...pending,
+      providerReferenceId: "re_action_1",
       correctionId: null,
       providerOutcome: {
         provider: "stripe",
@@ -757,7 +776,9 @@ describe("AL-2681 part C-2b: refund reconciliation lives with the refund helpers
       throw new Error("A failed refund must not read or write a gift");
     });
 
-    const supabaseAdmin = createFakeSupabaseClient(unexpectedRead);
+    const supabaseAdmin = createFakeSupabaseClient(
+      checkedFetch(unexpectedRead),
+    );
 
     const outcome = await reconcileStripeRefundLifecycle({
       supabaseAdmin,

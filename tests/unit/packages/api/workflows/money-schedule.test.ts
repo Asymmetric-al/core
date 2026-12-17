@@ -1,3 +1,6 @@
+import { Stripe } from "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node";
+import { STRIPE_API_VERSION } from "../../../../../packages/api/src/stripe/api-version";
+import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import type { JsonObject } from "@asym/database/types";
 import {
   isText,
@@ -5,7 +8,7 @@ import {
   isObjectValue,
 } from "../../../../../packages/auth/guards";
 import { z } from "zod";
-import { assert, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   MONEY_SCHEDULE_PARTS,
   PROVIDER_REVERSAL_WINDOW_SECONDS,
@@ -29,11 +32,114 @@ import {
   paymentStateFor,
 } from "../../../../../packages/api/src/workflows/functions/money-schedule";
 
-const createStripeClientMock = vi.hoisted(() => vi.fn(() => ({})));
+const transportFailures: unknown[] = [];
 
-vi.mock("../../../../../packages/api/src/stripe/client", () => ({
-  createStripeClient: createStripeClientMock,
-}));
+const stripeConfig = vi.spyOn(Stripe.prototype, "_getPropsFromConfig");
+const stripeAuth = vi.spyOn(Stripe.prototype, "_setAuthenticator");
+
+function refuseStripeRead(): never {
+  const error = new Error("Unexpected Stripe request");
+  transportFailures.push(error);
+  throw error;
+}
+
+const stripeRequest = vi
+  .spyOn(Stripe.StripeResource.prototype, "_makeRequest")
+  .mockImplementation(refuseStripeRead);
+
+afterEach(() => {
+  stripeRequest.mockImplementation(refuseStripeRead);
+  const rejected = transportFailures.splice(0);
+
+  if (rejected.length > 0) {
+    throw new AggregateError(rejected, "Unexpected offline request");
+  }
+});
+
+afterAll(() => {
+  vi.restoreAllMocks();
+});
+
+type StripeRequest = Parameters<
+  typeof Stripe.StripeResource.prototype._makeRequest
+>;
+
+type StripeList = (
+  params: StripeRequest[2],
+  options: StripeRequest[3],
+) => Promise<{ data: readonly unknown[]; has_more: unknown }>;
+
+function stripeReads(
+  replies: {
+    paymentIntents?: {
+      list?: StripeList;
+      retrieve?: (
+        id: string,
+        params: StripeRequest[2],
+        options: StripeRequest[3],
+      ) => Promise<{ id: string; status: unknown }>;
+    };
+    refunds?: { list: StripeList };
+    disputes?: { list: StripeList };
+    account?: (
+      id: string,
+      params: { include: string[] },
+    ) => Promise<{ id: string; livemode: boolean }>;
+  },
+  multipleClients = false,
+) {
+  let client: InstanceType<typeof Stripe.StripeResource>["_stripe"] | undefined;
+  stripeRequest.mockImplementation(async function readStripe(
+    this: InstanceType<typeof Stripe.StripeResource>,
+    method,
+    path,
+    params,
+    options,
+  ) {
+    try {
+      client ??= this._stripe;
+
+      if (method !== "GET" || (!multipleClients && this._stripe !== client)) {
+        throw new Error("Unexpected Stripe operation or client");
+      }
+
+      if (path === "/v1/payment_intents" && replies.paymentIntents?.list) {
+        return await replies.paymentIntents.list(params, options);
+      }
+
+      if (path === "/v1/refunds" && replies.refunds) {
+        return await replies.refunds.list(params, options);
+      }
+
+      if (path === "/v1/disputes" && replies.disputes) {
+        return await replies.disputes.list(params, options);
+      }
+
+      if (
+        path.startsWith("/v1/payment_intents/") &&
+        replies.paymentIntents?.retrieve
+      ) {
+        return await replies.paymentIntents.retrieve(
+          path.slice("/v1/payment_intents/".length),
+          params,
+          options,
+        );
+      }
+
+      if (path.startsWith("/v2/core/accounts/") && replies.account) {
+        return await replies.account(
+          path.slice("/v2/core/accounts/".length),
+          z.strictObject({ include: z.array(z.string()) }).parse(params),
+        );
+      }
+
+      throw new Error(`Unexpected Stripe read ${path}`);
+    } catch (error) {
+      transportFailures.push(error);
+      throw error;
+    }
+  });
+}
 
 const OP = "11111111-1111-4111-8111-111111111111";
 const INTAKE = "22222222-2222-4222-8222-222222222222";
@@ -583,12 +689,15 @@ describe("AL-2681 part 2a fix round: the schedule tells the truth and keeps its 
   });
 
   it("F7 (b): the schedule's account reader has a ten-second deadline and no automatic retry", () => {
-    createStripeClientMock.mockClear();
+    stripeConfig.mockClear();
+    stripeAuth.mockClear();
     accountReaderFor("sk_test_schedule_reader");
-    expect(createStripeClientMock).toHaveBeenCalledWith(
-      "sk_test_schedule_reader",
-      { timeout: 10_000, maxNetworkRetries: 0 },
-    );
+    expect(stripeAuth).toHaveBeenCalledWith("sk_test_schedule_reader", null);
+    expect(stripeConfig).toHaveBeenCalledWith({
+      apiVersion: STRIPE_API_VERSION,
+      timeout: 10_000,
+      maxNetworkRetries: 0,
+    });
   });
 
   it("F5: a reconciliation whose provider read throws hands the failure to the reconcile command and counts it failed", async () => {
@@ -1348,7 +1457,8 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
   });
 
   it("item 20: the schedule's payment reader is test-mode only, reads one account with a ten-second deadline and no automatic retry, and pages within the comparison window", async () => {
-    createStripeClientMock.mockClear();
+    stripeConfig.mockClear();
+    stripeAuth.mockClear();
 
     const listMock = vi.fn(async () => ({
       data: [
@@ -1361,14 +1471,16 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
       has_more: false,
     }));
 
-    createStripeClientMock.mockReturnValueOnce({
+    stripeReads({
       paymentIntents: { list: listMock },
     });
     const reader = paymentReaderFor("sk_test_schedule_reader");
-    expect(createStripeClientMock).toHaveBeenCalledWith(
-      "sk_test_schedule_reader",
-      { timeout: 10_000, maxNetworkRetries: 0 },
-    );
+    expect(stripeAuth).toHaveBeenCalledWith("sk_test_schedule_reader", null);
+    expect(stripeConfig).toHaveBeenCalledWith({
+      apiVersion: STRIPE_API_VERSION,
+      timeout: 10_000,
+      maxNetworkRetries: 0,
+    });
 
     const page = await reader.list("acct_alpha1", {
       startingAfter: "pi_after",
@@ -1645,7 +1757,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       { ...intent("pi_nomode"), livemode: undefined },
       { ...intent("pi_textmode"), livemode: "true" },
     ]) {
-      createStripeClientMock.mockReturnValueOnce({
+      stripeReads({
         paymentIntents: {
           list: vi.fn(async () => ({ data: [item], has_more: false })),
         },
@@ -1862,7 +1974,7 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
       has_more: false,
     }));
 
-    createStripeClientMock.mockReturnValueOnce({
+    stripeReads({
       paymentIntents: { list: listMock },
     });
 
@@ -1891,7 +2003,7 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
       has_more: false,
     }));
 
-    createStripeClientMock.mockReturnValueOnce({
+    stripeReads({
       paymentIntents: { list: listMock },
     });
 
@@ -1908,7 +2020,7 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
 
   it("issue 2857 item 103: a status Stripe did not give, or gave as something other than text, is never passed as the text 'undefined' or 'null' (D-18, AL-2681 reconciliation worker guards: the reader now refuses it, and an empty status, as provider_listing_malformed before any comparison, while a text status passes as it came)", async () => {
     for (const status of [undefined, null, 7, ""]) {
-      createStripeClientMock.mockReturnValueOnce({
+      stripeReads({
         paymentIntents: {
           list: vi.fn(async () => ({
             data: [listed({ id: "pi_badstatus", status })],
@@ -1926,7 +2038,7 @@ describe("AL-2681 WP8c second addendum A11 and A12: the provider's page as Strip
       );
     }
 
-    createStripeClientMock.mockReturnValueOnce({
+    stripeReads({
       paymentIntents: {
         list: vi.fn(async () => ({
           data: [listed({ id: "pi_textstatus" })],
@@ -2023,7 +2135,7 @@ describe("AL-2681 WP8c third list A16: a page the comparison refuses is never si
       has_more: false,
     }));
 
-    createStripeClientMock.mockReturnValueOnce({
+    stripeReads({
       paymentIntents: { list: listMock },
     });
 
@@ -2101,7 +2213,8 @@ describe("AL-2681 WP8c corrections 4 (1): a refused page is never overwritten by
 
 describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () => {
   it("reads one PaymentIntent on its own connected account in test mode, with a short deadline and no retry, and hands back five fields only", async () => {
-    createStripeClientMock.mockClear();
+    stripeConfig.mockClear();
+    stripeAuth.mockClear();
 
     const retrieve = vi.fn(async () => ({
       id: "pi_read1",
@@ -2115,7 +2228,7 @@ describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () =
       last_payment_error: null,
     }));
 
-    createStripeClientMock.mockReturnValueOnce({
+    stripeReads({
       paymentIntents: { retrieve },
     });
 
@@ -2124,10 +2237,12 @@ describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () =
       "sk_test_repeat_reader",
     );
 
-    expect(createStripeClientMock).toHaveBeenCalledWith(
-      "sk_test_repeat_reader",
-      { timeout: 5000, maxNetworkRetries: 0 },
-    );
+    expect(stripeAuth).toHaveBeenCalledWith("sk_test_repeat_reader", null);
+    expect(stripeConfig).toHaveBeenCalledWith({
+      apiVersion: STRIPE_API_VERSION,
+      timeout: 5000,
+      maxNetworkRetries: 0,
+    });
     expect(retrieve).toHaveBeenCalledWith("pi_read1", undefined, {
       stripeAccount: "acct_alpha1",
     });
@@ -2141,14 +2256,16 @@ describe("AL-2681 issue 2857 item 61: the repeat check's provider reading", () =
   });
 
   it("a live key is refused before any client is made", async () => {
-    createStripeClientMock.mockClear();
+    stripeConfig.mockClear();
+    stripeAuth.mockClear();
     await expect(
       paymentStateFor(
         { account: "acct_alpha1", paymentIntentId: "pi_read1" },
         "sk_live_never",
       ),
     ).rejects.toThrow(/Live Stripe keys are refused/);
-    expect(createStripeClientMock).not.toHaveBeenCalled();
+    expect(stripeConfig).not.toHaveBeenCalled();
+    expect(stripeAuth).not.toHaveBeenCalled();
   });
 });
 
@@ -3948,15 +4065,20 @@ describe("ended account payment reads", () => {
       latest_charge: { created: 456 },
     }));
 
-    createStripeClientMock.mockReturnValueOnce({
+    stripeReads({
       paymentIntents: { retrieve },
     });
     const reader = paymentReaderFor("sk_test_schedule_reader");
     const result = await reader.retrieve("acct_frozen", "pi_old");
-    expect(createStripeClientMock).toHaveBeenLastCalledWith(
+    expect(stripeAuth).toHaveBeenLastCalledWith(
       "sk_test_schedule_reader",
-      { timeout: 10_000, maxNetworkRetries: 0 },
+      null,
     );
+    expect(stripeConfig).toHaveBeenLastCalledWith({
+      apiVersion: STRIPE_API_VERSION,
+      timeout: 10_000,
+      maxNetworkRetries: 0,
+    });
     expect(retrieve).toHaveBeenCalledWith(
       "pi_old",
       { expand: ["latest_charge"] },
@@ -4711,7 +4833,8 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
   });
 
   it("the schedule's reader lists the connected account's refunds and disputes in test mode, one hundred at a time, and passes on only what the comparison reads", async () => {
-    createStripeClientMock.mockClear();
+    stripeConfig.mockClear();
+    stripeAuth.mockClear();
 
     const refundsList = vi.fn(async () => ({
       data: [
@@ -4729,18 +4852,19 @@ describe("AL-2681 WP8c reconciliation: the schedule compares the account's refun
       has_more: false,
     }));
 
-    createStripeClientMock.mockReturnValueOnce({
-      paymentIntents: { list: vi.fn() },
+    stripeReads({
       refunds: { list: refundsList },
       disputes: { list: disputesList },
     });
 
     const read = paymentReaderFor("sk_test_schedule_reader");
 
-    expect(createStripeClientMock).toHaveBeenCalledWith(
-      "sk_test_schedule_reader",
-      { timeout: 10_000, maxNetworkRetries: 0 },
-    );
+    expect(stripeAuth).toHaveBeenCalledWith("sk_test_schedule_reader", null);
+    expect(stripeConfig).toHaveBeenCalledWith({
+      apiVersion: STRIPE_API_VERSION,
+      timeout: 10_000,
+      maxNetworkRetries: 0,
+    });
     await expect(
       read.listRefunds("acct_alpha1", {
         startingAfter: "re_after1",
@@ -4847,7 +4971,8 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
   }
 
   it("the reader refuses a listed refund or dispute with no creation time as a failed read, and the tick compares nothing from it", async () => {
-    createStripeClientMock.mockClear();
+    stripeConfig.mockClear();
+    stripeAuth.mockClear();
 
     const refundsList = vi.fn(async () => ({
       data: [{ ...refund("re_nocreated1"), created: null }],
@@ -4860,13 +4985,16 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
       return { data: [rest], has_more: false };
     });
 
-    createStripeClientMock.mockReturnValue({
-      paymentIntents: {
-        list: vi.fn(async () => ({ data: [], has_more: false })),
+    stripeReads(
+      {
+        paymentIntents: {
+          list: vi.fn(async () => ({ data: [], has_more: false })),
+        },
+        refunds: { list: refundsList },
+        disputes: { list: disputesList },
       },
-      refunds: { list: refundsList },
-      disputes: { list: disputesList },
-    });
+      true,
+    );
 
     try {
       const read = paymentReaderFor("sk_test_schedule_reader");
@@ -4908,7 +5036,7 @@ describe("AL-2681 reconciliation follow-up: a listed reversal with no creation t
       expect(part?.error).toMatch(/re_nocreated1/);
       expect(part?.error).not.toMatch(/^comparison_/);
     } finally {
-      createStripeClientMock.mockReset();
+      stripeRequest.mockImplementation(refuseStripeRead);
     }
   });
 
@@ -5794,7 +5922,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     const page = { createdGte: 1_880_000_000 };
 
     for (const payment of payments) {
-      createStripeClientMock.mockReturnValueOnce(stripeListing({ payment }));
+      stripeReads(stripeListing({ payment }));
 
       await expect(
         paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", page),
@@ -5802,7 +5930,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     }
 
     for (const refund of refunds) {
-      createStripeClientMock.mockReturnValueOnce(stripeListing({ refund }));
+      stripeReads(stripeListing({ refund }));
 
       await expect(
         paymentReaderFor("sk_test_schedule_reader").listRefunds(
@@ -5813,7 +5941,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
     }
 
     for (const dispute of disputes) {
-      createStripeClientMock.mockReturnValueOnce(stripeListing({ dispute }));
+      stripeReads(stripeListing({ dispute }));
 
       await expect(
         paymentReaderFor("sk_test_schedule_reader").listDisputes(
@@ -5823,7 +5951,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
       ).rejects.toThrow(/^provider_listing_malformed \S+ dp_odd1 /);
     }
 
-    createStripeClientMock.mockReturnValueOnce(
+    stripeReads(
       stripeListing({
         payment: listed({ created: 0, latest_charge: null }),
         refund: listedRefund({ created: 99_999_999_999 }),
@@ -5842,9 +5970,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
 
   it("G: a tick whose payment listing holds a fractional creation time compares no payment page, and one whose refund listing holds one compares no refund page but still the payments and the disputes (AL-2681 follow-up: a malformed payment page now carries the comparison_refused prefix so the run fails, while a malformed refund page stays unprefixed)", async () => {
     try {
-      createStripeClientMock.mockReturnValue(
-        stripeListing({ payment: listed({ created: 1.5 }) }),
-      );
+      stripeReads(stripeListing({ payment: listed({ created: 1.5 }) }), true);
 
       const badPayment = fakeRpc([accountDue()], passStore().answers);
 
@@ -5867,12 +5993,13 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         /^comparison_refused provider_listing_malformed payment_intent pi_odd1 /,
       );
 
-      createStripeClientMock.mockReturnValue(
+      stripeReads(
         stripeListing({
           payment: listed({}),
           refund: listedRefund({ created: 1.5 }),
           dispute: listedDispute({}),
         }),
+        true,
       );
 
       const badRefund = fakeRpc([accountDue()], passStore().answers);
@@ -5896,7 +6023,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         /^provider_listing_malformed refund re_odd1 /,
       );
     } finally {
-      createStripeClientMock.mockReset();
+      stripeRequest.mockImplementation(refuseStripeRead);
     }
   });
 
@@ -6405,7 +6532,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         listed({ latest_charge: 1_895_000_100 }),
         listed({ latest_charge: [] }),
       ]) {
-        createStripeClientMock.mockReturnValueOnce(stripeListing({ payment }));
+        stripeReads(stripeListing({ payment }));
 
         await expect(
           paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", page),
@@ -6419,7 +6546,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         listed({ latest_charge: null }),
         listed({ latest_charge: undefined }),
       ]) {
-        createStripeClientMock.mockReturnValueOnce(stripeListing({ payment }));
+        stripeReads(stripeListing({ payment }));
 
         await expect(
           paymentReaderFor("sk_test_schedule_reader").list("acct_alpha1", page),
@@ -6428,15 +6555,13 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         });
       }
     } finally {
-      createStripeClientMock.mockReset();
+      stripeRequest.mockImplementation(refuseStripeRead);
     }
   });
 
   it("AL-2681 follow-up E: a malformed payment page on a connected account fails the run with comparison_refused keeping the listing message, while an ordinary provider error stays unprefixed", async () => {
     try {
-      createStripeClientMock.mockReturnValue(
-        stripeListing({ payment: listed({ status: "" }) }),
-      );
+      stripeReads(stripeListing({ payment: listed({ status: "" }) }), true);
 
       const bad = fakeRpc([accountDue()], passStore().answers);
 
@@ -6480,7 +6605,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         moneyScheduleHandler({ step: {} }, async () => ordinaryResult),
       ).resolves.toBe(ordinaryResult);
     } finally {
-      createStripeClientMock.mockReset();
+      stripeRequest.mockImplementation(refuseStripeRead);
     }
   });
 
@@ -6511,9 +6636,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
           };
 
     try {
-      createStripeClientMock.mockReturnValue(
-        stripeListing({ payment: listed({ status: "" }) }),
-      );
+      stripeReads(stripeListing({ payment: listed({ status: "" }) }), true);
 
       const bad = fakeRpc(endedDue, { ended_payment_comparison: endedPlan });
 
@@ -6561,7 +6684,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         moneyScheduleHandler({ step: {} }, async () => ordinaryResult),
       ).resolves.toBe(ordinaryResult);
     } finally {
-      createStripeClientMock.mockReset();
+      stripeRequest.mockImplementation(refuseStripeRead);
     }
   });
 
@@ -6916,7 +7039,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         retrieved({ latest_charge: 1_895_000_100 }),
         retrieved({ latest_charge: [] }),
       ]) {
-        createStripeClientMock.mockReturnValueOnce({
+        stripeReads({
           paymentIntents: { retrieve: vi.fn(async () => intent) },
         });
 
@@ -6935,7 +7058,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         retrieved({ latest_charge: null }),
         retrieved({ latest_charge: undefined }),
       ]) {
-        createStripeClientMock.mockReturnValueOnce({
+        stripeReads({
           paymentIntents: { retrieve: vi.fn(async () => intent) },
         });
 
@@ -6956,15 +7079,18 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         },
       ];
 
-      createStripeClientMock.mockReturnValue({
-        paymentIntents: {
-          retrieve: vi.fn(async () =>
-            retrieved({
-              latest_charge: { id: "ch_old", created: "1895000100" },
-            }),
-          ),
+      stripeReads(
+        {
+          paymentIntents: {
+            retrieve: vi.fn(async () =>
+              retrieved({
+                latest_charge: { id: "ch_old", created: "1895000100" },
+              }),
+            ),
+          },
         },
-      });
+        true,
+      );
 
       const endedRun = fakeRpc(endedDue, {
         ended_payment_comparison: (args: RpcArgs) =>
@@ -7007,7 +7133,7 @@ describe("AL-2681 reconciliation worker guards: a due reversal pass runs first, 
         /^comparison_unrecorded provider_listing_malformed payment_intent pi_old has no payment time in whole seconds$/,
       );
     } finally {
-      createStripeClientMock.mockReset();
+      stripeRequest.mockImplementation(refuseStripeRead);
     }
   });
 });
@@ -7031,13 +7157,6 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
   });
 
   type Listed = { startingAfter?: string; createdGte: number };
-
-  type StripeListParams = {
-    limit: number;
-    starting_after?: string;
-    created: { gte: number };
-    expand?: string[];
-  };
 
   it.each([null, undefined, {}])(
     "passes through a schedule result without parts (%j)",
@@ -7251,25 +7370,14 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
   );
 
   it("asks Stripe for payments, refunds and disputes with the same parameters in the same order, with a cursor only when there is one", async () => {
-    const listed = () =>
-      vi.fn(
-        async (
-          _params: StripeListParams,
-          _options: { stripeAccount: string },
-        ) => ({
-          data: [],
-          has_more: false,
-        }),
-      );
-
-    const intents = listed();
-    const refunds = listed();
-    const disputes = listed();
-
-    createStripeClientMock.mockReturnValueOnce({
-      paymentIntents: { list: intents },
-      refunds: { list: refunds },
-      disputes: { list: disputes },
+    const intents = vi.spyOn(Stripe.resources.PaymentIntents.prototype, "list");
+    const refunds = vi.spyOn(Stripe.resources.Refunds.prototype, "list");
+    const disputes = vi.spyOn(Stripe.resources.Disputes.prototype, "list");
+    const list = async () => ({ data: [], has_more: false });
+    stripeReads({
+      paymentIntents: { list },
+      refunds: { list },
+      disputes: { list },
     });
 
     const reader = paymentReaderFor("sk_test_schedule_reader");
@@ -7320,8 +7428,8 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
       ],
     ]);
     expect(
-      [intents, refunds, disputes].flatMap((list) =>
-        list.mock.calls.map(([params]) => Object.keys(params)),
+      [intents, refunds, disputes].flatMap((resource) =>
+        resource.mock.calls.map(([params]) => Object.keys(defined(params))),
       ),
     ).toStrictEqual([
       ["limit", "created", "expand"],
@@ -7344,8 +7452,8 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
       }),
     );
 
-    createStripeClientMock.mockReturnValueOnce({
-      v2: { core: { accounts: { retrieve } } },
+    stripeReads({
+      account: retrieve,
     });
 
     await expect(
@@ -7371,7 +7479,7 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
   ])(
     "sends a listed amount %s to the comparison as %s",
     async (amount, sent) => {
-      createStripeClientMock.mockReturnValueOnce({
+      stripeReads({
         paymentIntents: {
           list: vi.fn(async () => ({
             data: [
@@ -7423,7 +7531,7 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
   ])(
     "reads a refund's payment intent %j as %s",
     async (paymentIntent, sent) => {
-      createStripeClientMock.mockReturnValueOnce({
+      stripeReads({
         refunds: {
           list: vi.fn(async () => ({
             data: [
@@ -7528,7 +7636,7 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
   ])(
     "sends a listed currency %s to the comparison as the text %s",
     async (currency, sent) => {
-      createStripeClientMock.mockReturnValueOnce({
+      stripeReads({
         paymentIntents: {
           list: vi.fn(async () => ({
             data: [
@@ -7570,7 +7678,7 @@ describe("AL-2728: the money schedule sends, reads and counts as it did before i
     async (hasMore, sent) => {
       const empty = vi.fn(async () => ({ data: [], has_more: hasMore }));
 
-      createStripeClientMock.mockReturnValueOnce({
+      stripeReads({
         paymentIntents: { list: empty },
         refunds: { list: empty },
         disputes: { list: empty },

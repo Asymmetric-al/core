@@ -162,20 +162,21 @@ function stubAdapter(answer: PaymentProviderAnswer | Error) {
   return { adapter, createPayment };
 }
 
+const network = vi.fn<typeof fetch>(async () => {
+  throw new Error("a test of the provider worker tried to reach the network");
+});
+
 beforeEach(() => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(() => {
-      throw new Error(
-        "a test of the provider worker tried to reach the network",
-      );
-    }),
-  );
+  vi.stubGlobal("fetch", network);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+
+  if (network.mock.calls.length !== 0) {
+    throw new Error("Unexpected network request");
+  }
 });
 
 describe("WP8a part 2 R1b: runProviderOperation, one request from claim to report (in-memory RPC and the fake provider)", () => {
@@ -639,11 +640,12 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       { result: "refused" },
       { result: "not_performed", errorCode: "Upper" },
       { result: "maybe", errorCode: "x" },
-    ];
+    ] as const;
 
     for (const answer of answers) {
       const { rpc, calls } = claimedRpc();
-      const { adapter } = stubAdapter(answer as PaymentProviderAnswer);
+      // @ts-expect-error AL-2728: malformed provider replies must be reported as adapter_fault without trusting the adapter contract.
+      const { adapter } = stubAdapter(answer);
       await runProviderOperation({ rpc, adapter, operationId: OPERATION });
       expect(reportOf(calls).p_result).toEqual({
         result: "unknown",

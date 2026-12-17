@@ -1,5 +1,5 @@
 import type { WorkflowEventEnvelope } from "../../../../../packages/api/src/workflows/events";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { InngestTestEngine } from "@inngest/test";
 
 import {
@@ -8,6 +8,22 @@ import {
 } from "../../../../../packages/api/src/workflows/events";
 import { workflowSmoke } from "../../../../../packages/api/src/workflows/functions/workflow-smoke";
 import { createWorkflowDispatcher } from "../../../../../packages/api/src/workflows/dispatch";
+
+const network = vi.fn<typeof fetch>(async () => {
+  throw new Error("Unexpected smoke workflow request");
+});
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", network);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+
+  if (network.mock.calls.length !== 0) {
+    throw new Error("Unexpected network request");
+  }
+});
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DISPATCH_REQUEST_ID = "22222222-2222-4222-8222-222222222222";
@@ -126,7 +142,8 @@ describe("workflow runtime smoke (#287)", () => {
 
       const result = await dispatch({
         name: WORKFLOW_SMOKE_EVENT,
-        envelope: withoutTenant as never,
+        // @ts-expect-error AL-2728: the dispatcher must refuse an envelope missing tenantId before sending.
+        envelope: withoutTenant,
       });
 
       expect(result.dispatched).toBe(false);

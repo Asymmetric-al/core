@@ -491,139 +491,152 @@ export const autoPostingPATCH = withOperation(
   { capability: "contributions.manage_settings" },
 );
 
-export const resolveHoldPOST = withOperation(
-  async ({ auth, request, sessionClient, requestId }) => {
-    try {
-      const rawBody = await ensureJsonBody(request);
-      const parsed = resolveHoldBodySchema.safeParse(rawBody);
+type ReadAuth = NonNullable<Parameters<typeof withOperation>[2]>["readAuth"];
 
-      if (!parsed.success) {
-        return refusalResponse(
-          400,
-          parsed.error.issues[0]?.message ?? "Invalid hold resolution payload.",
-          requestId,
-        );
-      }
+export function createResolveHoldHandler(readAuth?: ReadAuth) {
+  return withOperation(
+    async ({ auth, request, sessionClient, requestId }) => {
+      try {
+        const rawBody = await ensureJsonBody(request);
+        const parsed = resolveHoldBodySchema.safeParse(rawBody);
 
-      const { data, error } = await sessionClient.rpc("resolve_gift_hold", {
-        p_tenant_id: auth.tenantId,
-        p_hold_id: parsed.data.holdId,
-        p_reason: parsed.data.reason,
-      });
+        if (!parsed.success) {
+          return refusalResponse(
+            400,
+            parsed.error.issues[0]?.message ??
+              "Invalid hold resolution payload.",
+            requestId,
+          );
+        }
 
-      if (error) {
-        return await commandErrorResponse(
-          "resolveGiftHold",
-          error,
-          resolveHoldRefusal,
-          RESOLVE_HOLD_FAILED,
-          requestId,
-        );
-      }
-
-      const resolved = resolvedHoldSchema.safeParse(data);
-
-      if (!resolved.success) {
-        return await reportedFailureResponse(
-          "resolveGiftHold",
-          new Error(UNEXPECTED_ANSWER),
-          RESOLVE_HOLD_FAILED,
-          requestId,
-        );
-      }
-
-      return NextResponse.json({
-        result: {
-          holdId: resolved.data.hold_id,
-          stagedGiftId: resolved.data.staged_gift_id,
-          holdReason: resolved.data.hold_reason,
-          openHolds: resolved.data.open_holds,
-        },
-        requestId,
-      } satisfies GiftHoldResolutionAnswer);
-    } catch (error) {
-      const normalized = toApiHttpError(error, RESOLVE_HOLD_FAILED);
-
-      if (normalized.status >= 500) {
-        await reportOperationFailure(
-          "resolveGiftHold",
-          error,
-          requestId,
-          normalized.status,
-        );
-      }
-
-      return toErrorResponse(error, RESOLVE_HOLD_FAILED, requestId);
-    }
-  },
-  { capability: "contributions.apply_corrections" },
-);
-
-export const largeGiftThresholdPATCH = withOperation(
-  async ({ auth, request, sessionClient, requestId }) => {
-    try {
-      const rawBody = await ensureJsonBody(request);
-      const parsed = largeGiftThresholdBodySchema.safeParse(rawBody);
-
-      if (!parsed.success) {
-        return refusalResponse(
-          400,
-          parsed.error.issues[0]?.message ??
-            "Invalid large-gift threshold payload.",
-          requestId,
-        );
-      }
-
-      const { data, error } = await sessionClient.rpc(
-        "set_large_gift_threshold",
-        rpcArgs("set_large_gift_threshold", {
+        const { data, error } = await sessionClient.rpc("resolve_gift_hold", {
           p_tenant_id: auth.tenantId,
-          p_threshold_cents: parsed.data.thresholdCents,
+          p_hold_id: parsed.data.holdId,
           p_reason: parsed.data.reason,
-        }),
-      );
+        });
 
-      if (error) {
-        return await commandErrorResponse(
-          "setLargeGiftThreshold",
-          error,
-          thresholdRefusal,
-          THRESHOLD_FAILED,
+        if (error) {
+          return await commandErrorResponse(
+            "resolveGiftHold",
+            error,
+            resolveHoldRefusal,
+            RESOLVE_HOLD_FAILED,
+            requestId,
+          );
+        }
+
+        const resolved = resolvedHoldSchema.safeParse(data);
+
+        if (!resolved.success) {
+          return await reportedFailureResponse(
+            "resolveGiftHold",
+            new Error(UNEXPECTED_ANSWER),
+            RESOLVE_HOLD_FAILED,
+            requestId,
+          );
+        }
+
+        return NextResponse.json({
+          result: {
+            holdId: resolved.data.hold_id,
+            stagedGiftId: resolved.data.staged_gift_id,
+            holdReason: resolved.data.hold_reason,
+            openHolds: resolved.data.open_holds,
+          },
           requestId,
-        );
+        } satisfies GiftHoldResolutionAnswer);
+      } catch (error) {
+        const normalized = toApiHttpError(error, RESOLVE_HOLD_FAILED);
+
+        if (normalized.status >= 500) {
+          await reportOperationFailure(
+            "resolveGiftHold",
+            error,
+            requestId,
+            normalized.status,
+          );
+        }
+
+        return toErrorResponse(error, RESOLVE_HOLD_FAILED, requestId);
       }
+    },
+    { capability: "contributions.apply_corrections" },
+    readAuth ? { readAuth } : undefined,
+  );
+}
 
-      const set = thresholdSetSchema.safeParse(data);
+export const resolveHoldPOST = createResolveHoldHandler();
 
-      if (!set.success) {
-        return await reportedFailureResponse(
-          "setLargeGiftThreshold",
-          new Error(UNEXPECTED_ANSWER),
-          THRESHOLD_FAILED,
+export function createLargeGiftThresholdHandler(readAuth?: ReadAuth) {
+  return withOperation(
+    async ({ auth, request, sessionClient, requestId }) => {
+      try {
+        const rawBody = await ensureJsonBody(request);
+        const parsed = largeGiftThresholdBodySchema.safeParse(rawBody);
+
+        if (!parsed.success) {
+          return refusalResponse(
+            400,
+            parsed.error.issues[0]?.message ??
+              "Invalid large-gift threshold payload.",
+            requestId,
+          );
+        }
+
+        const { data, error } = await sessionClient.rpc(
+          "set_large_gift_threshold",
+          rpcArgs("set_large_gift_threshold", {
+            p_tenant_id: auth.tenantId,
+            p_threshold_cents: parsed.data.thresholdCents,
+            p_reason: parsed.data.reason,
+          }),
+        );
+
+        if (error) {
+          return await commandErrorResponse(
+            "setLargeGiftThreshold",
+            error,
+            thresholdRefusal,
+            THRESHOLD_FAILED,
+            requestId,
+          );
+        }
+
+        const set = thresholdSetSchema.safeParse(data);
+
+        if (!set.success) {
+          return await reportedFailureResponse(
+            "setLargeGiftThreshold",
+            new Error(UNEXPECTED_ANSWER),
+            THRESHOLD_FAILED,
+            requestId,
+          );
+        }
+
+        return NextResponse.json({
+          result: {
+            largeGiftThresholdCents: set.data.large_gift_threshold_cents,
+          },
           requestId,
-        );
+        } satisfies LargeGiftThresholdAnswer);
+      } catch (error) {
+        const normalized = toApiHttpError(error, THRESHOLD_FAILED);
+
+        if (normalized.status >= 500) {
+          await reportOperationFailure(
+            "setLargeGiftThreshold",
+            error,
+            requestId,
+            normalized.status,
+          );
+        }
+
+        return toErrorResponse(error, THRESHOLD_FAILED, requestId);
       }
+    },
+    { capability: "contributions.manage_settings" },
+    readAuth ? { readAuth } : undefined,
+  );
+}
 
-      return NextResponse.json({
-        result: {
-          largeGiftThresholdCents: set.data.large_gift_threshold_cents,
-        },
-        requestId,
-      } satisfies LargeGiftThresholdAnswer);
-    } catch (error) {
-      const normalized = toApiHttpError(error, THRESHOLD_FAILED);
-
-      if (normalized.status >= 500) {
-        await reportOperationFailure(
-          "setLargeGiftThreshold",
-          error,
-          requestId,
-          normalized.status,
-        );
-      }
-
-      return toErrorResponse(error, THRESHOLD_FAILED, requestId);
-    }
-  },
-  { capability: "contributions.manage_settings" },
-);
+export const largeGiftThresholdPATCH = createLargeGiftThresholdHandler();

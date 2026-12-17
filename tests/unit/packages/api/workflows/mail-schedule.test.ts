@@ -13,32 +13,108 @@ import type { MailDependencies } from "../../../../../packages/api/src/email/gat
 
 import { encryptResendApiKey } from "../../../../../packages/api/src/email/crypto";
 
-const adminClient = vi.hoisted(() => ({
-  rpc: vi.fn(async (fn: string) =>
-    fn === "mail_delivery_sweep"
-      ? { data: { expired: 0, rows: [] }, error: null }
-      : { data: null, error: { message: "unexpected" } },
-  ),
-  from: vi.fn(() => {
-    throw new Error("an empty sweep reads no table");
-  }),
-}));
+import { getAdminClient } from "@asym/database/supabase/admin";
 
-type AdminState = { client: Recording | null; unavailable: boolean };
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "schedule-fixture");
+});
 
-const admin = vi.hoisted((): AdminState => ({
-  client: null,
-  unavailable: false,
-}));
+const emptySweep = vi.fn(
+  async (
+    fn: string,
+    _args: JsonObject,
+  ): Promise<{ data: JsonObject; error: null }> => {
+    if (fn !== "mail_delivery_sweep" || emptySweep.mock.calls.length > 1) {
+      throw new Error("Unexpected empty sweep RPC");
+    }
 
-vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/database/supabase/admin")>()),
-  getAdminClient: () =>
-    admin.unavailable
-      ? { client: null, error: "no service key" }
-      : { client: admin.client ?? adminClient, error: null },
-  createAdminClient: () => admin.client ?? adminClient,
-}));
+    return { data: { expired: 0, rows: [] }, error: null };
+  },
+);
+
+const emptyRead = vi.fn(() => {
+  throw new Error("an empty sweep reads no table");
+});
+
+let active: Recording | null = null;
+const argumentsSchema = z.record(z.string(), z.json());
+
+async function database(request: Request) {
+  const url = new URL(request.url);
+
+  if (
+    request.headers.get("authorization") !== "Bearer schedule-fixture" ||
+    request.headers.get("apikey") !== "schedule-fixture"
+  ) {
+    throw new Error("Mail schedule requires its admin client");
+  }
+
+  const rpc = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(url.pathname)?.[1];
+
+  if (request.method === "POST" && rpc) {
+    const args = argumentsSchema.parse(await request.json());
+
+    const reply = active
+      ? await active.rpc(rpc, args)
+      : await emptySweep(rpc, args);
+
+    if (reply.error) {
+      throw new Error(`Unexpected mail RPC ${rpc}`);
+    }
+
+    return Response.json(reply.data);
+  }
+
+  if (!active) {
+    return emptyRead();
+  }
+
+  const table = /^\/rest\/v1\/([a-z_]+)$/.exec(url.pathname)?.[1];
+
+  if (
+    request.method === "GET" &&
+    table &&
+    Object.hasOwn(active.tableRows, table)
+  ) {
+    active.wireReads.push({
+      table,
+      params: [...url.searchParams],
+      accept: request.headers.get("accept"),
+    });
+
+    const value = active.tableRows[table];
+
+    if (request.headers.get("accept") === "application/vnd.pgrst.object+json") {
+      return Response.json(value);
+    }
+
+    if (value === null) {
+      return Response.json([]);
+    }
+
+    return Response.json(Array.isArray(value) ? value : [value]);
+  }
+
+  const bucket = active.storage.from("gift-files");
+
+  if (
+    request.method === "GET" &&
+    url.pathname === `/storage/v1/object/info/gift-files/${FILE_KEY}`
+  ) {
+    const { data, error } = await bucket.info(FILE_KEY);
+
+    return Response.json(error ?? data, { status: error ? 404 : 200 });
+  }
+
+  if (
+    request.method === "GET" &&
+    url.pathname === `/storage/v1/object/gift-files/${FILE_KEY}`
+  ) {
+    return new Response((await bucket.download(FILE_KEY)).data);
+  }
+
+  throw new Error(`Unexpected schedule path ${url.pathname}`);
+}
 
 const emailRequest = z.looseObject({
   tags: z.array(z.looseObject({ name: z.string(), value: z.string() })),
@@ -52,6 +128,10 @@ const delivered =
 
 const provider = vi.fn<typeof fetch>(async (input, init) => {
   const request = new Request(input, init);
+
+  if (new URL(request.url).origin === "http://127.0.0.1:54321") {
+    return await database(request);
+  }
 
   if (
     request.method !== "POST" ||
@@ -77,11 +157,12 @@ beforeEach(() => {
   vi.stubGlobal("fetch", provider);
 
   return () => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
 
     for (const result of provider.mock.settledResults) {
-      if (result.type === "rejected") {
+      if (result.type !== "fulfilled") {
         throw new Error("Unexpected mail request", { cause: result.value });
       }
     }
@@ -100,7 +181,7 @@ const UPDATED = "99999999-9999-4999-8999-999999999999";
 const WRONG_PURPOSE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const WRONG_SOURCE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const KEY = `donation-receipt/${TENANT}/d/${GIFT}`;
-const WRITES = new Set(["insert", "update", "upsert", "delete"]);
+const WRITES = ["insert", "update", "upsert", "delete"] as const;
 
 function sweepRow(overrides: {
   id?: string;
@@ -142,6 +223,71 @@ const DONOR_PARTY = "21000000-0000-0000-0000-000000000003";
 const FILE_ID = "81000000-0000-0000-0000-000000000001";
 const FILE_KEY = `${TENANT}/${FILE_ID}.pdf`;
 const PDF = new TextEncoder().encode("%PDF-1.7 stored schedule fixture");
+
+function wireRead(table: string, search: string, accept: string | null = null) {
+  return { table, params: [...new URLSearchParams(search)], accept };
+}
+
+const tenantFilter = `tenant_id=eq.${TENANT}`;
+const singleRow = "application/vnd.pgrst.object+json";
+
+const receiptQueries = [
+  wireRead("staged_gifts", `select=*&id=eq.${GIFT}&${tenantFilter}`, singleRow),
+  wireRead(
+    "contribution_adjustments",
+    `select=id,status,effective_values,created_at&${tenantFilter}&donation_id=eq.d&status=eq.applied&order=created_at.asc`,
+  ),
+  wireRead(
+    "donors",
+    `select=id,party_id,name,email&${tenantFilter}&id=eq.${DONOR}`,
+    singleRow,
+  ),
+  wireRead(
+    "account_links",
+    `select=party_id,user_id&${tenantFilter}&party_id=in.(${DONOR_PARTY})&order=user_id.asc`,
+  ),
+  wireRead(
+    "profiles",
+    `select=email,display_name,first_name,last_name&id=eq.${PROFILE}`,
+  ),
+  wireRead(
+    "donors",
+    `select=do_not_email,do_not_contact&id=eq.${DONOR}&${tenantFilter}&limit=1`,
+  ),
+  wireRead(
+    "email_suppressions",
+    `select=id,suppression_type&${tenantFilter}&email=eq.giver@example.test&limit=51`,
+  ),
+  wireRead(
+    "email_send_logs",
+    `select=id,status,idempotency_key,metadata&${tenantFilter}&purpose=eq.receipt&staged_gift_id=eq.${GIFT}&source_kind=eq.staged_gift&source_id=eq.${GIFT}&idempotency_key=eq.${KEY}&order=requested_at.desc,id.desc&limit=1`,
+  ),
+  wireRead(
+    "posted_gifts",
+    `select=id&${tenantFilter}&donation_id=eq.d&staged_gift_id=eq.${GIFT}`,
+  ),
+  wireRead(
+    "gift_receipt_facts",
+    `select=id,donor_id,receipt_number,facts_version,fact_reason,donor_legal_name,currency,gift_date,total_amount_cents,lines_snapshot&${tenantFilter}&posted_gift_id=eq.posted&order=facts_version.desc&limit=1`,
+  ),
+  wireRead(
+    "gift_receipt_files",
+    `select=id,status,storage_key,sha256,byte_size,receipt_file_reissue_pending&${tenantFilter}&facts_id=eq.facts&order=template_version.desc&limit=1`,
+  ),
+  wireRead("funds", `select=id,missionary_id&${tenantFilter}&id=in.(${FUND})`),
+  wireRead(
+    "missionaries",
+    `select=id,party_id,worker_public_name&${tenantFilter}&id=in.(${WORKER})`,
+  ),
+  wireRead(
+    "parties",
+    `select=id,do_not_publish&${tenantFilter}&id=in.(${PARTY})`,
+  ),
+  wireRead(
+    "gift_receipt_files",
+    `select=receipt_file_frozen_projection&${tenantFilter}&storage_key=eq.${FILE_KEY}`,
+  ),
+];
 
 const digest = (input: string | Uint8Array) =>
   createHash("sha256").update(input).digest("hex");
@@ -283,6 +429,11 @@ function recordingClient(
 
   return {
     objectReads,
+    wireReads: new Array<ReturnType<typeof wireRead>>(),
+    tableRows,
+    writes: new Array<
+      () => { table: string; method: string; row: unknown }[]
+    >(),
     storage: {
       from: (bucket: string) => ({
         info: async (key: string) => {
@@ -331,32 +482,6 @@ function recordingClient(
         ? { data, error: null }
         : { data: null, error: { message: "unexpected" } };
     }),
-    from: vi.fn((table: string) => {
-      const read = { table, calls: [] as [string, unknown[]][] };
-      reads.push(read);
-      const answer = { data: tableRows[table] ?? null, error: null };
-
-      const chain = new Proxy(
-        {},
-        {
-          get: (_target, name) => {
-            if (name === "then") {
-              return (resolve: (value: unknown) => void) => resolve(answer);
-            }
-
-            return (...args: unknown[]) => {
-              read.calls.push([String(name), args]);
-
-              return name === "single" || name === "maybeSingle"
-                ? Promise.resolve(answer)
-                : chain;
-            };
-          },
-        },
-      );
-
-      return chain;
-    }),
   };
 }
 
@@ -388,19 +513,88 @@ const methodsOf = (client: Recording) =>
   client.reads.flatMap((read) => read.calls.map(([m]) => m));
 
 const writesOf = (client: Recording) =>
-  client.reads.flatMap((read) =>
-    read.calls
-      .filter(([m]) => WRITES.has(m))
-      .map(([m, args]) => ({ table: read.table, method: m, row: args[0] })),
-  );
+  client.writes.flatMap((record) => record());
 
-async function underAdmin(client: Recording) {
-  admin.client = client;
+async function underAdmin(client: Recording, mail?: MailDependencies) {
+  const { client: adminClient } = getAdminClient();
+  assert.isNotNull(adminClient);
+  const from = adminClient.from.bind(adminClient);
+  const expectedReads: (ReturnType<typeof wireRead> | undefined)[] = [];
+
+  const reads = vi.spyOn(adminClient, "from").mockImplementation((table) => {
+    const builder = from(table);
+
+    for (const method of WRITES) {
+      const write = vi.spyOn(builder, method);
+      client.writes.push(() =>
+        write.mock.calls.map((row) => ({ table, method, row: row[0] })),
+      );
+    }
+
+    const select = builder.select.bind(builder);
+    vi.spyOn(builder, "select").mockImplementation((...columns) => {
+      const filters = select.call(builder, ...columns);
+      const projection = (columns[0] ?? "*").replaceAll(" ", "");
+      expectedReads.push(
+        receiptQueries.find(
+          (query) =>
+            query.table === table && query.params[0]?.[1] === projection,
+        ),
+      );
+
+      const operations = [
+        ["eq", vi.spyOn(filters, "eq")],
+        ["in", vi.spyOn(filters, "in")],
+        ["order", vi.spyOn(filters, "order")],
+        ["limit", vi.spyOn(filters, "limit")],
+        ["single", vi.spyOn(filters, "single")],
+        ["maybeSingle", vi.spyOn(filters, "maybeSingle")],
+      ] as const;
+
+      client.reads.push({
+        table,
+        get calls(): [string, unknown[]][] {
+          const recorded = operations.flatMap(([method, spy]) =>
+            spy.mock.calls.map((args, index) => ({
+              method,
+              args,
+              order: z.number().parse(spy.mock.invocationCallOrder[index]),
+            })),
+          );
+
+          recorded.sort((left, right) => left.order - right.order);
+
+          return [
+            ["select", columns],
+            ...recorded.map(({ method, args }): [string, unknown[]] => [
+              method,
+              args,
+            ]),
+          ];
+        },
+      });
+
+      return filters;
+    });
+
+    return builder;
+  });
+
+  active = client;
 
   try {
-    return await mailScheduleHandler();
+    const result = mail
+      ? await runMailPart({ supabaseAdmin: adminClient, deps: mail })
+      : await mailScheduleHandler();
+
+    assert.deepEqual(writesOf(client), []);
+    assert.lengthOf(client.reads, reads.mock.calls.length);
+    assert.deepEqual(client.wireReads, expectedReads);
+
+    return result;
   } finally {
-    admin.client = null;
+    active = null;
+    reads.mockRestore();
   }
 }
 
@@ -469,7 +663,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   });
 
   it("W8-R42: its registered handler takes no step", async () => {
-    adminClient.rpc.mockClear();
+    emptySweep.mockClear();
 
     const step = new Proxy(
       {},
@@ -489,7 +683,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       .parse(mailSchedule);
 
     await expect(handler({ step })).resolves.toMatchObject({ listed: 0 });
-    expect(adminClient.rpc.mock.calls.map((call) => call[0])).toEqual([
+    expect(emptySweep.mock.calls.map((call) => call[0])).toEqual([
       "mail_delivery_sweep",
     ]);
   });
@@ -504,25 +698,25 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
   });
 
   it("its default run asks the sweep for a bounded list with the workflow's admin client and calls nothing when the list is empty", async () => {
-    adminClient.rpc.mockClear();
+    emptySweep.mockClear();
     const result = await mailScheduleHandler();
-    expect(adminClient.rpc.mock.calls).toEqual([
+    expect(emptySweep.mock.calls).toEqual([
       [
         "mail_delivery_sweep",
         { p_limit: 25, p_purpose: "receipt", p_source_kind: "staged_gift" },
       ],
     ]);
-    expect(adminClient.from).not.toHaveBeenCalled();
+    expect(emptyRead).not.toHaveBeenCalled();
     expect(result).toMatchObject({ expired: 0, listed: 0, failures: 0 });
-    admin.unavailable = true;
+    vi.resetModules();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
 
-    try {
-      await expect(mailScheduleHandler()).rejects.toThrow(
-        "mail_schedule_admin_client_unavailable: no service key",
-      );
-    } finally {
-      admin.unavailable = false;
-    }
+    const unavailable =
+      await import("../../../../../packages/api/src/workflows/functions/mail-schedule");
+
+    await expect(unavailable.mailScheduleHandler()).rejects.toThrow(
+      "mail_schedule_admin_client_unavailable: Admin endpoints are disabled because SUPABASE_SERVICE_ROLE_KEY is not configured.",
+    );
   });
 
   it("W8-R42a pin: with its default dependencies the run calls only the mail_delivery functions sweep, open, claim and settle, the sender reader public.mail_read_tenant_sender and the address key public.mail_suppression_key, writes nothing, and rebuilds an older attachment-free delivery under the swept record's organization; a notice, an updated receipt, a wrong purpose and a wrong source kind each reach nothing (D-18: AL-2677 WP4b Wave 3: the sender is read through the mail hub's service_role reader, not a tenant_email_settings select; D-18, AL-2678 WP5-Expand: the rebuild finds the donor's login through the account link on the donor's Party, never donors.profile_id, so it also reads account_links)", async () => {
@@ -1156,20 +1350,22 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     });
 
-    const allowedResult = await runMailPart({
-      supabaseAdmin: allowedClient,
-      deps: {
-        sendEmail: vi.fn(),
-        readSender: vi.fn(async () => null),
-        evaluateConsent: vi.fn(async () => ({
-          allowed: true,
-          reason: "transactional_allowed",
-          ruleVersion: 1,
-          checkedAt: "2026-12-03T10:00:00.000Z",
-          messageType: "transactional",
-          suppressions: [],
-        })),
-      } as never,
+    const allowedResult = await underAdmin(allowedClient, {
+      sendEmail: vi.fn(),
+      readSender: vi.fn(async () => null),
+      evaluateConsent: vi.fn<MailDependencies["evaluateConsent"]>(async () => ({
+        allowed: true,
+        reason: null,
+        rule_version: "1",
+        suppression_type: null,
+        flags: {
+          donor_found: true,
+          do_not_contact: false,
+          do_not_email: false,
+        },
+        message_type: "transactional",
+        suppressions: [],
+      })),
     });
 
     expect(allowedResult).toMatchObject({
@@ -1207,21 +1403,23 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
       },
     });
 
-    const deniedResult = await runMailPart({
-      supabaseAdmin: deniedClient,
-      deps: {
-        sendEmail: vi.fn(),
-        readSender: vi.fn(async () => null),
-        evaluateConsent: vi.fn(async () => ({
-          allowed: false,
-          reason: "do_not_contact",
-          ruleVersion: 1,
-          checkedAt: "2026-12-03T10:00:00.000Z",
-          messageType: "transactional",
-          suppressions: [],
-        })),
-        writeAudit: vi.fn(async () => undefined),
-      } as never,
+    const deniedResult = await underAdmin(deniedClient, {
+      sendEmail: vi.fn(),
+      readSender: vi.fn(async () => null),
+      evaluateConsent: vi.fn<MailDependencies["evaluateConsent"]>(async () => ({
+        allowed: false,
+        reason: "do_not_contact",
+        rule_version: "1",
+        suppression_type: null,
+        flags: {
+          donor_found: true,
+          do_not_contact: true,
+          do_not_email: false,
+        },
+        message_type: "transactional",
+        suppressions: [],
+      })),
+      audit: vi.fn(async () => undefined),
     });
 
     expect(deniedResult).toMatchObject({

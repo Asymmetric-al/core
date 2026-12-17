@@ -23,7 +23,12 @@ import {
   toErrorResponse,
 } from "../../shared/http-errors";
 import { withPlatformOperation } from "../../shared/with-operation";
-import type { OperationRouteContext } from "../../shared/with-operation";
+import type { ContributionDetail } from "../contribution-operations/detail-read-model";
+import type { ContributionActionResult } from "../contribution-operations/types";
+import type {
+  OperationRouteContext,
+  PlatformOperationContext,
+} from "../../shared/with-operation";
 import { executeContributionAction } from "../contribution-operations/actions";
 import { parseContributionCommand } from "../contribution-operations/command";
 import { createContributionActionDependencies } from "../contribution-operations/dependencies";
@@ -93,8 +98,20 @@ async function getBatchIdFromRouteContext(
   return parsed.success ? parsed.data : null;
 }
 
-export const POST = withPlatformOperation(
-  async ({ auth, request, requestId, supabaseAdmin }) => {
+type BatchEffects = {
+  executeAction: (
+    input: Parameters<typeof executeContributionAction<ContributionDetail>>[0],
+  ) => Promise<Pick<ContributionActionResult, "auditEventId" | "taskIds">>;
+  createTask: typeof createMissionControlTaskInSupabase;
+};
+
+type BatchContext = Pick<
+  PlatformOperationContext,
+  "auth" | "request" | "requestId" | "supabaseAdmin" | "routeContext"
+>;
+
+export function createBatchHandler(effects: BatchEffects) {
+  return async ({ auth, request, requestId, supabaseAdmin }: BatchContext) => {
     let replayingDuplicate = false;
 
     try {
@@ -315,7 +332,7 @@ export const POST = withPlatformOperation(
           executeContributionAction: async (actionInput) => {
             const { actionType, payload, ...rest } = actionInput;
 
-            return await executeContributionAction({
+            return await effects.executeAction({
               ...rest,
               command: parseContributionCommand(actionType, payload),
               actorPermissions: actionInput.actorPermissions ?? [],
@@ -326,7 +343,7 @@ export const POST = withPlatformOperation(
             });
           },
           createFollowUpTask: async ({ contributionId, reason }) => {
-            const result = await createMissionControlTaskInSupabase({
+            const result = await effects.createTask({
               supabaseAdmin,
               tenantId: auth.tenantId,
               title: "Resolve bulk contribution action failure",
@@ -394,12 +411,16 @@ export const POST = withPlatformOperation(
         requestId,
       );
     }
-  },
-  { capability: "admin.gifts.manage" },
-);
+  };
+}
 
-export const POST_PROCESS_BATCH = withPlatformOperation(
-  async ({ auth, requestId, routeContext, supabaseAdmin }) => {
+export function createProcessBatchHandler(effects: BatchEffects) {
+  return async ({
+    auth,
+    requestId,
+    routeContext,
+    supabaseAdmin,
+  }: BatchContext) => {
     try {
       const batchId = await getBatchIdFromRouteContext(routeContext);
 
@@ -428,7 +449,7 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
         executeContributionAction: async (actionInput) => {
           const { actionType, payload, ...rest } = actionInput;
 
-          return await executeContributionAction({
+          return await effects.executeAction({
             ...rest,
             command: parseContributionCommand(actionType, payload),
             actorPermissions: actionInput.actorPermissions ?? [],
@@ -439,7 +460,7 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
           });
         },
         createFollowUpTask: async ({ contributionId, reason, actionType }) => {
-          const result = await createMissionControlTaskInSupabase({
+          const result = await effects.createTask({
             supabaseAdmin,
             tenantId: auth.tenantId,
             title: "Resolve bulk contribution action failure",
@@ -469,6 +490,19 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
         requestId,
       );
     }
-  },
+  };
+}
+
+const batchEffects = {
+  executeAction: executeContributionAction,
+  createTask: createMissionControlTaskInSupabase,
+};
+
+export const POST = withPlatformOperation(createBatchHandler(batchEffects), {
+  capability: "admin.gifts.manage",
+});
+
+export const POST_PROCESS_BATCH = withPlatformOperation(
+  createProcessBatchHandler(batchEffects),
   { capability: "admin.gifts.manage" },
 );

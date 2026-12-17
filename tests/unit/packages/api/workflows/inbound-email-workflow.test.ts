@@ -2,12 +2,26 @@ import {
   createFakeSupabaseClient,
   FAKE_SUPABASE_URL,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { strictReadFetch } from "../admin/organization-funds-fixture";
+import { NextRequest } from "next/server";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+  strictReadFetch,
+} from "../admin/organization-funds-fixture";
 import { z } from "zod";
 import { InngestTestEngine } from "@inngest/test";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import { createInboundEmailProcessing } from "../../../../../packages/api/src/workflows/functions/inbound-email-processing";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { POST as retryInbound } from "../../../../../packages/api/src/admin/support-hub/inbound-retry";
 import {
@@ -19,10 +33,14 @@ import {
 } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 import type { InboundEmailRow } from "../../../../../packages/api/src/workflows/adapters/inbound-email";
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-  withPlatformOperation: (handler: unknown) => handler,
-}));
+beforeEach(() => {
+  const unexpected = vi.fn<typeof fetch>(async () => {
+    throw new Error("Unexpected inbound workflow request");
+  });
+
+  handlers.push(unexpected);
+  vi.stubGlobal("fetch", unexpected);
+});
 
 const handlers: ReturnType<typeof vi.fn<typeof fetch>>[] = [];
 
@@ -472,31 +490,73 @@ describe("inbound email workflow adapter (#294)", () => {
     async (id) => {
       const mock = createInboundClientMock(inboundRow());
 
+      const caller = callerFetch(administrator, async (url, request) => {
+        if (
+          request.method !== "POST" ||
+          url.pathname !== "/rest/v1/rpc/support_request_inbound_retry"
+        ) {
+          throw new Error("Unexpected retry request");
+        }
+
+        const args = inboundCommand.parse(await request.json());
+
+        const { data, error } = await mock.rpc(
+          "support_request_inbound_retry",
+          args,
+        );
+
+        return Response.json(error ?? data, {
+          status: error === null ? 200 : 400,
+        });
+      });
+
+      const transport = vi.fn<typeof fetch>(async (input, init) => {
+        const request = new Request(input, init);
+
+        if (
+          new URL(request.url).origin !== "http://127.0.0.1:54321" ||
+          request.headers.get("apikey") !== "test-anon-key"
+        ) {
+          throw new Error("Unexpected retry client");
+        }
+
+        return await caller(request);
+      });
+
+      handlers.push(transport);
+      vi.stubGlobal("fetch", transport);
+
       const response = await retryInbound(
-        {
-          sessionClient: mock.client,
-          auth: { tenantId: TENANT_ID, userId: "staff" },
-          request: new Request(
-            "http://localhost/api/admin/support-hub/inbound/retry",
-            {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ inboundEmailRowId: id, kind: "body" }),
+        new NextRequest(
+          "http://localhost/api/admin/support-hub/inbound/retry",
+          {
+            method: "POST",
+            headers: {
+              ...callerHeaders(administrator),
+              "content-type": "application/json",
             },
-          ),
-        } as never,
+            body: JSON.stringify({ inboundEmailRowId: id, kind: "body" }),
+          },
+        ),
         {},
       );
 
       expect(response.status).toBe(404);
-      await expect(response.json()).resolves.toEqual({
-        error: "Inbound email not found.",
-      });
-      expect(mock.rpc).toHaveBeenCalledWith("support_request_inbound_retry", {
-        p_tenant_id: TENANT_ID,
-        p_inbound_email_id: id,
-        p_kind: "body",
-      });
+
+      const { requestId, ...body } = z
+        .looseObject({ requestId: z.uuid() })
+        .parse(await response.json());
+
+      expect(requestId).toBeTruthy();
+      expect(body).toEqual({ error: "Inbound email not found." });
+      expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(
+        "support_request_inbound_retry",
+        {
+          p_tenant_id: TENANT_ID,
+          p_inbound_email_id: id,
+          p_kind: "body",
+        },
+      );
       expect(mock.updates).toEqual([]);
     },
   );
