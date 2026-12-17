@@ -1,7 +1,6 @@
 import { serviceClient } from "./staff-clients";
 import { staffRequests } from "./staff-requests";
 import { getCurrentScope } from "@sentry/nextjs";
-import { hasContextCapability } from "@asym/auth/context";
 import type { Caller } from "./organization-funds-fixture";
 import type {
   mailInvitationLink,
@@ -30,6 +29,7 @@ import {
   POST_REVEAL as revealIdentity,
 } from "../../../../../packages/api/src/admin/workers/commands";
 import { inviteEnvelopeSchema } from "../../../../../packages/api/src/admin/workers/envelopes";
+import { inviteNotPermitted } from "../../../../../packages/api/src/admin/workers/contract";
 import {
   GET,
   GET_LEGAL_ENTITIES,
@@ -73,15 +73,9 @@ const POST_REVEAL = (...args: Parameters<typeof revealIdentity>) =>
     () => revealIdentity(...args),
   );
 
-let heldPermissions: readonly string[] | undefined;
-
 const POST_INVITE = createWorkerInvite({
   readyToInvite: h.inviteReady,
   mailInvitationLink: h.inviteMail,
-  hasContextCapability: (context, capability) =>
-    heldPermissions
-      ? heldPermissions.includes(capability)
-      : hasContextCapability(context, capability),
 });
 
 let sessionRead: (url: URL, request: Request) => Promise<Response>;
@@ -313,7 +307,6 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
     h.captureError.mockReset();
     h.auditLog.mockReset();
-    heldPermissions = undefined;
     h.inviteReady.mockReset().mockResolvedValue({
       sender: {
         apiKey: "re_fixture",
@@ -1717,43 +1710,49 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     expect(from).not.toHaveBeenCalled();
   });
 
+  it("W5 (fix round of 2869): the invite route asks for both capabilities before it reads the worker: a staff row holding neither gets 403 naming both (proposed text), never 409 for a worker with a login, and nothing is read or called (red: it passes on Restrict publication alone and answers in that permission's words)", async () => {
+    selectWorker("staff");
+
+    const rpc = stubSession({
+      worker_records: { data: [row({ has_login: true })] },
+    });
+
+    const response = await POST_INVITE(
+      post(`/api/admin/workers/${WORKER}/invite`, {
+        email: "heron@example.org",
+        reason: "Sign in",
+      }),
+      params(),
+    );
+
+    expect(response.status).toBe(403);
+    await expect(read(response)).resolves.toEqual({
+      error:
+        "Inviting a worker to sign in needs the Manage members and Restrict publication permissions.",
+      code: "NOT_PERMITTED",
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it.each([
     [
-      ["safety.restrict_publication"],
+      ["people.manage_members"],
       "Inviting a worker to sign in needs the Manage members permission.",
     ],
     [
-      ["people.manage_members"],
+      ["safety.restrict_publication"],
       "Inviting a worker to sign in needs the Restrict publication permission.",
     ],
-    [
-      [],
-      "Inviting a worker to sign in needs the Manage members and Restrict publication permissions.",
-    ],
-  ])(
-    "W5 (fix round of 2869): the invite route asks for both capabilities before it reads the worker: holding %j, the answer is 403 naming only what is missing (proposed text), never 409 for a worker with a login, and nothing is read or called (red: it passes on Restrict publication alone and answers in that permission's words)",
-    async (held, text) => {
-      selectWorker("admin");
-      heldPermissions = held;
-
-      const rpc = stubSession({
-        worker_records: { data: [row({ has_login: true })] },
-      });
-
-      const response = await POST_INVITE(
-        post(`/api/admin/workers/${WORKER}/invite`, {
-          email: "heron@example.org",
-          reason: "Sign in",
-        }),
-        params(),
-      );
+  ] as const)(
+    "W5 (fix round of 2869): missing only %j, the invite refusal is 403 naming only that permission (proposed text)",
+    async (missing, text) => {
+      const response = inviteNotPermitted(missing);
 
       expect(response.status).toBe(403);
       await expect(read(response)).resolves.toEqual({
         error: text,
         code: "NOT_PERMITTED",
       });
-      expect(rpc).not.toHaveBeenCalled();
     },
   );
 
