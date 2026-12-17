@@ -1,51 +1,56 @@
-import {
-  createFakeSupabaseClient,
-  postgrestRequestUrl,
-} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { serviceClient as getAdminClientMock } from "./staff-clients";
+import { offlineRequests } from "./staff-requests";
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
-import { GET } from "../../../../../packages/api/src/admin/fund-directory";
+import { describe, expect, it } from "vitest";
+import { createFundDirectoryGet } from "../../../../../packages/api/src/admin/fund-directory";
 
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(() => {
-    throw new Error("getAdminClient must not be called");
-  }),
-}));
+let readFunds: (url: URL, request: Request) => Promise<Response>;
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+offlineRequests(async (url, request) => await readFunds(url, request));
 
-vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation:
-    (
-      handler: (
-        context: DirectoryContext & { request: NextRequest },
-      ) => Promise<Response>,
-    ) =>
-    (request: NextRequest & DirectoryContext) =>
-      handler({
-        request,
-        auth: request.auth,
-        sessionClient: request.sessionClient,
-      }),
-  withPlatformOperation: () => {
-    throw new Error(
-      "fund-directory must use withOperation, not withPlatformOperation",
-    );
-  },
-}));
+async function callDirectory(
+  url: string,
+  auth: { role: "admin" | "super_admin"; tenantId: string },
+) {
+  const GET = createFundDirectoryGet(async () => ({
+    ...auth,
+    userId: "user-1",
+    profileId: "profile-1",
+    email: null,
+    isAuthenticated: true,
+    memberships: [
+      {
+        role: "staff",
+        staffRole: "development",
+        tenantId: auth.tenantId,
+        isActive: true,
+        isTenantAdmin: true,
+      },
+    ],
+    assignment: {
+      assignmentId: "assignment-1",
+      userId: "user-1",
+      tenantId: auth.tenantId,
+      revision: "1",
+      membershipRole: "staff",
+      staffRole: "development",
+      isTenantAdmin: true,
+    },
+  }));
 
-type DirectoryContext = {
-  auth: { role: string; tenantId: string };
-  sessionClient: ReturnType<typeof createFakeSupabaseClient>;
-};
-
-async function callDirectory(url: string, auth: DirectoryContext["auth"]) {
   const calls: [string, ...unknown[]][] = [];
 
-  const sessionClient = createFakeSupabaseClient(async (input) => {
-    const { pathname, searchParams } = postgrestRequestUrl(input);
+  readFunds = async ({ pathname, searchParams }, request) => {
+    if (
+      request.method !== "GET" ||
+      pathname !== "/rest/v1/funds" ||
+      request.headers.get("authorization") !== "Bearer directory" ||
+      request.headers.get("x-asym-tenant") !== auth.tenantId ||
+      request.headers.get("x-asym-assignment") !== "assignment-1"
+    ) {
+      throw new Error("Unexpected fund directory request");
+    }
+
     calls.push(["from", pathname.slice("/rest/v1/".length)]);
 
     for (const [key, filter] of searchParams) {
@@ -63,11 +68,11 @@ async function callDirectory(url: string, auth: DirectoryContext["auth"]) {
     }
 
     return Response.json([{ id: "fund-1" }]);
-  });
+  };
 
-  const request = new NextRequest(url);
-
-  const response = await GET(Object.assign(request, { sessionClient, auth }));
+  const response = await GET(
+    new NextRequest(url, { headers: { authorization: "Bearer directory" } }),
+  );
 
   expect(getAdminClientMock).not.toHaveBeenCalled();
 

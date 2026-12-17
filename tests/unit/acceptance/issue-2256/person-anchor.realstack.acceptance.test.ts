@@ -623,6 +623,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
            FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
            WHERE d.adrelid = 'public.donor_merge_candidates'::regclass AND a.attname = 'status'`,
         ),
+        "status default 'open'",
       ).resolves.toBe("'open'::text");
 
       await expect(
@@ -637,6 +638,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
            WHERE t.tgrelid = 'public.donor_merge_candidates'::regclass AND NOT t.tgisinternal
            ORDER BY t.tgname`,
         ),
+        "the two donor columns fire the person touch trigger",
       ).resolves.toEqual(
         ["existing_donor_id", "incoming_donor_id"].map((column) => ({
           tgname: `import_person_touch_${column}`,
@@ -691,6 +693,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         `SELECT n.nspname || '.' || p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_%' AND p.prosrc ~ '\\mperson_id\\M'`,
       ),
+      "see #2268",
     ).resolves.toEqual([]);
     await expect(
       one(
@@ -698,6 +701,7 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
            FROM unnest(array['anon', 'authenticated']) r, unnest(array['INSERT', 'UPDATE']) p, unnest(array['public.missionaries', 'public.donors']) t
            WHERE has_column_privilege(r, t, 'party_id', p)`,
       ),
+      "no rule; no anon/authenticated INSERT/UPDATE on party_id",
     ).resolves.toBe("0 0");
   });
 });

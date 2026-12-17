@@ -526,6 +526,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
   return async function authMiddleware(
     request: NextRequest,
     name: VerifiedNameFacts = {},
+    parseAddress = parseTenantAddress,
   ) {
     const { nameTenantId } = name;
     const addressPathname = request.nextUrl.pathname;
@@ -559,7 +560,7 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     }
 
     const address =
-      tenantAddress && !onName ? parseTenantAddress(addressPathname) : null;
+      tenantAddress && !onName ? parseAddress(addressPathname) : null;
 
     const nameAddress = onName ? parseSubRoleAddress(addressPathname) : null;
     const pathname = (address ?? nameAddress)?.innerPathname ?? addressPathname;

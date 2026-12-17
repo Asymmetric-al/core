@@ -157,18 +157,34 @@ describe("generated Supabase Database types", () => {
     expect(true).toBe(true);
   });
 
-  it("rejects wrong projections and wrong field types across generated-typed non-API reads while accepting the clean control", () => {
+  it("rejects wrong projections and wrong field types across generated database reads while accepting the clean control", () => {
     const fixture = `
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 import type { ServerSupabaseClient } from "@asym/database/supabase/server";
 import type { Database } from "@asym/database/types";
+import type { WorkflowLedgerClient } from "../../../../packages/api/src/workflows/ledger-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function positiveControl(
   admin: AdminSupabaseClient,
   server: ServerSupabaseClient,
   client: SupabaseClient<Database>,
+  ledger: WorkflowLedgerClient,
 ) {
+  const link = await ledger
+    .from("email_inbound_messages")
+    .select("initial_dispatch_request_id")
+    .maybeSingle();
+  const linkRow: { initial_dispatch_request_id: string | null } | null =
+    link.data;
+
+  const history = await ledger
+    .from("workflow_dispatch_requests")
+    .select("id, idempotency_key, status, dispatch_attempts, created_at")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
+  const attempts: number | undefined = history.data?.[0]?.dispatch_attempts;
+
   const donation = await admin
     .from("donations")
     .select("id, amount, currency, donor_id")
@@ -270,6 +286,8 @@ export async function positiveControl(
     tenant.data;
 
   return {
+    linkRow,
+    attempts,
     donationRow,
     profileRow,
     mediaRow,
@@ -285,6 +303,25 @@ export async function positiveControl(
     overrideRows,
     tenantRow,
   };
+}
+
+export async function negInboundLinkWrongProjection(ledger: WorkflowLedgerClient) {
+  const { data } = await ledger
+    .from("email_inbound_messages")
+    .select("initial_dispatch_request_id")
+    .maybeSingle();
+  const badRow: { tenant_id: string } | null = data;
+  return badRow;
+}
+
+export async function negDispatchHistoryWrongField(ledger: WorkflowLedgerClient) {
+  const { data } = await ledger
+    .from("workflow_dispatch_requests")
+    .select("id, idempotency_key, status, dispatch_attempts, created_at")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false });
+  const badRows: { dispatch_attempts: string }[] | null = data;
+  return badRows;
 }
 
 export async function negAdminDonationsWrongFieldType(
@@ -460,6 +497,8 @@ export async function negSeedDemoUsersTenantsWrongProjection(
     expect(positiveDiagnostics).toEqual([]);
 
     const negativeCases = [
+      "negInboundLinkWrongProjection",
+      "negDispatchHistoryWrongField",
       "negAdminDonationsWrongFieldType",
       "negAdminDonationsMisspelledProjection",
       "negAdminAccessProfileWrongProjection",
@@ -757,15 +796,12 @@ export async function negSeedDemoUsersTenantsWrongProjection(
       expect(nonGenerated).toEqual([]);
     });
 
-    it("has zero non-API production assertions", () => {
-      const nonApiAssertions = sites.filter(
-        (site) =>
-          site.scope === "production" &&
-          site.kind === "assertion" &&
-          !site.file.startsWith("packages/api/src/"),
+    it("has zero production assertions over database reads", () => {
+      const assertions = sites.filter(
+        (site) => site.scope === "production" && site.kind === "assertion",
       );
 
-      expect(nonApiAssertions).toEqual([]);
+      expect(assertions).toEqual([]);
     });
 
     it("records packages/database/scripts/seed-demo-users.ts as generated with zero assertions", () => {

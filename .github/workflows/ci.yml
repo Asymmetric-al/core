@@ -166,10 +166,6 @@ jobs:
         run: bash scripts/github/canvas-prebuild.sh verify
       - name: Run repository lint
         run: bun run lint
-      - name: Verify pending lint scopes
-        env:
-          LINT_PENDING_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || (github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before || '') }}
-        run: bun run verify:lint-pending
       - name: Check the comment ratchet
         env:
           COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}

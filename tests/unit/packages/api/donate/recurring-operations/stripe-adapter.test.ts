@@ -1,3 +1,9 @@
+import { Stripe } from "../../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node.js";
+import {
+  defined,
+  entryAt,
+} from "../../../../../../packages/api/tests/fixtures/defined";
+import { z } from "zod";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
@@ -5,7 +11,7 @@ import {
   createStripeRecurringAdapter,
 } from "../../../../../../packages/api/src/donate/recurring-operations/stripe-adapter";
 
-const stripe = vi.hoisted(() => ({
+const stripe = {
   products: { create: vi.fn(), retrieve: vi.fn() },
   events: { list: vi.fn() },
   customers: { create: vi.fn() },
@@ -18,22 +24,34 @@ const stripe = vi.hoisted(() => ({
   subscriptionItems: { list: vi.fn() },
   invoices: { retrieve: vi.fn(), update: vi.fn() },
   setupIntents: { create: vi.fn(), retrieve: vi.fn() },
-}));
+};
 
-const clients = vi.hoisted(() =>
-  vi.fn(
-    (_key: string, _limits: { httpClient: ReturnType<typeof createOneSend> }) =>
-      stripe,
-  ),
-);
+const idempotent = z.object({ idempotencyKey: z.string() });
 
-vi.mock("../../../../../../packages/api/src/stripe/client", () => ({
-  createStripeClient: clients,
-}));
+function observeClients() {
+  return vi.spyOn(Stripe.resources.Subscriptions.prototype, "initialize");
+}
 
-vi.mock("../../../../../../packages/api/src/stripe/test-mode-key", () => ({
-  assertStripeTestModeKey: vi.fn(),
-}));
+let clients: ReturnType<typeof observeClients>;
+
+function transportOf(
+  client: Parameters<typeof Stripe.StripeResource.prototype.initialize>[0],
+) {
+  if (!(client instanceof Stripe)) {
+    throw new TypeError("Expected a Stripe client");
+  }
+
+  const transport: unknown = client.getApiField("httpClient");
+
+  if (
+    !(transport instanceof Stripe.HttpClient) ||
+    transport.getClientName() !== "fetch"
+  ) {
+    throw new Error("Expected a Stripe fetch transport");
+  }
+
+  return transport;
+}
 
 const group = "11111111-1111-4111-8111-111111111111";
 const line = "22222222-2222-4222-8222-222222222222";
@@ -47,7 +65,7 @@ const monthlyProduct = {
   livemode: false,
 };
 
-const options = expect.objectContaining({
+const options: unknown = expect.objectContaining({
   stripeAccount: input.account,
   maxNetworkRetries: 0,
 });
@@ -109,7 +127,7 @@ const retry = {
   params: { ...request.params, recovering: true },
 };
 
-const adapter = createStripeRecurringAdapter({ secretKey: "" });
+const adapter = createStripeRecurringAdapter({ secretKey: "sk_test_dummy" });
 
 const cardChange = {
   sub_id: "sub_1",
@@ -128,6 +146,58 @@ const verifiedSetup = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("Unexpected provider request")),
+  );
+  clients = observeClients();
+  vi.spyOn(Stripe.resources.Products.prototype, "create").mockImplementation(
+    stripe.products.create,
+  );
+  vi.spyOn(Stripe.resources.Products.prototype, "retrieve").mockImplementation(
+    stripe.products.retrieve,
+  );
+  vi.spyOn(Stripe.resources.Events.prototype, "list").mockImplementation(
+    stripe.events.list,
+  );
+  vi.spyOn(Stripe.resources.Customers.prototype, "create").mockImplementation(
+    stripe.customers.create,
+  );
+  vi.spyOn(
+    Stripe.resources.Subscriptions.prototype,
+    "create",
+  ).mockImplementation(stripe.subscriptions.create);
+  vi.spyOn(
+    Stripe.resources.Subscriptions.prototype,
+    "retrieve",
+  ).mockImplementation(stripe.subscriptions.retrieve);
+  vi.spyOn(
+    Stripe.resources.Subscriptions.prototype,
+    "update",
+  ).mockImplementation(stripe.subscriptions.update);
+  vi.spyOn(
+    Stripe.resources.Subscriptions.prototype,
+    "cancel",
+  ).mockImplementation(stripe.subscriptions.cancel);
+  vi.spyOn(
+    Stripe.resources.SubscriptionItems.prototype,
+    "list",
+  ).mockImplementation(stripe.subscriptionItems.list);
+  vi.spyOn(Stripe.resources.Invoices.prototype, "retrieve").mockImplementation(
+    stripe.invoices.retrieve,
+  );
+  vi.spyOn(Stripe.resources.Invoices.prototype, "update").mockImplementation(
+    stripe.invoices.update,
+  );
+  vi.spyOn(
+    Stripe.resources.SetupIntents.prototype,
+    "create",
+  ).mockImplementation(stripe.setupIntents.create);
+  vi.spyOn(
+    Stripe.resources.SetupIntents.prototype,
+    "retrieve",
+  ).mockImplementation(stripe.setupIntents.retrieve);
+
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2027-01-31T12:00:00Z"));
   stripe.subscriptionItems.list.mockReset();
@@ -142,6 +212,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -251,7 +322,11 @@ test("keeps the same product and subscription body when another checkout's 24-ho
   });
   expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
   vi.setSystemTime(new Date("2027-01-31T12:02:00Z"));
-  const restarted = createStripeRecurringAdapter({ secretKey: "" });
+
+  const restarted = createStripeRecurringAdapter({
+    secretKey: "sk_test_dummy",
+  });
+
   const result = await restarted.createSubscription(retry);
 
   expect(stripe.subscriptions.create).toHaveBeenCalledTimes(2);
@@ -271,7 +346,9 @@ test("keeps the same product and subscription body when another checkout's 24-ho
     "idempotencyKey",
   );
   expect(
-    stripe.products.create.mock.calls.map(([, opts]) => opts.idempotencyKey),
+    stripe.products.create.mock.calls.map(
+      ([, opts]) => idempotent.parse(opts).idempotencyKey,
+    ),
   ).toEqual([
     `rec:${earlier}:create_product`,
     `rec:${group}:create_product`,
@@ -279,7 +356,7 @@ test("keeps the same product and subscription body when another checkout's 24-ho
   ]);
 
   for (const [, opts] of stripe.subscriptions.create.mock.calls) {
-    expect(opts.idempotencyKey).toBe(request.idempotencyKey);
+    expect(idempotent.parse(opts).idempotencyKey).toBe(request.idempotencyKey);
   }
 });
 
@@ -371,9 +448,9 @@ test.each(["product", "customer"])(
     });
     expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 
-    if (step === "product") {
-      expect(stripe.customers.create).not.toHaveBeenCalled();
-    }
+    expect(stripe.customers.create).toHaveBeenCalledTimes(
+      step === "product" ? 0 : 1,
+    );
   },
 );
 
@@ -404,7 +481,7 @@ test.each([
 
     stripe.subscriptions.create.mockImplementationOnce(async () => {
       vi.setSystemTime(new Date(when));
-      const http = clients.mock.calls.at(-1)![1].httpClient;
+      const http = transportOf(defined(clients.mock.calls.at(-1))[0]);
 
       await http.makeRequest(
         "example.test",
@@ -659,7 +736,11 @@ test.each([11, 20])(
     );
     expect(stripe.subscriptionItems.list).toHaveBeenNthCalledWith(
       2,
-      { subscription: "sub_1", limit: 20, starting_after: listed[9]!.id },
+      {
+        subscription: "sub_1",
+        limit: 20,
+        starting_after: entryAt(listed, 9).id,
+      },
       options,
     );
 
@@ -676,7 +757,7 @@ test("verifies the changed item outside the embedded page by its frozen item ID"
     data: rows.toReversed(),
     has_more: false,
   });
-  const last = params.items[10]!;
+  const last = entryAt(params.items, 10);
 
   const result = await adapter.updateItemAmount({
     ...request,
@@ -727,14 +808,14 @@ test("stops reading pages at the original deadline and keeps a sent create uncer
 
 test("withholds confirmation for incomplete, ambiguous, mispriced or foreign item evidence", async () => {
   const { params, rows, sub } = manyItems(11);
-  const last = rows[10]!;
+  const last = entryAt(rows, 10);
   const first = rows.slice(0, 10);
 
   const invalid = [
     first,
     [...first, { ...last, metadata: {} }],
-    [...first, { ...last, metadata: first[0]!.metadata }],
-    [...first, { ...last, id: first[0]!.id }],
+    [...first, { ...last, metadata: entryAt(first, 0).metadata }],
+    [...first, { ...last, id: entryAt(first, 0).id }],
     [...first, { ...last, subscription: "sub_other" }],
     [...first, { ...last, price: { ...last.price, livemode: true } }],
     [...first, { ...last, price: { ...last.price, unit_amount: 1000 } }],
@@ -786,15 +867,18 @@ test("refuses a second transport send even if the first response was lost", asyn
 
 test("uses one connected call per key and binds the returned items by line, independent of order", async () => {
   const result = await adapter.createSubscription(request);
+
+  const items: unknown = expect.arrayContaining([
+    { lineId: line, itemId: "si_1", priceId: "price_1" },
+    { lineId: fee, itemId: "si_2", priceId: "price_1" },
+  ]);
+
   expect(result).toMatchObject({
     result: "succeeded",
     subscriptionId: "sub_1",
     latestInvoiceId: "in_1",
     paymentIntentId: "pi_1",
-    items: expect.arrayContaining([
-      { lineId: line, itemId: "si_1", priceId: "price_1" },
-      { lineId: fee, itemId: "si_2", priceId: "price_1" },
-    ]),
+    items,
   });
   expect(stripe.products.create).toHaveBeenCalledWith(
     { id: monthlyProduct.id, name: "Monthly gift" },
@@ -847,7 +931,7 @@ test("uses one connected call per key and binds the returned items by line, inde
     }),
   );
   expect(
-    new Set(clients.mock.calls.map(([, limits]) => limits.httpClient)).size,
+    new Set(clients.mock.calls.map(([client]) => transportOf(client))).size,
   ).toBe(3);
 });
 
@@ -915,10 +999,11 @@ test("changes only the named item without proration, then saves a card without b
       params: cardChange,
     }),
   ).resolves.toMatchObject({ result: "succeeded" });
+  const anyKey: unknown = expect.anything();
   expect(stripe.setupIntents.retrieve).toHaveBeenCalledWith(
     "seti_1",
     { expand: ["payment_method"] },
-    expect.not.objectContaining({ idempotencyKey: expect.anything() }),
+    expect.not.objectContaining({ idempotencyKey: anyKey }),
   );
   expect(stripe.subscriptions.update).toHaveBeenLastCalledWith(
     "sub_1",

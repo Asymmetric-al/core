@@ -620,7 +620,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         const status = await statusAs(headers);
         expect(status.status, JSON.stringify(headers)).toBe(200);
-        await expect(body(status)).resolves.toEqual([]);
+        await expect(body(status), JSON.stringify(headers)).resolves.toEqual(
+          [],
+        );
       }
     });
   },

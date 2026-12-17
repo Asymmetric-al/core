@@ -6,8 +6,8 @@ import { promisify } from "node:util";
 import type { CustomPromisify } from "node:util";
 
 import type { Database } from "@asym/database/types";
-import { createClient } from "@supabase/supabase-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { afterAll, afterEach, assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -17,15 +17,27 @@ import {
 } from "../../../docs/qa/admin-workspaces-hillclimb/review/round13/runtime/loaded-giving-fixture/server.mjs";
 import { getDashboardStats } from "../../../packages/api/src/reads/dashboard-stats";
 
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(() => {
+const unexpectedClients = vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-admin-construction");
+
+  return vi.fn((): never => {
     throw new Error("getAdminClient must not be called");
-  }),
+  });
+});
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect admin client construction even if no request follows. Only the fixture may construct its own real Supabase HTTP clients.
+vi.mock("@supabase/supabase-js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@supabase/supabase-js")>()),
+  createClient: unexpectedClients,
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
+const { createClient } = await vi.importActual<
+  typeof import("@supabase/supabase-js")
+>("@supabase/supabase-js");
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const runFile: CustomPromisify<typeof execFile.__promisify__> = execFile;
 const AS_OF = "2026-11-12T12:00:00.000Z";
@@ -99,6 +111,7 @@ afterEach(async () => {
     }),
   );
   vi.useRealTimers();
+  assert.strictEqual(unexpectedClients.mock.calls.length, 0);
   vi.clearAllMocks();
 });
 
@@ -613,7 +626,7 @@ describe("round13 local dashboard HTTP fixture", () => {
     vi.setSystemTime(new Date(AS_OF));
 
     const stats = await getDashboardStats(client, FIXTURE_TENANT_ID);
-    expect(getAdminClientMock).not.toHaveBeenCalled();
+    expect(unexpectedClients).not.toHaveBeenCalled();
 
     expect(stats).toMatchObject({
       crmRecordCount: 48,

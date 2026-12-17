@@ -24,26 +24,30 @@ import { registerSessionEndCleanup } from "../../../../packages/auth/client-sess
 import {
   lastSentAt,
   STAFF_ACTIVITY_SENT_KEY,
-  StaffIdleLimit,
+  StaffIdleLimit as IdleLimit,
 } from "../../../../packages/ui/components/staff-idle-limit";
 
-const h = vi.hoisted(() => ({
+type Claim =
+  typeof import("../../../../packages/database/document-reload-claim");
+
+type SignOut =
+  typeof import("../../../../packages/auth/client-signout").signOutOnServer;
+
+let claims: Claim;
+
+const h = {
   activity:
     vi.fn<(path: string, init: RequestInit) => Response | Promise<Response>>(),
   reloadDocument: vi.fn(),
-  requestDocumentReload: vi.fn(),
-  signOutOnServer: vi.fn(),
-}));
+  requestDocumentReload: vi.fn<Claim["requestDocumentReload"]>(),
+  signOutOnServer: vi.fn<SignOut>(),
+};
+
+function StaffIdleLimit(props: React.ComponentProps<typeof IdleLimit>) {
+  return <IdleLimit {...props} requestReload={h.requestDocumentReload} />;
+}
 
 const unexpectedRequests: string[] = [];
-
-vi.mock("@asym/database/document-reload-claim", () => ({
-  requestDocumentReload: h.requestDocumentReload,
-}));
-
-vi.mock("@asym/auth/client-signout", () => ({
-  signOutOnServer: h.signOutOnServer,
-}));
 
 const START = Date.parse("2026-12-05T10:00:00Z");
 const MINUTE = 60_000;
@@ -145,7 +149,8 @@ function person(type: string, init: { key?: string; repeat?: boolean } = {}) {
   const event = { type, isTrusted: true, repeat: false, ...init };
 
   for (const listener of live) {
-    listener(event as unknown as Event);
+    // @ts-expect-error AL-2728: A synthetic DOM Event cannot set isTrusted, so dispatch the trusted activity record to the actual registered listener.
+    listener(event);
   }
 }
 
@@ -191,7 +196,10 @@ async function initialFocusIn(dialog: HTMLElement) {
   return document.activeElement;
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  vi.resetModules();
+  claims = await import("../../../../packages/database/document-reload-claim");
+  window.sessionStorage.clear();
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "Date", "performance"],
   });
@@ -207,6 +215,14 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (input === "/api/auth/signout" && init?.method === "POST") {
+        const result = await h.signOutOnServer();
+
+        return result.ok
+          ? Response.json({})
+          : Response.json({ error: result.message }, { status: 503 });
+      }
+
       if (
         input !== "/api/auth/activity" ||
         (init?.method !== "GET" && init?.method !== "POST")
@@ -222,16 +238,15 @@ beforeEach(() => {
   );
   h.activity.mockReset().mockImplementation(async () => answer(at(60)));
   h.reloadDocument.mockReset();
-  h.requestDocumentReload.mockReset().mockImplementation(() => {
-    h.reloadDocument();
-
-    return true;
-  });
+  h.requestDocumentReload
+    .mockReset()
+    .mockImplementation(claims.requestDocumentReload);
   h.signOutOnServer.mockReset().mockResolvedValue({ ok: true });
 });
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -381,7 +396,6 @@ describe("the staff idle limit on a page", () => {
   });
 
   it("successful sign-out requests the bounded reload even when its claim is already taken", async () => {
-    h.requestDocumentReload.mockReturnValue(false);
     render(
       <StaffIdleLimit
         appName="Mission Control"
@@ -390,6 +404,7 @@ describe("the staff idle limit on a page", () => {
     );
     await advance(55 * MINUTE);
     screen.getByRole("alertdialog");
+    expect(claims.claimDocumentReload("refused")).toBe(true);
     h.signOutOnServer.mockResolvedValue({ ok: true });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
@@ -427,15 +442,23 @@ describe("the staff idle limit on a page", () => {
   });
 
   it("a sign-out request that rejects is shown as the sign-out failure and can be tried again", async () => {
+    const { signOutOnServer } =
+      await import("../../../../packages/auth/client-signout");
+
+    const rejectOnce = vi
+      .fn(signOutOnServer)
+      .mockRejectedValueOnce(new Error("sign-out exploded"));
+
     render(
       <StaffIdleLimit
+        signOutOperation={rejectOnce}
         appName="Mission Control"
         deadlines={{ idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) }}
       />,
     );
     await advance(55 * MINUTE);
     screen.getByRole("alertdialog");
-    h.signOutOnServer.mockRejectedValueOnce(new Error("sign-out exploded"));
+
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
     expect(h.reloadDocument).not.toHaveBeenCalled();
@@ -447,7 +470,8 @@ describe("the staff idle limit on a page", () => {
     h.signOutOnServer.mockResolvedValue({ ok: true });
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await advance(0);
-    expect(h.signOutOnServer).toHaveBeenCalledTimes(2);
+    expect(rejectOnce).toHaveBeenCalledTimes(2);
+    expect(h.signOutOnServer).toHaveBeenCalledOnce();
     expect(h.reloadDocument).toHaveBeenCalledOnce();
   });
 
@@ -771,7 +795,7 @@ describe("confirming a staff session", () => {
       return pending.promise;
     });
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
-    const schedule = window.setTimeout.bind(window);
+    const schedule = globalThis.setTimeout.bind(globalThis);
     vi.spyOn(window, "setTimeout").mockImplementation(
       (callback, delay, ...args) => {
         if (delay === 10_000) {
@@ -986,7 +1010,7 @@ describe("confirming a staff session", () => {
   it("ends once on a server refusal and respects an already claimed reload", async () => {
     const clean = vi.fn<() => void>();
     const unregister = registerSessionEndCleanup(clean);
-    h.requestDocumentReload.mockReturnValue(false);
+    expect(claims.claimDocumentReload("refused")).toBe(true);
     h.activity.mockResolvedValue(expired());
 
     try {
@@ -1607,12 +1631,16 @@ describe("a session the server has ended", () => {
 
     const stop = registerSessionEndCleanup(() => {
       seen.push(["cleanup", concealed()]);
+
+      if (claim === "refused") {
+        claims.claimDocumentReload("refused");
+      }
     });
 
-    h.requestDocumentReload.mockImplementation(() => {
+    h.requestDocumentReload.mockImplementation((cause) => {
       seen.push(["reload request", concealed()]);
 
-      return claim === "granted";
+      return claims.requestDocumentReload(cause);
     });
 
     return { seen, stop };
@@ -1670,6 +1698,7 @@ describe("a session the server has ended", () => {
         }
 
         await advance(0);
+        expect(h.requestDocumentReload).toHaveReturnedWith(claim === "granted");
         expect(seen).toEqual([
           ["cleanup", true],
           ["reload request", true],
@@ -1704,6 +1733,7 @@ describe("a session the server has ended", () => {
         fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
         await advance(0);
         expect(h.signOutOnServer).toHaveBeenCalledOnce();
+        expect(h.requestDocumentReload).toHaveReturnedWith(claim === "granted");
         expect(seen).toEqual([
           ["cleanup", true],
           ["reload request", true],
@@ -1881,6 +1911,7 @@ describe("a session the server has ended", () => {
     ).toBeNull();
     expect(screen.getByRole("textbox", { name: "Draft" })).toBe(field);
     expect(field.closest("[inert]")).toBeNull();
+    assert.instanceOf(field, HTMLInputElement);
     expect(field.value).toBe("Unfinished");
     expect(document.activeElement).toBe(field);
     await advance(61 * MINUTE);

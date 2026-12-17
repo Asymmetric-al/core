@@ -11,10 +11,10 @@ import {
   it,
   vi,
 } from "vitest";
+import type { Mock } from "vitest";
+import { isValidElement } from "react";
 import { NextRequest } from "next/server";
-import config from "../../../../apps/admin/payload.config";
 import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
-import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
 import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
@@ -22,28 +22,15 @@ import {
 import { z } from "zod";
 
 import PreviewPage, * as previewPage from "../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/page";
+import { PreviewDocument } from "../../../../apps/admin/app/(payload)/web-studio/preview/[collection]/[id]/PreviewDocument";
+import { WebStudioPageScope } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
 import { createPageLayoutField } from "../../../../apps/admin/src/cms/collections/page-builders";
 import {
   PUBLIC_BLOCK_TYPES,
   renderPublicBlocks,
 } from "../../../../packages/ui/components/public/blocks";
 
-import type * as BlocksModule from "../../../../packages/ui/components/public/blocks";
-
-// The real registry, observed: the page must hand it the stored layout and
-// render nothing of its own for a block (council round 2, B7).
-vi.mock(
-  "../../../../packages/ui/components/public/blocks",
-  async (importOriginal) => {
-    const actual = await importOriginal<typeof BlocksModule>();
-
-    return { ...actual, renderPublicBlocks: vi.fn(actual.renderPublicBlocks) };
-  },
-);
-
-const fixture = vi.hoisted(() => ({
-  findByID: vi.fn(),
-}));
+const fixture = { findByID: vi.fn() };
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const ROW = "00000000-0000-4000-8000-0000000000a1";
@@ -158,22 +145,30 @@ const principalQuery = z.object({
   where: z.object({ id: z.object({ equals: z.literal(USER) }) }),
 });
 
-vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
-  getPayloadClient: async () => {
-    const payload = new BasePayload();
-    payload.config = await config;
-    payload.authStrategies = [createSupabaseAuthStrategy()];
+function installDraftStore() {
+  vi.spyOn(BasePayload.prototype, "init").mockImplementation(
+    async ({ config }) => {
+      const payload = new BasePayload();
+      payload.config = await config;
 
-    return Object.assign(payload, {
-      find: async (options: Parameters<BasePayload["find"]>[0]) => {
-        principalQuery.parse(options);
+      const principal = payload.config.collections.find(
+        ({ slug }) => slug === payload.config.admin.user,
+      );
 
-        return { docs: [{ id: USER, email: null }] };
-      },
-      findByID: fixture.findByID,
-    });
-  },
-}));
+      assert.isDefined(principal);
+      payload.authStrategies = principal.auth.strategies;
+
+      return Object.assign(payload, {
+        find: async (options: Parameters<BasePayload["find"]>[0]) => {
+          principalQuery.parse(options);
+
+          return { docs: [{ id: USER, email: null }] };
+        },
+        findByID: fixture.findByID,
+      });
+    },
+  );
+}
 
 function richText(text: string) {
   return {
@@ -264,6 +259,7 @@ const FILLED_BLOCKS = {
 };
 
 beforeEach(async () => {
+  installDraftStore();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
   await installSession();
   fixture.findByID.mockResolvedValue({
@@ -290,16 +286,44 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   state.cookies.clear();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
-async function renderPreview() {
+async function renderPreview(observe?: Mock<typeof renderPublicBlocks>) {
+  const page: unknown = await PreviewPage({
+    params: Promise.resolve({ collection: "pages", id: "page-1" }),
+  });
+
+  if (
+    !isValidElement<Parameters<typeof WebStudioPageScope>[0]>(page) ||
+    page.type !== WebStudioPageScope
+  ) {
+    throw new TypeError("Expected the Web Studio page scope");
+  }
+
+  if (!observe) {
+    return render(page);
+  }
+
+  const document = page.props.children;
+
+  if (
+    !isValidElement<Parameters<typeof PreviewDocument>[0]>(document) ||
+    document.type !== PreviewDocument
+  ) {
+    throw new TypeError("Expected the draft document");
+  }
+
+  expect(document.props.renderBlocks).toBe(renderPublicBlocks);
+  observe.mockImplementation(document.props.renderBlocks);
+
   return render(
-    await PreviewPage({
-      params: Promise.resolve({ collection: "pages", id: "page-1" }),
-    }),
+    <WebStudioPageScope scope={page.props.scope}>
+      <PreviewDocument {...document.props} renderBlocks={observe} />
+    </WebStudioPageScope>,
   );
 }
 
@@ -446,11 +470,11 @@ describe("Web Studio private preview page", () => {
       _status: "draft",
       layout,
     });
-    const registry = vi.mocked(renderPublicBlocks);
+    const registry = vi.fn<typeof renderPublicBlocks>();
 
     // The page hands the registry every stored block, in order, unknown
     // types included: it filters and dispatches nothing itself.
-    await renderPreview();
+    await renderPreview(registry);
     expect(registry).toHaveBeenCalledOnce();
 
     const handed = z
@@ -465,7 +489,10 @@ describe("Web Studio private preview page", () => {
     // With a registry that renders nothing, the page shows no block at all:
     // no block type has a second renderer in the page.
     registry.mockReturnValueOnce([]);
-    await renderPreview();
+    await renderPreview(registry);
+
+    expect(registry).toHaveBeenCalledTimes(2);
+    expect(registry.mock.calls[1]?.[0]).toEqual(registry.mock.calls[0]?.[0]);
 
     for (const { expectText } of Object.values(FILLED_BLOCKS)) {
       for (const text of expectText) {

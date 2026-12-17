@@ -4,6 +4,7 @@ import { Client } from "pg";
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -13,6 +14,13 @@ import {
   vi,
 } from "vitest";
 
+import {
+  readColumn,
+  readInteger,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 import { runImports } from "../../../../packages/api/src/admin/crm/imports/run";
 import {
   ADMIN_URL,
@@ -152,12 +160,12 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
   }
 
   async function stored() {
-    return (
-      await db.query(
-        "select kind,external_id,payload,code from private.import_rows where tenant_id=$1 and batch_id=$2 order by row_no",
-        [world.A.tenant, batch],
-      )
-    ).rows;
+    const result = await db.query(
+      "select kind,external_id,payload,code from private.import_rows where tenant_id=$1 and batch_id=$2 order by row_no",
+      [world.A.tenant, batch],
+    );
+
+    return readRows(result.rows);
   }
 
   it("gives the worker a full lease after the membership check finishes waiting", async () => {
@@ -165,8 +173,8 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     await gate.connect();
 
     try {
-      const pid = (await db.query("select pg_backend_pid() as pid")).rows[0]
-        .pid;
+      const backend = await db.query("select pg_backend_pid() as pid");
+      const pid = readInteger(readColumn(backend.rows[0], "pid"));
 
       await gate.query("begin");
       await gate.query(
@@ -180,18 +188,19 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
       try {
         await expect
           .poll(
-            async () =>
-              (
-                await gate.query(
-                  "select pg_backend_pid() = any(pg_blocking_pids($1)) as blocked",
-                  [pid],
-                )
-              ).rows[0].blocked,
+            async () => {
+              const check = await gate.query(
+                "select pg_backend_pid() = any(pg_blocking_pids($1)) as blocked",
+                [pid],
+              );
+
+              return readColumn(check.rows[0], "blocked");
+            },
             { timeout: 5000 },
           )
           .toBe(true);
-        released = (await gate.query("select clock_timestamp()::text as at"))
-          .rows[0].at;
+        const clock = await gate.query("select clock_timestamp()::text as at");
+        released = readText(readColumn(clock.rows[0], "at"));
       } finally {
         await gate.query("rollback");
       }
@@ -305,9 +314,9 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     ).toEqual(before);
     const next = value(await claimImportChunkRpc(db, { p_phase: "validate" }));
     expect(next).toEqual({ ...claim, attempt: claim.attempt + 1 });
-    await expect(
-      stageImportChunkRpc(db, stageChunk.mock.calls[0]![0]),
-    ).resolves.toMatchObject({
+    const firstCall = stageChunk.mock.calls[0];
+    assert.isDefined(firstCall);
+    await expect(stageImportChunkRpc(db, firstCall[0])).resolves.toMatchObject({
       ok: false,
       code: "40001",
     });
@@ -370,15 +379,18 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
       },
     });
     const [w, f, d, g] = await stored();
-    expect(w.payload).toMatchObject({
+    expect(readColumn(w, "payload")).toMatchObject({
       security_level: "standard",
       security_level_source: "unreviewed_default",
       legal_entity_id: world.A.entity,
     });
-    expect(g.payload).toMatchObject({
+    expect(readColumn(g, "payload")).toMatchObject({
       legal_entity_id: world.A.entity,
-      donor_ref: d.payload.id,
-      lines: [{ target_ref: w.payload.id }, { target_ref: f.payload.id }],
+      donor_ref: readRowId(readColumn(d, "payload")),
+      lines: [
+        { target_ref: readRowId(readColumn(w, "payload")) },
+        { target_ref: readRowId(readColumn(f, "payload")) },
+      ],
     });
   });
 
@@ -403,15 +415,18 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     const rows = await stored();
 
     for (const row of rows.slice(0, 2)) {
+      const code: unknown = expect.any(String);
       expect(row).toMatchObject({
         kind: null,
         external_id: null,
         payload: null,
-        code: expect.any(String),
+        code,
       });
     }
 
-    expect(rows[2].payload.security_level_source).toBe("manual");
+    expect(readColumn(rows[2], "payload", "security_level_source")).toBe(
+      "manual",
+    );
   });
 
   it("rejects cross-kind duplicate IDs, order, source and normalized email conflicts across chunks", async () => {
@@ -476,12 +491,14 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
   });
 
   it("requires explicit tenant entities when ambiguous and refuses a gift split across entities", async () => {
-    const second = (
-      await db.query(
-        "insert into public.legal_entities (tenant_id,name,legal_name,country_code,currency) values ($1,'Other','Other','US','usd') returning id",
-        [world.A.tenant],
-      )
-    ).rows[0].id;
+    const second = readRowId(
+      (
+        await db.query(
+          "insert into public.legal_entities (tenant_id,name,legal_name,country_code,currency) values ($1,'Other','Other','US','usd') returning id",
+          [world.A.tenant],
+        )
+      ).rows[0],
+    );
 
     const status = await stage([
       { ...worker, external_id: "ambiguous" },
@@ -501,12 +518,14 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
       active: boolean,
       purpose: string | null,
     ) {
-      return (
-        await db.query(
-          "insert into public.funds (tenant_id,legal_entity_id,name,is_active,system_purpose,currency) values ($1,$2,'Fixture',$3,$4,'usd') returning id",
-          [side.tenant, side.entity, active, purpose],
-        )
-      ).rows[0].id as string;
+      return readRowId(
+        (
+          await db.query(
+            "insert into public.funds (tenant_id,legal_entity_id,name,is_active,system_purpose,currency) values ($1,$2,'Fixture',$3,$4,'usd') returning id",
+            [side.tenant, side.entity, active, purpose],
+          )
+        ).rows[0],
+      );
     }
 
     const local = await createFund(world.A, true, null);
@@ -534,7 +553,9 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
 
     const status = await stage([donor, ...rows]);
     expect(status.errors.map((e) => e.row_no)).toEqual([3, 4, 5, 6]);
-    expect((await stored())[1].payload.lines[0].target_ref).toBe(local);
+    const lines = readColumn((await stored())[1], "payload", "lines");
+    assert(Array.isArray(lines));
+    expect(readColumn(lines[0], "target_ref")).toBe(local);
   });
 
   it("reuses a permanent donor binding and rejects new IDs that match a known email", async () => {
@@ -571,7 +592,7 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
 
     expect(status.errors.map((e) => e.row_no)).toEqual([1, 2]);
     expect(status.expected).toMatchObject({ created: 0, unchanged: 1 });
-    expect((await stored())[2].payload.id).toBe(id);
+    expect(readColumn((await stored())[2], "payload", "id")).toBe(id);
   });
 
   it("pauses before staging if the administrator is revoked during the range read", async () => {
@@ -633,10 +654,7 @@ describe.skipIf(!ADMIN_URL)("first import validation", () => {
     expect(storedObject.rows).toEqual([{ name }]);
     const result = await callAsActor(db, world.A.admin, readObject, [name]);
 
-    if (result.ok) {
-      expect(result.rows).toEqual([]);
-    } else {
-      expect(result.code).toBe("42501");
-    }
+    const observed = result.ok ? result.rows : result.code;
+    expect(observed).toEqual(result.ok ? [] : "42501");
   });
 });

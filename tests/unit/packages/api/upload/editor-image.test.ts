@@ -3,26 +3,27 @@ import { requestScopeOf } from "@asym/auth/context";
 import { requestScopeHeaders } from "@asym/database/request-scope-headers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { adminPOST } from "../../../../../packages/api/src/upload/editor-image";
+import { hasMethod } from "../file-route-fixture";
+import { createRequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+import type { ImageUploadDependencies } from "../../../../../packages/api/src/upload/image";
+import { uploadEditorImage } from "../../../../../packages/api/src/upload/editor-image";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 import type * as AuthModule from "@asym/auth/context";
 
-const h = vi.hoisted(() => ({
-  issue: vi.fn(),
-  finalize: vi.fn(),
-  auth: vi.fn(),
-}));
+const h = {
+  issue: vi.fn<ImageUploadDependencies["issue"]>(),
+  finalize: vi.fn<ImageUploadDependencies["finalize"]>(),
+  auth: vi.fn<ImageUploadDependencies["readAuth"]>(),
+};
 
-vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
-  issueSignedUpload: h.issue,
-  finalizeMediaUpload: h.finalize,
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
+const adminPOST = (request: Request) =>
+  uploadEditorImage(request, {
+    readAuth: h.auth,
+    openSession: createRequestSessionClient,
+    issue: h.issue,
+    finalize: h.finalize,
+  });
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
@@ -129,26 +130,6 @@ function req(
     headers: token ? { authorization: `Bearer ${token}` } : {},
     body: form,
   });
-}
-
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
 }
 
 function observeStorage() {
@@ -361,11 +342,10 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       start = Response.json(asset);
       staging = "private-staging";
       h.issue.mockResolvedValue({
-        assetId: asset,
         stagingPath: "private-staging",
         token: "fixture",
       });
-      h.finalize.mockResolvedValue({ id: asset, status: "ready" });
+      h.finalize.mockResolvedValue({ id: asset });
 
       const res = await adminPOST(
         req({ purpose, path: "ignored", bucket: "profiles" }),
@@ -543,11 +523,10 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
 
   it("refuses a dual-role person under their non-care assignment and admits the same person under their member_care assignment", async () => {
     h.issue.mockResolvedValue({
-      assetId: ASSET,
       stagingPath: "private-staging",
       token: "fixture",
     });
-    h.finalize.mockResolvedValue({ id: ASSET, status: "ready" });
+    h.finalize.mockResolvedValue({ id: ASSET });
 
     h.auth.mockResolvedValueOnce(
       staffRoleCtx("finance", {

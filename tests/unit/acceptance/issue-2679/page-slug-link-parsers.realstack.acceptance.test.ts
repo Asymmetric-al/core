@@ -1,16 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import { NON_PAGE_FIRST_SEGMENTS } from "@asym/lib/payments/checkout-designations";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, bootCmsStack } from "./cms-harness";
 import type { CmsStack, Person } from "./cms-harness";
 import { readRowId } from "../../../fixtures/pg-results";
-
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -134,6 +129,7 @@ describe.skipIf(!ADMIN_URL)(
         const site = await s.site(A);
         await expect(
           s.settle(s.page(A, site.id, { slug })),
+          `create ${slug}`,
         ).resolves.toMatchObject({ ok: true });
       }
     });

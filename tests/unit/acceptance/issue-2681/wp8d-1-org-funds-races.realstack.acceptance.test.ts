@@ -457,7 +457,10 @@ describe.skipIf(!ADMIN_URL)(
             }),
           );
 
-          await expect(blockedBy(db, pid2)).resolves.toBe(true);
+          await expect(
+            blockedBy(db, pid2),
+            `${action}-first blocks gift`,
+          ).resolves.toBe(true);
 
           await s1.query("COMMIT");
           const racedGiftRes = await racingGift;
@@ -511,7 +514,10 @@ describe.skipIf(!ADMIN_URL)(
             fundGiftFirst,
           ]);
 
-          await expect(blockedBy(db, pid2)).resolves.toBe(true);
+          await expect(
+            blockedBy(db, pid2),
+            `gift-first blocks ${action}`,
+          ).resolves.toBe(true);
 
           await s1.query("COMMIT");
           const adminRes = await pendingAdmin;
@@ -623,7 +629,10 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, ids[6]],
         );
 
-        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+        await expect(
+          blockedBy(db, pid2),
+          "advisory lock blocks disjoint pin(F7) behind set([F1..F6])",
+        ).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const disjointPinRes = await pendingDisjointPin7;
@@ -670,7 +679,10 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, ids.slice(0, 6)],
         );
 
-        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+        await expect(
+          blockedBy(db, pid2),
+          "advisory lock blocks disjoint set([F1..F6]) behind pin(F7)",
+        ).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const disjointSetRes = await pendingDisjointSet6;
@@ -877,7 +889,10 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
 
-        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+        await expect(
+          blockedBy(db, pid2),
+          "hyphen-less fund_id must block behind close before availability check",
+        ).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const reviewAfterClose = await pendingReview;
@@ -915,7 +930,10 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, fundC],
         );
 
-        await expect(blockedBy(db, pid2)).resolves.toBe(true);
+        await expect(
+          blockedBy(db, pid2),
+          "close must wait behind review lock on hyphen-less fund_id",
+        ).resolves.toBe(true);
 
         await s1.query("COMMIT");
         const closeRes = await pendingClose;
@@ -1118,7 +1136,10 @@ describe.skipIf(!ADMIN_URL)(
             editFirst,
           ]);
 
-          await expect(blockedBy(db, pid1)).resolves.toBe(true);
+          await expect(
+            blockedBy(db, pid1),
+            "the correction waits behind the class edit's lock on the fund",
+          ).resolves.toBe(true);
           await s2.query("COMMIT");
           const correction = await pendingCorrection;
           expect(correction.ok).toBe(true);
@@ -1153,7 +1174,10 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, correctionFirst],
           );
 
-          await expect(blockedBy(db, pid2)).resolves.toBe(true);
+          await expect(
+            blockedBy(db, pid2),
+            "the class edit waits behind the correction's lock on the fund",
+          ).resolves.toBe(true);
           await s1.query("COMMIT");
           const edit = await pendingEdit;
           await s2.query("ROLLBACK");
@@ -1231,7 +1255,10 @@ describe.skipIf(!ADMIN_URL)(
             renameFirst,
           ]);
 
-          await expect(blockedBy(db, pid1)).resolves.toBe(true);
+          await expect(
+            blockedBy(db, pid1),
+            "the correction waits behind the rename's lock on the fund",
+          ).resolves.toBe(true);
           await s2.query("COMMIT");
           const correction = await pendingCorrection;
           expect(correction.ok).toBe(true);
@@ -1261,7 +1288,10 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, correctionFirst],
           );
 
-          await expect(blockedBy(db, pid2)).resolves.toBe(true);
+          await expect(
+            blockedBy(db, pid2),
+            "the rename waits behind the correction's lock on the fund",
+          ).resolves.toBe(true);
           await s1.query("COMMIT");
           const rename = await pendingRename;
           await s2.query("ROLLBACK");

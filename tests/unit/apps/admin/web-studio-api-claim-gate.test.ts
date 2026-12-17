@@ -37,8 +37,6 @@ const routeHandlers = vi.hoisted(() => {
   };
 });
 
-vi.mock("@payload-config", () => ({ default: {} }));
-
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count dispatch to each Payload REST handler without starting Payload or connecting to its database during claim checks.
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",
@@ -483,7 +481,7 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
     async (label, method, url) => {
       const { handler, gate } = gated();
       const response = await gate(requestFor(method, url, RIGHT), {});
-      await expect(response.text()).resolves.toBe("served");
+      await expect(response.text(), label).resolves.toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     },
   );
@@ -499,7 +497,7 @@ describe("on: no Web Studio REST handler runs for a call the claim check refuses
         {},
       );
 
-      await expect(response.text()).resolves.toBe("served");
+      await expect(response.text(), label).resolves.toBe("served");
       expect(handler, label).toHaveBeenCalledOnce();
     }
   });

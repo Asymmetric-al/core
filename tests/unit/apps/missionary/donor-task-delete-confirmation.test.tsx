@@ -11,28 +11,47 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const tasks = vi.hoisted(() => ({
-  deleteTask: vi.fn(),
-  data: [] as unknown[],
+import { useTasks } from "@asym/lib/hooks";
+import { serveWorkspace } from "./layout-shell";
+import {
+  DonorTasks as ConnectedTasks,
+  DonorTasksView,
+} from "../../../../apps/missionary/app/donors/donor-tasks";
+import type { Task } from "@asym/lib/hooks/use-tasks";
+
+const tasks = {
+  deleteTask: vi.fn<ReturnType<typeof useTasks>["deleteTask"]>(),
+  data: new Array<Task>(),
   loading: false,
-}));
+};
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: { id: "missionary-fixture" } }),
-  useTasks: () => ({
-    filteredTasks: tasks.data,
-    loading: tasks.loading,
-    completeTask: vi.fn(),
-    reopenTask: vi.fn(),
-    deleteTask: tasks.deleteTask,
-    refresh: vi.fn(),
-  }),
-}));
+function DonorTasks(props: { donorId: string; donorName: string }) {
+  const source = useTasks({ donorId: props.donorId });
 
-const { DonorTasks } =
-  await import("../../../../apps/missionary/app/donors/donor-tasks");
+  return (
+    <DonorTasksView
+      {...props}
+      source={{
+        ...source,
+        filteredTasks: tasks.data,
+        loading: tasks.loading,
+        deleteTask: tasks.deleteTask,
+      }}
+    />
+  );
+}
 
 beforeEach(() => {
+  serveWorkspace("missionary-fixture", (path, init) => {
+    if (
+      init.method === "GET" &&
+      path === "/api/missionary/tasks?donorId=donor-anna"
+    ) {
+      return Response.json({ tasks: tasks.data });
+    }
+
+    throw new Error(`Unexpected donor task request ${path}`);
+  });
   tasks.loading = false;
   tasks.deleteTask.mockReset().mockResolvedValue(true);
   tasks.data = [
@@ -41,6 +60,12 @@ beforeEach(() => {
       title: "Call Anna",
       status: "completed",
       task_type: "to_do",
+      donor_id: "donor-anna",
+      priority: "none",
+      sort_key: 1,
+      is_auto_generated: false,
+      created_at: "2026-10-01T00:00:00.000Z",
+      updated_at: "2026-10-03T00:00:00.000Z",
       completed_at: "2026-10-03T00:00:00.000Z",
     },
   ];
@@ -48,9 +73,13 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-test("keeps Add Task disabled until the initial list finishes loading", () => {
+test("keeps Add Task disabled until the initial list finishes loading", async () => {
   tasks.loading = true;
-  const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
   const add = screen.getByRole("button", { name: "Add task" });
   expect(add.getAttribute("aria-disabled")).toBe("true");
   tasks.loading = false;
@@ -59,7 +88,10 @@ test("keeps Add Task disabled until the initial list finishes loading", () => {
 });
 
 test("keeps confirmation and keyboard focus through a task refresh", async () => {
-  const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
 
   const dialog = await screen.findByRole("alertdialog", {
@@ -92,7 +124,11 @@ test("retains pending deletion, error and retry through task refreshes", async (
         finish = resolve;
       }),
   );
-  const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
 
   const dialog = await screen.findByRole("alertdialog", {
@@ -134,7 +170,9 @@ test("retains pending deletion, error and retry through task refreshes", async (
 });
 
 test("requires confirmation for the exact task and Cancel preserves it", async () => {
-  render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
   const trigger = screen.getByRole("button", { name: "Delete Call Anna" });
   trigger.focus();
   fireEvent.click(trigger);
@@ -161,9 +199,17 @@ test("confirms menu deletion and restores focus to the still-mounted actions tri
       title: "Call Anna",
       status: "not_started",
       task_type: "to_do",
+      donor_id: "donor-anna",
+      priority: "none",
+      sort_key: 1,
+      is_auto_generated: false,
+      created_at: "2026-10-01T00:00:00.000Z",
+      updated_at: "2026-10-03T00:00:00.000Z",
     },
   ];
-  render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
   const trigger = screen.getByRole("button", { name: "Actions for Call Anna" });
   trigger.focus();
   fireEvent.click(trigger);
@@ -184,7 +230,11 @@ test("performs one explicit deletion, keeps pending feedback and recovers focus 
         finish = resolve;
       }),
   );
-  const view = render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+
+  const view = await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
+
   fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
   expect(tasks.deleteTask).not.toHaveBeenCalled();
 
@@ -233,7 +283,9 @@ test.each(["false", "throw"])(
       tasks.deleteTask.mockRejectedValue(new Error("Offline fixture"));
     }
 
-    render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+    await act(async () =>
+      render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
     expect(tasks.deleteTask).not.toHaveBeenCalled();
 
@@ -259,7 +311,9 @@ test.each(["false", "throw"])(
 );
 
 test("Escape cancels an idle confirmation without deletion and restores focus", async () => {
-  render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
+  await act(async () =>
+    render(<DonorTasks donorId="donor-anna" donorName="Anna" />),
+  );
   const trigger = screen.getByRole("button", { name: "Delete Call Anna" });
   trigger.focus();
   fireEvent.click(trigger);
@@ -273,4 +327,14 @@ test("Escape cancels an idle confirmation without deletion and restores focus", 
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(tasks.deleteTask).not.toHaveBeenCalled();
   await waitFor(() => expect(document.activeElement).toBe(trigger));
+});
+
+test("the partner task list loads this donor's tasks and enables Add after the response", async () => {
+  render(<ConnectedTasks donorId="donor-anna" donorName="Anna" />);
+  await screen.findByRole("button", { name: "Delete Call Anna" });
+  expect(
+    screen
+      .getByRole("button", { name: "Add task" })
+      .getAttribute("aria-disabled"),
+  ).not.toBe("true");
 });

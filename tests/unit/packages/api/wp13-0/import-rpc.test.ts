@@ -1,4 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 
 import type {
   Claim,
@@ -6,6 +12,7 @@ import type {
   FileRow,
   ImportApi,
   ImportPostRequest,
+  JsonObject,
   Parsed,
   SignedUpload,
   Status,
@@ -94,19 +101,37 @@ const SAMPLE_PARSED: Parsed = {
   code: null,
 };
 
-function fakeRpcClient(
-  handler: (fn: string, args: Record<string, unknown>) => Promise<unknown>,
-) {
-  const rpc = vi.fn(
-    async (fn: string, args: Record<string, unknown>) =>
-      await handler(fn, args),
-  );
+type ImportReply =
+  | { data: Upload | Status | Claim | Tick | null; error: null }
+  | { data: null; error: ConstructorParameters<typeof ImportRpcError>[0] };
 
-  return {
-    rpc,
-    asSession: () => ({ rpc }) as unknown as RequestSessionClient,
-    asWorker: () => ({ rpc }) as unknown as SupabaseClient<Database>,
-  };
+function fakeRpcClient(
+  handler: (fn: string, args: JsonObject) => Promise<ImportReply>,
+) {
+  const rpc = vi.fn(handler);
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+    const fn = pathname.slice("/rest/v1/rpc/".length);
+
+    if (
+      !pathname.startsWith("/rest/v1/rpc/") ||
+      !Object.hasOwn(importArgs, fn) ||
+      init?.method !== "POST"
+    ) {
+      throw new Error(`Unexpected import RPC: ${pathname}`);
+    }
+
+    const args = z
+      .record(z.string(), z.json())
+      .parse(await new Request(input, init).json());
+
+    const { data, error } = await rpc(fn, args);
+
+    return Response.json(error ?? data, { status: error ? 400 : 200 });
+  });
+
+  return { rpc, client };
 }
 
 describe("WP13 lane 0 import RPC ports and argument builders", () => {
@@ -216,7 +241,8 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       return { data: SAMPLE_STATUS, error: null };
     });
 
-    const api: HumanImports = humanImports(fake.asSession());
+    const session: RequestSessionClient = fake.client;
+    const api: HumanImports = humanImports(session);
 
     await expect(
       api.issue_import_upload({
@@ -286,7 +312,8 @@ describe("WP13 lane 0 import RPC ports and argument builders", () => {
       return { data: SAMPLE_TICK, error: null };
     });
 
-    const worker: WorkerImports = workerImports(fake.asWorker());
+    const client: SupabaseClient<Database> = fake.client;
+    const worker: WorkerImports = workerImports(client);
 
     await expect(
       worker.claim_import_chunk({ p_phase: "validate" }),

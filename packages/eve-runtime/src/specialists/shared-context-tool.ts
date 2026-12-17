@@ -44,7 +44,10 @@ const sharedContextInput = z.discriminatedUnion("operation", [
  * Tenant, actor, run, session, and writer identity are intentionally absent
  * from its input schema and derived only from verified Eve runtime context.
  */
-export function createEveSharedContextTool(specialistId: EveSpecialistId) {
+export function createEveSharedContextTool(
+  specialistId: EveSpecialistId,
+  resolveConflict = resolveEveSharedContextConflict,
+) {
   return defineTool({
     description:
       "Read, append safe attributed claims, or resolve a recorded disagreement in the current governed run context. Never include secrets, credentials, PII, payment data, raw production records, or unredacted logs.",
@@ -105,7 +108,7 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
       }
 
       if (request.operation === "resolve") {
-        return await resolveEveSharedContextConflict({
+        return await resolveConflict({
           accountableRunId: rootSessionId,
           auditStore,
           authorize: ({ targetKey }) =>

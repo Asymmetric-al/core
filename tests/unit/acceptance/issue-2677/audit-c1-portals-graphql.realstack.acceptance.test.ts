@@ -1124,7 +1124,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(refused.code, assetId).toBe("22023");
           expect(refused.hint, assetId).toBe("invalid_avatar_asset");
 
-          await expect(current()).resolves.toEqual(before);
+          await expect(current(), assetId).resolves.toEqual(before);
         }
       } finally {
         await db.query("ROLLBACK TO SAVEPOINT sp_audit_c1_f7");

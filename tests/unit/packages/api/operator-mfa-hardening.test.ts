@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { operatorRequests } from "./operator-request";
 import {
   afterAll,
   afterEach,
@@ -35,31 +37,33 @@ const h = vi.hoisted(() => ({
   take: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => ({
-    auth: {
-      getUser: async () => ({ data: { user: h.user }, error: null }),
-      refreshSession: vi.fn(),
-      mfa: {
-        listFactors: h.listFactors,
-        getAuthenticatorAssuranceLevel: async () => ({
-          data: { currentLevel: "aal1" },
-          error: null,
-        }),
-        enroll: vi.fn(),
-        challengeAndVerify: async () => ({ error: null }),
-        unenroll: vi.fn(),
-      },
-    },
-    rpc: async (fn: string) =>
-      fn === "caller_is_platform_operator"
-        ? { data: true, error: null }
-        : { data: null, error: { code: "42883" } },
-  }),
-}));
+const providerRequests = operatorRequests({
+  user: OPERATOR,
+  readUser: async () => ({ data: { user: h.user }, error: null }),
+  factors: async () => {
+    const answer = z
+      .object({ data: z.object({ all: z.array(z.unknown()) }) })
+      .parse(await h.listFactors());
+
+    return answer.data.all;
+  },
+  verify: async ({ factorId, code }) => {
+    if (factorId !== "f-1" || code !== "492039") {
+      throw new Error("Unexpected operator verification");
+    }
+
+    return { error: null };
+  },
+});
 
 const transport = vi.fn<typeof fetch>(async (input, init) => {
   const request = new Request(input, init);
+  const response = await providerRequests.dispatch(request);
+
+  if (response) {
+    return response;
+  }
+
   const url = new URL(request.url);
 
   if (
@@ -121,22 +125,24 @@ const HANDLERS = [
   [
     "state",
     (init: Parameters<typeof call>[1]) =>
-      readState(call("/api/operator/mfa", init)),
+      providerRequests.handle(readState)(call("/api/operator/mfa", init)),
   ],
   [
     "history",
     (init: Parameters<typeof call>[1]) =>
-      readHistory(call("/api/operator/history", init)),
+      providerRequests.handle(readHistory)(call("/api/operator/history", init)),
   ],
   [
     "enrol",
     (init: Parameters<typeof call>[1]) =>
-      enrolPOST(call("/api/operator/mfa/enrol", { body: "{}", ...init })),
+      providerRequests.handle(enrolPOST)(
+        call("/api/operator/mfa/enrol", { body: "{}", ...init }),
+      ),
   ],
   [
     "verify",
     (init: Parameters<typeof call>[1]) =>
-      verifyPOST(
+      providerRequests.handle(verifyPOST)(
         call("/api/operator/mfa/verify", {
           body: JSON.stringify({ factorId: "f-1", code: "492039" }),
           ...init,
@@ -146,7 +152,7 @@ const HANDLERS = [
   [
     "remove",
     (init: Parameters<typeof call>[1]) =>
-      removePOST(
+      providerRequests.handle(removePOST)(
         call("/api/operator/mfa/remove", {
           body: JSON.stringify({ factorId: "f-1" }),
           ...init,
@@ -166,9 +172,13 @@ beforeEach(() => {
   vi.stubEnv("OPERATIONS_NAMES", OPS);
 });
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
+afterEach(async () => {
+  try {
+    await providerRequests.settle();
+  } finally {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
 
   for (const result of transport.mock.settledResults) {
     if (result.type === "rejected") {
@@ -233,7 +243,11 @@ describe("AL-2671 N6 PR 1 fix round 1, R7: the operator's second-factor routes",
     "(b) %s reads the session before it judges the body: signed out answers 401, not 400",
     async (_name, path, handler) => {
       h.user = null;
-      const response = await handler(call(path, { body: "not json" }));
+
+      const response = await providerRequests.handle(handler)(
+        call(path, { body: "not json" }),
+      );
+
       expect(response.status).toBe(401);
     },
   );

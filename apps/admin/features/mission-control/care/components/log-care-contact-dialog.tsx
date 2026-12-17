@@ -21,7 +21,7 @@ import { HeartHandshake } from "lucide-react";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 
-import { useLogCareActivity } from "../hooks/use-care";
+import type { useLogCareActivity } from "../hooks/use-care";
 import {
   CONTACT_ACTIVITY_TYPES,
   logCareActivityFormSchema,
@@ -33,15 +33,16 @@ import type { CarePersonnel } from "../types";
 
 export function LogCareContactDialog({
   personnel,
+  log,
 }: {
   personnel: CarePersonnel;
+  log: Pick<ReturnType<typeof useLogCareActivity>, "mutateAsync" | "isPending">;
 }) {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<LogCareActivityForm["type"]>("Check-in");
   const [content, setContent] = useState("");
   const [error, setError] = useState<string | null>(null);
   const fieldId = useId();
-  const log = useLogCareActivity();
   const parsed = logCareActivityFormSchema.safeParse({ type, content });
 
   const logContact = async () => {

@@ -293,7 +293,7 @@ async function expectEmptyRefusal(
   expect(response.status, label).toBe(status);
   expect(response.headers.get("x-middleware-next"), label).toBeNull();
   expect(response.headers.get("cache-control"), label).toBe("no-store");
-  await expect(response.text()).resolves.toBe("");
+  await expect(response.text(), label).resolves.toBe("");
   expect(state.sessionReads, `${label}: a session was read`).toBe(0);
 }
 
@@ -487,7 +487,7 @@ describe.each(["off", "on"] as const)(
 
           expect(answered.status, label).toBe(status);
           expect(answered.headers.get("cache-control"), label).toBe("no-store");
-          await expect(answered.text()).resolves.toBe("");
+          await expect(answered.text(), label).resolves.toBe("");
         }
       }
     });

@@ -1,17 +1,60 @@
-import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { receiptRequests } from "./receipt-requests";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { strictReadFetch } from "../admin/organization-funds-fixture";
 import { createHash } from "node:crypto";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, test, vi } from "vitest";
 
 import { receiptMailPayload } from "../../../../../packages/api/src/receipt-files/mail-attachment";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 
 import type { MailSubmission } from "../../../../../packages/api/src/email/gateway";
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+receiptRequests();
+
+function mailClient(
+  read: typeof fetch,
+  key: string,
+  pdf: Uint8Array<ArrayBuffer>,
+) {
+  const transport = vi.fn<typeof fetch>(async (input, init) => {
+    const request = new Request(input, init);
+    const { origin, pathname, search } = new URL(request.url);
+
+    if (origin !== FAKE_SUPABASE_URL || request.method !== "GET") {
+      throw new Error("Unexpected receipt read");
+    }
+
+    if (pathname.startsWith("/rest/v1/")) {
+      return await read(input, init);
+    }
+
+    if (!search && pathname === `/storage/v1/object/info/gift-files/${key}`) {
+      return Response.json({ metadata: {} });
+    }
+
+    if (!search && pathname === `/storage/v1/object/gift-files/${key}`) {
+      return new Response(pdf);
+    }
+
+    throw new Error("Unexpected receipt storage read");
+  });
+
+  onTestFinished(() => {
+    const failures = transport.mock.settledResults.filter(
+      (result) => result.type !== "fulfilled",
+    );
+
+    if (failures.length) {
+      throw new AggregateError(failures, "Unexpected receipt mail transport");
+    }
+  });
+
+  return createFakeSupabaseClient(transport);
+}
 
 class OffsetCalendarDate extends Date {
   private readonly calendarYear: number;
@@ -43,7 +86,7 @@ class OffsetCalendarDate extends Date {
   }
 }
 
-function buildMailPayloadClient(giftDate: Date) {
+function buildMailPayloadClient(giftDate: Date | string, currency = "usd") {
   const tenantId = "11111111-1111-4111-8111-111111111111";
   const otherTenantId = "22222222-2222-4222-8222-222222222222";
   const pdf = new TextEncoder().encode("%PDF-1.7 stored fixture");
@@ -101,7 +144,7 @@ function buildMailPayloadClient(giftDate: Date) {
         facts_version: 1,
         fact_reason: "initial",
         donor_legal_name: "Ada Lovelace",
-        currency: "usd",
+        currency,
         gift_date: giftDate,
         total_amount_cents: 2500,
         lines_snapshot: [{ line_number: 1 }],
@@ -132,28 +175,16 @@ function buildMailPayloadClient(giftDate: Date) {
   };
 
   const { gift_receipt_facts: facts, ...tables } = rows;
-  const read = strictReadFetch(tables);
 
-  const client = createFakeSupabaseClient(async (input, init) => {
-    const request = new Request(input, init);
-    const { pathname } = new URL(request.url);
-
-    if (request.method !== "GET") {
-      throw new Error("Unexpected receipt write");
-    }
-
-    if (pathname === `/storage/v1/object/info/gift-files/${key}`) {
-      return Response.json({ metadata: {} });
-    }
-
-    if (pathname === `/storage/v1/object/gift-files/${key}`) {
-      return new Response(pdf);
-    }
-
-    return await read(input, init);
+  const read = strictReadFetch({
+    ...tables,
+    gift_receipt_facts: facts.map((row) => ({
+      ...row,
+      gift_date: row.gift_date instanceof Date ? null : row.gift_date,
+    })),
   });
 
-  const from = client.from.bind(client);
+  const client = mailClient(read, key, pdf);
 
   const queries: {
     table: string;
@@ -163,6 +194,11 @@ function buildMailPayloadClient(giftDate: Date) {
     limit: unknown[];
   }[] = [];
 
+  if (!(giftDate instanceof Date)) {
+    return { client, queries };
+  }
+
+  const from = client.from.bind(client);
   vi.spyOn(client, "from").mockImplementation((table) => {
     const query = from(table);
 
@@ -311,6 +347,33 @@ describe("receiptMailPayload gift_date Date handling", () => {
   });
 });
 
+test("reads the calendar date and amount through the default receipt wire path", async () => {
+  const { client } = buildMailPayloadClient("2026-04-17", "cad");
+  const result = await receiptMailPayload(client, gift, submission);
+
+  expect(result).toMatchObject({
+    facts: {
+      giftDate: "2026-04-17",
+      amountCents: 2500,
+      currency: "cad",
+      receiptNumber: 42,
+      donorName: "Ada Lovelace",
+    },
+    attachment: {
+      filename: "receipt-42.pdf",
+      contentType: "application/pdf",
+      content: new TextEncoder().encode("%PDF-1.7 stored fixture"),
+    },
+  });
+});
+
+test("refuses the current receipt when its donor differs from the gift owner", async () => {
+  const { client } = buildMailPayloadClient("2026-04-17");
+  await expect(
+    receiptMailPayload(client, { ...gift, donorId: "donor-2" }, submission),
+  ).rejects.toMatchObject({ status: 409, code: "receipt_file_not_ready" });
+});
+
 function refundedGiftClient(prior: string | null, headReason = "refund") {
   const tenantId = gift.tenantId;
   const pdf = new TextEncoder().encode("%PDF-1.7 net receipt");
@@ -369,24 +432,7 @@ function refundedGiftClient(prior: string | null, headReason = "refund") {
     ],
   });
 
-  return createFakeSupabaseClient(async (input, init) => {
-    const request = new Request(input, init);
-    const { pathname } = new URL(request.url);
-
-    if (request.method !== "GET") {
-      throw new Error("Unexpected receipt write");
-    }
-
-    if (pathname === `/storage/v1/object/info/gift-files/${key}`) {
-      return Response.json({ metadata: {} });
-    }
-
-    if (pathname === `/storage/v1/object/gift-files/${key}`) {
-      return new Response(pdf);
-    }
-
-    return await tables(input, init);
-  });
+  return mailClient(tables, key, pdf);
 }
 
 describe("AL-2681 RC1-9: a receipt after money goes back", () => {

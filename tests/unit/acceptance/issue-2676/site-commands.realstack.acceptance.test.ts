@@ -170,7 +170,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const before = await both();
     const result = await run("authenticated", who, sql);
     expect(result.code, `${sql}: ${result.message}`).toBe(code);
-    await expect(both()).resolves.toEqual(before);
+    await expect(both(), sql).resolves.toEqual(before);
   }
 
   async function changesOnlyA(who: Caller, sql: string) {
@@ -178,7 +178,7 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
     const result = await run("authenticated", who, sql, true);
     expect(result.code, `${sql}: ${result.message}`).toBeNull();
     await db.query("set constraints all immediate");
-    await expect(onlyB()).resolves.toEqual(before);
+    await expect(onlyB(), sql).resolves.toEqual(before);
 
     return readRow(readColumn(result.rows[0], "result"));
   }
@@ -634,19 +634,22 @@ describe.skipIf(!ADMIN_URL)("Site commands", () => {
 
         const result = await run("authenticated", who, sql, true);
         expect(result.code, `${label}: ${result.message}`).toBeNull();
-        await expect(held()).resolves.toEqual({
+        await expect(held(), label).resolves.toEqual({
           tenant: "55P03",
           assignment: "55P03",
         });
 
         for (const [lock, value] of targets) {
-          await expect(blocked(lock, [value])).resolves.toBe("55P03");
+          await expect(
+            blocked(lock, [value]),
+            `${label}: ${lock}`,
+          ).resolves.toBe("55P03");
         }
       } finally {
         await db.query("rollback");
       }
 
-      await expect(held()).resolves.toEqual({
+      await expect(held(), `${label} after rollback`).resolves.toEqual({
         tenant: null,
         assignment: null,
       });

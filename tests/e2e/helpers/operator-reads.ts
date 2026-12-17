@@ -1,4 +1,9 @@
-import type { APIRequestContext, Request } from "@playwright/test";
+import type {
+  APIRequestContext,
+  APIResponse,
+  Request,
+  Response,
+} from "@playwright/test";
 
 export type OperatorNavigation = "enrolment" | "challenge" | "delisting";
 
@@ -48,7 +53,29 @@ const NOT_REPLAYED = new Set([
   "host",
 ]);
 
-function isRouteDataTheRouterAborted(request: Request, failure: string) {
+type FailedReadRequest = Pick<
+  Request,
+  | "headers"
+  | "method"
+  | "isNavigationRequest"
+  | "resourceType"
+  | "failure"
+  | "allHeaders"
+  | "url"
+> & {
+  response: () => Promise<Pick<Response, "status"> | null>;
+};
+
+interface ReplayClient {
+  get: (
+    ...args: Parameters<APIRequestContext["get"]>
+  ) => Promise<Pick<APIResponse, "status" | "body" | "headers">>;
+}
+
+function isRouteDataTheRouterAborted(
+  request: FailedReadRequest,
+  failure: string,
+) {
   const headers = request.headers();
 
   return (
@@ -62,8 +89,8 @@ function isRouteDataTheRouterAborted(request: Request, failure: string) {
 }
 
 export async function readFailedRequest(
-  api: APIRequestContext,
-  request: Request,
+  api: ReplayClient,
+  request: FailedReadRequest,
   where: string,
   named: boolean,
 ): Promise<Read> {

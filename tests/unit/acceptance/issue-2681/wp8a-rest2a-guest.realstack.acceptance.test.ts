@@ -259,6 +259,7 @@ describe.skipIf(!ADMIN_URL)(
             );
             await expect(
               configFor(db, w.hostsA.site, [{ fund: w.A.fund }]),
+              status,
             ).resolves.toEqual([]);
           }
         }));

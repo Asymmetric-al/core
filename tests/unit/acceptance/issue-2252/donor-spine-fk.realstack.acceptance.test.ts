@@ -207,7 +207,10 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       ).resolves.toMatchObject({ code: "23503", constraint: NEW_FK });
       await expect(insert(TA, DA)).resolves.toBeNull();
       await expect(insert(TA, null)).resolves.toBeNull();
-      await expect(insert(TA, randomUUID())).resolves.toMatchObject({
+      await expect(
+        insert(TA, randomUUID()),
+        "donor existence still enforced",
+      ).resolves.toMatchObject({
         code: "23503",
       });
     }));
@@ -308,7 +311,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         await db.query(
           `alter table public.donations drop constraint ${NEW_FK}, add constraint ${NEW_FK} foreign key (tenant_id, donor_id) references public.donors (tenant_id, id) ${clause}`,
         );
-        await expect(actions()).resolves.not.toEqual([SPEC_ACTIONS]);
+        await expect(actions(), clause).resolves.not.toEqual([SPEC_ACTIONS]);
         await db.query("rollback to savepoint m");
       }
     }));

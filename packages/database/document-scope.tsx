@@ -359,7 +359,7 @@ function watchSessionPerson(): void {
   });
 }
 
-function subscribeRetired(listener: () => void) {
+export function subscribeRetired(listener: () => void): () => void {
   retiredListeners.add(listener);
 
   return () => {

@@ -8,6 +8,7 @@ import type { Locator, Page, Request } from "@playwright/test";
 import { Client } from "pg";
 import { z } from "zod";
 
+import { entryAt } from "../../packages/api/tests/fixtures/defined";
 import { pressCoreLink } from "./helpers/auth-mail-core";
 import { test } from "./helpers/content-policy";
 import {
@@ -1602,7 +1603,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           mode: "signed_in",
         });
         expect(posts[1]).not.toHaveProperty("cadence");
-        expect(posts[1]!.key).not.toBe(posts[0]!.key);
+        expect(entryAt(posts, 1).key).not.toBe(entryAt(posts, 0).key);
         expect((await stubLog(page)).confirms).toHaveLength(1);
       },
     );

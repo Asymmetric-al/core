@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   WORKER_RECORD_NOT_SET_UP,
   WORKER_RECORD_NOT_SET_UP_MESSAGE,
@@ -16,6 +17,24 @@ import { finalizeMediaUpload, issueSignedUpload } from "../storage/media-store";
 
 import type { CommandRefusal } from "../posts/command-client";
 import type { Json } from "@asym/database/types";
+
+const defaultUploads = Object.freeze({
+  issueSignedUpload,
+  finalizeMediaUpload,
+});
+
+const uploadScope = new AsyncLocalStorage<typeof defaultUploads>();
+
+export function runWithOwnMediaUploads<T>(
+  uploads: typeof defaultUploads,
+  run: () => T,
+): T {
+  return uploadScope.run(uploads, run);
+}
+
+function ownMediaUploads() {
+  return uploadScope.getStore() ?? defaultUploads;
+}
 
 const NOT_STORED = "The image could not be stored.";
 
@@ -84,7 +103,7 @@ export const startPOST = withOperation(
       refused(error);
     }
 
-    const signed = await issueSignedUpload(auth, {
+    const signed = await ownMediaUploads().issueSignedUpload(auth, {
       assetId: startedAsset(data),
     });
 
@@ -109,7 +128,7 @@ export const finalizePOST = withOperation(
       refused(error);
     }
 
-    const asset = await finalizeMediaUpload(auth, {
+    const asset = await ownMediaUploads().finalizeMediaUpload(auth, {
       assetId,
       lane: "ministry",
       sessionClient: commandClient(sessionClient),

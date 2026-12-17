@@ -1,14 +1,33 @@
+import { serviceClient } from "./staff-clients";
+import { staffRequests } from "./staff-requests";
+import { getCurrentScope } from "@sentry/nextjs";
+import { hasContextCapability } from "@asym/auth/context";
+import type { Caller } from "./organization-funds-fixture";
+import type {
+  mailInvitationLink,
+  readyToInvite,
+} from "../../../../../packages/api/src/auth/invitation-link";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import {
   POST_CONFIRM,
   POST_CREATE,
-  POST_INVITE,
+  createWorkerInvite,
   POST_LIFT,
   POST_RESTRICT,
-  POST_REVEAL,
+  POST_REVEAL as revealIdentity,
 } from "../../../../../packages/api/src/admin/workers/commands";
 import { inviteEnvelopeSchema } from "../../../../../packages/api/src/admin/workers/envelopes";
 import {
@@ -19,8 +38,6 @@ import {
 } from "../../../../../packages/api/src/admin/workers/read";
 
 import type { JsonObject } from "@asym/database/types";
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b1";
@@ -38,103 +55,60 @@ const FAILURE = "Something went wrong. Nothing was changed.";
 const OUTCOME_UNKNOWN =
   "The change may have been saved. Reload this worker before trying again.";
 
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  serviceKeyUsed: vi.fn(),
-  captureError: vi.fn(),
+const h = {
+  captureError: vi.spyOn(getCurrentScope(), "captureException"),
   auditLog: vi.fn(),
-  capabilities: null as string[] | null,
-  inviteReady: vi.fn(),
-  inviteMail: vi.fn(),
-}));
+  inviteReady: vi.fn<typeof readyToInvite>(),
+  inviteMail: vi.fn<typeof mailInvitationLink>(),
+};
 
-vi.mock(
-  "../../../../../packages/api/src/auth/invitation-link",
-  async (importActual) => ({
-    ...(await importActual<
-      typeof import("../../../../../packages/api/src/auth/invitation-link")
-    >()),
-    readyToInvite: h.inviteReady,
-    mailInvitationLink: h.inviteMail,
-  }),
-);
+afterAll(() => h.captureError.mockRestore());
 
-vi.mock("@asym/auth/context", async (importOriginal) => {
-  const original = await importOriginal<typeof AuthModule>();
+const POST_REVEAL = (...args: Parameters<typeof revealIdentity>) =>
+  runWithOperationResources(
+    {
+      getAdminClient: serviceClient,
+      createAuditLogger: () => ({ logExport: h.auditLog, log: h.auditLog }),
+    },
+    () => revealIdentity(...args),
+  );
 
-  return {
-    ...original,
-    getAuthContext: h.auth,
-    hasContextCapability: (
-      context: Parameters<typeof original.hasContextCapability>[0],
-      capability: Parameters<typeof original.hasContextCapability>[1],
-    ) =>
-      h.capabilities
-        ? h.capabilities.includes(capability)
-        : original.hasContextCapability(context, capability),
-  };
+let heldPermissions: readonly string[] | undefined;
+
+const POST_INVITE = createWorkerInvite({
+  readyToInvite: h.inviteReady,
+  mailInvitationLink: h.inviteMail,
+  hasContextCapability: (context, capability) =>
+    heldPermissions
+      ? heldPermissions.includes(capability)
+      : hasContextCapability(context, capability),
 });
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({ log: h.auditLog })),
-}));
-
-vi.mock("@asym/lib/monitoring/sentry", () => ({
-  captureError: h.captureError,
-}));
-
-const requests = vi.fn<typeof fetch>();
 let sessionRead: (url: URL, request: Request) => Promise<Response>;
 
 type Who = "admin" | "staff" | "missionary" | "donor";
 
-function makeAuth(who: Who): AuthContext {
-  const membershipRole = who === "admin" || who === "staff" ? "staff" : who;
-  const isTenantAdmin = who === "admin";
-  const staffRole = membershipRole === "staff" ? "member_care" : null;
+const staff = staffRequests(
+  "worker-fixture",
+  async (url, request) => await sessionRead(url, request),
+);
 
-  return {
+function selectWorker(who: Who) {
+  const role = who === "admin" ? "staff" : who;
+
+  const caller: Caller = {
     userId: "00000000-0000-4000-9000-000000000001",
+    profileId: "00000000-0000-4000-8000-000000000001",
     email: "member@example.org",
     tenantId: TENANT,
-    role: isTenantAdmin ? "admin" : membershipRole,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: membershipRole,
-        staffRole,
-        isActive: true,
-        isTenantAdmin,
-      },
-    ],
-    assignment: {
-      assignmentId: isTenantAdmin ? ADMIN_ROW : STAFF_ROW,
-      userId: "00000000-0000-4000-9000-000000000001",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole,
-      staffRole,
-      isTenantAdmin,
-    },
-    assignmentDenial: null,
-    profileId: "00000000-0000-4000-8000-000000000001",
-    isAuthenticated: true,
+    role,
+    staffRole: role === "staff" ? "member_care" : null,
+    isTenantAdmin: who === "admin",
+    assignmentId: who === "admin" ? ADMIN_ROW : STAFF_ROW,
+    revision: "1",
   };
+
+  staff.select(caller);
 }
 
 function row(
@@ -296,7 +270,7 @@ const params = (assignmentId = WORKER) => ({
 
 function get(path: string) {
   return new NextRequest(`https://admin.example.test${path}`, {
-    headers: { authorization: "Bearer worker-fixture" },
+    headers: { ...staff.headers() },
   });
 }
 
@@ -305,7 +279,11 @@ function post(path: string, body: unknown, type = "application/json") {
 
   return new NextRequest(`https://admin.example.test${path}`, {
     method: "POST",
-    headers: { "content-type": type, authorization: "Bearer worker-fixture" },
+    headers: {
+      "content-type": type,
+      "x-asym-name-tenant": "core",
+      ...staff.headers(),
+    },
     body: raw.success ? raw.data : JSON.stringify(body),
   });
 }
@@ -329,37 +307,13 @@ const COMMANDS = [
 
 describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, alias rule, confirm's pre-check)", () => {
   beforeEach(() => {
-    h.auth.mockReset();
     sessionRead = async (url) => {
       throw new Error(`Unexpected worker query ${url.pathname}`);
     };
 
-    requests.mockImplementation(async (input, init) => {
-      const request = new Request(input, init);
-
-      if (
-        new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL
-      ) {
-        throw new Error("Unexpected database destination");
-      }
-
-      const assignment = request.headers.get("x-asym-assignment");
-
-      if (
-        request.headers.get("authorization") !== "Bearer worker-fixture" ||
-        request.headers.get("x-asym-tenant") !== TENANT ||
-        (assignment !== ADMIN_ROW && assignment !== STAFF_ROW)
-      ) {
-        throw new Error("Missing worker session scope");
-      }
-
-      return await sessionRead(new URL(request.url), request);
-    });
-    vi.stubGlobal("fetch", requests);
-    h.serviceKeyUsed.mockReset();
     h.captureError.mockReset();
     h.auditLog.mockReset();
-    h.capabilities = null;
+    heldPermissions = undefined;
     h.inviteReady.mockReset().mockResolvedValue({
       sender: {
         apiKey: "re_fixture",
@@ -372,19 +326,12 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
-
-    for (const result of requests.mock.settledResults) {
-      if (result.type !== "fulfilled") {
-        throw new Error(`Unexpected worker request: ${String(result.value)}`, {
-          cause: result.value,
-        });
-      }
-    }
+    vi.unstubAllEnvs();
+    assert.deepEqual(serviceClient.mock.calls, []);
   });
 
   it("the directory answers every staff member the ten fields in camelCase with no-store, has_legal_identity passed as it came (null without the capability)", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    selectWorker("staff");
 
     const rpc = stubSession({
       worker_records: { data: [row({ has_legal_identity: null })] },
@@ -409,11 +356,11 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       ],
     });
     expect(rpc).toHaveBeenCalledWith("worker_records", {});
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("B1 (bot round): when the Data API cuts every answer at its row cap, the directory still answers every worker once, page by page in the order display_name then assignment_id, never the first page as the whole list", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    selectWorker("staff");
 
     const ids = [1, 2, 3, 4, 5].map(
       (n) => `00000000-0000-4000-8000-00000000c0c${n}`,
@@ -449,7 +396,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("B1 (bot round): a later page that fails answers the route's failure with its request id, never the rows read so far", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    selectWorker("staff");
 
     const rows = [1, 2, 3].map((n) =>
       row({
@@ -485,7 +432,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     stubSession({});
 
     for (const who of ["missionary", "donor"] as const) {
-      h.auth.mockResolvedValue(makeAuth(who));
+      selectWorker(who);
 
       for (const response of [
         await GET(get("/api/admin/workers")),
@@ -499,12 +446,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       }
     }
 
-    h.auth.mockResolvedValue({
-      isAuthenticated: false,
-      userId: null,
-      tenantId: null,
-      memberships: [],
-    });
+    staff.select(null);
 
     for (const response of [
       await GET(get("/api/admin/workers")),
@@ -519,7 +461,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("a read whose answer fails its strict schema, or errors, is 500 with the fixed text, reported by code only, and no unexpected key or database text is returned", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     for (const answer of [
       { data: [{ ...row(), legal_name: SECRET }] },
@@ -539,7 +481,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("the Home count reads the unreviewed signal with an exact head count, so the row cap cannot cut it; an error or a null count is 500, never 0", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    selectWorker("staff");
 
     const rpc = stubSession({
       unreviewed_worker_security_levels: { count: 1234 },
@@ -573,7 +515,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("the record answers one worker by assignment; a non-UUID id is 404 before any call, and an unknown id is 404", async () => {
-    h.auth.mockResolvedValue(makeAuth("staff"));
+    selectWorker("staff");
     let rpc = stubSession({ worker_records: { data: [row()] } });
 
     const found = await GET_RECORD(
@@ -618,7 +560,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   it.each(COMMANDS)(
     "%s refuses staff without safety.restrict_publication with 403 NOT_PERMITTED and the fixed text before any call, with no-store",
     async (_name, handler, body) => {
-      h.auth.mockResolvedValue(makeAuth("staff"));
+      selectWorker("staff");
       const rpc = stubSession({});
 
       const response = await handler(
@@ -638,7 +580,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   it.each(COMMANDS)(
     "%s refuses a body with an unknown key, tenantId included, a non-JSON body and a blank reason before any call",
     async (_name, handler, body) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
+      selectWorker("admin");
       const rpc = stubSession({});
 
       for (const extra of [{ tenantId: OTHER_TENANT }, { other: 1 }]) {
@@ -762,7 +704,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   ] as const)(
     "restrict maps %s %s to %i %s with the fixed text, never the database's own",
     async (code, message, status, errorCode, text) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
+      selectWorker("admin");
       stubSession({
         worker_records: { data: [row()] },
         restrict_worker_publication: {
@@ -790,7 +732,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   );
 
   it("lift maps Raising a level to 409 LEVEL_CHANGED and the reveal maps a missing private row to 404 NO_IDENTITY", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
     stubSession({
       worker_records: { data: [row()] },
       lift_worker_restriction: {
@@ -831,7 +773,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("a command on an id that is not a UUID, or that worker_records does not return, is 404 and calls no command", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     for (const [, handler, body] of COMMANDS) {
       const rpc = stubSession({ worker_records: { data: [] } });
@@ -856,7 +798,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("confirm calls nothing and answers 409 LEVEL_CHANGED unless the row is still unreviewed at the body's level; then it sends confirm_worker_security_level that level, the source it read and the organization from the session, never restrict (WP5 rest 2b, issue 2835: the stale confirm; red: restrict without the level and source it read)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     for (const current of [
       row({ security_level_source: "manual" }),
@@ -918,7 +860,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("a confirm whose level or source another command changed after the read answers 409 LEVEL_CHANGED with the reload text, as the entry refuses it (WP5 rest 2b, issue 2835: the stale confirm; red: the change was overwritten)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
     stubSession({
       worker_records: { data: [row()] },
       confirm_worker_security_level: {
@@ -945,7 +887,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("restrict sends p_public_alias null for an absent or blank alias, so raising a level or setting do-not-publish never clears a stored alias, and the alias as given otherwise; the answer is the row read again", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     for (const [body, alias] of [
       [{ doNotPublish: true, reason: "Review" }, null],
@@ -995,7 +937,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   ])(
     "restrict treats an alias of %s, which the database's safety normalization reduces to nothing, as no alias and sends p_public_alias null, so it cannot clear the stored alias (review fix)",
     async (_label, alias) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
+      selectWorker("admin");
 
       const rpc = stubSession({
         worker_records: { data: [row({ public_alias: "Birch" })] },
@@ -1023,7 +965,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   );
 
   it("restrict sends an alias with visible text as given, invisible characters and all, for the database to normalize (review fix)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     const rpc = stubSession({
       worker_records: { data: [row()] },
@@ -1046,7 +988,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   it.each(COMMANDS)(
     "%s keeps withOperation's request id when it turns the capability refusal into 403 NOT_PERMITTED (review fix)",
     async (_name, handler, body) => {
-      h.auth.mockResolvedValue(makeAuth("staff"));
+      selectWorker("staff");
       stubSession({});
 
       const response = await handler(
@@ -1093,7 +1035,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   )(
     "B2 (bot round): %s, once the command call returned without an error, answers OUTCOME_UNKNOWN, never that nothing was changed, when %s",
     async (_name, _path, handler, body, extra, reread) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
+      selectWorker("admin");
       stubSession({
         worker_records: {
           readPage: (page) =>
@@ -1127,7 +1069,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   );
 
   it("lift sends the level and clear flag as given; a command answer with an extra key, another organization or another Party is 500", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     const rpc = stubSession({
       worker_records: { data: [row({ security_level: "restricted" })] },
@@ -1175,7 +1117,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("the reveal answers only the three values from the database's answer, never logged or audited by the route; an answer with an extra key or another Party is 500 and returns no value", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     const consoleError = vi
       .spyOn(console, "error")
@@ -1254,7 +1196,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("a reveal whose answer is malformed has already written its audit row, so it answers the outcome-unknown text and code, never that nothing was changed, and returns no value (WP5 rest 2b, issue 2835; red: the failure text)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     const consoleError = vi
       .spyOn(console, "error")
@@ -1296,7 +1238,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("create sends create_worker the names, level, alias, legal entity and reason with the organization from the session, then answers 201 with the worker read back by its id and never the legal name (WP5 rest 2b, create_worker; red: no create route)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     const consoleError = vi
       .spyOn(console, "error")
@@ -1393,7 +1335,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   ])(
     "create answers %s (%s) with %i %s and its fixed text, never the legal name (WP5 rest 2b, create_worker; red: no create route)",
     async (message, code, status, errorCode, text) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
+      selectWorker("admin");
       stubSession({ create_worker: { error: { code, message } } });
 
       const response = await POST_CREATE(
@@ -1432,7 +1374,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
   it("invite sends invite_worker the worker's Party, the address and the reason with the organization from the session, and answers 201 with the invitation's id, address, expiry and its delivery, no link, no-store and no-referrer, the verifier in no report (WP5 rest 2b, worker invitations; AL-2671: mailed with the switch off too)", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     const rpc = stubSession({
       worker_records: { data: [row()] },
@@ -1488,7 +1430,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
           replyTo: null,
         };
 
-        h.auth.mockResolvedValue(makeAuth("admin"));
+        selectWorker("admin");
         h.inviteReady.mockReset().mockResolvedValue({
           refusal: {
             status: 503,
@@ -1575,7 +1517,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   it.each(["suppressed", "do_not_contact", "unavailable"] as const)(
     "invite answers 201 not-mailed with the reason (%s) when nothing was mailed, in the envelope the screen reads (AL-2681 P3b-2a)",
     async (reason) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
+      selectWorker("admin");
       h.inviteMail.mockResolvedValue(reason);
       stubSession({
         worker_records: { data: [row()] },
@@ -1607,7 +1549,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   );
 
   it("invite calls no command for a worker that already has a login (409 HAS_LOGIN), an invalid address (400 INVALID_INPUT) or a blank reason (400 REASON_REQUIRED) (WP5 rest 2b, worker invitations; red: no invite route)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     for (const [name, body, worker, status, code] of [
       [
@@ -1670,7 +1612,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   ])(
     "invite answers %s (%s) with %i %s and its fixed text (WP5 rest 2b, worker invitations; red: no invite route)",
     async (message, code, status, errorCode, text) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
+      selectWorker("admin");
       stubSession({
         worker_records: { data: [row()] },
         invite_worker: { error: { code, message } },
@@ -1695,7 +1637,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   it.each(COMMANDS)(
     "W6 (fix round of 2869): %s refuses a reason made only of invisible characters with 400 REASON_REQUIRED before any call, as the database's normalization would (red: it calls the command)",
     async (_name, handler, body) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
+      selectWorker("admin");
 
       const refused = {
         error: { code: "22023", message: "A reason is required" },
@@ -1746,7 +1688,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       return from(pathname.slice("/rest/v1/".length), [...searchParams]);
     };
 
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     const response = await GET_LEGAL_ENTITIES(
       get("/api/admin/workers/legal-entities"),
@@ -1765,7 +1707,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
       ["order", "name.asc,id.asc"],
     ]);
     from.mockClear();
-    h.auth.mockResolvedValue(makeAuth("missionary"));
+    selectWorker("missionary");
 
     const refused = await GET_LEGAL_ENTITIES(
       get("/api/admin/workers/legal-entities"),
@@ -1791,8 +1733,8 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   ])(
     "W5 (fix round of 2869): the invite route asks for both capabilities before it reads the worker: holding %j, the answer is 403 naming only what is missing (proposed text), never 409 for a worker with a login, and nothing is read or called (red: it passes on Restrict publication alone and answers in that permission's words)",
     async (held, text) => {
-      h.auth.mockResolvedValue(makeAuth("admin"));
-      h.capabilities = held;
+      selectWorker("admin");
+      heldPermissions = held;
 
       const rpc = stubSession({
         worker_records: { data: [row({ has_login: true })] },
@@ -1816,7 +1758,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   );
 
   it("W5 (fix round of 2869): when the session held both capabilities but the database refuses (42501, a capability removed meanwhile), the invite answers 403 saying the permissions changed, naming none the person may still hold (proposed text; red: the Restrict publication sentence)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
     stubSession({
       worker_records: { data: [row()] },
       invite_worker: {
@@ -1845,7 +1787,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("W6 (fix round of 2869): create refuses a reason made only of invisible characters with 400 REASON_REQUIRED and calls nothing (red: it calls create_worker)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     const rpc = stubSession({
       create_worker: {
@@ -1870,7 +1812,7 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
   });
 
   it("an invite answer with an extra key, another organization or another Party is the outcome-unknown 500, since an invitation may have been issued, and returns no link (WP5 rest 2b, worker invitations; red: no invite route)", async () => {
-    h.auth.mockResolvedValue(makeAuth("admin"));
+    selectWorker("admin");
 
     for (const answer of [
       inviteAnswer({ extra: 1 }),

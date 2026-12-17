@@ -262,112 +262,119 @@ export const GET = withOperation(async ({ sessionClient }) => {
   );
 }, ADMINISTRATOR);
 
-export const POST = withOperation(async ({ auth, request, sessionClient }) => {
-  const body = connectResendSchema.parse(await ensureJsonBody(request));
+export function createConnectHandler(validate: typeof validateResendApiKey) {
+  return withOperation(async ({ auth, request, sessionClient }) => {
+    const body = connectResendSchema.parse(await ensureJsonBody(request));
 
-  const validation = await validateResendApiKey(body.apiKey, {
-    defaultFromEmail: body.defaultFromEmail,
-  });
-
-  if (!validation.valid) {
-    return NextResponse.json(
-      {
-        success: false,
-        sendReady: false,
-        error: validation.error ?? "Failed to validate Resend API key",
-      } satisfies ResendConnectAnswer,
-      { status: statusFromResendCode(validation.errorCode) },
-    );
-  }
-
-  const blockingWarning = getFirstBlockingDeliverabilityWarning(
-    validation.warnings,
-  );
-
-  if (blockingWarning) {
-    return NextResponse.json(
-      {
-        success: false,
-        sendReady: false,
-        error: blockingWarning.message,
-        warnings: validation.warnings,
-      } satisfies ResendConnectAnswer,
-      { status: 422 },
-    );
-  }
-
-  const validationSnapshot = createResendValidationSnapshot(validation);
-  let proof: ResendInboundProof | undefined;
-  let persisted = true;
-  let warnings = validationSnapshot.warnings;
-
-  try {
-    const saved = await upsertTenantEmailSettings({
-      client: sessionClient,
-      tenantId: auth.tenantId,
+    const validation = await validate(body.apiKey, {
       defaultFromEmail: body.defaultFromEmail,
-      defaultFromName: body.defaultFromName,
-      replyToEmail: body.replyToEmail,
-      encryptedApiKey: encryptResendApiKey(body.apiKey),
-      apiKeyHint: getApiKeyHint(body.apiKey),
     });
 
-    if (!saved.connection_verified_at) {
-      throw new ApiHttpError(500, "The Resend connection could not be saved.");
+    if (!validation.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          sendReady: false,
+          error: validation.error ?? "Failed to validate Resend API key",
+        } satisfies ResendConnectAnswer,
+        { status: statusFromResendCode(validation.errorCode) },
+      );
     }
 
-    const settings =
-      (await recordVerifiedProviderFacts({
-        membershipId: auth.assignment?.assignmentId,
-        actorUserId: auth.userId,
-        connectionVerifiedAt: saved.connection_verified_at,
-        facts: {
-          domainAuthenticated: validationSnapshot.domainAuthenticated,
-          dkimVerified: validationSnapshot.dkimVerified,
-          spfVerified: validationSnapshot.spfVerified,
-          deliverabilityScore: validationSnapshot.deliverabilityScore,
-          validationSnapshot,
-          inboundDomainProven: provenInboundDomain(
-            body.defaultFromEmail,
-            validation.domainAuthentication,
-          ),
-        },
-      })) ?? saved;
+    const blockingWarning = getFirstBlockingDeliverabilityWarning(
+      validation.warnings,
+    );
 
-    proof = inboundProof(settings);
-    warnings = [
-      ...warnings,
-      ...warningsForInboundRecovery(settings.last_error),
-    ];
-  } catch (error) {
-    if (!isTenantEmailSettingsStorageUnavailable(error)) {
-      throw error;
+    if (blockingWarning) {
+      return NextResponse.json(
+        {
+          success: false,
+          sendReady: false,
+          error: blockingWarning.message,
+          warnings: validation.warnings,
+        } satisfies ResendConnectAnswer,
+        { status: 422 },
+      );
     }
 
-    persisted = false;
-    warnings = [...warnings, getStorageUnavailableWarning()];
-  }
+    const validationSnapshot = createResendValidationSnapshot(validation);
+    let proof: ResendInboundProof | undefined;
+    let persisted = true;
+    let warnings = validationSnapshot.warnings;
 
-  return NextResponse.json(
-    {
-      success: true,
-      sendReady: isResendValidationSendReady({
-        ...validationSnapshot,
+    try {
+      const saved = await upsertTenantEmailSettings({
+        client: sessionClient,
+        tenantId: auth.tenantId,
+        defaultFromEmail: body.defaultFromEmail,
+        defaultFromName: body.defaultFromName,
+        replyToEmail: body.replyToEmail,
+        encryptedApiKey: encryptResendApiKey(body.apiKey),
+        apiKeyHint: getApiKeyHint(body.apiKey),
+      });
+
+      if (!saved.connection_verified_at) {
+        throw new ApiHttpError(
+          500,
+          "The Resend connection could not be saved.",
+        );
+      }
+
+      const settings =
+        (await recordVerifiedProviderFacts({
+          membershipId: auth.assignment?.assignmentId,
+          actorUserId: auth.userId,
+          connectionVerifiedAt: saved.connection_verified_at,
+          facts: {
+            domainAuthenticated: validationSnapshot.domainAuthenticated,
+            dkimVerified: validationSnapshot.dkimVerified,
+            spfVerified: validationSnapshot.spfVerified,
+            deliverabilityScore: validationSnapshot.deliverabilityScore,
+            validationSnapshot,
+            inboundDomainProven: provenInboundDomain(
+              body.defaultFromEmail,
+              validation.domainAuthentication,
+            ),
+          },
+        })) ?? saved;
+
+      proof = inboundProof(settings);
+      warnings = [
+        ...warnings,
+        ...warningsForInboundRecovery(settings.last_error),
+      ];
+    } catch (error) {
+      if (!isTenantEmailSettingsStorageUnavailable(error)) {
+        throw error;
+      }
+
+      persisted = false;
+      warnings = [...warnings, getStorageUnavailableWarning()];
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        sendReady: isResendValidationSendReady({
+          ...validationSnapshot,
+          warnings,
+        }),
+        inboundProof: proof,
+        connectionId: persisted ? `${auth.tenantId}:resend` : undefined,
+        apiKeyHint: getApiKeyHint(body.apiKey),
+        validatedAt: validationSnapshot.validatedAt,
+        senderIdentities: validationSnapshot.senderIdentities,
+        domainAuthentication: validationSnapshot.domainAuthentication,
+        deliverabilityScore: validationSnapshot.deliverabilityScore,
         warnings,
-      }),
-      inboundProof: proof,
-      connectionId: persisted ? `${auth.tenantId}:resend` : undefined,
-      apiKeyHint: getApiKeyHint(body.apiKey),
-      validatedAt: validationSnapshot.validatedAt,
-      senderIdentities: validationSnapshot.senderIdentities,
-      domainAuthentication: validationSnapshot.domainAuthentication,
-      deliverabilityScore: validationSnapshot.deliverabilityScore,
-      warnings,
-      persisted,
-    } satisfies ResendConnectAnswer,
-    { status: 200 },
-  );
-}, ADMINISTRATOR);
+        persisted,
+      } satisfies ResendConnectAnswer,
+      { status: 200 },
+    );
+  }, ADMINISTRATOR);
+}
+
+export const POST = createConnectHandler(validateResendApiKey);
 
 export const DELETE = withOperation(async ({ auth, sessionClient }) => {
   let persisted = true;

@@ -700,7 +700,22 @@ export function HistoryTransactionsCard({
   );
 }
 
-function DonorHistoryView({ monthKey }: { monthKey: string }) {
+type HistoryData = {
+  data: Transaction[] | undefined;
+  isLoading: boolean;
+  isError: boolean;
+  refetch: ReturnType<
+    typeof useDonorHistoryTransactions
+  >["collection"]["utils"]["refetch"];
+};
+
+export function DonorHistoryView({
+  monthKey,
+  transactionsQuery,
+}: {
+  monthKey: string;
+  transactionsQuery: HistoryData;
+}) {
   // Route VT owns the entrance when active; only animate on plain mounts.
   const withinRouteVt = useWithinViewTransitionRouteLayer();
   const thisMonth = useMemo(() => calendarStart(monthKey), [monthKey]);
@@ -713,7 +728,6 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
     createDefaultHistoryFilters,
   );
 
-  const transactionsQuery = useDonorHistoryTransactions();
   const portalQuery = useDonorPortalSnapshot();
   // The collection keeps its error status until a refetch succeeds. However
   // the gifts recover, focus on the error view moves to the heading.
@@ -723,7 +737,7 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
   const { failureView, ...historyRetry } = useLoadRetry({
     error: transactionsQuery.isError,
     loading: transactionsQuery.isLoading,
-    onRetry: () => transactionsQuery.collection.utils.refetch(),
+    onRetry: () => transactionsQuery.refetch(),
     landing: () => pageRef.current?.querySelector("h1"),
   });
 
@@ -970,12 +984,28 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
   );
 }
 
+function LoadedHistory({ monthKey }: { monthKey: string }) {
+  const transactions = useDonorHistoryTransactions();
+
+  return (
+    <DonorHistoryView
+      monthKey={monthKey}
+      transactionsQuery={{
+        data: transactions.data,
+        isLoading: transactions.isLoading,
+        isError: transactions.isError,
+        refetch: () => transactions.collection.utils.refetch(),
+      }}
+    />
+  );
+}
+
 export default function DonorHistoryPage() {
   const monthKey = useCalendarNow("month");
 
   return monthKey === null ? (
     <HistorySkeleton />
   ) : (
-    <DonorHistoryView monthKey={monthKey} />
+    <LoadedHistory monthKey={monthKey} />
   );
 }

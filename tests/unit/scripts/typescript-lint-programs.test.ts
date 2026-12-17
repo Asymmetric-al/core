@@ -236,10 +236,6 @@ describe("central-test lint-context programs", () => {
           failing: toRepoPath(failing),
         };
       });
-      // The controls measure program strictness, not repository policy: bypass the pending list's
-      // off-switch (the config reads this variable) so the strict-only rule reports in every test area.
-      const audit = process.env.CORE_LINT_AUDIT_PENDING;
-      process.env.CORE_LINT_AUDIT_PENDING = "1";
 
       const result = invoke([
         "--typed",
@@ -247,12 +243,6 @@ describe("central-test lint-context programs", () => {
         "json",
         ...twins.flatMap(({ passing, failing }) => [passing, failing]),
       ]);
-
-      if (audit === undefined) {
-        delete process.env.CORE_LINT_AUDIT_PENDING;
-      } else {
-        process.env.CORE_LINT_AUDIT_PENDING = audit;
-      }
 
       output = result.output;
       status = result.status;

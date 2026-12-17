@@ -1,10 +1,15 @@
 import { NextRequest } from "next/server";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
-import { GET } from "../../../../../packages/api/src/donor-portal/statements";
+import type { getAuthContext } from "@asym/auth/context";
+import { callerFetch } from "../admin/organization-funds-fixture";
+import {
+  GET,
+  createStatementGetHandler,
+} from "../../../../../packages/api/src/donor-portal/statements";
 
 const h = vi.hoisted(() => ({
-  auth: vi.fn(),
+  signedIn: true,
+  hasProfile: true,
 
   rpc: vi.fn(),
   order:
@@ -14,21 +19,29 @@ const h = vi.hoisted(() => ({
   send: vi.fn(),
 }));
 
-vi.mock("@asym/auth/context", async (original) => ({
-  ...(await original<typeof import("@asym/auth/context")>()),
-  getAuthContext: h.auth,
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe the email workspace Resend constructor. Invalid mail can stop during validation before any transport request.
+vi.mock(
+  "../../../../../packages/email/node_modules/resend/dist/index.mjs",
+  () => ({
+    Resend: h.send,
+  }),
+);
 
-vi.mock("@asym/email", () => ({ sendEmail: h.send }));
+let role: "staff" | "donor" | "missionary";
 
 const tenant = "11111111-1111-4111-8111-111111111111";
 const assignment = "22222222-2222-4222-8222-222222222222";
 
-const download = () =>
-  GET(
+const download = (handler = GET) =>
+  handler(
     new NextRequest(
       "http://localhost/api/donor/statements/2024?donorId=elsewhere&tenantId=elsewhere",
-      { headers: { authorization: "Bearer statement-fixture" } },
+      {
+        headers: {
+          authorization: "Bearer statement-fixture",
+          "x-asym-role-class": role,
+        },
+      },
     ),
     { params: Promise.resolve({ year: "2024" }) },
   );
@@ -54,25 +67,13 @@ const pages = () =>
     ),
   }));
 
-function context(role: "donor" | "staff" | "missionary") {
-  return {
-    userId: "login",
-    profileId: "profile",
-    tenantId: tenant,
-    isAuthenticated: true,
-    role,
-    memberships: membershipsForRole(role, tenant),
-    assignment: {
-      assignmentId: assignment,
-      tenantId: tenant,
-      membershipRole: role,
-    },
-  };
-}
+const login = "22222222-0000-4000-8000-000000000001";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.auth.mockResolvedValue(context("donor"));
+  h.signedIn = true;
+  h.hasProfile = true;
+  role = "donor";
 
   const transport = vi.fn<typeof fetch>(async (input, init) => {
     const request = new Request(input, init);
@@ -80,30 +81,70 @@ beforeEach(() => {
 
     if (
       url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
-      request.method !== "POST" ||
-      url.pathname !== "/rest/v1/rpc/donor_annual_activity" ||
-      url.searchParams.get("order") !== "page_number.asc" ||
-      request.headers.get("authorization") !== "Bearer statement-fixture" ||
-      request.headers.get("x-asym-tenant") !== tenant ||
-      request.headers.get("x-asym-assignment") !== assignment
+      request.headers.get("authorization") !== "Bearer statement-fixture"
     ) {
-      throw new Error("Unexpected activity query");
+      throw new Error("Wrong statement caller");
     }
 
-    h.rpc(
-      "donor_annual_activity",
-      await request.json(),
-      request.headers.get("prefer"),
-    );
-    const { data, error, count } = await h.order();
-
-    if (error !== null) {
-      return Response.json(error, { status: 400 });
+    if (
+      !h.signedIn &&
+      request.method === "GET" &&
+      url.pathname === "/auth/v1/user"
+    ) {
+      return Response.json({ message: "Signed out" }, { status: 401 });
     }
 
-    return Response.json(data, {
-      headers: count === null ? {} : { "Content-Range": `*/${count}` },
-    });
+    if (
+      !h.hasProfile &&
+      request.method === "GET" &&
+      url.pathname === "/rest/v1/profiles" &&
+      url.searchParams.get("user_id") === `eq.${login}`
+    ) {
+      return Response.json(null);
+    }
+
+    return await callerFetch(
+      {
+        userId: login,
+        role,
+        tenantId: tenant,
+        profileId: "profile",
+        assignmentId: assignment,
+        staffRole: role === "staff" ? "development" : null,
+        isTenantAdmin: false,
+        email: null,
+        revision: "1",
+      },
+      async (_url, scoped) => {
+        if (
+          url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+          request.method !== "POST" ||
+          url.pathname !== "/rest/v1/rpc/donor_annual_activity" ||
+          url.searchParams.get("order") !== "page_number.asc" ||
+          request.headers.get("authorization") !== "Bearer statement-fixture" ||
+          request.headers.get("x-asym-tenant") !== tenant ||
+          request.headers.get("x-asym-assignment") !== assignment
+        ) {
+          throw new Error("Unexpected activity query");
+        }
+
+        h.rpc(
+          "donor_annual_activity",
+          await scoped.json(),
+          request.headers.get("prefer"),
+        );
+        const { data, error, count } = await h.order();
+
+        if (error !== null) {
+          return Response.json(error, { status: 400 });
+        }
+
+        return Response.json(data, {
+          headers: count === null ? {} : { "Content-Range": `*/${count}` },
+        });
+      },
+      "statement-fixture",
+    )(request);
   });
 
   vi.stubGlobal("fetch", transport);
@@ -111,6 +152,10 @@ beforeEach(() => {
 
   return () => {
     vi.unstubAllGlobals();
+
+    if (h.send.mock.calls.length) {
+      throw new Error("Unexpected statement email");
+    }
 
     for (const result of transport.mock.settledResults) {
       if (result.type === "rejected") {
@@ -232,15 +277,11 @@ describe("annual giving activity download", () => {
     if (kind === "no linked donor") {
       h.order.mockResolvedValue({ data: [], count: 0, error: null });
     } else if (kind === "signed out") {
-      h.auth.mockResolvedValue({ userId: null, isAuthenticated: false });
+      h.signedIn = false;
     } else if (kind === "no profile") {
-      h.auth.mockResolvedValue({
-        ...context("donor"),
-        profileId: null,
-        isAuthenticated: false,
-      });
+      h.hasProfile = false;
     } else {
-      h.auth.mockResolvedValue(context(kind));
+      role = kind;
     }
 
     const res = await download();
@@ -253,7 +294,8 @@ describe("annual giving activity download", () => {
   });
 
   it("answers 401 with x-asym-scope-refused when a signed-in caller has a stale or revoked document scope", async () => {
-    h.auth.mockResolvedValue({
+    const readAuth = vi.fn<typeof getAuthContext>().mockResolvedValue({
+      email: null,
       userId: "login",
       profileId: "profile",
       tenantId: null,
@@ -262,9 +304,11 @@ describe("annual giving activity download", () => {
       memberships: [],
       assignment: null,
       scopeRefused: true,
+      // @ts-expect-error -- AL-2728: Preserve the legacy revoked reason passed through the refusal header outside the current denial union.
       assignmentDenial: "revoked",
     });
-    const res = await download();
+
+    const res = await download(createStatementGetHandler(readAuth));
     expect(res.status).toBe(401);
     expect(res.headers.get("x-asym-scope-refused")).toBe("revoked");
     expect(res.headers.has("content-disposition")).toBe(false);

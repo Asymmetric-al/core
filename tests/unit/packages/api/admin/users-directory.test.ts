@@ -1,3 +1,4 @@
+import { serviceClient } from "./staff-clients";
 import { callerHeaders, callerFetch } from "./organization-funds-fixture";
 import type { Caller } from "./organization-funds-fixture";
 /**
@@ -14,25 +15,6 @@ import { GET } from "../../../../../packages/api/src/admin/users";
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-00000000a0a1";
-
-const h = vi.hoisted(() => ({
-  serviceKeyUsed: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
 
 function sessionClient(result: { data: unknown; error: unknown }) {
   const calls: {
@@ -123,7 +105,7 @@ describe("the Mission Control users list (council round 1 on WP2a, F8)", () => {
     const response = await list("role=admin&limit=10&offset=20");
 
     expect(response.status).toBe(200);
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
     expect(
       setHeader.mock.calls.filter(
         ([name]) => name.toLowerCase() === "x-asym-assignment",

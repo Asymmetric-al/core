@@ -380,18 +380,17 @@ describe.skipIf(!enabled)(
       for (const fn of DOCUMENT_CUTOVER_FUNCTIONS) {
         const mine = columns.filter((column) => column.fn === fn.name);
 
-        if (fn.columns.length > 1) {
-          expect(
-            mine.map((column) => column.name),
-            fn.name,
-          ).toEqual(fn.columns.map((column) => column.name).sort());
-        } else {
-          expect(mine, fn.name).toHaveLength(1);
+        const table = fn.columns.length > 1;
+        expect(
+          table ? mine.map((column) => column.name) : mine.length,
+          fn.name,
+        ).toEqual(table ? fn.columns.map((column) => column.name).sort() : 1);
 
-          // A scalar SETOF would be a row stream, not a count.
-          if (mine[0]?.name === "") {
-            expect(mine[0]?.retset, fn.name).toBe("false");
-          }
+        // A scalar SETOF would be a row stream, not a count.
+        for (const column of mine.filter(
+          (item) => !table && item.name === "",
+        )) {
+          expect(column.retset, fn.name).toBe("false");
         }
       }
     });
@@ -835,6 +834,7 @@ describe.skipIf(!enabled)(
 describe.skipIf(enabled)(
   "issue #2067 addendum 4 — real stack (skipped)",
   () => {
+    // oxlint-disable-next-line vitest/warn-todo -- AL-2728: This setup notice tells offline runs which disposable Postgres URL enables the separate reader-role suite.
     it.todo(
       "set DOCUMENT_CUTOVER_IT_ADMIN_DATABASE_URL (admin URL of a disposable Postgres 15+ DB with scripts/sql/supabase-compat-bootstrap.sql and all migrations applied, as in CI Integration) to run the real-stack test",
     );

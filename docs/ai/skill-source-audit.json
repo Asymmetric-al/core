@@ -12076,8 +12076,8 @@
       "sourcePath": "skills/ultracite/SKILL.md",
       "rawSkillHash": "0a89fadb555389710ee0a756591b93e9c657f8fa8aa12a6506a13a9e936516f3",
       "lockHash": null,
-      "entrypointHash": "4a5d941026147829bdad1d55a6dce47744d289a8e8431025639031925381d65b",
-      "treeHash": "5760dfc856bddb4dcf1939247c6d51627a12ce477e1b343afca64c1ba5668604",
+      "entrypointHash": "f6d9c27777d83e351c9ed684eb6a8e922d0bb02220ef7a14a96d987c6ff8edb1",
+      "treeHash": "c59f788a06cbe58e0a090bf24fcfddf1e17f0ab40896b60770ee34608e7a290e",
       "license": {
         "identifier": "MIT",
         "status": "notice-preserved",

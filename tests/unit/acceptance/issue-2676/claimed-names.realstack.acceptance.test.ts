@@ -106,7 +106,10 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
 
       for (const proofs of [1, 2, 3, 4]) {
         await db.query(setProofsSql(f.hostA, proofs));
-        await expect(resolveAsAnon(db, f.hostA)).resolves.toEqual([]);
+        await expect(
+          resolveAsAnon(db, f.hostA),
+          `${proofs} proofs`,
+        ).resolves.toEqual([]);
       }
 
       const generation = readText(
@@ -187,7 +190,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         ),
       ).resolves.toBe("23502");
 
-      for (const [column] of [
+      for (const [column, needs] of [
         ["attached_at", "control"],
         ["routing_proved_at", "attached"],
         ["https_proved_at", "routing"],
@@ -200,6 +203,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,${column}) values ($1,$2,$3,array['website'],'donor',${column === "attached_at" ? "null" : "now()"},now())`,
             [f.hostA, f.ta, f.siteA],
           ),
+          `${column} without ${needs}`,
         ).resolves.toBe(column === "attached_at" ? "23502" : "23514");
       }
 
@@ -213,6 +217,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,${column}) values ($1,$2,$3,array['website'],'donor',now(),$4)`,
             [f.hostA, f.ta, f.siteA, actor],
           ),
+          `${column} without its time`,
         ).resolves.toBe("23514");
       }
 
@@ -253,7 +258,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         [6, "active"],
       ] as const) {
         await db.query(setProofsSql(f.hostA, proofs));
-        await expect(state()).resolves.toBe(expected);
+        await expect(state(), `${proofs} proofs`).resolves.toBe(expected);
       }
 
       await expect(
@@ -377,7 +382,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       ).rejects.toMatchObject({ code: "23503" });
       await db.query("rollback to savepoint as_service");
 
-      for (const [, sql] of [
+      for (const [label, sql] of [
         [
           "website without a Site",
           claimSql({
@@ -420,7 +425,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           claimSql({ host: `w.${f.hostA}`, tenant: f.ta, project: "web" }),
         ],
       ] as [string, string][]) {
-        await expect(expectCode(db, sql)).resolves.toBe("23514");
+        await expect(expectCode(db, sql), label).resolves.toBe("23514");
       }
 
       for (const host of [
@@ -434,6 +439,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       ]) {
         await expect(
           expectCode(db, claimSql({ host, tenant: f.ta })),
+          host,
         ).resolves.toBe("23514");
       }
 
@@ -506,9 +512,8 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           : [],
       );
 
-      if (readable[table]) {
-        expect(
-          readColumn(
+      const columns = readable[table]
+        ? readColumn(
             (
               await db.query(
                 `select array_agg(a.attname::text order by a.attname) as columns from pg_attribute a
@@ -518,9 +523,10 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
               )
             ).rows[0],
             "columns",
-          ),
-        ).toEqual(readable[table]);
-      }
+          )
+        : undefined;
+
+      expect(columns).toEqual(readable[table]);
 
       expect(
         (
@@ -573,9 +579,10 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         `${ascii}.`,
         `${ascii.toUpperCase()}.:8443`,
       ]) {
-        await expect(resolveAsAnon(db, spelling)).resolves.toMatchObject([
-          { tenant_id: f.ta, site_id: f.siteA },
-        ]);
+        await expect(
+          resolveAsAnon(db, spelling),
+          spelling,
+        ).resolves.toMatchObject([{ tenant_id: f.ta, site_id: f.siteA }]);
       }
 
       for (const spelling of [
@@ -584,7 +591,9 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         `${ascii}:no`,
         `${ascii}:12:23`,
       ]) {
-        await expect(resolveAsAnon(db, spelling)).resolves.toEqual([]);
+        await expect(resolveAsAnon(db, spelling), spelling).resolves.toEqual(
+          [],
+        );
       }
     }));
 
@@ -798,7 +807,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     fixture(async (f) => {
       const tbBefore = await snapshot(db, [f.tb]);
 
-      for (const [, columns, values] of [
+      for (const [label, columns, values] of [
         ["attached before control", "attached_at", "now() - interval '1 hour'"],
         [
           "routing before attached",
@@ -827,6 +836,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,control_proved_at,${columns}) values ($1,$2,$3,array['website'],'donor',now(),${values})`,
             [f.hostA, f.ta, f.siteA],
           ),
+          label,
         ).resolves.toBe("23514");
       }
 
@@ -912,6 +922,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             "insert into public.sites(tenant_id,name) values ($1,$2)",
             [f.ta, name],
           ),
+          JSON.stringify(name),
         ).resolves.toBe("23514");
       }
 
@@ -922,6 +933,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             "insert into public.donor_account_brands(tenant_id,display_name) values ($1,$2)",
             [f.ta, name],
           ),
+          JSON.stringify(name),
         ).resolves.toBe("23514");
       }
     }));

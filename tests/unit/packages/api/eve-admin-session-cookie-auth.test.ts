@@ -8,20 +8,16 @@ import {
   test,
   vi,
 } from "vitest";
-import { resolveAdminEveSessionIdentity } from "../../../../packages/api/src/eve/session-ownership/identity";
-import type { AuthContext } from "@asym/auth/context";
+import { callerFetch } from "./admin/organization-funds-fixture";
+import {
+  resolveAdminEveSessionIdentity,
+  resolveAdminEveSessionIdentityWithClient,
+} from "../../../../packages/api/src/eve/session-ownership/identity";
 
-const { getAuthContextMock } = vi.hoisted(() => ({
-  getAuthContextMock:
-    vi.fn<
-      (
-        request: Request,
-        options: Parameters<
-          typeof import("@asym/auth/context").getAuthContext
-        >[1],
-      ) => Promise<AuthContext>
-    >(),
-}));
+const USER = "00000000-0000-4000-8000-000000000003";
+const ASSIGNMENT = "00000000-0000-4000-8000-000000000004";
+const conflictingName = "00000000-0000-4000-8000-000000000005";
+const transport = vi.fn<typeof fetch>();
 
 let expired = false;
 let token = "direct-token";
@@ -40,90 +36,96 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://project.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "public-key");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
-  vi.stubGlobal(
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
+  vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
 
-      const call = {
-        method: request.method,
-        url: request.url,
-        authorization: request.headers.get("authorization"),
-        body: await request.text(),
-      };
+    if (
+      url.origin !== "https://project.supabase.co" ||
+      request.headers.get("authorization") !== `Bearer ${token}`
+    ) {
+      throw new Error("Unexpected Eve identity verification request");
+    }
 
-      checks.push(call);
+    if (url.pathname !== "/rest/v1/rpc/check_staff_session") {
+      const read =
+        url.pathname === "/auth/v1/user" ||
+        url.pathname === "/rest/v1/profiles";
 
-      if (
-        request.url !==
-          "https://project.supabase.co/rest/v1/rpc/check_staff_session" ||
-        request.method !== "POST" ||
-        checks.length !== 1
-      ) {
-        throw new Error("Unexpected staff session request");
+      if (request.method !== (read ? "GET" : "POST")) {
+        throw new Error("Unexpected verification method");
       }
 
-      return Response.json(
-        expired
-          ? { state: "expired" }
-          : {
-              state: "active",
-              user_id: "verified-user",
-              session_id: "session",
-              proof: null,
-            },
-      );
-    },
-  );
-});
+      return await callerFetch(
+        {
+          userId: USER,
+          email: "admin@example.com",
+          profileId: PROFILE_ID,
+          tenantId: TENANT_ID,
+          assignmentId: ASSIGNMENT,
+          role: "staff",
+          staffRole: "development",
+          isTenantAdmin: true,
+          revision: "1",
+        },
+        async () => {
+          throw new Error("Unexpected session lookup");
+        },
+        token,
+      )(request);
+    }
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: getAuthContextMock,
-}));
+    const call = {
+      method: request.method,
+      url: request.url,
+      authorization: request.headers.get("authorization"),
+      body: await request.text(),
+    };
+
+    checks.push(call);
+
+    if (
+      request.url !==
+        "https://project.supabase.co/rest/v1/rpc/check_staff_session" ||
+      request.method !== "POST" ||
+      checks.length !== 1
+    ) {
+      throw new Error("Unexpected staff session request");
+    }
+
+    return Response.json(
+      expired
+        ? { state: "expired" }
+        : {
+            state: "active",
+            user_id: USER,
+            session_id: "session",
+            proof: null,
+          },
+    );
+  });
+  vi.stubGlobal("fetch", transport);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected Eve identity request", {
+        cause: result.value,
+      });
+    }
+  }
 });
 
 const TENANT_ID = "00000000-0000-4000-8000-000000000001";
 const PROFILE_ID = "00000000-0000-4000-8000-000000000002";
 
-const verifiedAdmin = {
-  userId: "verified-user",
-  email: "admin@example.com",
-  tenantId: TENANT_ID,
-  role: "admin",
-  // AL-2675: an administrator is a staff membership with the flag.
-  memberships: [
-    {
-      isActive: true,
-      isTenantAdmin: true,
-      role: "staff",
-      staffRole: "development",
-      tenantId: TENANT_ID,
-    },
-  ],
-  profileId: PROFILE_ID,
-  isAuthenticated: true,
-} satisfies AuthContext;
-
 describe("Eve admin cookie authentication", () => {
-  beforeEach(() => {
-    getAuthContextMock.mockReset();
-  });
-
   it('authenticates Request cookies without a Next request scope (D-18, N2 part 1: the unproxied assistant also passes nameTenant: "ignore"; AL-2671 N6 PR 1: over HTTPS the session cookie carries __Host-)', async () => {
-    getAuthContextMock.mockImplementation(async (request: Request) => {
-      if (
-        request.headers.get("authorization") !== "Bearer cookie-access-token"
-      ) {
-        throw new Error("cookies was called outside a request scope");
-      }
-
-      return verifiedAdmin;
-    });
-
     token = "cookie-access-token";
 
     const cookieSession = Buffer.from(
@@ -138,7 +140,7 @@ describe("Eve admin cookie authentication", () => {
           aud: "authenticated",
           created_at: "2026-01-01T00:00:00.000Z",
           email: "admin@example.com",
-          id: "verified-user",
+          id: USER,
           role: "authenticated",
           user_metadata: {},
         },
@@ -147,6 +149,7 @@ describe("Eve admin cookie authentication", () => {
 
     const request = new Request("https://eve.test/eve/v1/session", {
       headers: {
+        "x-asym-name-tenant": conflictingName,
         cookie: `__Host-sb-project-auth-token=base64-${cookieSession}; preference=compact`,
       },
       method: "POST",
@@ -155,7 +158,9 @@ describe("Eve admin cookie authentication", () => {
     const result = await resolveAdminEveSessionIdentity(request);
 
     const verifiedIdentity: unknown = expect.objectContaining({
-      actorId: "verified-user",
+      actorId: USER,
+      actorMembershipRoles: ["staff"],
+      activeAssignmentId: ASSIGNMENT,
       actorProfileId: PROFILE_ID,
       tenantId: TENANT_ID,
     });
@@ -173,7 +178,10 @@ describe("Eve admin cookie authentication", () => {
       identity: verifiedIdentity,
     });
 
-    const verifiedRequest = getAuthContextMock.mock.calls[0]?.[0];
+    checks.length = 0;
+    const withClient = await resolveAdminEveSessionIdentityWithClient(request);
+    assert.isTrue(withClient.ok);
+    const verifiedRequest = withClient.sessionRequest;
     assert.instanceOf(verifiedRequest, Request);
     expect(verifiedRequest.headers.get("authorization")).toBe(
       "Bearer cookie-access-token",
@@ -181,22 +189,22 @@ describe("Eve admin cookie authentication", () => {
     expect(verifiedRequest.headers.get("cookie")).toBe(
       request.headers.get("cookie"),
     );
-    // AL-2675: the Eve runtime has no proxy in front of it, so it names the
-    // surface's role class itself: Eve admin sessions act on a staff row.
-    expect(getAuthContextMock.mock.calls[0]?.[1]).toEqual({
-      roleClass: "staff",
-      nameTenant: "ignore",
-    });
+    expect(verifiedRequest.headers.get("x-asym-name-tenant")).toBe(
+      conflictingName,
+    );
   });
 
   it('names the staff role class for a bearer request too (D-18, N2 part 1: and never reads the verified-name header, nameTenant: "ignore")', async () => {
-    getAuthContextMock.mockResolvedValue(verifiedAdmin);
-    await resolveAdminEveSessionIdentity(
+    const result = await resolveAdminEveSessionIdentity(
       new Request("https://eve.test/eve/v1/session", {
-        headers: { authorization: "Bearer direct-token" },
+        headers: {
+          authorization: "Bearer direct-token",
+          "x-asym-name-tenant": conflictingName,
+        },
         method: "POST",
       }),
     );
+
     expect(checks).toEqual([
       {
         method: "POST",
@@ -205,17 +213,21 @@ describe("Eve admin cookie authentication", () => {
         body: JSON.stringify({ p_tenant_id: null, p_touch: false }),
       },
     ]);
-    expect(getAuthContextMock).toHaveBeenCalledWith(expect.any(Request), {
-      roleClass: "staff",
-      nameTenant: "ignore",
+
+    const identity: unknown = expect.objectContaining({
+      actorId: USER,
+      actorMembershipRoles: ["staff"],
+      activeAssignmentId: ASSIGNMENT,
+      tenantId: TENANT_ID,
     });
+
+    expect(result).toEqual({ ok: true, identity });
   });
 });
 
 test.each([" ", "  "])(
   "refuses an expired staff session on the direct Eve channel with separator %j",
   async (space) => {
-    getAuthContextMock.mockResolvedValue(verifiedAdmin);
     expired = true;
 
     const req = new Request("https://eve.test/eve/v1/session", {

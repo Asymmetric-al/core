@@ -1,16 +1,29 @@
+import {
+  adminClient as getAdminClientMock,
+  eveCookie,
+  eveRequest,
+  stubEveSession,
+} from "./eve-route-fixture";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AuthenticatedContext } from "@asym/auth/context";
+import type { AuthenticatedContext, getAuthContext } from "@asym/auth/context";
+import { createEveAdminMemoryRoutes } from "../../../../packages/api/src/eve/admin-memory/route";
+import type {
+  createEveAdminMemory,
+  updateEveAdminMemory,
+  setEveAdminMemoryAutoSave,
+  deleteEveAdminMemory,
+} from "../../../../packages/api/src/eve/admin-memory/control";
+import type { loadEveAdminMemoryAdminView } from "../../../../packages/api/src/eve/admin-memory/store";
+import { z } from "zod";
 
-const getAdminClientMock = vi.fn();
-const getAuthContextMock = vi.fn();
-const requireRoleMock = vi.fn();
-const loadViewMock = vi.fn();
-const createMemoryMock = vi.fn();
-const updateMemoryMock = vi.fn();
-const setAutoSaveMock = vi.fn();
-const deleteMemoryMock = vi.fn();
+const getAuthContextMock = vi.fn<typeof getAuthContext>();
+const loadViewMock = vi.fn<typeof loadEveAdminMemoryAdminView>();
+const createMemoryMock = vi.fn<typeof createEveAdminMemory>();
+const updateMemoryMock = vi.fn<typeof updateEveAdminMemory>();
+const setAutoSaveMock = vi.fn<typeof setEveAdminMemoryAutoSave>();
+const deleteMemoryMock = vi.fn<typeof deleteEveAdminMemory>();
 
 const profileSingleMock =
   vi.fn<
@@ -19,38 +32,31 @@ const profileSingleMock =
     ) => Promise<{ data: object[] | null; error: { message: string } | null }>
   >();
 
-const directoryEqMock = vi.fn();
-const directoryLimitMock = vi.fn();
-const operatorSessionMock = vi.fn();
+const directoryFilters = vi.fn<(filters: URLSearchParams) => void>();
+const operatorSessionMock = vi.fn<() => { data: unknown; error: unknown }>();
 
-function createSupabaseAdmin() {
-  return {
-    rpc: (...args: unknown[]) => {
-      if (args[0] === "platform_operator_session") {
-        return Promise.resolve(operatorSessionMock());
-      }
+async function directory(url: URL, call: Request) {
+  const args: unknown = await call.json();
 
-      const resultPromise = Promise.resolve(profileSingleMock(...args));
+  if (url.pathname === "/rest/v1/rpc/platform_operator_session") {
+    z.strictObject({}).parse(args);
+    const { data, error } = operatorSessionMock();
 
-      const query = Object.assign(resultPromise, {
-        eq: (column: string, value: string) => {
-          directoryEqMock(column, value);
+    return Response.json(error ?? data, { status: error === null ? 200 : 403 });
+  }
 
-          return query;
-        },
-        limit: (count: number) => {
-          directoryLimitMock(count);
+  if (url.pathname !== "/rest/v1/rpc/tenant_member_directory") {
+    throw new Error(`Unexpected memory request ${url.pathname}`);
+  }
 
-          return query;
-        },
-      });
+  directoryFilters(url.searchParams);
 
-      return query;
-    },
-    from: vi.fn((table: string) => {
-      throw new Error(`Unexpected table: ${table}`);
-    }),
-  };
+  const { data, error } = await profileSingleMock(
+    "tenant_member_directory",
+    args,
+  );
+
+  return Response.json(error ?? data, { status: error === null ? 200 : 400 });
 }
 
 function expectNoMemoryAccess() {
@@ -60,36 +66,6 @@ function expectNoMemoryAccess() {
   expect(setAutoSaveMock).not.toHaveBeenCalled();
   expect(deleteMemoryMock).not.toHaveBeenCalled();
 }
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => createSupabaseAdmin(),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-  requireAuth: vi.fn(),
-  requireRole: requireRoleMock,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-}));
-
-vi.mock("../../../../packages/api/src/eve/admin-memory/store", () => ({
-  loadEveAdminMemoryAdminView: loadViewMock,
-}));
-
-vi.mock("../../../../packages/api/src/eve/admin-memory/control", () => ({
-  createEveAdminMemory: createMemoryMock,
-  updateEveAdminMemory: updateMemoryMock,
-  setEveAdminMemoryAutoSave: setAutoSaveMock,
-  deleteEveAdminMemory: deleteMemoryMock,
-}));
 
 const tenantId = "00000000-0000-4000-8000-000000000001";
 const profileId = "00000000-0000-4000-8000-000000000002";
@@ -101,7 +77,15 @@ const superAdminAuth = {
   tenantId,
   profileId,
   role: "super_admin",
-  memberships: [],
+  memberships: [
+    {
+      tenantId,
+      role: "staff",
+      staffRole: "development",
+      isTenantAdmin: true,
+      isActive: true,
+    },
+  ],
   assignment: {
     assignmentId: "00000000-0000-4000-8000-000000000009",
     tenantId,
@@ -114,52 +98,69 @@ const superAdminAuth = {
   isAuthenticated: true,
 } satisfies AuthenticatedContext;
 
-type RouteModule =
-  typeof import("../../../../packages/api/src/eve/admin-memory/route");
+const handlers = createEveAdminMemoryRoutes({
+  readAuth: getAuthContextMock,
+  loadEveAdminMemoryAdminView: loadViewMock,
+  createEveAdminMemory: createMemoryMock,
+  updateEveAdminMemory: updateMemoryMock,
+  setEveAdminMemoryAutoSave: setAutoSaveMock,
+  deleteEveAdminMemory: deleteMemoryMock,
+});
+
+type RouteModule = typeof handlers;
 
 type RouteCase = {
   invoke: (route: RouteModule) => Promise<Response>;
-  mutationMock: ReturnType<typeof vi.fn> | null;
+  mutationMock:
+    | typeof createMemoryMock
+    | typeof updateMemoryMock
+    | typeof deleteMemoryMock
+    | typeof setAutoSaveMock
+    | null;
   name: string;
 };
 
 function request(method: string, body?: unknown): NextRequest {
-  const headers = new Headers({ cookie: "__Host-sb-127-auth-token=session" });
+  const headers = new Headers({ cookie: eveCookie(superAdminAuth.userId) });
 
   if (body !== undefined) {
     headers.set("content-type", "application/json");
   }
 
-  return new NextRequest("https://admin.example.test/api/admin/eve/memory", {
-    method,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    headers,
-  });
+  return new NextRequest(
+    "https://admin.example.test/api/admin/eve/admin-memory",
+    {
+      method,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers,
+    },
+  );
 }
 
 const routeCases: RouteCase[] = [
   {
     name: "GET",
-    invoke: (route) => route.GET(request("GET")),
+    invoke: (route) => eveRequest(request("GET"), route.GET),
     mutationMock: null,
   },
   {
     name: "POST",
     invoke: (route) =>
-      route.POST(
+      eveRequest(
         request("POST", {
           category: "preference",
           content: "Prefer concise summaries.",
           source: "manual",
           title: "Updates",
         }),
+        route.POST,
       ),
     mutationMock: createMemoryMock,
   },
   {
     name: "PATCH edit",
     invoke: (route) =>
-      route.PATCH(
+      eveRequest(
         request("PATCH", {
           action: "edit",
           category: "decision",
@@ -168,29 +169,32 @@ const routeCases: RouteCase[] = [
           expectedVersion: 1,
           title: "Choice",
         }),
+        route.PATCH,
       ),
     mutationMock: updateMemoryMock,
   },
   {
     name: "PATCH auto-save",
     invoke: (route) =>
-      route.PATCH(
+      eveRequest(
         request("PATCH", {
           action: "set_auto_save",
           category: "preference",
           enabled: false,
         }),
+        route.PATCH,
       ),
     mutationMock: setAutoSaveMock,
   },
   {
     name: "DELETE",
     invoke: (route) =>
-      route.DELETE(
+      eveRequest(
         request("DELETE", {
           entryId,
           expectedVersion: 1,
         }),
+        route.DELETE,
       ),
     mutationMock: deleteMemoryMock,
   },
@@ -206,10 +210,20 @@ const routeCases: RouteCase[] = [
 describe("Eve admin-memory route tenant binding", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getAdminClientMock.mockReturnValue({
-      client: createSupabaseAdmin(),
-      error: null,
-    });
+    stubEveSession(
+      {
+        userId: superAdminAuth.userId,
+        profileId,
+        tenantId,
+        assignmentId: superAdminAuth.assignment.assignmentId,
+        role: "staff",
+        isTenantAdmin: true,
+        staffRole: "development",
+        email: superAdminAuth.email,
+        revision: "1",
+      },
+      directory,
+    );
     getAuthContextMock.mockResolvedValue(superAdminAuth);
     operatorSessionMock.mockReturnValue({
       data: { operator_id: "user_1" },
@@ -220,13 +234,32 @@ describe("Eve admin-memory route tenant binding", () => {
       error: null,
     });
     loadViewMock.mockResolvedValue({ entries: [], history: [], settings: [] });
-    createMemoryMock.mockResolvedValue({
-      stored: true,
-      entry: { id: entryId },
-    });
+
+    const entry = {
+      id: entryId,
+      ownerProfileId: profileId,
+      tenantId,
+      scopeType: "admin_private",
+      title: "Updates",
+      category: "preference",
+      content: "Prefer concise summaries.",
+      version: 1,
+      isDeleted: false,
+      source: "manual",
+      createdAt: "2026-07-18T10:30:00Z",
+      updatedAt: "2026-07-18T10:30:00Z",
+    } as const;
+
+    createMemoryMock.mockResolvedValue({ stored: true, entry });
     updateMemoryMock.mockResolvedValue({
       stored: true,
-      entry: { id: entryId },
+      entry: {
+        ...entry,
+        version: 2,
+        title: "Choice",
+        category: "decision",
+        content: "Use the shared boundary.",
+      },
     });
     setAutoSaveMock.mockResolvedValue(undefined);
     deleteMemoryMock.mockResolvedValue(undefined);
@@ -235,10 +268,7 @@ describe("Eve admin-memory route tenant binding", () => {
   it.each(routeCases)(
     "allows a verified platform operator to use $name",
     async ({ invoke, mutationMock }) => {
-      const route =
-        await import("../../../../packages/api/src/eve/admin-memory/route");
-
-      const response = await invoke(route);
+      const response = await invoke(handlers);
 
       expect(response.status).toBeLessThan(400);
       expect(profileSingleMock).toHaveBeenCalledWith(
@@ -247,9 +277,14 @@ describe("Eve admin-memory route tenant binding", () => {
           p_tenant_id: tenantId,
         },
       );
-      expect(directoryEqMock).toHaveBeenCalledWith("profile_id", profileId);
-      expect(directoryEqMock).toHaveBeenCalledWith("user_id", "user_1");
-      expect(directoryLimitMock).toHaveBeenCalledWith(1);
+      expect(directoryFilters).toHaveBeenCalledOnce();
+      expect(
+        Object.fromEntries(directoryFilters.mock.calls[0]?.[0] ?? []),
+      ).toEqual({
+        profile_id: `eq.${profileId}`,
+        user_id: "eq.user_1",
+        limit: "1",
+      });
       expect(getAdminClientMock).not.toHaveBeenCalled();
       expect(loadViewMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -281,10 +316,7 @@ describe("Eve admin-memory route tenant binding", () => {
         error: { code: "42501", message: "operator required" },
       });
 
-      const route =
-        await import("../../../../packages/api/src/eve/admin-memory/route");
-
-      const response = await invoke(route);
+      const response = await invoke(handlers);
 
       expect(response.status).toBe(403);
       expect(profileSingleMock).not.toHaveBeenCalled();
@@ -297,10 +329,7 @@ describe("Eve admin-memory route tenant binding", () => {
     async ({ invoke }) => {
       profileSingleMock.mockResolvedValue({ data: [], error: null });
 
-      const route =
-        await import("../../../../packages/api/src/eve/admin-memory/route");
-
-      const response = await invoke(route);
+      const response = await invoke(handlers);
 
       expect(response.status).toBe(403);
       const requestId: unknown = expect.any(String);
@@ -322,10 +351,7 @@ describe("Eve admin-memory route tenant binding", () => {
         error: { message: "membership read failed" },
       });
 
-      const route =
-        await import("../../../../packages/api/src/eve/admin-memory/route");
-
-      const response = await invoke(route);
+      const response = await invoke(handlers);
 
       expect(response.status).toBe(403);
       const requestId: unknown = expect.any(String);

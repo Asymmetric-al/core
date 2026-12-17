@@ -4,13 +4,9 @@ import { fixture } from "./fixtures";
 import { resolveProjection } from "../../../../../packages/api/src/projection/index";
 import type { ProjectionInput } from "../../../../../packages/api/src/projection/index";
 
-function poison(input: ProjectionInput, patch: unknown): ProjectionInput {
-  return { ...input, ...(patch as object) };
-}
-
 describe("exact qualified context and scope", () => {
   it.each([
-    ["missing scope", (x: ProjectionInput) => poison(x, { scope: undefined })],
+    ["missing scope", (x: ProjectionInput) => ({ ...x, scope: undefined })],
     [
       "wrong tenant with same row ID",
       (x: ProjectionInput) => ({
@@ -34,16 +30,16 @@ describe("exact qualified context and scope", () => {
     ],
     [
       "stale current context",
-      (x: ProjectionInput) =>
-        poison(x, {
-          auth: {
-            ...x.auth,
-            current: {
-              contextRevision: "context-v2",
-              sourceRevision: "source-v1",
-            },
+      (x: ProjectionInput) => ({
+        ...x,
+        auth: {
+          ...x.auth,
+          current: {
+            contextRevision: "context-v2",
+            sourceRevision: "source-v1",
           },
-        }),
+        },
+      }),
     ],
     [
       "foreign source",
@@ -67,20 +63,30 @@ describe("exact qualified context and scope", () => {
         row: { ...x.row, owner_id: "person-b" },
       }),
     ],
-    [
-      "missing required relationship",
-      (x: ProjectionInput) =>
-        poison(x, { scope: { ...x.scope, relationship: undefined } }),
-    ],
-    [
-      "old auth context",
-      (x: ProjectionInput) =>
-        poison(x, {
-          auth: { userId: "person-a", tenantId: "tenant-a", role: "finance" },
-        }),
-    ],
   ])("refuses %s", (_name, mutate) => {
     expect(resolveProjection(mutate(fixture()))).toEqual({ kind: "refused" });
+  });
+
+  it("refuses missing required relationship", () => {
+    const x = fixture();
+    expect(
+      resolveProjection({
+        ...x,
+        // @ts-expect-error A missing relationship is not an explicit not-applicable disposition.
+        scope: { ...x.scope, relationship: undefined },
+      }),
+    ).toEqual({ kind: "refused" });
+  });
+
+  it("refuses old auth context", () => {
+    const x = fixture();
+    expect(
+      resolveProjection({
+        ...x,
+        // @ts-expect-error Legacy identity and role fields do not constitute a projection context.
+        auth: { userId: "person-a", tenantId: "tenant-a", role: "finance" },
+      }),
+    ).toEqual({ kind: "refused" });
   });
 
   it("permits explicitly qualified not-applicable restrictions for a non-entity record", () => {
@@ -103,7 +109,11 @@ describe("exact qualified context and scope", () => {
     (kind) => {
       const x = fixture();
       expect(
-        resolveProjection(poison(x, { auth: { ...x.auth, kind } })),
+        resolveProjection({
+          ...x,
+          // @ts-expect-error A human context cannot be relabeled as an unavailable context kind.
+          auth: { ...x.auth, kind },
+        }),
       ).toEqual({ kind: "refused" });
     },
   );
@@ -112,7 +122,8 @@ describe("exact qualified context and scope", () => {
 test("unrelated hats, roles, mutable defaults and dormant overrides cannot widen the chosen assignment", () => {
   const x = fixture();
 
-  const added = poison(x, {
+  const added = {
+    ...x,
     auth: {
       ...x.auth,
       memberships: [{ role: "finance", tenantId: "tenant-b" }],
@@ -120,7 +131,7 @@ test("unrelated hats, roles, mutable defaults and dormant overrides cannot widen
       tenantOverrides: { visible: true },
       tenantDefaultEntity: "entity-b",
     },
-  });
+  };
 
   expect(resolveProjection(added)).toEqual({
     kind: "allowed",
@@ -165,18 +176,30 @@ test.each([
   "recordId",
   "sourceRef",
   "sourceRevision",
-  "operation",
-])("a substituted %s scope binding refuses", (key) => {
+] as const)("a substituted %s scope binding refuses", (key) => {
   const x = fixture();
   expect(
-    resolveProjection(
-      poison(x, {
-        scope: {
-          ...x.scope,
-          binding: { ...x.scope.binding, [key]: "foreign" },
-        },
-      }),
-    ),
+    resolveProjection({
+      ...x,
+      scope: {
+        ...x.scope,
+        binding: { ...x.scope.binding, [key]: "foreign" },
+      },
+    }),
+  ).toEqual({ kind: "refused" });
+});
+
+test("a substituted operation scope binding refuses", () => {
+  const x = fixture();
+  expect(
+    resolveProjection({
+      ...x,
+      scope: {
+        ...x.scope,
+        // @ts-expect-error A substituted operation outside read and bulk_export must be refused.
+        binding: { ...x.scope.binding, operation: "foreign" },
+      },
+    }),
   ).toEqual({ kind: "refused" });
 });
 

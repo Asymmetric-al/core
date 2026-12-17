@@ -1,10 +1,10 @@
-import { aboutBody } from "../e2e/helpers/public-release";
+import { HOME_BODY } from "../e2e/helpers/public-release";
 
 export const directoryPath = "/tp3-directory";
 
 export function directoryBody(assets: string[]) {
   return {
-    ...aboutBody(assets[0]!),
+    ...HOME_BODY,
     title: "Directory",
     summary: null,
     seoDescription: null,

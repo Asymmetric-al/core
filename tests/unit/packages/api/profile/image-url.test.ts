@@ -116,6 +116,7 @@ describe("isOwnProfileImageUrl", () => {
     ["an empty object path", `${P}/`],
     ["no object path", P],
     ["an ftp scheme", `ftp://proj.supabase.co${path}`],
+    // oxlint-disable-next-line no-script-url -- AL-2728: The profile image validator must refuse this script scheme outside the owner folder.
     ["a javascript scheme", "javascript:alert(1)"],
     ["an empty string", ""],
     ["a relative URL", `/storage/v1/object/public/profiles/${mine}/${F}`],

@@ -2624,7 +2624,7 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-select-nullability.test.tsx",
-      "sha256": "6084b3b918394769a56689078cb2fa6d38595357e283e3e19b31e40a19224842"
+      "sha256": "7acd455842ad3661684b66bf48cbaf3f3c17b301ad942d0d33cda99ba35dce9d"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/data-table-behavior.test.tsx",

@@ -20,7 +20,7 @@ import { createGit } from "../../../scripts/archon-factory/pack/.shared/git.mjs"
 import { createAssignment } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 import { settleRound } from "../../../scripts/archon-factory/pack/deliver/scripts/record-logic.mjs";
 
-import type * as RoundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
+import * as actualRound from "../../../scripts/archon-factory/pack/.shared/round.mjs";
 
 function present<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) {
@@ -36,52 +36,20 @@ const execution = z.object({
   mounts: z.array(z.object({ target: z.string() })),
 });
 
-const state = vi.hoisted(() => ({
-  round: null as Round | null,
-  document: null as WorkDocument | null,
-  build: null as Build | null,
-  output: null as Output | null,
-  install: vi.fn(),
-  execute: vi.fn(),
-}));
+const commands = { install: vi.fn(), execute: vi.fn() };
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/round.mjs",
-  async (original) => {
-    const actual = await original<typeof RoundModule>();
-
-    return {
-      ...actual,
-      openRound: () => state.round,
-      input: () => state.build,
-      workItem: async () => state.document,
-      writeWorkItem: async (
-        _round: unknown,
-        plan: { value: WorkDocument["value"] },
-      ) => {
-        const document = present(state.document);
-
-        state.document = {
-          ...document,
-          value: plan.value,
-          revision: document.revision + 1,
-        };
-      },
-      ensureInstall: state.install,
-      runInIssueRepo: (
-        round: unknown,
-        options: Parameters<typeof RoundModule.runInIssueRepo>[1],
-      ) => actual.runInIssueRepo(round, options, { execute: state.execute }),
-      emit: (output: Output) => {
-        state.output = output;
-      },
-    };
-  },
-);
-
-const actualRound = await vi.importActual<typeof RoundModule>(
-  "../../../scripts/archon-factory/pack/.shared/round.mjs",
-);
+const state: typeof commands & {
+  round: Round | null;
+  document: WorkDocument | null;
+  build: Build | null;
+  output: Output | null;
+} = {
+  round: null,
+  document: null,
+  build: null,
+  output: null,
+  ...commands,
+};
 
 type LedgerEntry = {
   taken?: boolean;
@@ -115,6 +83,10 @@ type Build = {
 };
 
 type Round = {
+  archon: {
+    get: () => Promise<WorkDocument>;
+    put: (name: string, value: WorkDocument["value"]) => Promise<void>;
+  };
   where: { root: string; repo: string; trust: string };
   runId: string;
   runDir: string;
@@ -267,6 +239,17 @@ function fixture(route = "review") {
   entries.claim = { route };
 
   state.round = {
+    archon: {
+      get: async () => present(state.document),
+      put: async (_name, next) => {
+        const document = present(state.document);
+        state.document = {
+          ...document,
+          value: next,
+          revision: document.revision + 1,
+        };
+      },
+    },
     where,
     runId: RUN,
     runDir: `${root}/run`,
@@ -296,7 +279,7 @@ function fixture(route = "review") {
     now: () => now,
   };
   state.install.mockImplementation(
-    (round: Round, options: Parameters<typeof RoundModule.ensureInstall>[1]) =>
+    (round: Round, options: Parameters<typeof actualRound.ensureInstall>[1]) =>
       actualRound.ensureInstall(round, { ...options, execute: state.execute }),
   );
 
@@ -335,8 +318,20 @@ async function runFreeze() {
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw stopped;
   });
+
+  const { freezeRound } =
+    await import("../../../scripts/archon-factory/pack/deliver/scripts/freeze-operation.ts");
+
   await expect(
-    import("../../../scripts/archon-factory/pack/deliver/scripts/freeze.ts"),
+    freezeRound(present(state.round), {
+      input: () => state.build,
+      ensureInstall: state.install,
+      runInIssueRepo: (round, options) =>
+        actualRound.runInIssueRepo(round, options, { execute: state.execute }),
+      emit: (output: Output) => {
+        state.output = output;
+      },
+    }),
   ).rejects.toBe(stopped);
 }
 
@@ -575,6 +570,54 @@ describe("freeze install receipt contract", () => {
 });
 
 describe("freeze caller hook dependencies", () => {
+  it("cleans writer dependencies before the default install can fail", async () => {
+    const { root, repo, head, entries, plain } = fixture("initial");
+    const round = present(state.round);
+    round.config.executor.docker = `${root}/missing-executor`;
+    const untrusted = `${repo}/node_modules/lint-staged/writer.cjs`;
+    mkdirSync(path.posix.dirname(untrusted), { recursive: true });
+    writeFileSync(untrusted, "writer-controlled hook dependency\n");
+    writeFileSync(`${repo}/src/value.js`, "export const value = 2;\n");
+    vi.stubEnv(
+      "INPUTS_BUILD",
+      JSON.stringify({
+        task_status: "DONE",
+        oracle_requests: [],
+        gaps: [],
+        checks_run: [],
+      }),
+    );
+
+    const stopped = new Error("freeze stopped");
+    vi.spyOn(process, "exit").mockImplementation(() => {
+      throw stopped;
+    });
+
+    try {
+      const { freezeRound } =
+        await import("../../../scripts/archon-factory/pack/deliver/scripts/freeze-operation.ts");
+
+      await expect(freezeRound(round)).rejects.toBe(stopped);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+
+    expect(existsSync(untrusted)).toBe(false);
+    expect(plain("rev-parse", "HEAD")).toBe(head);
+    expect(plain("diff", "--cached", "--name-only")).toBe("");
+    expect(entries.freeze).toMatchObject({
+      review: false,
+      prepared: false,
+      blocked: { code: "cleanup-unconfirmed" },
+      cleanup: {
+        step: "hook-dependencies",
+        issue: 7,
+        runId: RUN,
+        assignment: "A-7",
+      },
+    });
+  });
+
   it("reinstalls writer-controlled dependencies before retaining the normal commit hook", async () => {
     const { repo, receipt, entries } = fixture("initial");
     state.build = {

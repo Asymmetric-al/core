@@ -1,3 +1,8 @@
+import {
+  stubIdentityRequests,
+  ExpectedOutageError,
+} from "./identity-transport";
+import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
@@ -21,7 +26,7 @@ import {
 import { isText } from "../../../packages/auth/guards";
 import {
   CLAIM_RECEIVED,
-  POST,
+  requestAccountClaim,
   readClaimPageState,
 } from "../../../packages/api/src/auth/account-claim-request";
 import {
@@ -55,7 +60,8 @@ const h = vi.hoisted(() => {
     release: vi.fn(),
     issue: vi.fn<typeof issueAccountClaimLink>(),
     end: vi.fn(),
-    consent: vi.fn(),
+    consent:
+      vi.fn<Parameters<typeof requestAccountClaim>[1]["authMailConsent"]>(),
     deliver:
       vi.fn<
         (
@@ -63,7 +69,7 @@ const h = vi.hoisted(() => {
           mail: AuthMail,
           anchor: AuthMailAnchor,
           onProviderCall: () => void,
-        ) => Promise<{ status: string; called: boolean }>
+        ) => Promise<{ status: MailRecordStatus; called: boolean }>
       >(),
     getUser:
       vi.fn<
@@ -82,20 +88,6 @@ const h = vi.hoisted(() => {
 
   return state;
 });
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  takeLinkIssuance: h.take,
-  takeLinkIssuanceLease: h.lease,
-  extendLinkIssuanceLease: h.extend,
-  releaseLinkIssuanceLease: h.release,
-  issueAccountClaimLink: h.issue,
-  endUnsentProtectedLink: h.end,
-}));
-
-vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  authMailConsent: h.consent,
-  deliverAuthMail: h.deliver,
-}));
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const OTHER_TENANT = "2e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b";
@@ -193,7 +185,12 @@ function inRequest<T>(
 }
 
 function submit(request: Request) {
-  return inRequest(request, POST);
+  return inRequest(request, (input) =>
+    requestAccountClaim(input, {
+      authMailConsent: h.consent,
+      deliverAuthMail: h.deliver,
+    }),
+  );
 }
 
 function ask(body: unknown = {}, headers: Record<string, string> = {}) {
@@ -231,8 +228,15 @@ const unexpected: string[] = [];
 beforeEach(() => {
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
   stubSupabasePublicEnv("https://entry.example.test");
-  vi.stubGlobal(
-    "fetch",
+  stubIdentityRequests(
+    {
+      takeLinkIssuance: h.take,
+      takeLinkIssuanceLease: h.lease,
+      extendLinkIssuanceLease: h.extend,
+      releaseLinkIssuanceLease: h.release,
+      issueAccountClaimLink: h.issue,
+      endUnsentProtectedLink: h.end,
+    },
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const query = new Request(input, init);
 
@@ -367,7 +371,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   assert.deepEqual(unexpected.splice(0), []);
@@ -652,7 +655,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
   });
 
   it("ends a certainly-unsent link if the issuer fails after receiving its selector", async () => {
-    h.issue.mockRejectedValueOnce(new Error("issue response lost"));
+    h.issue.mockRejectedValueOnce(
+      new ExpectedOutageError("issue response lost"),
+    );
     await ask();
     await settle();
     const firstCall3 = h.issue.mock.calls[0];

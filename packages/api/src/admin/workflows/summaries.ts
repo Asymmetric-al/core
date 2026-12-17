@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
 import {
   countWorkflowNotifications,
@@ -92,22 +93,26 @@ async function loadSummaries(
  * notification levels. No raw Inngest step logs, secrets, provider
  * internals, signed URLs, stack traces, or cross-tenant details.
  */
-export const GET = withOperation(
-  async ({ sessionClient, auth }) => {
-    const overrides = await loadOverrides(sessionClient, auth.tenantId);
-    const summaries = await loadSummaries(sessionClient);
+export async function readWorkflowSummaries({
+  sessionClient,
+  auth,
+}: OperationContext) {
+  const overrides = await loadOverrides(sessionClient, auth.tenantId);
+  const summaries = await loadSummaries(sessionClient);
 
-    const withNotifications = summaries.map((summary) => ({
-      ...summary,
-      notification: evaluateWorkflowNotification(summary, overrides),
-    }));
+  const withNotifications = summaries.map((summary) => ({
+    ...summary,
+    notification: evaluateWorkflowNotification(summary, overrides),
+  }));
 
-    return NextResponse.json({
-      summaries: withNotifications,
-      counts: countWorkflowNotifications(
-        withNotifications.map((summary) => summary.notification),
-      ),
-    } satisfies WorkflowSummariesAnswer);
-  },
-  { capability: "admin.dashboard.access" },
-);
+  return NextResponse.json({
+    summaries: withNotifications,
+    counts: countWorkflowNotifications(
+      withNotifications.map((summary) => summary.notification),
+    ),
+  } satisfies WorkflowSummariesAnswer);
+}
+
+export const GET = withOperation(readWorkflowSummaries, {
+  capability: "admin.dashboard.access",
+});

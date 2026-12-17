@@ -2,7 +2,16 @@ import type { JsonBodyObject } from "../../../../apps/admin/lib/value-guards";
 import { createProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
@@ -23,15 +32,8 @@ import {
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
 
-const SERVICE_CLIENT_STATE = vi.hoisted(() => ({
-  failNextFulfil: false,
-  beforeFulfil: null as null | (() => Promise<void>),
-}));
-
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
+let failNextFulfil = false;
+let beforeFulfil: (() => Promise<void>) | null = null;
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The publish race runs on Postgres without Auth or PostgREST, so the test cookie selects the caller's real SQL session.
 vi.mock("@supabase/ssr", () => ({
@@ -73,47 +75,65 @@ vi.mock("@supabase/ssr", () => ({
   ),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    if (!ADMIN_URL) {
-      return { client: null, error: new Error("missing ADMIN_URL") };
+const SERVICE_KEY = "publish-fixture-service";
+const unexpectedRequests: unknown[] = [];
+
+function publishTransport(
+  client: Pick<ReturnType<typeof createRealPgSupabaseClient>, "rpc">,
+): typeof fetch {
+  return async (input, init) => {
+    try {
+      const request = new Request(input, init);
+
+      if (
+        request.method !== "POST" ||
+        request.url !==
+          "https://example.supabase.co/rest/v1/rpc/fulfil_site_publish" ||
+        request.headers.get("apikey") !== SERVICE_KEY ||
+        request.headers.get("authorization") !== `Bearer ${SERVICE_KEY}`
+      ) {
+        throw new Error("Unexpected publish request or service role");
+      }
+
+      const params: unknown = await request.json();
+
+      if (beforeFulfil) {
+        const hook = beforeFulfil;
+        beforeFulfil = null;
+        await hook();
+      }
+
+      if (failNextFulfil) {
+        failNextFulfil = false;
+
+        return Response.json(
+          { code: "08006", message: "simulated fulfil interruption" },
+          { status: 400 },
+        );
+      }
+
+      const { data, error } = await client.rpc("fulfil_site_publish", params);
+
+      return error
+        ? Response.json(error, { status: 400 })
+        : Response.json(data);
+    } catch (error) {
+      unexpectedRequests.push(error);
+      throw error;
     }
+  };
+}
 
-    const real = createRealPgSupabaseClient(ADMIN_URL, {
-      role: "service_role",
-    });
+function checkPublishRequests() {
+  vi.unstubAllGlobals();
 
-    return {
-      error: null,
-      client: {
-        ...real,
-        rpc: async (name: string, params: JsonBodyObject) => {
-          if (name === "fulfil_site_publish") {
-            if (SERVICE_CLIENT_STATE.beforeFulfil) {
-              const hook = SERVICE_CLIENT_STATE.beforeFulfil;
-              SERVICE_CLIENT_STATE.beforeFulfil = null;
-              await hook();
-            }
-
-            if (SERVICE_CLIENT_STATE.failNextFulfil) {
-              SERVICE_CLIENT_STATE.failNextFulfil = false;
-
-              return {
-                data: null,
-                error: {
-                  code: "08006",
-                  message: "simulated fulfil interruption",
-                },
-              };
-            }
-          }
-
-          return await real.rpc(name, params);
-        },
-      },
-    };
-  },
-}));
+  if (unexpectedRequests.length > 0) {
+    throw new AggregateError(
+      unexpectedRequests.splice(0),
+      "Unexpected publish request",
+    );
+  }
+}
 
 const A = randomUUID();
 const SITE_A = randomUUID();
@@ -129,6 +149,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
     let publisherA: Awaited<ReturnType<CmsStack["person"]>>;
 
     beforeAll(async () => {
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", SERVICE_KEY);
       s = await bootCmsStack();
       ({ createPayloadRequest } =
         await import("../../../../apps/admin/node_modules/payload/dist/index.js"));
@@ -171,6 +192,16 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       await s.site(A, SITE_A);
     }, 120_000);
 
+    beforeEach(() => {
+      const client = createRealPgSupabaseClient(ADMIN_URL, {
+        role: "service_role",
+      });
+
+      vi.stubGlobal("fetch", publishTransport(client));
+    });
+
+    afterEach(checkPublishRequests);
+
     async function publishRequest(request: Request) {
       const req = await createPayloadRequest({
         payload: s.payload,
@@ -183,8 +214,8 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
     afterAll(async () => {
       SESSION_SPECS.clear();
-      SERVICE_CLIENT_STATE.failNextFulfil = false;
-      SERVICE_CLIENT_STATE.beforeFulfil = null;
+      failNextFulfil = false;
+      beforeFulfil = null;
 
       if (s?.admin !== undefined) {
         await s.admin
@@ -219,6 +250,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       }
 
       await s?.cleanup();
+      vi.unstubAllEnvs();
     });
 
     it("publishes a real page and navigation pair end-to-end, and a failed fulfil leaves an expiring pending intent that never blocks a retry", async () => {
@@ -263,7 +295,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         return await webStudioPublishEndpoint.handler(req);
       };
 
-      SERVICE_CLIENT_STATE.failNextFulfil = true;
+      failNextFulfil = true;
       const failedRes = await postPublish();
       expect(failedRes.status).toBe(503);
 
@@ -580,7 +612,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
         const deletions: Awaited<ReturnType<typeof deleteAsActor>>[] = [];
 
-        SERVICE_CLIENT_STATE.beforeFulfil = async () => {
+        beforeFulfil = async () => {
           deletions.push(await deleteAsActor(pageOrder1.id));
         };
 

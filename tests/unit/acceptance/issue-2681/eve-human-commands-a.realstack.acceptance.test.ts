@@ -826,6 +826,7 @@ describe.skipIf(!ADMIN_URL)(
           ] as const) {
             await expect(
               asRoleInTx(db, "service_role", write[0], [...write[1]]),
+              write[0],
             ).resolves.toMatchObject({ ok: false, code: "42501" });
           }
 
@@ -841,6 +842,7 @@ describe.skipIf(!ADMIN_URL)(
                 "service_role",
                 `SELECT count(*) FROM public.${table}`,
               ),
+              table,
             ).resolves.toMatchObject({ ok: true });
           }
 
@@ -856,6 +858,7 @@ describe.skipIf(!ADMIN_URL)(
             for (const roleName of ["service_role", "anon"] as const) {
               await expect(
                 asRoleInTx(db, roleName, call),
+                `${roleName}: ${call}`,
               ).resolves.toMatchObject({ ok: false, code: "42501" });
             }
           }

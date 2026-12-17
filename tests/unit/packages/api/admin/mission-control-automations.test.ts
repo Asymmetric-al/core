@@ -214,6 +214,7 @@ describe("mission control automation permissions", () => {
 
 const taskOnFailedReceipt = {
   when: "receipt_failed",
+  // oxlint-disable-next-line unicorn/no-thenable -- AL-2728: compileSimpleAutomation requires "then" to be the string "create_task", never a function.
   then: "create_task",
 } satisfies Omit<Parameters<typeof compileSimpleAutomation>[0], "name">;
 

@@ -1,4 +1,4 @@
-import { supportHubAdapter } from "./adapter";
+import { supportRouteServices } from "./route-services";
 import {
   saveNotificationPreferencesSchema,
   saveSavedViewSchema,
@@ -288,5 +288,14 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
 }
 
 /** Ownership-checked reads and writes for per-agent Support Hub settings. */
-export const supportHubOwnership =
-  createSupportOwnershipService(supportHubAdapter);
+export const supportHubOwnership = createSupportOwnershipService({
+  get agents() {
+    return supportRouteServices().adapter.agents;
+  },
+  get notificationPreferences() {
+    return supportRouteServices().adapter.notificationPreferences;
+  },
+  get savedViews() {
+    return supportRouteServices().adapter.savedViews;
+  },
+});

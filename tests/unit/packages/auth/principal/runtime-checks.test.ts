@@ -36,7 +36,11 @@ describe("resolveActiveAssignment: runtime checks behind the declared types", ()
     await expect(
       resolveActiveAssignment(
         { userId: U1, roleClass: "donor" },
-        fakeReader([row(TB, "donor"), bad]),
+        fakeReader([
+          row(TB, "donor"),
+          // @ts-expect-error AL-2728: Exercise rejection of array rows, string lookalikes and numeric flags.
+          bad,
+        ]),
       ),
     ).resolves.toEqual(no("reader_error"));
   });

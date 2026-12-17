@@ -1,3 +1,5 @@
+import { isText } from "../../../../../../packages/api/src/shared/json-coerce";
+import { entryAt } from "../../../../../../packages/api/tests/fixtures/defined";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { runMoneySchedule } from "../../../../../../packages/api/src/donate/money-schedule";
@@ -6,6 +8,7 @@ import type { MoneyScheduleRpc } from "../../../../../../packages/api/src/donate
 const id = "11111111-1111-4111-8111-111111111111";
 const tenant = "22222222-2222-4222-8222-222222222222";
 const stop = "33333333-3333-4333-8333-333333333333";
+const invoiceParams: unknown = expect.objectContaining({ invoice_id: "in_1" });
 const invoice = { id: "in_1", payments: { data: [] } };
 
 afterEach(() => {
@@ -60,7 +63,7 @@ function schedule(monthly: ScheduledWork[], legacy: ScheduledWork[] = []) {
 
   const rpc = vi.fn<MoneyScheduleRpc>(async (fn, args) => {
     if (fn === "claim_recurring_op") {
-      if (!("p_op" in args) || typeof args.p_op !== "string") {
+      if (!("p_op" in args) || !isText(args.p_op)) {
         throw new Error("Expected an operation ID in the claim");
       }
 
@@ -129,7 +132,7 @@ test("recovers a failed renewal from stored evidence and immediately disables au
   expect(t.disable).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       account: "acct_A",
-      params: expect.objectContaining({ invoice_id: "in_1" }),
+      params: invoiceParams,
     }),
   );
   expect(t.calls("apply_payment_outcome")).toEqual([]);
@@ -333,7 +336,7 @@ test("makes progress on both queues when each has enough slow operations to use 
     expect.objectContaining({
       account: "acct_A",
       idempotencyKey: "inv:acct_A:false:in_1:disable_auto_advance",
-      params: expect.objectContaining({ invoice_id: "in_1" }),
+      params: invoiceParams,
     }),
   );
   expect(t.calls("apply_invoice")).toHaveLength(1);
@@ -347,7 +350,7 @@ test("makes progress on both queues when each has enough slow operations to use 
     "posting",
     "reconciliation",
   ]);
-  const worker = parts[0]!;
+  const worker = entryAt(parts, 0);
   expect(worker.handled).toBe(
     runOperation.mock.calls.length + t.disable.mock.calls.length,
   );

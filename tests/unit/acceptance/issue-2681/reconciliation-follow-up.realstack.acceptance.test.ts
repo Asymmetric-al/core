@@ -440,8 +440,9 @@ describe.skipIf(!ADMIN_URL)(
           payments: listings[account]?.payments ?? [],
           hasMore: false,
         }),
+        // @ts-expect-error AL-2728: a listed refund with null created must reach the reconciliation refusal in this tick.
         listRefunds: async (account) => ({
-          items: (listings[account]?.refunds ?? []) as never,
+          items: listings[account]?.refunds ?? [],
           hasMore: false,
         }),
         listDisputes: async (account) => ({

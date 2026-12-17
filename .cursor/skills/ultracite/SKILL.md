@@ -32,8 +32,9 @@ Skip upstream initialization, upgrades, setup hooks and global skill installs.
 
 ## Checklist
 
-- [ ] Checked the effective policy, including any pending scope. No new
-      suppression file, widened exception or `SAFETY:` comment.
+- [ ] Checked the root policy and verified any directive with typed lint.
+- [ ] Preserved custom Vitest messages when moving `await` to `.resolves`.
+- [ ] Added no suppression file, wider exception or `SAFETY:` comment.
 - [ ] Distinguished a launcher failure (exit 2) from findings (exit 1).
 - [ ] Reported the commands run, their scope and any checks still outstanding.
 

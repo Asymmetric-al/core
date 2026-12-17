@@ -308,35 +308,74 @@ vi.mock("@stripe/react-stripe-js", async () => {
   };
 });
 
-vi.mock(
-  "../../../../apps/donor/app/(public)/(solid)/checkout/checkout-turnstile",
-  () => ({
-    CheckoutTurnstile: ({
-      onToken,
-      resetSignal,
-    }: {
-      onToken: (token: string | null) => void;
-      resetSignal: number;
-    }) => {
-      React.useEffect(() => {
-        if (resetSignal > 0) {
-          turnstile.resets += 1;
-        }
+function installChallenge() {
+  const widgets = new Map<string, (token: string) => void>();
+  let nextId = 0;
 
-        const token = turnstile.withhold ? null : `token-${turnstile.issued}`;
-        turnstile.issued += 1;
+  function issue(onToken: (token: string) => void, refreshed: boolean) {
+    const token = `token-${turnstile.issued}`;
+    turnstile.issued += 1;
 
-        if (resetSignal > 0 && turnstile.onRefresh) {
-          turnstile.onRefresh(() => onToken(token));
-        } else {
-          onToken(token);
-        }
-      }, [resetSignal, onToken]);
+    const deliver = () => {
+      if (!turnstile.withhold) {
+        onToken(token);
+      }
+    };
 
-      return <div data-testid="turnstile" />;
+    if (refreshed && turnstile.onRefresh) {
+      turnstile.onRefresh(deliver);
+    } else {
+      deliver();
+    }
+  }
+
+  const challenge: NonNullable<Window["turnstile"]> = {
+    render(element, options) {
+      const id = String(++nextId);
+      element.dataset.testid = "turnstile";
+      widgets.set(id, options.callback);
+      issue(options.callback, false);
+
+      return id;
     },
-  }),
-);
+    reset(id) {
+      const callback = widgets.get(id ?? "");
+
+      if (!callback) {
+        unexpected.push("Reset of unknown challenge");
+        throw new Error("Missing challenge");
+      }
+
+      turnstile.resets += 1;
+      issue(callback, true);
+    },
+    remove(id) {
+      if (!widgets.delete(id ?? "")) {
+        unexpected.push("Removal of unknown challenge");
+      }
+    },
+  };
+
+  vi.stubGlobal("turnstile", challenge);
+}
+
+const { CheckoutTurnstile } =
+  await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-turnstile");
+
+const resetSignals = vi.fn<(signal: number) => void>();
+
+function ObservedChallenge(
+  options: React.ComponentProps<typeof CheckoutTurnstile>,
+) {
+  const { resetSignal } = options;
+  React.useEffect(() => {
+    if (resetSignal > 0) {
+      resetSignals(resetSignal);
+    }
+  }, [resetSignal]);
+
+  return <CheckoutTurnstile {...options} />;
+}
 
 const { CheckoutPageClient } =
   await import("../../../../apps/donor/app/(public)/(solid)/checkout/checkout-client");
@@ -702,6 +741,7 @@ beforeEach(() => {
   turnstile.issued = 0;
   turnstile.withhold = false;
   turnstile.onRefresh = null;
+  installChallenge();
   window.localStorage.clear();
   window.sessionStorage.clear();
   newPage();
@@ -1896,13 +1936,14 @@ describe("AL-2681 closing round Q2: after 'this gift is already complete', Give 
   it("the first gift's key completed elsewhere: the page says a gift with these details was already received; Give again sends a new key and a second payment is confirmed", async () => {
     completeNextKey = true;
     donateAnswers = [created("pi_2_secret_def")];
-    render(<CheckoutPageClient {...props()} />);
+    render(<CheckoutPageClient {...props()} challenge={ObservedChallenge} />);
     await fillAndGive();
     await screen.findByText(
       "A gift with these details was already received, so nothing was charged this time. Choose Give again to make another gift.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Give again" }));
-    await waitFor(() => expect(turnstile.resets).toBe(1));
+    await waitFor(() => expect(resetSignals).toHaveBeenCalledOnce());
+    expect(resetSignals).toHaveBeenCalledWith(1);
     await waitFor(() =>
       expect(giveButton()).not.toHaveProperty("disabled", true),
     );
@@ -2475,11 +2516,14 @@ describe("AL-2681 first real runs N2: the same gift re-sends its key until Give 
     newPage();
     completedKeys.add(key);
     donateAnswers = [created("pi_2_secret_def")];
-    render(<CheckoutPageClient {...props()} />);
+    render(<CheckoutPageClient {...props()} challenge={ObservedChallenge} />);
     await fillAndGive();
     await screen.findByText(ALREADY_RECEIVED);
     fireEvent.click(screen.getByRole("button", { name: "Give again" }));
-    await waitFor(() => expect(turnstile.resets).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(resetSignals.mock.calls.length).toBeGreaterThan(0),
+    );
+    expect(resetSignals).toHaveBeenCalledWith(1);
     await waitFor(() =>
       expect(giveButton()).not.toHaveProperty("disabled", true),
     );

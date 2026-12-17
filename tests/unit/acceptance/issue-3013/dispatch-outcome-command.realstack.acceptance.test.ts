@@ -135,8 +135,6 @@ const answerSchema = z.looseObject({
   request_id: z.string().nullable().optional(),
 });
 
-type Answer = z.infer<typeof answerSchema>;
-
 type Start = { status: Status; attempts: number; eventIds?: string[] };
 
 type Failure = { code?: string; message?: string };
@@ -581,7 +579,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       );
 
-      function modelled(start: Start, outcome: Outcome) {
+      async function modelled(start: Start, outcome: Outcome) {
         const table = new WorkflowLedgerTable();
         table.now = "2026-12-06T00:00:00.000Z";
 
@@ -618,14 +616,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         const before = structuredClone(row);
 
-        const client = table.client() as unknown as {
-          rpc(
-            name: string,
-            args: Record<string, unknown>,
-          ): { data: Answer | null; error: Failure | null };
-        };
-
-        const answer = client.rpc(COMMAND, {
+        const result = await table.client().rpc(COMMAND, {
           p_request_id: seeded.id,
           p_dispatched: outcome.dispatched,
           p_event_ids: outcome.eventIds ?? null,
@@ -637,6 +628,14 @@ describe.skipIf(!ADMIN_URL)(
               ? false
               : outcome.attemptAlreadyCounted,
         });
+
+        const answer = {
+          error: result.error,
+          data: answerSchema
+            .pick({ outcome: true })
+            .nullable()
+            .parse(result.data),
+        };
 
         return { answer, before, after: row, calledAt: Date.parse(table.now) };
       }
@@ -673,7 +672,7 @@ describe.skipIf(!ADMIN_URL)(
           const answer = await record(id, outcome);
           const returnedAt = await databaseClock();
           const after = await stored(id);
-          const model = modelled(start, outcome);
+          const model = await modelled(start, outcome);
 
           expect(model.answer.error).toBeNull();
           expect(answer.outcome).toBe(model.answer.data?.outcome);
@@ -793,7 +792,11 @@ describe.skipIf(!ADMIN_URL)(
           const before = await stored(id);
 
           const real = await refusal(() => record(id, outcome));
-          const model = modelled({ status: "failed", attempts: 3 }, outcome);
+
+          const model = await modelled(
+            { status: "failed", attempts: 3 },
+            outcome,
+          );
 
           expect(real.code).toBe("22023");
           expect(model.answer.error).toEqual({
@@ -877,7 +880,11 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const real = await refusal(() => record(id, outcome));
-        const model = modelled({ status: "pending", attempts: 0 }, outcome);
+
+        const model = await modelled(
+          { status: "pending", attempts: 0 },
+          outcome,
+        );
 
         expect(real).toEqual({
           code: "22023",

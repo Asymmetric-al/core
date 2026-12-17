@@ -19,11 +19,13 @@ import {
   vi,
 } from "vitest";
 
-import LocationsPage from "../../../../../../apps/admin/app/(app)/mobilize/locations/page-client";
-import { LocationEditor } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
+import { LocationsWorkspace } from "../../../../../../apps/admin/app/(app)/mobilize/locations/page-client";
+import { LocationForm } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
+import type { LocationEditorProps } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
 import type { Location } from "../../../../../../apps/admin/features/mission-control/locations/hooks/use-locations";
 
-const upsert = vi.fn(async (_location: unknown) => ({}));
+const upsert =
+  vi.fn<React.ComponentProps<typeof LocationForm>["upsertLocation"]>();
 
 const { mapPoint, queryState, refetch, remove } = vi.hoisted(() => ({
   mapPoint: { lng: 12.5, lat: 41.9 },
@@ -32,8 +34,16 @@ const { mapPoint, queryState, refetch, remove } = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 
+const commonLocation = {
+  tenant_id: "tenant",
+  created_at: null,
+  image_public_id: null,
+  sort_key: null,
+};
+
 const LOCATIONS = [
   {
+    ...commonLocation,
     id: "loc-1",
     title: "Amazon Medical Center",
     summary: "",
@@ -45,6 +55,7 @@ const LOCATIONS = [
     updated_at: "2026-10-01T12:00:00.000Z",
   },
   {
+    ...commonLocation,
     id: "loc-2",
     title: "Nairobi team house",
     summary: "",
@@ -55,18 +66,33 @@ const LOCATIONS = [
     lng: 36.82,
     updated_at: "2026-09-15T12:00:00.000Z",
   },
-] satisfies Partial<Location>[];
+] satisfies Location[];
 
-vi.mock("@asym/database/hooks", () => ({
-  useLocations: () => ({
-    data: queryState.empty ? [] : LOCATIONS,
-    ...queryState,
-    refetch,
-  }),
-  useLinkedEntities: () => ({ data: { missionaries: [] } }),
-  useUpsertLocation: () => ({ mutateAsync: upsert, isPending: false }),
-  useDeleteLocation: () => ({ mutateAsync: remove, isPending: false }),
-}));
+function LocationEditor(props: LocationEditorProps) {
+  return (
+    <LocationForm
+      {...props}
+      linkedEntities={{ missionaries: [], projects: [] }}
+      upsertLocation={upsert}
+      isSaving={false}
+    />
+  );
+}
+
+function LocationsPage() {
+  return (
+    <LocationsWorkspace
+      list={{
+        data: queryState.empty ? [] : LOCATIONS,
+        isLoading: queryState.isLoading,
+        isError: queryState.isError,
+        refetch,
+      }}
+      removal={{ mutateAsync: remove, isPending: false }}
+      Editor={LocationEditor}
+    />
+  );
+}
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: jsdom has no WebGL2 renderer or worker canvas. Deliver map clicks and mount marker elements through the real Core map.
 vi.mock("maplibre-gl", () => {
@@ -150,7 +176,16 @@ function ResizeObserverFixture() {
 beforeEach(() => {
   Object.assign(mapPoint, { lng: 12.5, lat: 41.9 });
   upsert.mockReset();
-  upsert.mockResolvedValue({});
+  upsert.mockImplementation(async (input) => ({
+    location: {
+      ...commonLocation,
+      ...input,
+      id: input.id ?? "00000000-0000-4000-8000-000000000003",
+      summary: input.summary ?? null,
+      linked_id: input.linked_id ?? null,
+      updated_at: "2026-10-01T12:00:00.000Z",
+    },
+  }));
   remove.mockReset();
   remove.mockResolvedValue(undefined);
   Object.assign(queryState, { isLoading: false, isError: false, empty: false });

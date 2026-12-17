@@ -1,5 +1,8 @@
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
+import { resolveAssignmentCapabilities } from "../../../../../packages/auth/capabilities";
+import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, aroundEach, describe, expect, it, vi } from "vitest";
 
 import {
   recurringCaseAdoptPOST,
@@ -7,8 +10,12 @@ import {
 } from "../../../../../packages/api/src/admin/contributions";
 import { recurringRoutes } from "../../../../../packages/api/src/admin/recurring/routes";
 
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
+import { offlineFetch } from "../../../../../packages/api/tests/unit/offline-supabase";
+import { callerHeaders, callerFetch } from "./organization-funds-fixture";
+import type { Caller, rpcFetch } from "./organization-funds-fixture";
+import { z } from "zod";
 
 const TENANT = "10000000-0000-4000-8000-000000000001";
 const GROUP = "20000000-0000-4000-8000-000000000001";
@@ -18,59 +25,91 @@ const CASE = "50000000-0000-4000-8000-000000000001";
 const OP = "60000000-0000-4000-8000-000000000001";
 const KEY = "70000000-0000-4000-8000-000000000001";
 
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
-  rpc: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
+afterAll(expectUnusedAdminClient);
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    throw new Error("monthly giving used the service key");
-  },
-}));
+const getAdminClient = vi.fn(() => {
+  throw new Error("monthly giving used the service key");
+});
 
-vi.mock("@asym/lib/audit/logger", () => ({ createAuditLogger: () => ({}) }));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<object>()),
-    createRequestSessionClient: async () => ({ rpc: h.rpc }),
-    requestCarriesSupabaseSession: () => true,
-  }),
-);
+aroundEach(async (run) => {
+  await runWithOperationResources({ createAuditLogger, getAdminClient }, run);
+});
 
 function staff(
   staffRole: "finance" | "mobilizer" | null,
   isTenantAdmin = false,
   role: "staff" | "missionary" = "staff",
-): AuthContext {
-  return {
+) {
+  const identity: Caller = {
     userId: "00000000-0000-4000-9000-000000000001",
-    email: "staff@example.test",
-    tenantId: TENANT,
-    role,
     profileId: "00000000-0000-4000-9000-000000000001",
-    isAuthenticated: true,
-    assignmentDenial: null,
-    memberships: [
-      { tenantId: TENANT, role, staffRole, isActive: true, isTenantAdmin },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-9000-0000000000a1",
-      userId: "00000000-0000-4000-9000-000000000001",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole: role,
-      staffRole,
-      isTenantAdmin,
-    },
+    tenantId: TENANT,
+    assignmentId: "00000000-0000-4000-9000-0000000000a1",
+    revision: "1",
+    role,
+    email: "staff@example.test",
+    staffRole,
+    isTenantAdmin,
   };
+
+  const rpc = vi.fn<Parameters<typeof rpcFetch>[1]>();
+
+  const session = callerFetch(
+    identity,
+    async (url, request) => {
+      if (
+        request.method !== "POST" ||
+        !url.pathname.startsWith("/rest/v1/rpc/")
+      ) {
+        throw new Error(`Unexpected monthly request ${url.pathname}`);
+      }
+
+      const args = z.record(z.string(), z.json()).parse(await request.json());
+
+      const { data, error } = await rpc(
+        url.pathname.slice("/rest/v1/rpc/".length),
+        args,
+      );
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
+    },
+    "caller-token",
+  );
+
+  offlineFetch((_url, request) => session(request));
+  const authorization = callerHeaders(identity, "caller-token");
+
+  function get(query = "") {
+    return new NextRequest(`http://localhost/api/admin/recurring${query}`, {
+      headers: authorization,
+    });
+  }
+
+  function post(path: string, body: unknown, key: string | null = KEY) {
+    const headers = new Headers({
+      ...authorization,
+      "content-type": "application/json",
+      "sec-fetch-site": "same-origin",
+    });
+
+    if (key) {
+      headers.set("idempotency-key", key);
+    }
+
+    return new NextRequest(`http://localhost${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+  }
+
+  return { rpc, get, post };
 }
 
 const COMMITMENT = {
@@ -97,41 +136,12 @@ const COMMITMENT = {
   cases: [],
 };
 
-function get(query = "") {
-  return new NextRequest(`http://localhost/api/admin/recurring${query}`, {
-    headers: { authorization: "Bearer caller-token" },
-  });
-}
-
-function post(path: string, body: unknown, key: string | null = KEY) {
-  const headers = new Headers({
-    authorization: "Bearer caller-token",
-    "content-type": "application/json",
-    "sec-fetch-site": "same-origin",
-  });
-
-  if (key) {
-    headers.set("idempotency-key", key);
-  }
-
-  return new NextRequest(`http://localhost${path}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-  });
-}
-
 const groupParams = { params: Promise.resolve({ groupId: GROUP }) };
 const caseParams = { params: Promise.resolve({ caseId: CASE }) };
 
-beforeEach(() => {
-  h.auth.mockReset();
-  h.rpc.mockReset();
-});
-
 describe("staff monthly commitments", () => {
   it("returns only the verified fee allocation or review state for each invoice and accepts older rows", async () => {
-    h.auth.mockResolvedValue(staff("finance"));
+    const { get, rpc } = staff("finance");
     const fee = { line_id: crypto.randomUUID(), amount_cents: 180 };
 
     const invoice = {
@@ -158,7 +168,7 @@ describe("staff monthly commitments", () => {
       cases,
     };
 
-    h.rpc.mockResolvedValue({
+    rpc.mockResolvedValue({
       data: [
         {
           ...row,
@@ -180,12 +190,18 @@ describe("staff monthly commitments", () => {
     const response = await recurringCommitmentsGET(get());
 
     expect(response.status).toBe(200);
-    expect((await response.json()).commitments).toEqual([row]);
+    expect(getAdminClient).not.toHaveBeenCalled();
+
+    const responseBody = z
+      .object({ commitments: z.array(z.json()) })
+      .parse(await response.json());
+
+    expect(responseBody.commitments).toEqual([row]);
   });
 
   it("reads on the caller's session with one lookahead row and says which actions the caller holds", async () => {
-    h.auth.mockResolvedValue(staff("finance"));
-    h.rpc.mockResolvedValue({ data: [COMMITMENT], error: null });
+    const { get, rpc } = staff("finance");
+    rpc.mockResolvedValue({ data: [COMMITMENT], error: null });
 
     const response = await recurringCommitmentsGET(
       get(`?donorId=${DONOR}&status=past_due`),
@@ -198,7 +214,7 @@ describe("staff monthly commitments", () => {
       canCancel: true,
       canAdopt: false,
     });
-    expect(h.rpc).toHaveBeenCalledWith("staff_recurring_commitments", {
+    expect(rpc).toHaveBeenCalledWith("staff_recurring_commitments", {
       p_tenant: TENANT,
       p_donor: DONOR,
       p_status: "past_due",
@@ -207,7 +223,7 @@ describe("staff monthly commitments", () => {
   });
 
   it("continues from the last displayed gift and keeps the donor and status filters", async () => {
-    h.auth.mockResolvedValue(staff("finance"));
+    const { get, rpc } = staff("finance");
 
     const rows = Array.from({ length: 51 }, (_, index) => ({
       ...COMMITMENT,
@@ -216,12 +232,12 @@ describe("staff monthly commitments", () => {
       donor_label: `Giver ${index}`,
     }));
 
-    h.rpc
+    rpc
       .mockResolvedValueOnce({ data: rows, error: null })
       .mockResolvedValueOnce({ data: [rows[50]], error: null });
     const filter = `?donorId=${DONOR}&status=past_due`;
     const first = await recurringCommitmentsGET(get(filter));
-    const after = rows[49]!.group_id;
+    const after = entryAt(rows, 49).group_id;
     await expect(first.json()).resolves.toMatchObject({
       commitments: rows.slice(0, 50),
       nextCursor: after,
@@ -232,7 +248,7 @@ describe("staff monthly commitments", () => {
       canCancel: true,
       canAdopt: false,
     });
-    expect(h.rpc).toHaveBeenLastCalledWith("staff_recurring_commitments", {
+    expect(rpc).toHaveBeenLastCalledWith("staff_recurring_commitments", {
       p_tenant: TENANT,
       p_donor: DONOR,
       p_status: `past_due@${after}`,
@@ -241,34 +257,34 @@ describe("staff monthly commitments", () => {
   });
 
   it("refuses a malformed continuation before reading any commitments", async () => {
-    h.auth.mockResolvedValue(staff("finance"));
+    const { get, rpc } = staff("finance");
     expect(
       (await recurringCommitmentsGET(get("?after=not-a-gift"))).status,
     ).toBe(400);
-    expect(h.rpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("refuses a missionary before any read", async () => {
-    h.auth.mockResolvedValue(staff(null, false, "missionary"));
+    const { get, rpc } = staff(null, false, "missionary");
 
     const response = await recurringCommitmentsGET(get());
 
     expect(response.status).toBe(403);
-    expect(h.rpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("refuses an unknown status filter before any read", async () => {
-    h.auth.mockResolvedValue(staff("finance"));
+    const { get, rpc } = staff("finance");
 
     const response = await recurringCommitmentsGET(get("?status=paused"));
 
     expect(response.status).toBe(400);
-    expect(h.rpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("does not show a row the contract does not describe", async () => {
-    h.auth.mockResolvedValue(staff("finance"));
-    h.rpc.mockResolvedValue({
+    const { get, rpc } = staff("finance");
+    rpc.mockResolvedValue({
       data: [{ ...COMMITMENT, amount_cents: 0 }],
       error: null,
     });
@@ -285,7 +301,7 @@ describe("staff cancel", () => {
   it("cancels with the reason, revision and request key, then sends the queued stop", async () => {
     const dispatch = { sendOperation: vi.fn().mockResolvedValue(undefined) };
     const { cancelPOST } = recurringRoutes({ dispatch });
-    h.auth.mockResolvedValue(staff("finance"));
+    const { post, rpc } = staff("finance");
 
     const answer = {
       outcome: "stop_requested",
@@ -295,7 +311,7 @@ describe("staff cancel", () => {
       op_id: OP,
     };
 
-    h.rpc.mockResolvedValue({ data: answer, error: null });
+    rpc.mockResolvedValue({ data: answer, error: null });
 
     const response = await cancelPOST(
       post(path, { reason: "  Donor asked by phone  ", revision: 3 }),
@@ -304,7 +320,7 @@ describe("staff cancel", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ result: answer });
-    expect(h.rpc).toHaveBeenCalledWith("cancel_recurring_staff", {
+    expect(rpc).toHaveBeenCalledWith("cancel_recurring_staff", {
       p_tenant: TENANT,
       p_group: GROUP,
       p_reason: "Donor asked by phone",
@@ -320,8 +336,8 @@ describe("staff cancel", () => {
     };
 
     const { cancelPOST } = recurringRoutes({ dispatch });
-    h.auth.mockResolvedValue(staff("finance"));
-    h.rpc.mockResolvedValue({
+    const { post, rpc } = staff("finance");
+    rpc.mockResolvedValue({
       data: {
         outcome: "stop_requested",
         group_id: GROUP,
@@ -352,7 +368,7 @@ describe("staff cancel", () => {
 
   it("needs a reason of 3 to 500 characters and a request key", async () => {
     const { cancelPOST } = recurringRoutes();
-    h.auth.mockResolvedValue(staff("finance"));
+    const { post, rpc } = staff("finance");
 
     expect(
       (await cancelPOST(post(path, { reason: "no", revision: 3 }), groupParams))
@@ -366,12 +382,12 @@ describe("staff cancel", () => {
         )
       ).status,
     ).toBe(400);
-    expect(h.rpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("refuses staff without the correction capability", async () => {
     const { cancelPOST } = recurringRoutes();
-    h.auth.mockResolvedValue(staff("mobilizer"));
+    const { post, rpc } = staff("mobilizer");
 
     const response = await cancelPOST(
       post(path, { reason: "Donor asked", revision: 3 }),
@@ -379,7 +395,7 @@ describe("staff cancel", () => {
     );
 
     expect(response.status).toBe(403);
-    expect(h.rpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -392,8 +408,8 @@ describe("staff cancel", () => {
     ["P0002", 404, "Monthly gift not found."],
   ])("answers a refusal %s as %i", async (code, status, message) => {
     const { cancelPOST } = recurringRoutes();
-    h.auth.mockResolvedValue(staff("finance"));
-    h.rpc.mockResolvedValue({
+    const { post, rpc } = staff("finance");
+    rpc.mockResolvedValue({
       data: null,
       error: { code, message: "internal detail" },
     });
@@ -412,8 +428,41 @@ describe("adopting an invoice case", () => {
   const path = `/api/admin/recurring/invoice-cases/${CASE}/adopt`;
   const lines = [{ line_id: LINE, amount_cents: 4000 }];
 
+  it("requires the tenant administrator grant for the mobilizer to adopt", async () => {
+    const admin = {
+      tenantId: TENANT,
+      assignmentId: "00000000-0000-4000-9000-0000000000a1",
+      isTenantAdmin: true,
+    };
+
+    expect(
+      resolveAssignmentCapabilities({
+        ...admin,
+        membershipRole: "staff",
+        staffRole: null,
+      }),
+    ).toContain("contributions.use_provider_actions");
+    expect(
+      resolveAssignmentCapabilities({
+        ...admin,
+        membershipRole: "staff",
+        staffRole: "mobilizer",
+        isTenantAdmin: false,
+      }),
+    ).not.toContain("contributions.use_provider_actions");
+    const { post, rpc } = staff("mobilizer");
+
+    const response = await recurringCaseAdoptPOST(
+      post(path, { lines, reason: "Paid amount confirmed" }),
+      caseParams,
+    );
+
+    expect(response.status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it("adopts the case as one gift at the amounts staff give", async () => {
-    h.auth.mockResolvedValue(staff(null, true));
+    const { post, rpc } = staff("mobilizer", true);
 
     const answer = {
       outcome: "adopted",
@@ -422,7 +471,7 @@ describe("adopting an invoice case", () => {
       staged_gift_id: "90000000-0000-4000-8000-000000000001",
     };
 
-    h.rpc.mockResolvedValue({ data: answer, error: null });
+    rpc.mockResolvedValue({ data: answer, error: null });
 
     const response = await recurringCaseAdoptPOST(
       post(path, { lines, reason: "Paid amount confirmed" }),
@@ -431,7 +480,7 @@ describe("adopting an invoice case", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ result: answer });
-    expect(h.rpc).toHaveBeenCalledWith("adopt_recurring_invoice_case", {
+    expect(rpc).toHaveBeenCalledWith("adopt_recurring_invoice_case", {
       p_tenant: TENANT,
       p_case: CASE,
       p_lines: lines,
@@ -440,7 +489,7 @@ describe("adopting an invoice case", () => {
   });
 
   it("refuses staff without provider actions", async () => {
-    h.auth.mockResolvedValue(staff("finance"));
+    const { post, rpc } = staff("finance");
 
     const response = await recurringCaseAdoptPOST(
       post(path, { lines, reason: "Paid amount confirmed" }),
@@ -448,11 +497,11 @@ describe("adopting an invoice case", () => {
     );
 
     expect(response.status).toBe(403);
-    expect(h.rpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("reports a conflicting split with the allocation already recorded", async () => {
-    h.auth.mockResolvedValue(staff(null, true));
+    const { post, rpc } = staff("mobilizer", true);
 
     const result = {
       outcome: "allocation_conflict",
@@ -462,7 +511,7 @@ describe("adopting an invoice case", () => {
       recorded_lines: [{ line_id: crypto.randomUUID(), amount_cents: 4000 }],
     };
 
-    h.rpc.mockResolvedValue({ data: result, error: null });
+    rpc.mockResolvedValue({ data: result, error: null });
 
     const response = await recurringCaseAdoptPOST(
       post(path, { lines, reason: "Confirmed by phone" }),
@@ -470,16 +519,17 @@ describe("adopting an invoice case", () => {
     );
 
     expect(response.status).toBe(409);
+    const conflict: unknown = expect.stringMatching(/already/i);
     await expect(response.json()).resolves.toMatchObject({
       result,
-      error: expect.stringMatching(/already/i),
+      error: conflict,
     });
-    expect(h.rpc).toHaveBeenCalledOnce();
+    expect(rpc).toHaveBeenCalledOnce();
   });
 
   it("never reports an unreadable adoption outcome as success", async () => {
-    h.auth.mockResolvedValue(staff(null, true));
-    h.rpc.mockResolvedValue({
+    const { post, rpc } = staff("mobilizer", true);
+    rpc.mockResolvedValue({
       data: {
         outcome: "other",
         case_id: CASE,

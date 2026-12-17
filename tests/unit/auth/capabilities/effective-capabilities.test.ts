@@ -45,11 +45,8 @@ function resolveContext(context: {
   tenantId: string;
   sources: readonly unknown[];
 }) {
-  const result: unknown = Reflect.apply(
-    resolveEffectiveCapabilities,
-    undefined,
-    [context],
-  );
+  // @ts-expect-error AL-2728: Runtime grant checks must reject forged sources outside SelectedGrantContext.
+  const result: unknown = resolveEffectiveCapabilities(context);
 
   if (!isTextList(result)) {
     throw new Error("Expected a capability list");

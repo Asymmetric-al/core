@@ -73,6 +73,7 @@ describe("Core taste browser boundaries", () => {
     "/tmp/index.html",
     "file:///tmp/index.html",
     "data:text/html,test",
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Preview admission must reject the literal script URL as non-HTTP(S).
     "javascript:alert(1)",
   ])("refuses non-HTTP(S) input %s", (input) =>
     expect(() => requirePreviewUrl(input)).toThrow("HTTP(S)"),

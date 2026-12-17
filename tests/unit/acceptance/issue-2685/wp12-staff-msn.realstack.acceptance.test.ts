@@ -3,6 +3,7 @@ import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
+import { readRowId } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -22,6 +23,7 @@ import {
 } from "../../../../packages/api/src/admin/recurring/service";
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 
+import type { Tables } from "@asym/database/types";
 import type { Attempt, Side, Staff } from "../issue-2681/wp8a-rest1-harness";
 
 type Commitment = {
@@ -148,12 +150,14 @@ async function visibleDonor(db: pg.Client, side: Side, name: string) {
 async function missionaryCaller(db: pg.Client, side: Side) {
   const p = await person(db, side, { link: true, worker: true });
 
-  const assignment = (
-    await db.query(
-      `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1,$2,'missionary',true) RETURNING id`,
-      [p.user, side.tenant],
-    )
-  ).rows[0].id as string;
+  const assignment = readRowId(
+    (
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1,$2,'missionary',true) RETURNING id`,
+        [p.user, side.tenant],
+      )
+    ).rows[0],
+  );
 
   return { user: p.user, assignment, tenant: side.tenant, worker: p.worker };
 }
@@ -297,7 +301,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           db,
           finance,
           staffCommitmentsArgs(A.tenant, {
-            after: groups[49]!,
+            after: groups[49],
           }),
         ),
       );
@@ -648,6 +652,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
         expect(rows).toContainEqual(
           expect.objectContaining({ donor_id: null, amount_cents: 3600 }),
         );
+        const nextDate: unknown = expect.any(String);
         expect(rows).toEqual(
           expect.arrayContaining([
             {
@@ -655,7 +660,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
               amount_cents: 4000,
               currency: "usd",
               status: "past_due",
-              next_date: expect.any(String),
+              next_date: nextDate,
               invoice_status: "payment_failed",
             },
             expect.objectContaining({ donor_id: null, status: "active" }),
@@ -930,7 +935,12 @@ describe.skipIf(!ADMIN_URL)("monthly giving for staff and missionaries", () => {
           await role(db, null);
 
           return (
-            await db.query(
+            await db.query<
+              Pick<
+                Tables<"recurring_provider_ops">,
+                "status" | "attempts" | "park_reason"
+              > & { send_deadline: Date | null }
+            >(
               "SELECT status, attempts, send_deadline, park_reason FROM public.recurring_provider_ops WHERE id=$1",
               [first.op_id],
             )

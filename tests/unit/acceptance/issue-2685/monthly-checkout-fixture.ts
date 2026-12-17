@@ -1,5 +1,6 @@
-import type pg from "pg";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 
+import type pg from "pg";
 import type { Attempt } from "../issue-2681/wp8a-p2r1a-harness";
 
 async function checkoutDay(db: pg.Client) {
@@ -7,7 +8,7 @@ async function checkoutDay(db: pg.Client) {
     "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD') AS day",
   );
 
-  return clock.rows[0]!.day;
+  return readRequiredRow(clock.rows[0]).day;
 }
 
 export async function firstMonthlyCheckout(

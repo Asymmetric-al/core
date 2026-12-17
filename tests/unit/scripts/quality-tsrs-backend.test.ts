@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { z } from "zod";
 
 import {
@@ -65,6 +65,20 @@ beforeAll(() => {
       "",
     ].join("\n"),
   );
+
+  const directive =
+    "// oxlint-disable-next-line typescript/no-floating-promises -- AL-2728 The fixture shows a typed promise diagnostic.";
+
+  for (const [file, line] of [
+    ["used.ts", "readValue();"],
+    ["unused.ts", "export const answer = 42;"],
+  ] as const) {
+    writeFileSync(
+      path.join(directory, file),
+      `export const readValue = (): Promise<number> => Promise.resolve(42);\n\n${directive}\n${line}\n`,
+    );
+  }
+
   writeFileSync(
     path.join(directory, "tsconfig.json"),
     JSON.stringify({
@@ -76,7 +90,14 @@ beforeAll(() => {
         allowJs: true,
         checkJs: true,
       },
-      files: ["promise.ts", "plain.js", "casts.ts", "voids.ts"],
+      files: [
+        "promise.ts",
+        "plain.js",
+        "casts.ts",
+        "voids.ts",
+        "used.ts",
+        "unused.ts",
+      ],
     }),
   );
   record = path.join(directory, "backend-calls.jsonl");
@@ -118,6 +139,46 @@ const locations = [
   { name: "workspace", cwd: path.join(root, "apps/factory-console") },
   { name: "outside repository", cwd: tmpdir() },
 ];
+
+test(
+  "checks unused directives only with typed rules active",
+  { timeout },
+  () => {
+    const used = path.join(directory, "used.ts");
+    const unused = path.join(directory, "unused.ts");
+
+    const fast = invoke([used, unused]);
+    expect(fast.status, fast.output).toBe(0);
+
+    const active = invoke(["--typed", used]);
+    expect(active.status, active.output).toBe(0);
+
+    const stale = invoke(["--typed", unused]);
+    expect(stale.status, stale.output).toBe(1);
+    expect(stale.stdout).toContain("Unused oxlint-disable directive");
+
+    const mixed = invoke(["--typed", "--format", "json", used, unused, source]);
+    expect(mixed.status, mixed.output).toBe(1);
+
+    const { diagnostics } = lintReport.parse(JSON.parse(mixed.stdout));
+    expect(diagnostics).toHaveLength(2);
+    expect(diagnostics).toContainEqual(expect.objectContaining({ code: rule }));
+
+    const directive = diagnostics
+      .map((item) =>
+        z
+          .looseObject({ filename: z.string(), message: z.string() })
+          .parse(item),
+      )
+      .find((item) => path.basename(item.filename) === "unused.ts");
+
+    expect(directive).toMatchObject({
+      severity: "error",
+      labels: [{ span: { line: 3 } }],
+    });
+    expect(directive?.message).toContain("Unused oxlint-disable directive");
+  },
+);
 
 test.each(locations)(
   "reports the typed finding from $name",
@@ -182,19 +243,12 @@ test(
   "reports a narrowing cast and a cast from any without asking for a comment",
   { timeout },
   () => {
-    vi.stubEnv("CORE_LINT_AUDIT_PENDING", "1");
-    let result: ReturnType<typeof invoke>;
-
-    try {
-      result = invoke([
-        "--typed",
-        "--format",
-        "json",
-        path.join(directory, "casts.ts"),
-      ]);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const result = invoke([
+      "--typed",
+      "--format",
+      "json",
+      path.join(directory, "casts.ts"),
+    ]);
 
     expect(result).toMatchObject({ status: 1 });
     const parsed: unknown = JSON.parse(result.stdout);

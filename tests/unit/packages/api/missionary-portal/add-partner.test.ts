@@ -2,6 +2,7 @@ import { callerFetch } from "../admin/organization-funds-fixture";
 import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
 import { NextRequest } from "next/server";
 import {
+  afterAll,
   afterEach,
   assert,
   beforeEach,
@@ -24,12 +25,28 @@ const h = vi.hoisted(() => ({
   serviceKeyUsed: vi.fn(),
 }));
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    h.serviceKeyUsed();
-    throw new Error("Add Partner used the service key");
-  },
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "add-partner-forbidden");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Reject constructing a service client for a caller-only partner command. A client discarded before its RPC makes no request.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+      if (args[1] === "add-partner-forbidden") {
+        h.serviceKeyUsed();
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient(...args);
+    },
+  };
+});
 
 const transport = vi.fn<typeof fetch>();
 
@@ -278,6 +295,10 @@ describe("POST /api/missionary/donors (Add Partner; AL-2678 WP5 rest, D-16 rulin
 
 afterEach(() => {
   vi.unstubAllGlobals();
+
+  if (h.serviceKeyUsed.mock.calls.length) {
+    throw new Error("Unexpected service client");
+  }
 
   for (const result of transport.mock.settledResults) {
     if (result.type !== "fulfilled") {

@@ -402,6 +402,7 @@ describe("reviewed raw managed-skill restoration", () => {
       for (const [relative, expected] of before) {
         await expect(
           readFile(path.join(root, relative), "utf-8"),
+          relative,
         ).resolves.toBe(expected);
       }
     },
@@ -444,9 +445,10 @@ describe("reviewed raw managed-skill restoration", () => {
     ).rejects.toThrow("guidance drifted");
 
     for (const [relative, expected] of before) {
-      await expect(readFile(path.join(root, relative), "utf-8")).resolves.toBe(
-        expected,
-      );
+      await expect(
+        readFile(path.join(root, relative), "utf-8"),
+        relative,
+      ).resolves.toBe(expected);
     }
   });
 
@@ -485,6 +487,7 @@ describe("reviewed raw managed-skill restoration", () => {
       for (const [relative, expected] of before) {
         await expect(
           readFile(path.join(root, relative), "utf-8"),
+          relative,
         ).resolves.toBe(expected);
       }
     },
@@ -627,9 +630,10 @@ describe("reviewed raw managed-skill restoration", () => {
     await applyManagedSkillCompatibility("components-build", root);
 
     for (const [relative, expected] of first) {
-      await expect(readFile(path.join(root, relative), "utf-8")).resolves.toBe(
-        expected,
-      );
+      await expect(
+        readFile(path.join(root, relative), "utf-8"),
+        relative,
+      ).resolves.toBe(expected);
     }
   });
 
@@ -651,9 +655,10 @@ describe("reviewed raw managed-skill restoration", () => {
     await applyManagedSkillCompatibility("components-build", root);
 
     for (const [relative, content] of before) {
-      await expect(readFile(path.join(root, relative), "utf-8")).resolves.toBe(
-        content,
-      );
+      await expect(
+        readFile(path.join(root, relative), "utf-8"),
+        relative,
+      ).resolves.toBe(content);
     }
   });
 
@@ -734,9 +739,10 @@ describe("reviewed raw managed-skill restoration", () => {
     ).rejects.toThrow("guidance drifted");
 
     for (const [relative, content] of before) {
-      await expect(readFile(path.join(root, relative), "utf-8")).resolves.toBe(
-        content,
-      );
+      await expect(
+        readFile(path.join(root, relative), "utf-8"),
+        relative,
+      ).resolves.toBe(content);
     }
   });
 
@@ -761,9 +767,10 @@ describe("reviewed raw managed-skill restoration", () => {
     ).rejects.toThrow("components-build");
 
     for (const [relative, content] of before) {
-      await expect(readFile(path.join(root, relative), "utf-8")).resolves.toBe(
-        content,
-      );
+      await expect(
+        readFile(path.join(root, relative), "utf-8"),
+        relative,
+      ).resolves.toBe(content);
     }
   });
 
@@ -797,9 +804,10 @@ describe("reviewed raw managed-skill restoration", () => {
       ).rejects.toThrow("guidance drifted");
 
       for (const [name, body] of before) {
-        await expect(readFile(path.join(root, name), "utf-8")).resolves.toBe(
-          body,
-        );
+        await expect(
+          readFile(path.join(root, name), "utf-8"),
+          name,
+        ).resolves.toBe(body);
       }
     },
   );
@@ -827,9 +835,10 @@ describe("reviewed raw managed-skill restoration", () => {
       ).rejects.toThrow("index drifted");
 
       for (const [name, body] of before) {
-        await expect(readFile(path.join(root, name), "utf-8")).resolves.toBe(
-          body,
-        );
+        await expect(
+          readFile(path.join(root, name), "utf-8"),
+          name,
+        ).resolves.toBe(body);
       }
     },
   );
@@ -889,9 +898,10 @@ describe("reviewed raw managed-skill restoration", () => {
       ).rejects.toThrow("components-build");
 
       for (const [name, body] of before) {
-        await expect(readFile(path.join(root, name), "utf-8")).resolves.toBe(
-          body,
-        );
+        await expect(
+          readFile(path.join(root, name), "utf-8"),
+          name,
+        ).resolves.toBe(body);
       }
     },
   );
@@ -923,9 +933,10 @@ describe("reviewed raw managed-skill restoration", () => {
       ).rejects.toThrow("composition or state implementation");
 
       for (const [name, body] of before) {
-        await expect(readFile(path.join(root, name), "utf-8")).resolves.toBe(
-          body,
-        );
+        await expect(
+          readFile(path.join(root, name), "utf-8"),
+          name,
+        ).resolves.toBe(body);
       }
     },
   );
@@ -951,9 +962,10 @@ describe("reviewed raw managed-skill restoration", () => {
     ).rejects.toThrow("composition or state implementation");
 
     for (const [name, body] of before) {
-      await expect(readFile(path.join(root, name), "utf-8")).resolves.toBe(
-        body,
-      );
+      await expect(
+        readFile(path.join(root, name), "utf-8"),
+        name,
+      ).resolves.toBe(body);
     }
   });
 
@@ -989,6 +1001,7 @@ describe("reviewed raw managed-skill restoration", () => {
       for (const [relative, expected] of before) {
         await expect(
           readFile(path.join(root, relative), "utf-8"),
+          relative,
         ).resolves.toBe(expected);
       }
     },
@@ -1044,7 +1057,7 @@ describe("reviewed raw managed-skill restoration", () => {
     expect(again.status, again.stdout + again.stderr).toBe(0);
 
     for (const [file, expected] of mirrored) {
-      await expect(readFile(file, "utf-8")).resolves.toBe(expected);
+      await expect(readFile(file, "utf-8"), file).resolves.toBe(expected);
     }
   });
 

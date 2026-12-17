@@ -17,8 +17,21 @@
  * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
+import { expectUnusedAdminClient } from "../../../fixtures/expect-unused-admin-client";
+import { createAuthRequests } from "../../auth/next-auth-request";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { getAdminClient } from "@asym/database/supabase/admin";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GET as commentsGET } from "../../../../packages/api/src/admin/comments";
 import { GET as contributionsGET } from "../../../../packages/api/src/admin/contributions";
 import {
@@ -43,33 +56,45 @@ import { GET as pdfTemplatesGET } from "../../../../packages/api/src/pdf-templat
 import { hasContextCapability } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
 
-const h = vi.hoisted(() => ({
-  touched: [] as string[],
-  getAdminClient: vi.fn(),
-  operator: null as string | null,
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
 
+afterAll(expectUnusedAdminClient);
+
+const h = {
+  touched: [] as string[],
+  getAdminClient: vi.fn(getAdminClient),
+  operator: null as string | null,
+};
+
+const requests = createAuthRequests();
 let session: AuthModule.AuthContext | undefined;
 const unexpected: string[] = [];
 const project = "http://127.0.0.1:54321";
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The administrator handlers need a Next.js HTTPS cookie store for the staff session. Vitest runs outside a Next.js request.
-vi.mock("next/headers", () => ({
-  headers: async () =>
-    new Headers({ host: "admin.example.test", "x-forwarded-proto": "https" }),
-  cookies: async () => ({
-    getAll: () => [
-      {
-        name: "__Host-sb-127-auth-token",
-        value: JSON.stringify({
-          access_token: "staff-session",
-          refresh_token: "unused",
-          expires_at: Math.floor(Date.now() / 1000) + 3600,
-        }),
-      },
-    ],
-  }),
-}));
+function inSession(call: () => Promise<Response>) {
+  const headers = {
+    host: "admin.example.test",
+    "x-forwarded-proto": "https",
+    cookie: `__Host-sb-127-auth-token=${encodeURIComponent(
+      JSON.stringify({
+        access_token: "staff-session",
+        refresh_token: "unused",
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      }),
+    )}`,
+  };
+
+  return runWithOperationResources(
+    { createAuditLogger, getAdminClient: h.getAdminClient },
+    () =>
+      requests.inRequest(
+        new Request("https://admin.example.test", { headers }),
+        call,
+      ),
+  );
+}
 
 async function readSession(input: RequestInfo | URL, init?: RequestInit) {
   const request = new Request(input, init);
@@ -78,38 +103,84 @@ async function readSession(input: RequestInfo | URL, init?: RequestInit) {
 
   if (
     origin === project &&
+    request.headers.get("apikey") === "admin-anon" &&
     request.headers.get("authorization") === "Bearer staff-session" &&
     session &&
     assignment
   ) {
-    if (request.method === "GET" && pathname === "/auth/v1/user") {
-      return Response.json({ id: session.userId, email: session.email });
+    if (
+      !request.headers.has("x-asym-tenant") &&
+      !request.headers.has("x-asym-assignment")
+    ) {
+      if (
+        request.method === "GET" &&
+        !searchParams.size &&
+        pathname === "/auth/v1/user"
+      ) {
+        return Response.json({ id: session.userId, email: session.email });
+      }
+
+      if (
+        request.method === "GET" &&
+        pathname === "/rest/v1/profiles" &&
+        searchParams.size === 2 &&
+        searchParams.get("user_id") === `eq.${session.userId}` &&
+        searchParams.get("select") === "id"
+      ) {
+        return Response.json({ id: session.profileId });
+      }
+
+      if (
+        request.method === "POST" &&
+        pathname === "/rest/v1/rpc/current_user_assignments" &&
+        !searchParams.size &&
+        (await request.text()) === "{}"
+      ) {
+        return Response.json([
+          {
+            id: assignment.assignmentId,
+            user_id: assignment.userId,
+            tenant_id: assignment.tenantId,
+            role: assignment.membershipRole,
+            staff_role: assignment.staffRole,
+            is_tenant_admin: assignment.isTenantAdmin,
+            updated_at: assignment.revision,
+          },
+        ]);
+      }
     }
 
     if (
-      request.method === "GET" &&
-      pathname === "/rest/v1/profiles" &&
-      searchParams.get("user_id") === `eq.${session.userId}` &&
-      searchParams.get("select") === "id"
+      request.headers.get("x-asym-tenant") === assignment.tenantId &&
+      request.headers.get("x-asym-assignment") === assignment.assignmentId
     ) {
-      return Response.json({ id: session.profileId });
-    }
+      const command = `${request.method} ${pathname}`;
 
-    if (
-      request.method === "POST" &&
-      pathname === "/rest/v1/rpc/current_user_assignments"
-    ) {
-      return Response.json([
-        {
-          id: assignment.assignmentId,
-          user_id: assignment.userId,
-          tenant_id: assignment.tenantId,
-          role: assignment.membershipRole,
-          staff_role: assignment.staffRole,
-          is_tenant_admin: assignment.isTenantAdmin,
-          updated_at: assignment.revision,
-        },
-      ]);
+      if (command === "POST /rest/v1/rpc/platform_operator_session") {
+        h.touched.push("server.rpc", "query server.platform_operator_session");
+
+        return h.operator
+          ? Response.json({ operator_id: h.operator })
+          : Response.json(
+              { code: "42501", message: "not an operator" },
+              { status: 403 },
+            );
+      }
+
+      if (dataRequests.has(command)) {
+        const name = pathname.split("/").at(-1);
+        h.touched.push(
+          pathname.startsWith("/rest/v1/rpc/") ? "server.rpc" : "server.from",
+          `query server.${name}`,
+        );
+
+        return Response.json(
+          request.headers.get("accept") === "application/vnd.pgrst.object+json"
+            ? null
+            : [],
+          { headers: { "content-range": "*/0" } },
+        );
+      }
     }
   }
 
@@ -117,65 +188,30 @@ async function readSession(input: RequestInfo | URL, init?: RequestInit) {
   throw new Error("Unexpected session read");
 }
 
-function recordingClient(label: string) {
-  function query(name: string) {
-    h.touched.push(`query ${label}.${name}`);
-
-    if (name === "platform_operator_session") {
-      return Promise.resolve(
-        h.operator
-          ? { data: { operator_id: h.operator }, error: null }
-          : {
-              data: null,
-              error: { code: "42501", message: "not an operator" },
-            },
-      );
-    }
-
-    const rows = Promise.resolve({ data: [], error: null, count: 0 });
-    const emptyRow = () => Promise.resolve({ data: null, error: null });
-
-    const chain = new Proxy(
-      {},
-      {
-        get: (_target, prop) => {
-          if (prop === "then") {
-            return rows.then.bind(rows);
-          }
-
-          if (prop === "single" || prop === "maybeSingle") {
-            return emptyRow;
-          }
-
-          return () => chain;
-        },
-      },
-    );
-
-    return chain;
-  }
-
-  return new Proxy(
-    { from: query, rpc: query },
-    {
-      get(target: { [key: PropertyKey]: typeof query | undefined }, property) {
-        if (property !== "then") {
-          h.touched.push(`${label}.${String(property)}`);
-        }
-
-        return target[property];
-      },
-    },
-  );
-}
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: vi.fn(async () => recordingClient("server")),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: h.getAdminClient,
-}));
+const dataRequests = new Set([
+  "GET /rest/v1/donations",
+  "GET /rest/v1/donors",
+  "GET /rest/v1/email_templates",
+  "GET /rest/v1/eve_audit_events",
+  "GET /rest/v1/eve_run_summaries",
+  "GET /rest/v1/field_policies",
+  "GET /rest/v1/mission_control_automation_activity_logs",
+  "GET /rest/v1/mission_control_automation_rules",
+  "GET /rest/v1/pdf_templates",
+  "GET /rest/v1/post_comments",
+  "GET /rest/v1/profiles",
+  "GET /rest/v1/support_inbound_routes",
+  "GET /rest/v1/support_tickets",
+  "GET /rest/v1/workflow_notification_policies",
+  "POST /rest/v1/rpc/approve_and_post_staged_gift",
+  "POST /rest/v1/rpc/decide_contribution_change_request",
+  "POST /rest/v1/rpc/donor_own_donations",
+  "POST /rest/v1/rpc/posted_gift_effective_lines_for_staff",
+  "POST /rest/v1/rpc/read_eve_governance_snapshot_for_session",
+  "POST /rest/v1/rpc/request_contribution_change",
+  "POST /rest/v1/rpc/set_contribution_approval_policy",
+  "POST /rest/v1/rpc/tenant_member_directory",
+]);
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 
@@ -268,15 +304,15 @@ beforeEach(() => {
   vi.stubGlobal("fetch", readSession);
   h.touched.length = 0;
   h.operator = null;
-  h.getAdminClient.mockReturnValue({
-    client: recordingClient("admin"),
-    error: null,
-  });
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
+afterEach(async () => {
+  try {
+    await requests.settle();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 
   if (unexpected.length > 0) {
     throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
@@ -288,7 +324,7 @@ describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {
     "$name refuses a staff member without the flag before its data layer (D-18: AL-2677 WP4b Wave 3: these handlers now run on the caller's session, so the fixture carries the selected assignment and the session cookie)",
     async ({ call, reached }) => {
       session = staffContext(false);
-      const response = await call();
+      const response = await inSession(call);
       expect(response.status).toBe(403);
       expect(reached()).toEqual([]);
     },
@@ -298,7 +334,7 @@ describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {
     "$name admits the same staff row with the flag (D-18: AL-2677 WP4b Wave 3: these handlers now run on the caller's session, so the fixture carries the selected assignment and the session cookie)",
     async ({ call, reached }) => {
       session = staffContext(true);
-      const response = await call();
+      const response = await inSession(call);
       expect(response.status).toBe(200);
       expect(reached()).toHaveLength(1);
     },
@@ -543,7 +579,7 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
     "%s: refused with 403 naming the gate (%s), before any data access",
     async (_family, gate, call, without) => {
       session = without;
-      const response = await call();
+      const response = await inSession(call);
       expect(response.status).toBe(403);
       expect(JSON.stringify(await response.json())).toContain(gate);
       expect(h.touched).toEqual([]);
@@ -554,7 +590,7 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
     "%s: admitted past the gate under a membership that holds it",
     async (family, _gate, call, _without, holder, expectedStatus) => {
       session = holder;
-      const response = await call();
+      const response = await inSession(call);
       expect(
         h.touched,
         `admitted ${family} must reach its data layer`,
@@ -573,7 +609,7 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
     "%s: admitted past the gate under a membership that holds it",
     async (family, _gate, call, _without, holder, expectedStatus) => {
       session = holder;
-      const response = await call();
+      const response = await inSession(call);
       expect(
         h.touched,
         `admitted ${family} must reach its data layer`,
@@ -594,7 +630,11 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
 
   it("refuses a staff member without the administrator flag, with 403 naming the gate, before any data access", async () => {
     session = member("staff", "finance");
-    const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
+
+    const response = await inSession(() =>
+      eveGovernanceGET(url("/api/admin/eve/governance")),
+    );
+
     expect(response.status).toBe(403);
     expect(JSON.stringify(await response.json())).toContain(
       "requires the tenant administrator",
@@ -604,7 +644,11 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
 
   it("refuses a tenant administrator the operator check refuses, with 403 naming the gate, before any data access", async () => {
     session = member("staff", "finance", true);
-    const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
+
+    const response = await inSession(() =>
+      eveGovernanceGET(url("/api/admin/eve/governance")),
+    );
+
     expect(response.status).toBe(403);
     expect(JSON.stringify(await response.json())).toContain(
       "requires a platform operator",
@@ -616,7 +660,11 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
     const auth = member("staff", "finance", true);
     session = auth;
     h.operator = auth.userId;
-    const response = await eveGovernanceGET(url("/api/admin/eve/governance"));
+
+    const response = await inSession(() =>
+      eveGovernanceGET(url("/api/admin/eve/governance")),
+    );
+
     expect(h.touched.slice(0, 2)).toEqual(OPERATOR_CHECK_ONLY);
     expect(h.touched.slice(2)).toContainEqual(expect.stringMatching(/^query /));
     expect(response.status).toBe(200);

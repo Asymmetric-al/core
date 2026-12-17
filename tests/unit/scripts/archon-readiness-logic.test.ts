@@ -103,12 +103,22 @@ describe("Samson's disposition choices", () => {
   it("is what feedback-facts.ts gives Samson", () => {
     const source = readFileSync(
       new URL(
+        "../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts-operation.ts",
+        import.meta.url,
+      ),
+      "utf-8",
+    );
+
+    const entry = readFileSync(
+      new URL(
         "../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts",
         import.meta.url,
       ),
       "utf-8",
     );
 
+    expect(entry).toContain('from "./feedback-facts-operation.ts"');
+    expect(entry).toContain("await runFeedbackFacts(openRound())");
     expect(source).toContain('["Your decision", DISPOSITION_CHOICES]');
   });
 });

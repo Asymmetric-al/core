@@ -230,6 +230,7 @@ describe("a payment account write whose outcome is unknown is never offered agai
     ],
     [
       "an onboarding address that is not https",
+      // oxlint-disable-next-line no-script-url -- AL-2728: A script URL in the onboarding response must trigger a reread without navigating.
       async () => json(onboarding({ onboardingUrl: "javascript:alert(1)" })),
     ],
     [

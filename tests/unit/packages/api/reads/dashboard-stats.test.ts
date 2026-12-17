@@ -1,3 +1,7 @@
+import "next/dist/server/node-environment-baseline";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { AuthClient } from "@supabase/supabase-js";
+import { getAdminClient } from "@asym/database/supabase/admin";
 import {
   createFakeSupabaseClient,
   parsePostgrestJsonBody,
@@ -19,20 +23,9 @@ import { getDashboardStats } from "../../../../../packages/api/src/reads/dashboa
 import type { DashboardStatsClient } from "../../../../../packages/api/src/reads/dashboard-stats";
 import type { Json } from "@asym/database/types";
 
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(() => {
-    throw new Error("getAdminClient must not be called");
-  }),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-vi.mock("next/cache", () => ({
-  cacheTag: vi.fn(),
-  cacheLife: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-dashboard-admin");
+});
 
 type QueryResult<T> = {
   data: T;
@@ -267,12 +260,21 @@ function giftPage(rows: GiftRow[]) {
 describe("api/reads/dashboard-stats", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal(
+      "fetch",
+      checkedFetch(async () => {
+        throw new Error("Dashboard reads must use the supplied client");
+      }),
+    );
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(NOW));
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     const rejected = transportFailures.splice(0);
 
     if (rejected.length > 0) {
@@ -297,6 +299,9 @@ describe("api/reads/dashboard-stats", () => {
 
     const { from, rpc } = dashboardClient(queries, [adjQuery]);
 
+    vi.stubEnv("__NEXT_USE_CACHE", "true");
+    const cacheAccess = vi.spyOn(workUnitAsyncStorage, "getStore");
+    const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
     const result = await getDashboardStats(activeClient, "tenant-1");
 
     expect(result).toMatchObject({
@@ -320,9 +325,15 @@ describe("api/reads/dashboard-stats", () => {
       "posted_gift_effective_lines_for_tenant",
       expect.anything(),
     );
-    expect(getAdminClientMock).not.toHaveBeenCalled();
-    expect(cacheTag).not.toHaveBeenCalled();
-    expect(cacheLife).not.toHaveBeenCalled();
+    expect(registrations).not.toHaveBeenCalled();
+    const { client } = getAdminClient();
+    assert.isNotNull(client);
+    expect(registrations.mock.contexts).toContain(client.auth);
+    expect(cacheAccess).not.toHaveBeenCalled();
+    expect(() => cacheTag("dashboard")).toThrow("cacheTag()");
+    expect(cacheAccess).toHaveBeenCalledOnce();
+    expect(() => cacheLife("default")).toThrow("cacheLife()");
+    expect(cacheAccess).toHaveBeenCalledTimes(2);
     expect(from).toHaveBeenNthCalledWith(1, "donors");
     expect(donorCountQuery.eq).toHaveBeenCalledExactlyOnceWith(
       "tenant_id",
@@ -342,6 +353,7 @@ describe("api/reads/dashboard-stats", () => {
     expect(src).not.toContain('"use cache"');
     expect(src).not.toContain("'use cache'");
     expect(src).not.toContain("getAdminClient");
+    expect(src).not.toContain("next/cache");
     expect(src).not.toContain("loadPostedEffectiveLinesForTenant");
   });
 

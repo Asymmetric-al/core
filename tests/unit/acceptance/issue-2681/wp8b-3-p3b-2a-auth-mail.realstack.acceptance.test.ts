@@ -7,11 +7,25 @@ import {
   storedMailInvitation,
   storedMailChange,
 } from "./wp8b-3-auth-mail-sources";
-import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
 
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
+  guardMailFetch,
+  authMailResponse,
+  mailRequest,
   MAIL_PART_WAIT_MS,
   accepted,
   holdMailPart,
@@ -67,30 +81,11 @@ function refuseIssuedMail({ anchor, ...request }: IssuerFixture) {
   return refuseAuthMail(request, anchor);
 }
 
-type MailFixture = {
-  client:
-    | ReturnType<typeof serviceClient>
-    | ReturnType<typeof recording>["client"]
-    | null;
-  send: ReturnType<typeof provider>["send"] | null;
-};
-
-const wiring = vi.hoisted((): MailFixture => ({ client: null, send: null }));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: wiring.client, error: null }),
-}));
-
-vi.mock("@asym/email", async (importActual) => ({
-  ...(await importActual<typeof import("@asym/email")>()),
-  sendEmail: (...args: Parameters<ReturnType<typeof provider>["send"]>) => {
-    if (!wiring.send) {
-      throw new TypeError("No mail provider configured");
-    }
-
-    return wiring.send(...args);
-  },
-}));
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "auth-mail-service");
+  vi.stubEnv("RESEND_BASE_URL", "https://api.resend.com");
+});
 
 type Read = { table: string; select: string; filters: unknown[][] };
 
@@ -116,68 +111,57 @@ const SELF_SERVICE: AuthMailPurpose[] = [
   "auth_account_claim",
 ];
 
-function isChainMethod(
-  value: unknown,
-): value is (...args: unknown[]) => unknown {
-  return typeof value === "function";
-}
-
-function recording(inner: ReturnType<typeof serviceClient>) {
-  type Call = Parameters<typeof inner.rpc>;
-
+function recording() {
   const functions: string[] = [];
-  const calls: Call[] = [];
+  const calls: Parameters<ReturnType<typeof serviceClient>["rpc"]>[] = [];
   const reads: Read[] = [];
   const writes: string[] = [];
   const log = { functions, calls, reads, writes };
 
-  const client = {
-    rpc: (name: string, args: Parameters<typeof inner.rpc>[1]) => {
-      log.functions.push(name);
-      log.calls.push([name, args]);
+  const observe = async (request: Request) => {
+    const { pathname, searchParams } = new URL(request.url);
+    const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
 
-      return inner.rpc(name, args);
-    },
-    from: (table: string) => {
-      const target = inner.from(table);
+    if (name) {
+      functions.push(name);
+      calls.push([name, readRow(await request.clone().json())]);
 
-      const read: Read = { table, select: "", filters: [] };
-      log.reads.push(read);
+      return;
+    }
 
-      const proxy = new Proxy(target, {
-        get(chain, prop: string) {
-          const value = readRow(chain)[prop];
+    const table = pathname.slice("/rest/v1/".length);
 
-          if (!isChainMethod(value)) {
-            return value;
-          }
+    if (request.method !== "GET") {
+      writes.push(`${request.method} ${table}`);
 
-          return (...args: unknown[]) => {
-            if (["insert", "update", "upsert", "delete"].includes(prop)) {
-              log.writes.push(`${prop} ${table}`);
-            }
+      return;
+    }
 
-            if (prop === "select") {
-              read.select = String(args[0]);
-            }
+    const read: Read = {
+      table,
+      select: searchParams.get("select") ?? "",
+      filters: [],
+    };
 
-            if (["eq", "neq", "ilike", "in", "is"].includes(prop)) {
-              read.filters.push([prop, ...args]);
-            }
+    for (const [field, value] of searchParams) {
+      const [op, ...parts] = value.split(".");
 
-            const out = value.apply(chain, args);
+      if (op && ["eq", "neq", "ilike", "in", "is"].includes(op)) {
+        read.filters.push([op, field, parts.join(".")]);
+      }
+    }
 
-            return out === chain ? proxy : out;
-          };
-        },
-      });
-
-      return proxy;
-    },
+    reads.push(read);
   };
 
-  return { log, client };
+  return { log, observe };
 }
+
+registerMailGuard();
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -219,9 +203,21 @@ describe.skipIf(!ADMIN_URL)(
       return user;
     };
 
-    const useProvider = (steps: Parameters<typeof provider>[0] = []) => {
+    let recorderForRequests: ReturnType<typeof recording> | undefined;
+    let send: ReturnType<typeof provider>["send"] | undefined;
+
+    const useProvider = (
+      steps: Parameters<typeof provider>[0] = [accepted()],
+    ) => {
       const p = provider(steps);
-      wiring.send = p.send;
+
+      send = (apiKey, options) => {
+        if (!steps.length) {
+          throw new Error("Unplanned auth mail submission");
+        }
+
+        return p.send(apiKey, options);
+      };
 
       return p;
     };
@@ -287,22 +283,41 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     beforeAll(async () => {
-      vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in realstack test");
-      });
+      const client = serviceClient(ADMIN_URL);
+      vi.stubGlobal(
+        "fetch",
+        guardMailFetch(async (input, init) => {
+          const request = new Request(input, init);
+
+          if (new URL(request.url).origin === "https://api.resend.com") {
+            return await authMailResponse(request, send);
+          }
+
+          if (
+            request.headers.get("apikey") !== "auth-mail-service" ||
+            request.headers.get("authorization") !== "Bearer auth-mail-service"
+          ) {
+            throw new Error("Unexpected auth mail client");
+          }
+
+          await recorderForRequests?.observe(request);
+
+          return await mailRequest(client, "authMail", request);
+        }),
+      );
       vi.stubEnv(
         "RESEND_ENCRYPTION_KEY",
         randomBytes(32).toString("base64url"),
       );
-      wiring.client = serviceClient(ADMIN_URL);
       await db.connect();
       await holdMailPart(db);
     }, MAIL_PART_WAIT_MS);
 
-    afterAll(async () => {
-      vi.unstubAllGlobals();
-      vi.unstubAllEnvs();
+    afterEach(() => {
+      send = undefined;
+    });
 
+    afterAll(async () => {
       try {
         if (sides.length > 0) {
           await db.query(
@@ -356,7 +371,7 @@ describe.skipIf(!ADMIN_URL)(
       settingsId?: string | null,
     ) =>
       deliverTestSend({
-        supabaseAdmin: client as never,
+        supabaseAdmin: receiptClient(client, "testSend"),
         tenantId,
         askerId,
         toEmail: chosenEmail,
@@ -395,7 +410,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0],
       );
 
-      const recorder = useProvider();
+      const recorder = useProvider([accepted(), accepted()]);
       const client = serviceClient(ADMIN_URL);
 
       const submit = (settingsId?: string | null) =>
@@ -483,7 +498,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses a non-admin staff member and a revoked administrator before preparing a test email", async () => {
       const own = await side("DeniedTest");
-      const recorder = useProvider();
+      const recorder = useProvider([]);
       const client = serviceClient(ADMIN_URL);
       const rpc = vi.spyOn(client, "rpc");
 
@@ -563,7 +578,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
 
-      const recorder = useProvider();
+      const recorder = useProvider([]);
 
       for (const request of requests) {
         await expect(refuseIssuedMail(request)).resolves.toBeNull();
@@ -826,7 +841,7 @@ describe.skipIf(!ADMIN_URL)(
            FROM public.donors AS d WHERE d.id = $1`,
         [donor, user],
       );
-      useProvider();
+      useProvider([]);
 
       const request = await ask(here, "auth_invitation", {
         kind: "typed",
@@ -856,7 +871,7 @@ describe.skipIf(!ADMIN_URL)(
     it("fix 1: a recipient that is not one bare mailbox never reaches the provider, typed or login, sign-in or gift, and nothing stored keeps any part of it", async () => {
       const s = await side("Bare");
       const user = await login(s.email);
-      const p = useProvider();
+      const p = useProvider([]);
 
       const odd = [
         "x<oddone@example.com>",
@@ -883,13 +898,16 @@ describe.skipIf(!ADMIN_URL)(
             anchor: { selector: "unused" },
           };
 
-          await expect(refuseIssuedMail(request)).resolves.toMatchObject({
-            status: "not_sent",
-            called: false,
-            recordId: "",
-          });
+          await expect(refuseIssuedMail(request), email).resolves.toMatchObject(
+            {
+              status: "not_sent",
+              called: false,
+              recordId: "",
+            },
+          );
           await expect(
             deliverIssuedMail(request, recoveryMail("Org Bare", LINK)),
+            email,
           ).resolves.toMatchObject({
             status: "not_sent",
             called: false,
@@ -1400,11 +1418,15 @@ describe.skipIf(!ADMIN_URL)(
            FROM public.donors AS d WHERE d.id = $1`,
         [s.donor, user],
       );
-      const recorder = recording(serviceClient(ADMIN_URL));
-      wiring.client = recorder.client;
+      const recorder = recording();
+      recorderForRequests = recorder;
 
       try {
-        useProvider([accepted(), refused(422), accepted()]);
+        const recordedProvider = useProvider([
+          accepted(),
+          refused(422),
+          accepted(),
+        ]);
 
         for (const purpose of [...SELF_SERVICE, "auth_invitation" as const]) {
           await authMailConsent({
@@ -1443,10 +1465,11 @@ describe.skipIf(!ADMIN_URL)(
           }),
         );
 
+        expect(recordedProvider.calls).toHaveLength(2);
         expect(refusal?.status).toBe("suppressed");
         expect(JSON.stringify(refusal)).not.toContain(user);
       } finally {
-        wiring.client = serviceClient(ADMIN_URL);
+        recorderForRequests = undefined;
       }
 
       const { log } = recorder;

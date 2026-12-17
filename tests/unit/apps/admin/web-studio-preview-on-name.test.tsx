@@ -1,26 +1,32 @@
 // @vitest-environment jsdom
 
-import config from "../../../../apps/admin/payload.config";
-import { BasePayload } from "../../../../apps/admin/node_modules/payload/dist/index.js";
+import { NextRequest } from "next/server";
+import {
+  BasePayload,
+  executeAuthStrategies,
+} from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import {
   signWebStudioSelection,
   WEB_STUDIO_TENANT_COOKIE,
 } from "@asym/auth/web-studio";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { createSupabaseAuthStrategy } from "../../../../apps/admin/src/cms/auth/supabase-strategy";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const state = vi.hoisted(() => ({
   headers: new Headers(),
   rows: new Array<ReturnType<typeof row>>(),
   userId: "",
-  scope: {
-    userId: "",
-    tenantId: "",
-    assignmentId: "",
-    addressPrefix: "",
-  },
+  userReads: 0,
+  assignmentReads: 0,
+  afterAdmission: new Array<ReturnType<typeof row>>(),
   findByID:
     vi.fn<
       (args: {
@@ -30,12 +36,20 @@ const state = vi.hoisted(() => ({
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Deliver the signed selection and verified name headers without document claims to the real preview strategy outside a Next request.
-vi.mock("next/headers", () => ({ headers: async () => state.headers }));
+vi.mock("next/headers", () => ({
+  headers: async () => state.headers,
+  cookies: async () =>
+    new NextRequest("https://admin.example.test", { headers: state.headers })
+      .cookies,
+}));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The name-based preview calls connection before resolving its page parameters and has no Next render pass in jsdom.
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  connection: async () => undefined,
+}));
 
-let unexpected: Error | undefined;
+const unexpected: unknown[] = [];
 
 const payloadStore = {
   find: vi.fn(async () => ({ docs: [] })),
@@ -49,22 +63,23 @@ const payloadStore = {
   })),
 };
 
-vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
-  getPayloadClient: async () => {
-    const payload = new BasePayload();
-    payload.config = await config;
-    payload.authStrategies = [createSupabaseAuthStrategy()];
+function installDraftStore() {
+  vi.spyOn(BasePayload.prototype, "init").mockImplementation(
+    async ({ config }) => {
+      const payload = new BasePayload();
+      payload.config = await config;
 
-    return Object.assign(payload, payloadStore, { findByID: state.findByID });
-  },
-}));
+      const principal = payload.config.collections.find(
+        ({ slug }) => slug === payload.config.admin.user,
+      );
 
-vi.mock("../../../../apps/admin/src/cms/web-studio-access", () => ({
-  requireWebStudioAccess: async () => ({
-    scope: state.scope,
-    organization: { name: "Alpha Mission", canSwitch: true },
-  }),
-}));
+      assert.isDefined(principal);
+      payload.authStrategies = principal.auth.strategies;
+
+      return Object.assign(payload, payloadStore, { findByID: state.findByID });
+    },
+  );
+}
 
 const SECRET = "unit-test-preview-on-name-secret";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -104,12 +119,9 @@ async function signedInAs(
 ) {
   state.userId = userId;
   state.rows = rows;
-  state.scope = {
-    userId,
-    tenantId: selected.tenant_id,
-    assignmentId: selected.id,
-    addressPrefix: "",
-  };
+  state.afterAdmission = rows;
+  state.userReads = 0;
+  state.assignmentReads = 0;
 
   const cookie = await signWebStudioSelection(
     { tenantId: selected.tenant_id, assignmentId: selected.id },
@@ -118,6 +130,7 @@ async function signedInAs(
 
   const session = Buffer.from(
     JSON.stringify({
+      user: { id: userId, email: "staff@example.org" },
       access_token: "offline-user",
       refresh_token: "offline-refresh",
       expires_at: 4_102_444_800,
@@ -132,6 +145,7 @@ async function signedInAs(
 }
 
 beforeEach(() => {
+  installDraftStore();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
   vi.stubEnv("PAYLOAD_SECRET", SECRET);
@@ -142,26 +156,47 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
-      const { url, method } = new Request(input, init);
+      try {
+        const { url, method, headers } = new Request(input, init);
+        assert.equal(headers.get("authorization"), "Bearer offline-user");
 
-      if (
-        method === "GET" &&
-        url === "https://example.supabase.co/auth/v1/user"
-      ) {
-        return Response.json({ id: state.userId, email: "staff@example.org" });
+        const operation = `${method} ${url}`;
+
+        switch (operation) {
+          case "GET https://example.supabase.co/auth/v1/user": {
+            state.userReads += 1;
+
+            return Response.json({
+              id: state.userId,
+              email: "staff@example.org",
+            });
+          }
+
+          case "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments": {
+            state.assignmentReads += 1;
+
+            return Response.json(
+              state.assignmentReads === 1 ? state.rows : state.afterAdmission,
+            );
+          }
+
+          case "POST https://example.supabase.co/rest/v1/rpc/current_user_organizations": {
+            return Response.json(
+              state.rows.map(({ tenant_id }) => ({
+                tenant_id,
+                name: tenant_id === TA ? "Alpha Mission" : "Bravo Mission",
+              })),
+            );
+          }
+
+          default: {
+            throw new Error(`Unexpected request: ${operation}`);
+          }
+        }
+      } catch (error) {
+        unexpected.push(error);
+        throw error;
       }
-
-      if (
-        method === "POST" &&
-        url ===
-          "https://example.supabase.co/rest/v1/rpc/current_user_assignments"
-      ) {
-        return Response.json(state.rows);
-      }
-
-      unexpected = new Error(`Unexpected request: ${method} ${url}`);
-
-      throw unexpected;
     },
   );
 
@@ -178,12 +213,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
-  const failure = unexpected;
-  unexpected = undefined;
-
-  if (failure) {
-    throw failure;
-  }
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 async function renderPreview() {
@@ -200,6 +230,8 @@ async function renderPreview() {
 }
 
 function actedAs() {
+  expect(state.userReads).toBe(2);
+  expect(state.assignmentReads).toBe(2);
   const [call] = state.findByID.mock.calls;
 
   return call?.[0].user.assignmentId;
@@ -232,7 +264,38 @@ describe("on: a draft preview opens on the name's headers, which carry no claim 
 
   it("gives a person of another organization nothing (guard)", async () => {
     await signedInAs(R, [R_DEV], R_DEV);
+    await expect(renderPreview()).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/no-access;307;",
+    });
+    expect(state.userReads).toBe(1);
+    expect(state.assignmentReads).toBe(1);
+    expect(state.findByID).not.toHaveBeenCalled();
+
+    const { getPayloadClient } =
+      await import("../../../../apps/admin/src/cms/get-payload");
+
+    const auth = await executeAuthStrategies({
+      headers: state.headers,
+      payload: await getPayloadClient(),
+    });
+
+    expect(auth.user).toBeNull();
+    expect(state.userReads).toBe(2);
+    expect(state.assignmentReads).toBe(1);
+    expect(state.findByID).not.toHaveBeenCalled();
+
+    const revoked = row(
+      "00000000-0000-4000-8000-000000000a04",
+      R,
+      TA,
+      "development",
+    );
+
+    await signedInAs(R, [revoked, R_DEV], revoked);
+    state.afterAdmission = [R_DEV];
     const redirect = await renderPreview().catch((error: unknown) => error);
+    expect(state.userReads).toBe(2);
+    expect(state.assignmentReads).toBe(2);
     expect(redirect).toBeInstanceOf(Error);
     expect(redirect).toHaveProperty(
       "digest",

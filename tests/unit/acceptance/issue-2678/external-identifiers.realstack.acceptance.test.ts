@@ -156,6 +156,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, donor_id) values ($1, 's', 'x', 'donor', $2, $2)",
             [id.TA, id.dAB],
           ),
+          `${role} cross-tenant donor`,
         ).resolves.toBe("23503");
 
         for (const [type, column, target] of [
@@ -170,6 +171,7 @@ describe.skipIf(!ADMIN_URL)(
               `insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, ${column}) values ($1, 's', 'x', '${type}', $2, $2)`,
               [id.TA, target],
             ),
+            `${role} ${type}`,
           ).resolves.toBe("23503");
         }
 
@@ -179,6 +181,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, donor_id) values ($1, 's', 'x', 'party', $2, $2)",
             [id.TA, id.dA],
           ),
+          `${role} mistyped`,
         ).resolves.toBe("23514");
         await expect(
           code(
@@ -186,6 +189,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, donor_id) values ($1, 's', 'x', 'donor', $2, $3)",
             [id.TA, id.dC, id.dA],
           ),
+          `${role} target_id differs`,
         ).resolves.toBe("23514");
         await expect(
           code(
@@ -193,6 +197,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, donor_id) values ($1, 'legacy_crm', 'D-1', 'donor', $2, $2)",
             [id.TA, id.dC],
           ),
+          `${role} duplicate`,
         ).resolves.toBe("23505");
       }
 

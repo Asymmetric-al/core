@@ -841,7 +841,7 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toEqual({ rows: REFUSED, why: ["platform_operator"] });
 
           for (const user of ["G", "O"]) {
-            await expect(links(user)).resolves.toEqual([]);
+            await expect(links(user), user).resolves.toEqual([]);
           }
         }));
     });
@@ -1382,7 +1382,10 @@ describe.skipIf(!ADMIN_URL)(
 
           try {
             expect((await db.query(sql, [...params])).rowCount, how).toBe(1);
-            await expect(settledDonor(db, w.A, gift)).resolves.toMatchObject({
+            await expect(
+              settledDonor(db, w.A, gift),
+              how,
+            ).resolves.toMatchObject({
               outcome: "applied",
               donor: null,
             });

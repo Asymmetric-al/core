@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { supportHubAdapter } from "./adapter";
+import { supportRouteServices } from "./route-services";
 import { runSupportMacroOnServer } from "./mutations/run-macro";
 import {
   readJsonBody,
@@ -34,16 +34,21 @@ export async function POST(request: Request, context: RouteContext) {
         );
       }
 
+      const { adapter: supportHubAdapter } = supportRouteServices();
+
       const result = supportHubAdapter.macros.run
         ? await supportHubAdapter.macros.run({
             conversationId: body.body.conversationId,
             macroId: body.body.macroId,
           })
-        : await runSupportMacroOnServer({
-            ...body.body,
-            authorAgentId:
-              (await resolveCurrentSupportAgentId(ctx)) ?? undefined,
-          });
+        : await runSupportMacroOnServer(
+            {
+              ...body.body,
+              authorAgentId:
+                (await resolveCurrentSupportAgentId(ctx)) ?? undefined,
+            },
+            supportHubAdapter,
+          );
 
       return Response.json({ result });
     } catch (error) {

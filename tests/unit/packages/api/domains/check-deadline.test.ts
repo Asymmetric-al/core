@@ -19,7 +19,10 @@ import {
   verifyAndRecordLiveProofs,
 } from "../../../../../packages/api/src/domains/onboarding-service";
 import { PROBE_TIMEOUT_MS } from "../../../../../packages/api/src/domains/ports";
-import { verifyDomainProbe } from "../../../../../packages/auth/domain-probe";
+import {
+  signDomainProbe,
+  verifyDomainProbe,
+} from "../../../../../packages/auth/domain-probe";
 import type {
   DomainOnboardingPorts,
   RefusalProbeAnswer,
@@ -29,7 +32,6 @@ import type {
   DomainWorkerRpcClient,
   recordDomainCheck,
 } from "../../../../../packages/api/src/identity/domains";
-import type * as DomainProbe from "../../../../../packages/auth/domain-probe";
 
 const h = vi.hoisted(() => ({
   record:
@@ -39,7 +41,6 @@ const h = vi.hoisted(() => ({
       ) => ReturnType<typeof recordDomainCheck>
     >(),
   issueStart: vi.fn<() => Promise<string>>(),
-  sign: vi.fn(),
 }));
 
 const workerClient: DomainWorkerRpcClient = {
@@ -56,13 +57,9 @@ const workerClient: DomainWorkerRpcClient = {
   },
 };
 
-vi.mock(
-  "../../../../../packages/auth/domain-probe",
-  async (importOriginal) => ({
-    ...(await importOriginal<typeof DomainProbe>()),
-    signDomainProbe: h.sign,
-  }),
-);
+const originalSign = crypto.subtle.sign.bind(crypto.subtle);
+const startSigning = () => vi.spyOn(crypto.subtle, "sign");
+let sign: ReturnType<typeof startSigning>;
 
 const HOST = "hope-missions.org";
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
@@ -166,13 +163,8 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     } satisfies DomainOnboardingPorts;
   }
 
-  beforeEach(async () => {
-    const probe = await vi.importActual<typeof DomainProbe>(
-      "../../../../../packages/auth/domain-probe",
-    );
-
-    h.sign.mockReset();
-    h.sign.mockImplementation(probe.signDomainProbe);
+  beforeEach(() => {
+    sign = startSigning();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
     h.issueStart.mockReset();
@@ -338,7 +330,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "https",
     });
-    expect(h.sign).not.toHaveBeenCalled();
+    expect(sign).not.toHaveBeenCalled();
     expect(ports.probeTransport.fetchSignedProbe).not.toHaveBeenCalled();
     expect(ports.probeTransport.probeRefusal).not.toHaveBeenCalled();
     expect(h.record).not.toHaveBeenCalled();
@@ -358,14 +350,14 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       code: "CHECK_DEADLINE_PASSED",
       missingProof: "https",
     });
-    expect(h.sign).not.toHaveBeenCalled();
+    expect(sign).not.toHaveBeenCalled();
     expect(ports.probeTransport.fetchSignedProbe).not.toHaveBeenCalled();
     expect(ports.probeTransport.probeRefusal).not.toHaveBeenCalled();
     expect(h.record).not.toHaveBeenCalled();
   });
 
   it("a signing of the probe that never answers ends as the deadline: 503 CHECK_DEADLINE_PASSED, no probe sent, nothing recorded", async () => {
-    h.sign.mockImplementation(never);
+    sign.mockImplementation(never);
     await expect(atTheDeadline(check())).resolves.toMatchObject({
       ok: false,
       status: 503,
@@ -377,21 +369,15 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   });
 
   it("a signing of the probe that answers in time goes on as before: the signed probe is sent with its header and the check is recorded ready", async () => {
-    const probe = await vi.importActual<typeof DomainProbe>(
-      "../../../../../packages/auth/domain-probe",
-    );
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now);
+    sign.mockImplementationOnce(async (algorithm, key, data) => {
+      await after(CHECK_DEADLINE_MS - 1000, undefined);
 
-    const signed = await probe.signDomainProbe({
-      host: HOST,
-      target: "front",
-      generation: domain.generation,
-      key: probeKey,
-      now: Date.now(),
+      return await originalSign(algorithm, key, data);
     });
-
-    h.sign.mockImplementation(delayed(CHECK_DEADLINE_MS - 1000, signed));
     const run = check();
-    await calledOnce(h.sign);
+    await calledOnce(sign);
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1000);
     await expect(run.outcome).resolves.toMatchObject({
       ok: true,
@@ -402,6 +388,18 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     const firstCall = ports.probeTransport.fetchSignedProbe.mock.calls[0];
 
     assert.isDefined(firstCall);
+    const nonce = firstCall[0].probeHeader.split(".")[4];
+    assert.isDefined(nonce);
+
+    const signed = await signDomainProbe({
+      host: HOST,
+      target: "front",
+      generation: domain.generation,
+      key: probeKey,
+      now,
+      nonce,
+    });
+
     expect(firstCall[0]).toMatchObject({ probeHeader: signed.header });
     expect(h.record).toHaveBeenCalledOnce();
   });
@@ -670,7 +668,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       );
       const run = check();
       await vi.advanceTimersByTimeAsync(0);
-      await expect(run.outcome).resolves.toMatchObject({
+      await expect(run.outcome, sqlstate).resolves.toMatchObject({
         ok: false,
         status,
         code,

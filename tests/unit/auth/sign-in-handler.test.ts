@@ -430,6 +430,7 @@ describe("Core's sign-in route (AL-2671 N4 PR 1)", () => {
     ]) {
       await expect(
         answer(await signIn({ email, password: RIGHT })),
+        email,
       ).resolves.toEqual(unknown);
     }
 

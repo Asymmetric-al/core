@@ -13,6 +13,7 @@ import {
   seedTwoTenants,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
+import { readRows, readText } from "../issue-2681/postgres-result";
 import type { Side } from "../issue-2681/wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
 import manifest from "../../../../docs/security/field-policies/manifest.json";
@@ -247,23 +248,19 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
           );
         }
 
-        await expect(status("closed")).resolves.toMatchObject(refused);
+        const remainingSteps =
+          blocker === "reconciliation_needed"
+            ? [
+                "UPDATE public.recurring_invoices SET invoice_status='void' WHERE tenant_id=$1 AND id=$2",
+              ]
+            : [
+                "UPDATE public.recurring_invoice_cases SET resolved_at=now(),res_outcome='dismissed' WHERE tenant_id=$1 AND inv_row_id=$2",
+                "UPDATE public.recurring_invoices SET paid_cents=due_cents WHERE tenant_id=$1 AND id=$2",
+              ];
 
-        if (blocker === "reconciliation_needed") {
-          await db.query(
-            "UPDATE public.recurring_invoices SET invoice_status='void' WHERE tenant_id=$1 AND id=$2",
-            [A.tenant, invoice],
-          );
-        } else {
-          await db.query(
-            "UPDATE public.recurring_invoice_cases SET resolved_at=now(),res_outcome='dismissed' WHERE tenant_id=$1 AND inv_row_id=$2",
-            [A.tenant, invoice],
-          );
+        for (const update of remainingSteps) {
           await expect(status("closed")).resolves.toMatchObject(refused);
-          await db.query(
-            "UPDATE public.recurring_invoices SET paid_cents=due_cents WHERE tenant_id=$1 AND id=$2",
-            [A.tenant, invoice],
-          );
+          await db.query(update, [A.tenant, invoice]);
         }
 
         await expect(status("closed")).resolves.toMatchObject({ ok: true });
@@ -279,7 +276,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
        ORDER BY attname`,
     );
 
-    expect(rows.map((row) => row.attname)).toEqual([
+    expect(readRows(rows).map((row) => readText(row.attname))).toEqual([
       "resolved_at",
       "tenant_id",
     ]);
@@ -486,18 +483,16 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
           const read = `SELECT 1 FROM public.${table} WHERE tenant_id=$1`;
           expect((await db.query(read, [A.tenant])).rowCount, table).toBe(1);
           await enterAs(db, "tenant_guard", B.tenant);
-          expect((await db.query(read, [A.tenant])).rowCount, table).toBe(0);
+          const denied = [read];
 
           if (!sealed.includes(table)) {
-            expect(
-              (
-                await db.query(
-                  `UPDATE public.${table} SET updated_at=now() WHERE tenant_id=$1`,
-                  [A.tenant],
-                )
-              ).rowCount,
-              table,
-            ).toBe(0);
+            denied.push(
+              `UPDATE public.${table} SET updated_at=now() WHERE tenant_id=$1`,
+            );
+          }
+
+          for (const sql of denied) {
+            expect((await db.query(sql, [A.tenant])).rowCount, table).toBe(0);
           }
         }
 

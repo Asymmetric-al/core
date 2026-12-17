@@ -91,10 +91,17 @@
 
 import { createRequire } from "node:module";
 
+import { vi } from "vitest";
 import { z } from "zod";
 
-import { isObject, isString } from "../../helpers/workflow-values";
+import {
+  isObject,
+  isString,
+  isNumber,
+  isBoolean,
+} from "../../helpers/workflow-values";
 import { READER_ROLE, contractFunction } from "./document-cutover-contract";
+import { createFakePool } from "./fake-pg-pool";
 import { fakeDb } from "./fake-supabase";
 
 import type { DocumentCutoverRoute } from "./document-cutover-contract";
@@ -149,7 +156,17 @@ export const EFFECTIVE_FIELDS = [
 
 export type EffectiveField = (typeof EFFECTIVE_FIELDS)[number];
 
-export type EffectiveConnection = Partial<Record<EffectiveField, unknown>>;
+type EffectiveValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | CallableFunction;
+
+export type EffectiveConnection = Partial<
+  Record<EffectiveField, EffectiveValue>
+>;
 
 export interface FakePgConnectAttempt {
   connectionString: string | undefined;
@@ -307,14 +324,14 @@ export const fakePg: FakePgState = createFakePgState({
 // Errors
 // ---------------------------------------------------------------------------
 
-export class FakePgError extends Error {
-  readonly code: string;
-  readonly severity = "ERROR";
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "error";
-    this.code = code;
-  }
+export const { DatabaseError: FakePgError } =
+  await vi.importActual<typeof import("pg")>("pg");
+
+function pgError(code: string, message: string) {
+  return Object.assign(new FakePgError(message, 0, "error"), {
+    code,
+    severity: "ERROR",
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -487,7 +504,11 @@ function unwrapParens(expr: string): string {
   return out;
 }
 
-class Unsupported extends Error {}
+const unsupported = Symbol("unsupported SQL");
+
+function unsupportedSql(message: string) {
+  return new Error(message, { cause: unsupported });
+}
 
 interface EvalContext {
   state: FakePgState;
@@ -504,7 +525,7 @@ function requiredText(values: readonly string[], index: number) {
   const text = values.at(index);
 
   if (text === undefined) {
-    throw new Unsupported(`missing SQL token ${index}`);
+    throw unsupportedSql(`missing SQL token ${index}`);
   }
 
   return text;
@@ -542,7 +563,7 @@ function roleOperand(raw: string, ctx: EvalContext): string {
     return ctx.rowRole;
   }
 
-  throw new Unsupported(`role operand ${raw}`);
+  throw unsupportedSql(`role operand ${raw}`);
 }
 
 function evalBool(input: string, ctx: EvalContext): string | boolean {
@@ -592,7 +613,7 @@ function evalBool(input: string, ctx: EvalContext): string | boolean {
     const entry = ctx.state.roles.get(target);
 
     if (!entry) {
-      throw new Unsupported(`unknown role ${target}`);
+      throw unsupportedSql(`unknown role ${target}`);
     }
 
     if (
@@ -604,7 +625,7 @@ function evalBool(input: string, ctx: EvalContext): string | boolean {
       return entry[name];
     }
 
-    throw new Unsupported(`role column ${name}`);
+    throw unsupportedSql(`role column ${name}`);
   }
 
   const hasRole = /^(?:pg_catalog\.)?pg_has_role\s*\(([\s\S]*)\)$/i.exec(expr);
@@ -613,7 +634,7 @@ function evalBool(input: string, ctx: EvalContext): string | boolean {
     const args = splitTopLevel(requiredText(hasRole, 1), ",");
 
     if (args.length < 2 || args.length > 3) {
-      throw new Unsupported(expr);
+      throw unsupportedSql(expr);
     }
 
     const mode = /^'([a-z ,]+)'$/i
@@ -621,7 +642,7 @@ function evalBool(input: string, ctx: EvalContext): string | boolean {
       ?.toLowerCase();
 
     if (!mode || !/(member|usage|set)/.test(mode)) {
-      throw new Unsupported(expr);
+      throw unsupportedSql(expr);
     }
 
     const member =
@@ -651,7 +672,7 @@ function evalBool(input: string, ctx: EvalContext): string | boolean {
         roleOperand(requiredText(eq, 1), ctx) ===
         roleOperand(requiredText(eq, 3), ctx);
     } catch (error) {
-      if (!(error instanceof Unsupported)) {
+      if (!(error instanceof Error) || error.cause !== unsupported) {
         throw error;
       }
 
@@ -683,7 +704,7 @@ function evalBool(input: string, ctx: EvalContext): string | boolean {
     return false;
   }
 
-  throw new Unsupported(`expression ${raw}`);
+  throw unsupportedSql(`expression ${raw}`);
 }
 
 function columnName(item: string) {
@@ -741,7 +762,7 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
     );
 
   if (!match) {
-    throw new Unsupported(sql);
+    throw unsupportedSql(sql);
   }
 
   const items = splitTopLevel(requiredText(match, 1), ",").map(columnName);
@@ -750,7 +771,7 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
 
   if (!from) {
     if (where) {
-      throw new Unsupported(sql);
+      throw unsupportedSql(sql);
     }
 
     const row: Row = {};
@@ -767,7 +788,7 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
       from,
     )
   ) {
-    throw new Unsupported(`from ${from}`);
+    throw unsupportedSql(`from ${from}`);
   }
 
   const rows: Row[] = [];
@@ -832,7 +853,7 @@ function parseArgs(raw: string, values: unknown[]): unknown[] {
       return Number(expr);
     }
 
-    throw new Unsupported(`function argument ${arg}`);
+    throw unsupportedSql(`function argument ${arg}`);
   });
 }
 
@@ -854,14 +875,14 @@ function routeRow(
       const version = state.data.schemaVersion();
 
       if (version === null) {
-        throw new FakePgError(
+        throw pgError(
           "42P01",
           'relation "supabase_migrations.schema_migrations" does not exist (acceptance fake)',
         );
       }
 
       if (!/^\d{14}$/.test(version)) {
-        throw new FakePgError(
+        throw pgError(
           "22P02",
           `acceptance fake: schema version ${version} is not a 14-digit bigint`,
         );
@@ -880,7 +901,7 @@ function routeRow(
       const table = value === null || value === undefined ? "" : text;
 
       if (!PROTOTYPE_TABLES.some((name) => name === table)) {
-        throw new FakePgError(
+        throw pgError(
           "22023",
           `document_cutover: table ${table} is not a detector table (acceptance fake)`,
         );
@@ -940,7 +961,7 @@ function routeRow(
     }
 
     default: {
-      throw new Unsupported(`unknown function route ${fn}`);
+      throw unsupportedSql(`unknown function route ${fn}`);
     }
   }
 }
@@ -1003,10 +1024,7 @@ async function dispatch(
     log({ kind: "write" });
     state.writes.push(sql);
     state.onWrite?.(sql);
-    throw new FakePgError(
-      "42501",
-      "permission denied to set role (acceptance fake)",
-    );
+    throw pgError("42501", "permission denied to set role (acceptance fake)");
   }
 
   if (
@@ -1019,7 +1037,7 @@ async function dispatch(
     log({ kind: "write" });
     state.writes.push(sql);
     state.onWrite?.(sql);
-    throw new FakePgError(
+    throw pgError(
       "25006",
       `cannot execute ${sql.split(" ")[0]} in a read-only role (acceptance fake)`,
     );
@@ -1051,7 +1069,7 @@ async function dispatch(
       } catch (error) {
         log({ kind: "unsupported", fn });
         state.unsupported.push(sql);
-        throw new FakePgError(
+        throw pgError(
           "XX000",
           `acceptance fake: unsupported query: ${String(isObject(error) && "message" in error ? error.message : undefined)}`,
         );
@@ -1061,7 +1079,7 @@ async function dispatch(
       log({ kind: "function", fn, args, route });
 
       if (!canExecute(state, user)) {
-        throw new FakePgError(
+        throw pgError(
           "42501",
           `permission denied for ${state.roles.has(user) ? "schema document_cutover" : "function"} (acceptance fake)`,
         );
@@ -1069,21 +1087,21 @@ async function dispatch(
 
       if (!route) {
         state.unsupported.push(sql);
-        throw new FakePgError(
+        throw pgError(
           "XX000",
           `acceptance fake: document_cutover.${fn} is not in the pinned contract (document-cutover-contract.ts)`,
         );
       }
 
       if (mode === "permission_denied") {
-        throw new FakePgError(
+        throw pgError(
           "42501",
           `permission denied for function ${fn} (acceptance fake)`,
         );
       }
 
       if (mode === "unavailable") {
-        throw new FakePgError(
+        throw pgError(
           "08006",
           "Connection terminated unexpectedly (acceptance fake)",
         );
@@ -1145,16 +1163,13 @@ async function dispatch(
 
       return result(rows);
     } catch (error) {
-      if (!(error instanceof Unsupported)) {
+      if (!(error instanceof Error) || error.cause !== unsupported) {
         throw error;
       }
 
       log({ kind: "unsupported" });
       state.unsupported.push(sql);
-      throw new FakePgError(
-        "XX000",
-        `acceptance fake: unsupported query: ${sql}`,
-      );
+      throw pgError("XX000", `acceptance fake: unsupported query: ${sql}`);
     }
   }
 
@@ -1172,7 +1187,7 @@ async function dispatch(
     state.directReads.push(relation);
 
     if (!state.roles.get(user)?.rolsuper && user !== "postgres") {
-      throw new FakePgError(
+      throw pgError(
         "42501",
         `permission denied for table ${relation.split(".").at(-1)} (acceptance fake)`,
       );
@@ -1183,14 +1198,14 @@ async function dispatch(
 
   log({ kind: "unsupported" });
   state.unsupported.push(sql);
-  throw new FakePgError("XX000", `acceptance fake: unsupported query: ${sql}`);
+  throw pgError("XX000", `acceptance fake: unsupported query: ${sql}`);
 }
 
 // ---------------------------------------------------------------------------
 // pg module surface (Client, Pool)
 // ---------------------------------------------------------------------------
 
-type ConnectionConfig = string | PoolConfig | undefined;
+export type ConnectionConfig = string | PoolConfig | undefined;
 
 const pgRequire = createRequire(import.meta.url);
 
@@ -1199,13 +1214,15 @@ function resolveEffective(
   config: ConnectionConfig,
 ): EffectiveConnection | null {
   try {
-    const ctor: unknown = pgRequire("pg/lib/connection-parameters.js");
+    const ctor = z
+      .instanceof(Function)
+      .safeParse(pgRequire("pg/lib/connection-parameters.js"));
 
-    if (typeof ctor !== "function") {
+    if (!ctor.success) {
       return null;
     }
 
-    const params: unknown = Reflect.construct(ctor, [config]);
+    const params: unknown = Reflect.construct(ctor.data, [config]);
     const out: EffectiveConnection = {};
 
     for (const field of EFFECTIVE_FIELDS) {
@@ -1214,7 +1231,19 @@ function resolveEffective(
         field,
       )?.value;
 
-      out[field] = isObject(value) ? JSON.stringify(value) : value;
+      if (isObject(value)) {
+        out[field] = JSON.stringify(value);
+      } else if (
+        value === null ||
+        value === undefined ||
+        isString(value) ||
+        isBoolean(value) ||
+        isNumber(value)
+      ) {
+        out[field] = value;
+      } else {
+        out[field] = z.instanceof(Function).parse(value);
+      }
     }
 
     return out;
@@ -1295,7 +1324,7 @@ function sessionUserFor(
 
   if (!connectionString) {
     state.fallbackAttempts += 1;
-    throw new FakePgError(
+    throw pgError(
       "08001",
       "no connection string given (acceptance fake): the gate must use DOCUMENT_CUTOVER_DATABASE_URL only, never PG* env vars",
     );
@@ -1305,7 +1334,7 @@ function sessionUserFor(
 
   if (!parsedUser) {
     state.fallbackAttempts += 1;
-    throw new FakePgError(
+    throw pgError(
       "08001",
       "connection string has no user (acceptance fake): PGUSER fallback is not allowed",
     );
@@ -1329,14 +1358,14 @@ function publicConfig({
   return rest;
 }
 
-type QueryArg = string | { text: string; values?: unknown[] };
+export type QueryArg = string | { text: string; values?: unknown[] };
 
 type QueryCallback = (
   ...args: [error: unknown] | [error: null, result: FakePgResult]
 ) => void;
 
-export function createFakePgModule(state: FakePgState) {
-  class Client {
+export function createFakeClient(state: FakePgState) {
+  return class Client {
     private readonly config: ConnectionConfig;
     private user: string | null = null;
     private ended = false;
@@ -1345,7 +1374,7 @@ export function createFakePgModule(state: FakePgState) {
       this.config = config;
     }
 
-    async connect(callback?: (error: Error | null) => void): Promise<void> {
+    async connect(onConnect?: (error: Error | null) => void): Promise<void> {
       const { effective, pgEnvInfluence } = effectiveConnection(this.config);
       state.connectAttempts.push({
         connectionString: isString(this.config)
@@ -1390,7 +1419,7 @@ export function createFakePgModule(state: FakePgState) {
         const session = sessionUserFor(state, this.config, effective);
 
         if (!state.roles.has(session.user)) {
-          throw new FakePgError(
+          throw pgError(
             "28P01",
             `password authentication failed for user "${session.user}" (acceptance fake)`,
           );
@@ -1398,26 +1427,23 @@ export function createFakePgModule(state: FakePgState) {
 
         state.connections.push(session);
         this.user = session.user;
-        callback?.(null);
+        onConnect?.(null);
       } catch (error) {
-        if (callback) {
-          callback(error as Error);
-        } else {
+        if (!onConnect || !(error instanceof Error)) {
           throw error;
         }
+
+        onConnect(error);
       }
     }
 
     async query(
       arg: QueryArg,
       values?: unknown[] | QueryCallback,
-      callback?: QueryCallback,
+      onResult?: QueryCallback,
     ): Promise<FakePgResult> {
       if (this.ended || this.user === null) {
-        throw new FakePgError(
-          "08003",
-          "Client is not connected (acceptance fake)",
-        );
+        throw pgError("08003", "Client is not connected (acceptance fake)");
       }
 
       const text = isString(arg) ? arg : arg.text;
@@ -1425,8 +1451,8 @@ export function createFakePgModule(state: FakePgState) {
       const params =
         (isObject(arg) && arg.values) || (Array.isArray(values) ? values : []);
 
-      const cb =
-        values === undefined || Array.isArray(values) ? callback : values;
+      const complete =
+        values === undefined || Array.isArray(values) ? onResult : values;
 
       try {
         const out = await dispatch(
@@ -1437,12 +1463,12 @@ export function createFakePgModule(state: FakePgState) {
           this.user,
         );
 
-        cb?.(null, out);
+        complete?.(null, out);
 
         return out;
       } catch (error) {
-        if (cb) {
-          cb(error);
+        if (complete) {
+          complete(error);
 
           return result([]);
         }
@@ -1470,39 +1496,12 @@ export function createFakePgModule(state: FakePgState) {
     removeListener(): this {
       return this;
     }
-  }
+  };
+}
 
-  class Pool {
-    private readonly config: ConnectionConfig;
-    constructor(config?: ConnectionConfig) {
-      this.config = config;
-    }
-
-    async connect(): Promise<Client> {
-      const client = new Client(this.config);
-      await client.connect();
-
-      return client;
-    }
-
-    async query(arg: QueryArg, values?: unknown[]): Promise<FakePgResult> {
-      const client = await this.connect();
-
-      try {
-        return await client.query(arg, values);
-      } finally {
-        client.release();
-      }
-    }
-
-    async end(): Promise<void> {
-      return undefined;
-    }
-
-    on(): this {
-      return this;
-    }
-  }
+export function createFakePgModule(state: FakePgState) {
+  const Client = createFakeClient(state);
+  const Pool = createFakePool(Client);
 
   const types = {
     setTypeParser: () => undefined,

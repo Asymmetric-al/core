@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { supportHubReadModel } from "@asym/database/collections/support-workspace";
+import "next/dist/server/node-environment-baseline";
+import { supportSession, supportTenant } from "../../support-session";
 import {
   act,
   cleanup,
@@ -25,12 +26,6 @@ import { NewTicketForm } from "../../../../../../apps/admin/app/(app)/support/ti
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
 import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
-
-const { loadTicketList } = vi.hoisted(() => ({ loadTicketList: vi.fn() }));
-
-vi.mock("@asym/api/admin/support/loaders", () => ({
-  loadSupportTicketList: loadTicketList,
-}));
 
 const contacts = [
   { id: "contact-1", name: "Ada Lovelace", email: "ada@example.test" },
@@ -88,11 +83,6 @@ beforeEach(() => {
     addEventListener: () => {},
     removeEventListener: () => {},
   }));
-  loadTicketList.mockResolvedValue({
-    ...supportHubReadModel,
-    tickets: [],
-    queues,
-  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -114,6 +104,7 @@ afterEach(() => {
   cleanup();
   forgetUnconfirmedWrites();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
 });
 
@@ -549,11 +540,43 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
   });
 });
 
+async function ticketsPage(props: Parameters<typeof SupportTicketsPage>[0]) {
+  const session = supportSession((request) => {
+    const url = new URL(request.url);
+    assert.equal(request.method, "GET");
+    assert.equal(url.searchParams.get("tenant_id"), `eq.${supportTenant}`);
+    assert.equal(
+      request.headers.get("x-asym-assignment"),
+      "00000000-0000-4000-8000-000000000001",
+    );
+
+    if (url.pathname === "/rest/v1/support_tickets") {
+      assert.equal(url.searchParams.get("queue_id"), "eq.donor_care");
+      assert.equal(url.searchParams.get("status"), "eq.waiting");
+      assert.include(url.searchParams.get("or"), "receipt");
+    } else {
+      assert.equal(url.pathname, "/rest/v1/support_contacts");
+    }
+
+    return Response.json([]);
+  });
+
+  let page: React.ReactNode;
+  await session.inRequest(session.request("/support/tickets"), async () => {
+    page = await SupportTicketsPage(props);
+
+    return new Response(null);
+  });
+  assert.isDefined(page);
+
+  return await page;
+}
+
 describe("support ticket server GET filters", () => {
   it("preserves names and URL defaults, then serializes explicit All choices", async () => {
     const form = getForm(
       render(
-        await SupportTicketsPage({
+        await ticketsPage({
           searchParams: Promise.resolve({
             queueId: "donor_care",
             status: "waiting",
@@ -584,7 +607,7 @@ describe("support ticket server GET filters", () => {
   it("matches the native All fallback for unknown filter defaults", async () => {
     const form = getForm(
       render(
-        await SupportTicketsPage({
+        await ticketsPage({
           searchParams: Promise.resolve({
             queueId: "removed",
             status: "unknown",

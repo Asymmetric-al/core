@@ -9,8 +9,17 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
-import { DonorDashboardMainBody } from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
+import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  DonorDashboardMainBody as Dashboard,
+  DonorDashboardView,
+} from "../../../../apps/donor/features/donor/components/donor-dashboard-main-body";
+
+import type { DonorFeedPost } from "@asym/database/hooks";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const feed = vi.hoisted(() => ({
   isLoading: false,
@@ -19,7 +28,7 @@ const feed = vi.hoisted(() => ({
   // Offline, a load waits for the connection without fetching.
   isPaused: false,
   error: null as Error | null,
-  data: [] as unknown[],
+  data: new Array<DonorFeedPost>(),
   refetch: vi.fn(),
 }));
 
@@ -32,6 +41,7 @@ const snapshot = {
 
 const update = {
   id: "post-1",
+  post_author_public_name: "Jordan Hale",
   title: "Wells completed in Kajiado",
   content: "Three new boreholes.",
   created_at: "2026-01-29T09:00:00.000Z",
@@ -45,29 +55,28 @@ function RouteLayer({ children }: { children: React.ReactNode }) {
   );
 }
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorPortalSnapshot: () => ({
-    isLoading: false,
-    error: null,
-    data: snapshot,
-    refetch: vi.fn(),
-  }),
-  useDonorWallet: () => ({ data: { status: "linked", methods: [] } }),
-  useDonorFeedPosts: () => ({ ...feed }),
-  mapToRecentUpdate: (post: typeof update) => ({
-    id: post.id,
-    author: "Jordan Hale",
-    title: post.title,
-    time: "Today",
-    avatar: "JH",
-  }),
-  formatPostRelativeTime: () => "Today",
-  postAuthorName: () => "Jordan Hale",
-  postCategory: () => undefined,
-  postImages: () => [],
-  postPlainText: (content: string) => content,
-  postTitle: (post: typeof update) => post.title,
-}));
+const client = new QueryClient({
+  defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+});
+
+const unexpected: string[] = [];
+
+beforeEach(() => {
+  client.setQueryData(["donor", "portal"], snapshot);
+  client.setQueryData(["donor", "wallet"], { status: "linked", methods: [] });
+  vi.stubGlobal("fetch", async (path: string) => {
+    unexpected.push(path);
+    throw new Error("Unexpected overview request");
+  });
+});
+
+function DonorDashboardMainBody() {
+  return (
+    <QueryClientProvider client={client}>
+      <DonorDashboardView feedQuery={{ ...feed }} />
+    </QueryClientProvider>
+  );
+}
 
 function deferred<T>() {
   return Promise.withResolvers<T>();
@@ -81,6 +90,9 @@ afterEach(() => {
   feed.error = null;
   feed.data = [];
   feed.refetch.mockReset();
+  client.clear();
+  vi.unstubAllGlobals();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 function latest() {
@@ -136,6 +148,7 @@ test("keeps focus on Try again while updates load again, then moves it to the he
 
   feed.isLoading = false;
   feed.data = [update, { ...update, id: "post-2", title: "Clinic opened" }];
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: false, data: feed.data }));
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(
@@ -163,6 +176,7 @@ test("returns to Try again and says so again when updates still don’t load", a
 
   feed.isLoading = false;
   feed.error = new Error("Still offline");
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   const again = latest().getByRole("button", { name: "Try again" });
   expect(again).toBe(retry);
@@ -183,6 +197,7 @@ test("leaves focus alone when updates recover on their own after a retry that fa
   expect(document.activeElement).toBe(document.body);
 
   feed.error = new Error("Still offline");
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   expect(latest().getByRole("button", { name: "Try again" })).toBeTruthy();
 
@@ -232,6 +247,7 @@ test("moves focus to the heading when updates recover on their own while Try aga
   act(() => retry.focus());
   fireEvent.click(retry);
   feed.error = new Error("Still offline");
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   expect(document.activeElement).toBe(retry);
 
@@ -261,6 +277,7 @@ test("moves focus to the heading when updates recover on their own while the lat
   const retry = latest().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   expect(document.activeElement).toBe(retry);
 
@@ -283,6 +300,7 @@ test("moves focus to the heading when updates recover on their own to an empty f
   const retry = latest().getByRole("button", { name: "Try again" });
   act(() => retry.focus());
   fireEvent.click(retry);
+  view.rerender(<DonorDashboardMainBody />);
   await act(async () => pending.resolve({ isError: true, error: feed.error }));
   expect(document.activeElement).toBe(retry);
 
@@ -305,4 +323,28 @@ test("keeps focus on Go to Updates when a refresh of an empty feed fails on its 
   view.rerender(<DonorDashboardMainBody />);
   expect(latest().getByRole("button", { name: "Try again" })).toBeTruthy();
   expect(document.activeElement).toBe(goToUpdates);
+});
+
+test("the overview requests five updates and renders the returned title", async () => {
+  const read = vi.fn(async (path: string, init?: RequestInit) => {
+    if (
+      path === "/api/posts?status=published&limit=5" &&
+      (init?.method ?? "GET") === "GET"
+    ) {
+      return Response.json({ posts: [update] });
+    }
+
+    unexpected.push(path);
+    throw new Error("Unexpected overview request");
+  });
+
+  vi.stubGlobal("fetch", read);
+  render(
+    <QueryClientProvider client={client}>
+      <Dashboard />
+    </QueryClientProvider>,
+    { wrapper: RouteLayer },
+  );
+  await latest().findByRole("heading", { name: update.title });
+  expect(read).toHaveBeenCalledOnce();
 });

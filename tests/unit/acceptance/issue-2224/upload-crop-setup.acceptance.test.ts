@@ -8,7 +8,7 @@
  * Spec: https://github.com/Asymmetric-al/core/issues/2224#issuecomment-6369737684
  */
 import assert from "node:assert/strict";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { TITLES, loadSpec, pick, runFresh, runTest } from "./harness";
 
@@ -176,4 +176,20 @@ describe("#2224 criterion 12: the API 401 tests and the controls test are kept",
       (await runFresh(pick.controls, { uploadPhotoEnabled: false })).outcome,
     ).toBe("failed");
   });
+});
+
+test("keeps unsupported page reads visible inside an accessor", async () => {
+  const reg = loadSpec({
+    source: `import { test } from "@playwright/test";
+      test("accessor", async ({ page }) => {
+        Object.defineProperty(page, "forwarded", {
+          get() { return this.neverSupported; },
+        });
+        await page.forwarded;
+      });`,
+  });
+
+  const result = await runTest(reg, byTitle(reg, "accessor"));
+  expect(result.outcome).toBe("failed");
+  expect(result.error).toContain("FakeUnsupported: page.neverSupported");
 });

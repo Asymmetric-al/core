@@ -148,7 +148,10 @@ describe("required subtractive restrictions", () => {
   ])("refuses malformed extension result %j", (result) => {
     expect(
       resolveProjection(
-        scoped({ predicates: [(() => result) as ProjectionPredicate] }),
+        scoped({
+          // @ts-expect-error An extension must synchronously return a supported predicate result.
+          predicates: [() => result],
+        }),
       ),
     ).toEqual({ kind: "refused" });
   });
@@ -210,6 +213,7 @@ describe("required subtractive restrictions", () => {
       predicates: [
         ({ row }) => {
           if (isObjectValue(row.address) && "secret" in row.address) {
+            // @ts-expect-error A predicate must not be able to write through a readonly nested row value.
             row.address.secret = "changed";
           }
 

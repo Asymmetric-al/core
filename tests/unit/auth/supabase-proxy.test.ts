@@ -48,6 +48,7 @@ describe("legacy Supabase session refresh", () => {
     });
     const request = new NextRequest("http://localhost/dashboard");
 
+    // oxlint-disable-next-line typescript/no-deprecated -- AL-2728: This legacy updateSession regression exercises repeated SDK cookie writes on the deprecated helper itself.
     const response = await updateSession(request);
 
     expect(request.cookies.get("sb-session.0")?.value).toBe("first");

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 
+import type { Json, JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
+import type { RecurringSession } from "../../../../packages/api/src/admin/recurring/service";
 import {
   adoptInvoiceCase,
   staffCancelArgs,
@@ -16,7 +18,18 @@ import {
   invoiceApplyArgs,
   subscriptionApplyArgs,
 } from "../../../../packages/api/src/stripe/payment-event-types";
+import {
+  isObjectValue,
+  isText,
+} from "../../../../packages/api/src/shared/json-coerce";
 import { migrationBody } from "../issue-2674/harness";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -32,6 +45,7 @@ import {
   outcomeOf,
   person,
   removeTwoTenants,
+  requiredFixture,
   role,
   seedTwoTenants,
   staff,
@@ -42,7 +56,6 @@ import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
 import type {
   Attempt,
   Outcome,
-  Row,
   Side,
   Staff,
 } from "../issue-2681/wp8a-rest1-harness";
@@ -94,6 +107,10 @@ type Contact = {
   confirmed?: boolean;
 };
 
+function lineAt(c: Commitment, index: number) {
+  return requiredFixture(c.lines[index]);
+}
+
 describe.skipIf(!ADMIN_URL)(
   "AL-2685 WP12: invoice and subscription reducers and staff adoption (real stack, rolled back)",
   () => {
@@ -126,17 +143,17 @@ describe.skipIf(!ADMIN_URL)(
     async function rows(sql: string, params: unknown[] = []) {
       await role(db, null);
 
-      return (await db.query(sql, params)).rows as Row[];
+      return readRows((await db.query(sql, params)).rows);
     }
 
     async function secondFund(side: Side) {
-      return (
-        await rows(
-          `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
+      const [fund] = await rows(
+        `INSERT INTO public.funds (tenant_id, legal_entity_id, name, public_visibility)
            VALUES ($1, $2, 'WP12 second fund', 'direct_link_only') RETURNING id`,
-          [side.tenant, side.entity],
-        )
-      )[0]!.id as string;
+        [side.tenant, side.entity],
+      );
+
+      return readRowId(fund);
     }
 
     async function commitment(
@@ -200,7 +217,11 @@ describe.skipIf(!ADMIN_URL)(
       for (const [i, amount] of amounts.entries()) {
         const id = randomUUID();
         const fee = i === gifts.length;
-        const fund = fee ? await feeFund(db, side) : funds[i % funds.length]!;
+
+        const fund = fee
+          ? await feeFund(db, side)
+          : requiredFixture(funds[i % funds.length]);
+
         await rows(
           `INSERT INTO public.recurring_lines
              (id, tenant_id, group_id, legal_entity_id, line_num, fund_id, is_fee_cover, status)
@@ -224,14 +245,14 @@ describe.skipIf(!ADMIN_URL)(
         [cohort, side.tenant, group, side.binding, side.account],
       );
 
-      const epoch = (
-        await rows(
-          `INSERT INTO public.recurring_schedule_epochs
+      const [epochRow] = await rows(
+        `INSERT INTO public.recurring_schedule_epochs
              (tenant_id, cohort_id, epoch_num, cadence, giving_tz, anchor_date, anchor_day, effective_date)
            VALUES ($1, $2, 1, 'monthly', 'UTC', '2027-01-15', 15, '2027-01-15') RETURNING id`,
-          [side.tenant, cohort],
-        )
-      )[0]!.id as string;
+        [side.tenant, cohort],
+      );
+
+      const epoch = readRowId(epochRow);
 
       await rows(
         `INSERT INTO public.recurring_execution_legs
@@ -250,14 +271,14 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      const occurrence = (
-        await rows(
-          `INSERT INTO public.recurring_occurrences
+      const [occurrenceRow] = await rows(
+        `INSERT INTO public.recurring_occurrences
              (tenant_id, cohort_id, leg_id, epoch_id, term_rev, occ_num, scheduled_date, expected_cents, status)
            VALUES ($1, $2, $3, $4, 1, 1, '2027-01-15', $5, 'scheduled') RETURNING id`,
-          [side.tenant, cohort, leg, epoch, amounts.reduce((a, b) => a + b, 0)],
-        )
-      )[0]!.id as string;
+        [side.tenant, cohort, leg, epoch, amounts.reduce((a, b) => a + b, 0)],
+      );
+
+      const occurrence = readRowId(occurrenceRow);
 
       return {
         side,
@@ -334,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
     async function deliver(
       side: Side,
       type: string,
-      object: Record<string, unknown>,
+      object: JsonObject,
       created?: number,
     ) {
       return await storeEvent(db, side, {
@@ -365,7 +386,7 @@ describe.skipIf(!ADMIN_URL)(
     async function tryInvoice(
       side: Side,
       type: string,
-      object: Record<string, unknown>,
+      object: JsonObject,
       payments: Parameters<typeof invoiceApplyArgs>[2] = null,
       created?: number,
     ): Promise<Attempt & { event: string }> {
@@ -374,7 +395,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const args = invoiceApplyArgs(
         stored.id,
-        claimed.attempt as number,
+        readInteger(claimed.attempt),
         payments,
       );
 
@@ -393,7 +414,7 @@ describe.skipIf(!ADMIN_URL)(
     async function invoiceEvent(
       side: Side,
       type: string,
-      object: Record<string, unknown>,
+      object: JsonObject,
       payments: Parameters<typeof invoiceApplyArgs>[2] = null,
       created?: number,
     ): Promise<InvoiceEventOutcome> {
@@ -460,7 +481,11 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const claimed = await claimEvent(db, stored.id);
-      const args = subscriptionApplyArgs(stored.id, claimed.attempt as number);
+
+      const args = subscriptionApplyArgs(
+        stored.id,
+        readInteger(claimed.attempt),
+      );
 
       return outcomeOf(
         await asService(
@@ -477,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
              FROM public.recurring_groups WHERE id = $1`,
           [c.group],
         )
-      )[0]!;
+      )[0];
     }
 
     async function giftsOf(side: Side) {
@@ -546,7 +571,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(claimed.outcome).toBe("claimed");
 
-      const result = reportArgs(op, claimed.attempt as number, {
+      const result = reportArgs(op, readInteger(claimed.attempt), {
         result: "succeeded",
         providerObjectId: invoice,
       });
@@ -560,16 +585,16 @@ describe.skipIf(!ADMIN_URL)(
         ).status,
       ).toBe("linked");
 
-      return (
-        await rows(
-          "SELECT floor(extract(epoch FROM updated_at))::integer AS acknowledged FROM public.recurring_provider_ops WHERE id = $1",
-          [op],
-        )
-      )[0]!.acknowledged as number;
+      const [opRow] = await rows(
+        "SELECT floor(extract(epoch FROM updated_at))::integer AS acknowledged FROM public.recurring_provider_ops WHERE id = $1",
+        [op],
+      );
+
+      return readInteger(readRow(opRow).acknowledged);
     }
 
     const allocations = (c: Commitment, amounts: number[]) =>
-      amounts.map((amount, i) => ({ fund: c.lines[i]!.fund, amount }));
+      amounts.map((amount, i) => ({ fund: lineAt(c, i).fund, amount }));
 
     async function enableAutoPosting(side: Side) {
       await rows("UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1", [
@@ -589,14 +614,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function identityHolds(invoice: Outcome, donor: unknown) {
       await expect(
-        giftOf(db, invoice.donation_id as string),
+        giftOf(db, readText(invoice.donation_id)),
       ).resolves.toMatchObject({
         donor_id: donor,
         donor_match_status: "needs_review",
         review_reason: "held",
       });
 
-      return await holdsOf(db, invoice.staged_gift_id as string);
+      return await holdsOf(db, readText(invoice.staged_gift_id));
     }
 
     it("one invoice delivered twice, and two delivered out of order, yield exactly one gift each", () =>
@@ -664,7 +689,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(gifts).toHaveLength(3);
 
         const paymentIntents = gifts.map(({ pi }) => {
-          if (typeof pi !== "string") {
+          if (!isText(pi)) {
             throw new TypeError(
               "Expected the gift to have a payment intent ID.",
             );
@@ -698,7 +723,7 @@ describe.skipIf(!ADMIN_URL)(
           { status: "paid" },
           { status: "paid" },
         ]);
-        expect((await groupOf(c)).status).toBe("active");
+        expect(readRow(await groupOf(c)).status).toBe("active");
       }));
 
     it("queues exactly one disable for a failed renewal and records a payment while queued without alleging a provider retry", () =>
@@ -762,7 +787,7 @@ describe.skipIf(!ADMIN_URL)(
         const failed = await invoiceEvent(A, "invoice.payment_failed", renewal);
 
         const acknowledged = await acknowledgeDisable(
-          failed.disable_op_id as string,
+          readText(failed.disable_op_id),
           renewal.id,
         );
 
@@ -792,7 +817,7 @@ describe.skipIf(!ADMIN_URL)(
         const failed = await invoiceEvent(A, "invoice.payment_failed", renewal);
 
         const acknowledged = await acknowledgeDisable(
-          failed.disable_op_id as string,
+          readText(failed.disable_op_id),
           renewal.id,
         );
 
@@ -821,7 +846,7 @@ describe.skipIf(!ADMIN_URL)(
           record_type: "recurring_invoice_case",
           record_id: retried.case_id,
         });
-        expect(tasks[0]!.description).toContain("Smart Retries");
+        expect(readRow(tasks[0]).description).toContain("Smart Retries");
         await expect(opsOf(A)).resolves.toHaveLength(1);
         await expect(
           rows(
@@ -836,11 +861,15 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant],
         );
 
+        const reason: unknown = expect.stringContaining(
+          "recorded automatically",
+        );
+
         expect(resolvedCases).toEqual([
           {
             resolved: true,
             res_outcome: "dismissed",
-            res_reason: expect.stringContaining("recorded automatically"),
+            res_reason: reason,
           },
         ]);
 
@@ -898,11 +927,11 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expect(groupOf(c)).resolves.toMatchObject({
             status: "past_due",
-            revision: before.revision,
+            revision: readRow(before).revision,
           });
 
           await paid(c, { cycle: 3 }, at + MONTH);
-          expect((await groupOf(c)).status).toBe("active");
+          expect(readRow(await groupOf(c)).status).toBe("active");
         }),
     );
 
@@ -913,12 +942,12 @@ describe.skipIf(!ADMIN_URL)(
         const at = T0 + MONTH + 3600;
         await paid(c, { cycle: 1 }, at + 1);
         await subscriptionEvent(c, "past_due", { created: at, cycle: 1 });
-        expect((await groupOf(c)).status).toBe("active");
+        expect(readRow(await groupOf(c)).status).toBe("active");
         await subscriptionEvent(c, "past_due", {
           created: at + MONTH,
           cycle: 2,
         });
-        expect((await groupOf(c)).status).toBe("past_due");
+        expect(readRow(await groupOf(c)).status).toBe("past_due");
       }));
 
     it.each(["unknown", "expired"])(
@@ -938,7 +967,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await subscriptionEvent(c, "past_due", { created: at, cycle: null });
           await paid(c, { cycle: 1 }, at + 2);
-          expect((await groupOf(c)).status).toBe("past_due");
+          expect(readRow(await groupOf(c)).status).toBe("past_due");
           await expect(giftsOf(A)).resolves.toHaveLength(1);
         }),
     );
@@ -966,12 +995,12 @@ describe.skipIf(!ADMIN_URL)(
             await report();
           }
 
-          expect((await groupOf(c)).status).toBe("past_due");
+          expect(readRow(await groupOf(c)).status).toBe("past_due");
           expect((await invoiceRow(A, missed.id))?.status).toBe(
             "payment_failed",
           );
           await paid(c, { cycle: 2, id: missed.id }, at + 3);
-          expect((await groupOf(c)).status).toBe("active");
+          expect(readRow(await groupOf(c)).status).toBe("active");
           await expect(giftsOf(A)).resolves.toHaveLength(2);
         }),
     );
@@ -1009,12 +1038,13 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toMatchObject({ replayed: true, outcome: "reconciliation" });
           const conflictTasks = await tasksOf(A);
+          const description: unknown = expect.stringContaining(c.sub);
           expect(conflictTasks).toMatchObject([
             {
               issue_type: "recurring_subscription_conflict",
               record_type: "recurring_group",
               record_id: c.group,
-              description: expect.stringContaining(c.sub),
+              description,
             },
           ]);
           await expect(casesOf(A)).resolves.toEqual([]);
@@ -1092,7 +1122,7 @@ describe.skipIf(!ADMIN_URL)(
         const { A } = await seedTwoTenants(db);
         const c = await commitment(A, { status: "active" });
         const raised = T0 + MONTH;
-        await addRevision(c, c.lines[0]!, 5000, raised + 1800, "2027-02-14");
+        await addRevision(c, lineAt(c, 0), 5000, raised + 1800, "2027-02-14");
 
         const draft = invoiceObject(c, { cycle: 1 });
         await invoiceEvent(A, "invoice.created", draft);
@@ -1112,8 +1142,8 @@ describe.skipIf(!ADMIN_URL)(
         const next = await paid(c, {
           cycle: 2,
           lines: [
-            { si: c.lines[0]!.si, amount: 5000 },
-            { si: c.lines[1]!.si, amount: 3000 },
+            { si: lineAt(c, 0).si, amount: 5000 },
+            { si: lineAt(c, 1).si, amount: 3000 },
           ],
         });
 
@@ -1134,8 +1164,8 @@ describe.skipIf(!ADMIN_URL)(
           cycle: 1,
           paid: 2000,
           lines: [
-            { si: c.lines[0]!.si, amount: 600 },
-            { si: c.lines[1]!.si, amount: 1400 },
+            { si: lineAt(c, 0).si, amount: 600 },
+            { si: lineAt(c, 1).si, amount: 1400 },
           ],
         });
 
@@ -1198,7 +1228,7 @@ describe.skipIf(!ADMIN_URL)(
             },
             wrongCurrency: {
               has_more: false,
-              data: [{ ...data[0], currency: "eur" }, data[1]],
+              data: [{ ...data[0], currency: "eur" }, requiredFixture(data[1])],
             },
           }[problem];
 
@@ -1264,8 +1294,8 @@ describe.skipIf(!ADMIN_URL)(
         const { A } = await seedTwoTenants(db);
         const admin = await staff(db, A, "admin");
         const c = await commitment(A, { amounts: [5000], fee: 180 });
-        const ordinary = c.lines[0]!;
-        const fee = c.lines[1]!;
+        const ordinary = lineAt(c, 0);
+        const fee = lineAt(c, 1);
         const draft = invoiceObject(c);
         await invoiceEvent(A, "invoice.created", draft);
         await addRevision(c, fee, 210, T0 + 1, "2027-01-16");
@@ -1303,22 +1333,26 @@ describe.skipIf(!ADMIN_URL)(
           { line_id: fee.id, amount_cents: 180 },
         ];
 
-        expect.soft(await staffCommitments(admin)).toMatchObject([
+        const commitments = await staffCommitments(admin);
+
+        const cases: unknown = expect.arrayContaining([
+          expect.objectContaining({
+            case_id: first.case_id,
+            fee_cover: split[1],
+          }),
+          expect.objectContaining({
+            case_id: next.case_id,
+            fee_cover: { line_id: fee.id, amount_cents: 210 },
+          }),
+        ]);
+
+        expect.soft(commitments).toMatchObject([
           {
             lines: [
               { is_fee_cover: false },
               { is_fee_cover: true, amount_cents: 210 },
             ],
-            cases: expect.arrayContaining([
-              expect.objectContaining({
-                case_id: first.case_id,
-                fee_cover: split[1],
-              }),
-              expect.objectContaining({
-                case_id: next.case_id,
-                fee_cover: { line_id: fee.id, amount_cents: 210 },
-              }),
-            ]),
+            cases,
           },
         ]);
         const accepted = outcomeOf(await adoptSplit(admin, first, split));
@@ -1380,11 +1414,11 @@ describe.skipIf(!ADMIN_URL)(
         const c = await commitment(A, { amounts: [3000, 2000], fee: 180 });
 
         const held = await paid(c, {
-          lines: [{ si: c.lines[0]!.si, amount: 2900 }, ...c.lines.slice(1)],
+          lines: [{ si: lineAt(c, 0).si, amount: 2900 }, ...c.lines.slice(1)],
         });
 
-        const fee = { line_id: c.lines[2]!.id, amount_cents: 180 };
-        const ordinary = { line_id: c.lines[1]!.id, amount_cents: 4900 };
+        const fee = { line_id: lineAt(c, 2).id, amount_cents: 180 };
+        const ordinary = { line_id: lineAt(c, 1).id, amount_cents: 4900 };
 
         await expect(
           adoptSplit(admin, held, [
@@ -1436,30 +1470,31 @@ describe.skipIf(!ADMIN_URL)(
           const admin = await staff(db, A, "admin");
           const c = await commitment(A, { amounts: [5000], fee: 180 });
           const invoice = invoiceObject(c, { paid: 5080, due: 5080 });
-          const [ordinary, fee] = invoice.lines.data;
-          ordinary!.amount = 4900;
+          const ordinary = requiredFixture(invoice.lines.data[0]);
+          const fee = requiredFixture(invoice.lines.data[1]);
+          ordinary.amount = 4900;
 
           if (problem === "changed") {
-            fee!.amount = 181;
-            ordinary!.amount = 4899;
+            fee.amount = 181;
+            ordinary.amount = 4899;
           } else if (problem === "missing") {
             invoice.lines.data.pop();
-            ordinary!.amount = 5080;
+            ordinary.amount = 5080;
           } else if (problem === "duplicate") {
-            invoice.lines.data.push({ ...fee!, id: sid("il") });
-            ordinary!.amount = 4720;
+            invoice.lines.data.push({ ...fee, id: sid("il") });
+            ordinary.amount = 4720;
           } else if (problem === "paginated") {
             invoice.lines.has_more = true;
           } else if (problem === "wrong currency") {
-            fee!.currency = "eur";
+            fee.currency = "eur";
           } else if (problem === "wrong item") {
-            fee!.parent.subscription_item_details.subscription_item = sid("si");
+            fee.parent.subscription_item_details.subscription_item = sid("si");
           } else if (problem === "unbalanced") {
-            ordinary!.amount = 5000;
+            ordinary.amount = 5000;
           } else if (problem === "non-numeric") {
-            Object.assign(fee!, { amount: "180" });
+            Object.assign(fee, { amount: "180" });
           } else if (problem === "prorated") {
-            Object.assign(fee!.parent.subscription_item_details, {
+            Object.assign(fee.parent.subscription_item_details, {
               proration: true,
             });
           } else {
@@ -1479,11 +1514,11 @@ describe.skipIf(!ADMIN_URL)(
             .toMatchObject([
               { cases: [{ case_id: held.case_id, fee_cover: "unverified" }] },
             ]);
-          const ordinaryLine = { line_id: c.lines[0]!.id, amount_cents: 4900 };
+          const ordinaryLine = { line_id: lineAt(c, 0).id, amount_cents: 4900 };
           await expect(
             adoptSplit(admin, held, [
               ordinaryLine,
-              { line_id: c.lines[1]!.id, amount_cents: 180 },
+              { line_id: lineAt(c, 1).id, amount_cents: 180 },
             ]),
           ).resolves.toMatchObject({ ok: false, code: "22023" });
           await expect(
@@ -1508,17 +1543,18 @@ describe.skipIf(!ADMIN_URL)(
           const admin = await staff(db, A, "admin");
           const held = await paid(c, { cycle: 1, due: 9000 });
           expect(held.outcome).toBe("reconciliation");
-          const [target, alternate] = c.lines;
+          const target = lineAt(c, 0);
+          const alternate = lineAt(c, 1);
 
           if (problem === "closed") {
             await rows(
               "UPDATE public.funds SET is_active = false WHERE id = $1",
-              [target!.fund],
+              [target.fund],
             );
           } else if (problem === "hidden") {
             await rows(
               "UPDATE public.funds SET public_visibility = 'hidden' WHERE id = $1",
-              [target!.fund],
+              [target.fund],
             );
           }
 
@@ -1538,10 +1574,10 @@ describe.skipIf(!ADMIN_URL)(
           const refused = await adopt(
             problem === "duplicate UUID"
               ? [
-                  { line_id: target!.id, amount_cents: 4000 },
-                  { line_id: target!.id.toUpperCase(), amount_cents: 5000 },
+                  { line_id: target.id, amount_cents: 4000 },
+                  { line_id: target.id.toUpperCase(), amount_cents: 5000 },
                 ]
-              : [{ line_id: target!.id, amount_cents: 9000 }],
+              : [{ line_id: target.id, amount_cents: 9000 }],
           );
 
           expect(refused).toMatchObject({ ok: false, code: "22023" });
@@ -1558,7 +1594,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const accepted = outcomeOf(
             await adopt([
-              { line_id: alternate!.id.toUpperCase(), amount_cents: 9000 },
+              { line_id: alternate.id.toUpperCase(), amount_cents: 9000 },
             ]),
           );
 
@@ -1568,7 +1604,7 @@ describe.skipIf(!ADMIN_URL)(
               id: accepted.donation_id,
               amount: "9000",
               pi: held.pi,
-              allocations: [{ fund: alternate!.fund, amount: 9000 }],
+              allocations: [{ fund: alternate.fund, amount: 9000 }],
             },
           ]);
         }),
@@ -1606,9 +1642,11 @@ describe.skipIf(!ADMIN_URL)(
           "supabase/migrations/rollback_20270232010000_wp12_reducers.sql",
         );
 
-        await expect(db.query(down)).rejects.toMatchObject({
+        const rollback = db.query(down);
+        const message: unknown = expect.stringMatching(/repair forward/i);
+        await expect(rollback).rejects.toMatchObject({
           code: "55000",
-          message: expect.stringMatching(/repair forward/i),
+          message,
         });
       }));
 
@@ -1623,8 +1661,8 @@ describe.skipIf(!ADMIN_URL)(
         const wrong = invoiceObject(c, {
           cycle: 1,
           lines: [
-            { si: c.lines[0]!.si, amount: 6000 },
-            { si: c.lines[1]!.si, amount: 3000 },
+            { si: lineAt(c, 0).si, amount: 6000 },
+            { si: lineAt(c, 1).si, amount: 3000 },
           ],
         });
 
@@ -1652,8 +1690,8 @@ describe.skipIf(!ADMIN_URL)(
         const split = invoiceObject(c, {
           cycle: 2,
           lines: [
-            { si: c.lines[0]!.si, amount: 5000 },
-            { si: c.lines[1]!.si, amount: 2000 },
+            { si: lineAt(c, 0).si, amount: 5000 },
+            { si: lineAt(c, 1).si, amount: 2000 },
           ],
         });
 
@@ -1694,8 +1732,8 @@ describe.skipIf(!ADMIN_URL)(
         ) => {
           let code: string | undefined;
 
-          const session = {
-            rpc: async (name: string, args: Record<string, unknown>) => {
+          const session: RecurringSession = {
+            rpc: async (name, args) => {
               const named = Object.keys(args).map(
                 (arg, i) => `${arg} => $${i + 1}`,
               );
@@ -1704,8 +1742,8 @@ describe.skipIf(!ADMIN_URL)(
                 db,
                 who,
                 `SELECT public.${name}(${named.join(", ")}) AS r`,
-                Object.values(args).map((v) =>
-                  typeof v === "object" && v !== null ? JSON.stringify(v) : v,
+                Object.values<Json | undefined>(args).map((v) =>
+                  isObjectValue(v) ? JSON.stringify(v) : v,
                 ),
               );
 
@@ -1724,7 +1762,7 @@ describe.skipIf(!ADMIN_URL)(
               value: await adoptInvoiceCase(
                 session,
                 tenant,
-                held.case_id as string,
+                readText(held.case_id),
                 { lines, reason: "Donor raised the gift by phone" },
               ),
             };
@@ -1734,7 +1772,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const line = (i: number, amount: number) => ({
-          line_id: c.lines[i]!.id,
+          line_id: lineAt(c, i).id,
           amount_cents: amount,
         });
 
@@ -1747,23 +1785,24 @@ describe.skipIf(!ADMIN_URL)(
           (
             await adopt(admin, [
               line(0, 6000),
-              { line_id: other.lines[1]!.id, amount_cents: 3000 },
+              { line_id: lineAt(other, 1).id, amount_cents: 3000 },
             ])
           ).code,
         ).toBe("22023");
-        expect(
-          (
-            await adopt(admin, [
-              { ...line(0, 6000), fund_id: other.lines[1]!.fund } as never,
-              line(1, 3000),
-            ])
-          ).code,
-        ).toBe("22023");
+
+        const lineWithFund = {
+          ...line(0, 6000),
+          fund_id: lineAt(other, 1).fund,
+        };
+
+        expect((await adopt(admin, [lineWithFund, line(1, 3000)])).code).toBe(
+          "22023",
+        );
         await expect(giftsOf(A)).resolves.toEqual([]);
 
         const first = await adopt(admin, [line(0, 6000), line(1, 3000)]);
         expect(first.ok).toBe(true);
-        const adopted = first.ok ? first.value : ({} as never);
+        const adopted = requiredFixture(first.value);
 
         expect(adopted).toMatchObject({
           outcome: "adopted",
@@ -1892,8 +1931,8 @@ describe.skipIf(!ADMIN_URL)(
           pi,
           amount: 7000,
           payload: (e) => {
-            const data = e.data as { object: Record<string, unknown> };
-            data.object.payment_details = { order_reference: first.id };
+            const object = readRow(readRow(e.data).object);
+            object.payment_details = { order_reference: first.id };
 
             return e;
           },
@@ -1981,9 +2020,15 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("SAVEPOINT pending_stop");
-        await expect(db.query(down)).rejects.toMatchObject({
+        const rollback = db.query(down);
+
+        const message: unknown = expect.stringMatching(
+          /stops still need confirmation/i,
+        );
+
+        await expect(rollback).rejects.toMatchObject({
           code: "55000",
-          message: expect.stringMatching(/stops still need confirmation/i),
+          message,
         });
         await db.query("ROLLBACK TO SAVEPOINT pending_stop");
         await expect(
@@ -2010,7 +2055,7 @@ describe.skipIf(!ADMIN_URL)(
           "paused",
         ]) {
           await subscriptionEvent(c, status);
-          seen.push((await groupOf(c)).status);
+          seen.push(readRow(await groupOf(c)).status);
         }
 
         expect(seen).toEqual([
@@ -2055,8 +2100,8 @@ describe.skipIf(!ADMIN_URL)(
           pi: renewal.pi,
           amount: 7000,
           payload: (e) => {
-            const data = e.data as { object: Record<string, unknown> };
-            data.object.payment_details = { order_reference: renewal.invoice };
+            const object = readRow(readRow(e.data).object);
+            object.payment_details = { order_reference: renewal.invoice };
 
             return e;
           },
@@ -2164,7 +2209,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(giftsOf(A)).resolves.toEqual([]);
         await expect(casesOf(A)).resolves.toEqual([]);
         await expect(tasksOf(A)).resolves.toEqual([]);
-        expect((await groupOf(c)).status).toBe("active");
+        expect(readRow(await groupOf(c)).status).toBe("active");
       }));
 
     it("keeps the first guest payment and each renewal in review without assigning an archived email match", () =>
@@ -2215,7 +2260,7 @@ describe.skipIf(!ADMIN_URL)(
             donor_id: null,
           });
           await expect(
-            giftOf(db, invoice.donation_id as string),
+            giftOf(db, readText(invoice.donation_id)),
           ).resolves.toMatchObject({
             id: invoice.staged_gift_id,
             donor_id: null,
@@ -2303,7 +2348,7 @@ describe.skipIf(!ADMIN_URL)(
             donor_id: null,
           });
           await expect(
-            giftOf(db, first.donation_id as string),
+            giftOf(db, readText(first.donation_id)),
           ).resolves.toMatchObject({
             donor_id: null,
             donor_match_status: "needs_review",
@@ -2369,7 +2414,7 @@ describe.skipIf(!ADMIN_URL)(
         const c = await commitment(A, { contact: { email }, amounts: [2000] });
 
         const held = await paid(c, {
-          lines: [{ si: c.lines[0]!.si, amount: 2045 }],
+          lines: [{ si: lineAt(c, 0).si, amount: 2045 }],
         });
 
         expect(held.outcome).toBe("reconciliation");
@@ -2383,7 +2428,9 @@ describe.skipIf(!ADMIN_URL)(
             [
               A.tenant,
               held.case_id,
-              JSON.stringify([{ line_id: c.lines[0]!.id, amount_cents: 2045 }]),
+              JSON.stringify([
+                { line_id: lineAt(c, 0).id, amount_cents: 2045 },
+              ]),
               "Confirmed the allocation only",
             ],
           ),
@@ -2411,7 +2458,7 @@ describe.skipIf(!ADMIN_URL)(
         const c = await commitment(A, { contact: { address } });
         const finance = await staff(db, A, "finance");
         const first = await paid(c);
-        const group = await groupOf(c);
+        const group = readRow(await groupOf(c));
         expect(group.needs_proof).toBe(false);
         expect(group.donor_id).not.toBe(candidate);
         const renewal = await paid(c, { cycle: 1 });
@@ -2426,13 +2473,13 @@ describe.skipIf(!ADMIN_URL)(
               resolved_at: null,
             },
           ]);
-          open.push(holds[0]!.id);
+          open.push(readRow(holds[0]).id);
         }
 
         const separate = await paid(await commitment(A, { amounts: [1045] }));
         expect(separate.outcome).toBe("applied");
         await expect(
-          holdsOf(db, separate.staged_gift_id as string),
+          holdsOf(db, readText(separate.staged_gift_id)),
         ).resolves.toEqual([]);
 
         for (const hold of open) {
@@ -2448,10 +2495,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const cleared = await paid(c, { cycle: 2 });
         await expect(
-          holdsOf(db, cleared.staged_gift_id as string),
+          holdsOf(db, readText(cleared.staged_gift_id)),
         ).resolves.toEqual([]);
         await expect(
-          giftOf(db, cleared.donation_id as string),
+          giftOf(db, readText(cleared.donation_id)),
         ).resolves.toMatchObject({
           donor_id: group.donor_id,
           donor_match_status: "matched",
@@ -2474,14 +2521,14 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const held = await paid(c, {
-          lines: [{ si: c.lines[0]!.si, amount: 1600 }],
+          lines: [{ si: lineAt(c, 0).si, amount: 1600 }],
         });
 
         expect(held.outcome).toBe("reconciliation");
         await expect(giftsOf(A)).resolves.toEqual([]);
         const renewal = await paid(c, { cycle: 1 });
         await expect(
-          holdsOf(db, renewal.staged_gift_id as string),
+          holdsOf(db, readText(renewal.staged_gift_id)),
         ).resolves.toMatchObject([
           {
             reason: "possible_duplicate",
@@ -2539,8 +2586,8 @@ describe.skipIf(!ADMIN_URL)(
         const wrong = invoiceObject(c, {
           cycle: 2,
           lines: [
-            { si: c.lines[0]!.si, amount: 6000 },
-            { si: c.lines[1]!.si, amount: 3000 },
+            { si: lineAt(c, 0).si, amount: 6000 },
+            { si: lineAt(c, 1).si, amount: 3000 },
           ],
         });
 
@@ -2562,8 +2609,8 @@ describe.skipIf(!ADMIN_URL)(
               A.tenant,
               held.case_id,
               JSON.stringify([
-                { line_id: c.lines[0]!.id, amount_cents: 6000 },
-                { line_id: c.lines[1]!.id, amount_cents: 3000 },
+                { line_id: lineAt(c, 0).id, amount_cents: 6000 },
+                { line_id: lineAt(c, 1).id, amount_cents: 3000 },
               ]),
               "Donor raised the gift by phone",
             ],

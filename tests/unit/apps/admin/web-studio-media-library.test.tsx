@@ -15,21 +15,17 @@ import {
   mediaThumbnail,
 } from "../../../../apps/admin/src/cms-ui/web-studio/media/media-library-controls";
 
-const adapter = vi.hoisted(() => ({
-  upload: vi.fn(),
-  register: vi.fn(),
-  remove: vi.fn(),
-}));
+import type {
+  uploadMediaFile,
+  registerUploadedMedia,
+  deleteMediaFile,
+} from "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload";
 
-vi.mock(
-  "../../../../apps/admin/src/cms-ui/web-studio/media/media-upload",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    uploadMediaFile: adapter.upload,
-    registerUploadedMedia: adapter.register,
-    deleteMediaFile: adapter.remove,
-  }),
-);
+const adapter = {
+  upload: vi.fn<typeof uploadMediaFile>(),
+  register: vi.fn<typeof registerUploadedMedia>(),
+  remove: vi.fn<typeof deleteMediaFile>(),
+};
 
 const ASSET = "6b3b7f6e-9f0a-4c1d-8e2f-3a4b5c6d7e8f";
 
@@ -51,7 +47,13 @@ function openUpload(
     NonNullable<Parameters<typeof MediaUploadButton>[0]["onUploaded"]>
   >(),
 ) {
-  render(<MediaUploadButton onUploaded={onUploaded} />);
+  render(
+    <MediaUploadButton
+      upload={adapter.upload}
+      register={adapter.register}
+      onUploaded={onUploaded}
+    />,
+  );
   fireEvent.click(screen.getByRole("button", { name: "Upload image" }));
 
   return onUploaded;
@@ -91,12 +93,10 @@ describe("the media library's upload control (WP6 rest, pull request 2)", () => 
   });
 
   it("shows that it is uploading, then closes and tells the library", async () => {
-    let finish!: (value: unknown) => void;
-    adapter.upload.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
+    const { promise, resolve: finish } =
+      Promise.withResolvers<Awaited<ReturnType<typeof uploadMediaFile>>>();
+
+    adapter.upload.mockReturnValueOnce(promise);
     const onUploaded = openUpload();
     fill();
     fireEvent.click(await screen.findByRole("button", { name: "Upload" }));
@@ -160,7 +160,12 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
     adapter.remove.mockResolvedValueOnce({ ok: true });
     const onDeleted = vi.fn<() => void>();
     render(
-      <MediaDeleteButton id={ASSET} label="A new well" onDeleted={onDeleted} />,
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        label="A new well"
+        onDeleted={onDeleted}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     await expect(
@@ -175,7 +180,12 @@ describe("the media library's delete control (WP6 rest, pull request 2)", () => 
     adapter.remove.mockResolvedValueOnce({ ok: false, message: "Forbidden" });
     const onDeleted = vi.fn<() => void>();
     render(
-      <MediaDeleteButton id={ASSET} label="A new well" onDeleted={onDeleted} />,
+      <MediaDeleteButton
+        remove={adapter.remove}
+        id={ASSET}
+        label="A new well"
+        onDeleted={onDeleted}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Delete image" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
@@ -227,6 +237,7 @@ describe("the media library's dialogs are never left busy, and keep a stored fil
     adapter.remove.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     render(
       <MediaDeleteButton
+        remove={adapter.remove}
         id={ASSET}
         label="A new well"
         onDeleted={vi.fn<() => void>()}
@@ -269,6 +280,7 @@ describe("the media library's dialogs open from the shared triggers and close wi
   it("returns focus to Delete image when the confirmation closes", async () => {
     render(
       <MediaDeleteButton
+        remove={adapter.remove}
         id={ASSET}
         label="A new well"
         onDeleted={vi.fn<() => void>()}
@@ -361,6 +373,7 @@ describe("the delete dialog says what is true at each stage (WP7 item zero, #283
       adapter.remove.mockResolvedValueOnce({ ok: false, message });
       render(
         <MediaDeleteButton
+          remove={adapter.remove}
           id={ASSET}
           label="A new well"
           onDeleted={vi.fn<() => void>()}

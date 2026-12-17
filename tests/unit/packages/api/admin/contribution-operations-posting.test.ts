@@ -1,12 +1,33 @@
+import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
+import "next/dist/server/node-environment-baseline";
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "@asym/auth/e2e-auth";
+import { administrator, callerHeaders } from "./organization-funds-fixture";
+import {
+  getAdminClient,
+  inContributionRequest,
+  observeClients,
+  stubCaller,
+} from "./contribution-route-fixture";
 import { NextRequest } from "next/server";
-import { onTestFinished, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  onTestFinished,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import {
   contributionActionName,
   OPERATION_DEFINITIONS,
 } from "../../../../../packages/api/src/admin/contribution-operations/catalog";
 import { createContributionActionDependencies } from "../../../../../packages/api/src/admin/contribution-operations/dependencies";
-import { POST } from "../../../../../packages/api/src/admin/contribution-operations/route";
+import { POST as submit } from "../../../../../packages/api/src/admin/contribution-operations/route";
 import type { JsonObject } from "@asym/database/types";
 import {
   createFakeSupabaseClient,
@@ -14,6 +35,12 @@ import {
   parsePostgrestJsonBody,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { z } from "zod";
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
+
+afterAll(expectUnusedAdminClient);
 
 const errorAnswer = z.looseObject({ error: z.string().optional() });
 
@@ -42,30 +69,9 @@ const reviewedRelinkAnswer = z.looseObject({
     .optional(),
 });
 
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  getAdminClient: vi.fn(),
-  createRequestSessionClient: vi.fn(),
-}));
-
-vi.mock("@asym/auth/context", async (original) => ({
-  ...(await original<typeof import("@asym/auth/context")>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
+function POST(request: NextRequest) {
+  return inContributionRequest(request, () => submit(request));
+}
 
 const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DONATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -201,7 +207,7 @@ function makeAdminStub(options: {
         return Response.json(null);
       }
 
-      return Response.json({ code: "42883", message: name }, { status: 400 });
+      throw new Error(`Unexpected RPC ${name}`);
     }
 
     const insert = inserts.get(name);
@@ -243,7 +249,7 @@ function makeAdminStub(options: {
   return { client, auditInserts, correctionInserts, requestInserts };
 }
 
-function useSession(
+function stubSession(
   tables: ReturnType<typeof makeAdminStub>["client"],
   rpc: (
     fn: string,
@@ -287,9 +293,19 @@ function useSession(
       }
     }
   });
-  mocks.createRequestSessionClient.mockResolvedValue(
-    createFakeSupabaseClient(dispatch),
+  stubCaller(
+    {
+      ...administrator,
+      userId: USER_ID,
+      tenantId: TENANT_ID,
+      profileId: PROFILE_ID,
+      email: null,
+    },
+    dispatch,
+    "caller-jwt",
   );
+
+  return observeClients();
 }
 
 function postAction(body: JsonObject) {
@@ -300,7 +316,7 @@ function postAction(body: JsonObject) {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          authorization: "Bearer caller-jwt",
+          ...callerHeaders(administrator, "caller-jwt"),
         },
         body: JSON.stringify(body),
       },
@@ -311,32 +327,6 @@ function postAction(body: JsonObject) {
 describe("WP8b PR 2b contribution operations posting and relink commands", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.getAuthContext.mockResolvedValue({
-      userId: USER_ID,
-      profileId: PROFILE_ID,
-      tenantId: TENANT_ID,
-      role: "admin",
-      isAuthenticated: true,
-      email: null,
-      memberships: [
-        {
-          tenantId: TENANT_ID,
-          role: "staff",
-          staffRole: "finance",
-          isActive: true,
-          isTenantAdmin: true,
-        },
-      ],
-      assignment: {
-        tenantId: TENANT_ID,
-        userId: USER_ID,
-        membershipRole: "staff",
-        staffRole: "finance",
-        isTenantAdmin: true,
-        assignmentId: "assign-1",
-        revision: "1",
-      },
-    });
   });
 
   it("advertises approve_staged_gift as available for received and needs_review gifts even with external CRM posting retired", () => {
@@ -389,7 +379,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         error: { code: "42501", message: "forbidden" },
       });
 
-    useSession(admin, rpc);
+    stubSession(admin, rpc);
 
     const held = await postAction({
       contributionId: DONATION_ID,
@@ -421,7 +411,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     expect(errorAnswer.parse(await forbidden.json()).error).toBe(
       "You no longer have permission to run this action for this organization. Refresh the page or ask an administrator to check your access.",
     );
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses approve_staged_gift and donor_relink with 401 SESSION_REQUIRED when the request carries no Supabase session", async () => {
@@ -429,7 +419,16 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       approvalMode: "no_approval_required",
     });
 
-    mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
+    getAdminClient.mockReturnValue({ client: admin, error: null });
+    vi.stubEnv("E2E_AUTH_BYPASS", "1");
+    vi.stubEnv("ASYM_E2E_AUTH_SURFACE", "admin");
+
+    const cookie = await createE2EAuthCookieValue({
+      role: "admin",
+      userId: USER_ID,
+      tenantId: TENANT_ID,
+      profileId: PROFILE_ID,
+    });
 
     for (const body of [
       {
@@ -447,12 +446,19 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         payload: { donorId: NEW_DONOR_ID },
       },
     ]) {
+      const count = observeClients();
+      const start = count();
+
       const response = await POST(
         new NextRequest(
           "http://localhost/api/admin/contribution-operations/actions",
           {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: {
+              "content-type": "application/json",
+              cookie: `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`,
+              "x-asym-role-class": "staff",
+            },
             body: JSON.stringify(body),
           },
         ),
@@ -461,7 +467,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       expect(response.status).toBe(401);
       const json = codeAnswer.parse(await response.json());
       expect(json.code).toBe("SESSION_REQUIRED");
-      expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+      expect(count() - start).toBe(1);
     }
   });
 
@@ -473,7 +479,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       error: null,
     });
 
-    useSession(admin, rpc);
+    const countClients = stubSession(admin, rpc);
 
     const response = await postAction({
       contributionId: DONATION_ID,
@@ -489,7 +495,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     const body = approveAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(countClients()).toBe(2);
     expect(rpc).toHaveBeenCalledWith("approve_and_post_staged_gift", {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,
@@ -500,7 +506,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     expect(body.result?.auditEventId).toBe("posted-1");
     expect(body.result?.idempotentReplay).toBe(false);
     expect(auditInserts).toHaveLength(0);
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
   it("executes POST donor_relink via caller session RPC when direct apply is permitted (D-18, AL-2681: the route calls the six-argument relink_staged_gift_donor with the screen's source surface and answers with the correction the command wrote)", async () => {
@@ -513,7 +519,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       error: null,
     });
 
-    useSession(admin, rpc);
+    const countClients = stubSession(admin, rpc);
 
     const response = await postAction({
       contributionId: DONATION_ID,
@@ -528,7 +534,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     const body = relinkAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(countClients()).toBe(2);
     expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,
@@ -538,7 +544,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       p_source_surface: "contribution_hub",
     });
     expect(body.result?.correctionId).toBe("corr-1");
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
   it("executes POST donor_relink directly via caller session RPC under default separation_of_duties policy without filing a correction request (D-18, AL-2681: relink_staged_gift_donor inserts the contribution_corrections row itself, so the route inserts none and returns the command's correction id)", async () => {
@@ -555,7 +561,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       error: null,
     });
 
-    useSession(admin, rpc);
+    const countClients = stubSession(admin, rpc);
 
     const response = await postAction({
       contributionId: DONATION_ID,
@@ -570,7 +576,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     const body = reviewedRelinkAnswer.parse(await response.json());
 
     expect(response.status, JSON.stringify(body)).toBe(200);
-    expect(mocks.createRequestSessionClient).toHaveBeenCalledOnce();
+    expect(countClients()).toBe(2);
     expect(rpc).toHaveBeenCalledWith("relink_staged_gift_donor", {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,

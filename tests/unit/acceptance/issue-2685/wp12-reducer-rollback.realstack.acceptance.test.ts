@@ -4,6 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { migrationBody } from "../issue-2674/harness";
+import { readInteger, readRow } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -82,12 +83,13 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(rows.rows).toEqual([]);
-      await expect(db.query(down)).rejects.toMatchObject({
-        code: "55000",
-        message: expect.stringMatching(
-          /stored payment events require monthly reconciliation.*repair forward/i,
-        ),
-      });
+      const rollback = db.query(down);
+
+      const message: unknown = expect.stringMatching(
+        /stored payment events require monthly reconciliation.*repair forward/i,
+      );
+
+      await expect(rollback).rejects.toMatchObject({ code: "55000", message });
     }
 
     it.each(["received", "failed", "dead_letter", "deferred"])(
@@ -102,7 +104,7 @@ describe.skipIf(!ADMIN_URL)(
             await failEvent(
               db,
               event.id,
-              claim.attempt as number,
+              readInteger(claim.attempt),
               status === "failed",
             );
           } else if (status === "deferred") {
@@ -130,8 +132,8 @@ describe.skipIf(!ADMIN_URL)(
         const event = await storeEvent(db, A, {
           type: "payment_intent.succeeded",
           payload: (e) => {
-            const data = e.data as { object: Record<string, unknown> };
-            data.object.payment_details = { order_reference: id };
+            const object = readRow(readRow(e.data).object);
+            object.payment_details = { order_reference: id };
 
             return e;
           },

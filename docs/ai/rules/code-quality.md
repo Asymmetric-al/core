@@ -54,12 +54,9 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
     (`@typescript-eslint/{ban-ts-comment,no-this-alias,triple-slash-reference}`),
     and the remaining React compiler/deprecation rules (`react-hooks/config`,
     `react-hooks/gating`, `react/no-deprecated`).
-- **Pending migration scopes:** `tooling/quality/pending.json` temporarily tracks
-  rule scopes disabled during cleanup. A clean `bun run lint` covers the
-  enabled policy only. `bun run verify:lint-pending` audits typed findings
-  with those rules enabled, rejects new or widened scopes and requires
-  removing clean entries. Only the admitted one-time entries have count
-  ceilings. A rule enforced before cutover stays on for its parity paths.
+- **Enforcement scope** follows the root policy. Every applicable rule runs
+  in its declared scope. The migration list and its count check have been
+  retired. The UI bridge still checks the reviewed shadcn ledger.
 
 ## Daily Commands
 
@@ -70,7 +67,6 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
 | `bun run fix -- <paths...>`                                        | Applies Oxlint `--fix` and Oxfmt `--write` to explicit paths (refuses the repository root). Always run `bun run typecheck` after auto-fixes.                     |
 | `bun run format` / `bun run format:check`                          | Formats or checks formatting with Oxfmt across the repository (or explicit paths).                                                                               |
 | `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                       |
-| `bun run verify:lint-pending`                                      | Refuses new or widened pending scopes and requires deleting clean entries in `tooling/quality/pending.json`.                                                     |
 | `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                   |
 | `bun run verify:comments`                                          | Runs the independent comment-count ratchet (`tooling/eslint-config/comment-baseline.json`); `core/no-comments` runs in Oxlint.                                   |
 | `bun run typecheck` / `bun run typecheck:programs`                 | `typecheck` includes workspace checks and `typecheck:programs` (root config, scripts and tooling). Central tests have lint context only.                         |
@@ -85,6 +81,14 @@ format checks to changed files and typechecks affected workspaces. See
 [CI stages](../../ci.md) for the full list and fallback behavior.
 
 ## Autofix Caveats (`bun run fix`)
+
+The launcher checks for `vitest/prefer-expect-resolves` before applying
+fixes. Oxlint 1.96 can discard a failure message while moving `await`.
+For example, change `expect(await load(), message).toBe(1)` to
+`await expect(load(), message).resolves.toBe(1)` by hand. If building
+the message depends on the result, await the value first. The launcher
+leaves the affected file or directory for manual repair and still checks
+it. It can fix other targets named separately. Oxfmt still runs.
 
 M2 qualified Oxlint safe autofixes across the full repository (`E118`). Always run
 `bun run typecheck` and affected tests after `bun run fix`, and repair findings
@@ -109,8 +113,9 @@ from the rules below by hand rather than relying on autofix:
   `respectEslintDisableDirectives: false`. `bun run verify:eslint` checks that
   every `oxlint-disable`, `oxlint-disable-next-line`, or `oxlint-disable-line`
   directive names a rule and states the invariant plus an `AL-###` issue after
-  `--`. Unused-directive errors are planned for typed lint at close-out
-  (`CL-1`), after pending scopes are cleared.
+  `--`. Typed lint reports an unused directive as an error. Fast lint
+  leaves this check to the typed run because only that run can tell when
+  a directive suppresses a type-aware finding.
 - **ESLint directives:** Only the UI bridge (`lint:ui`) reads `eslint-disable`
   comments (for narrow `shadcn/*` exceptions with a `TODO(...)` or `AL-###`
   reference); `lint:query` and `lint:residual` run with `--no-inline-config` and
@@ -138,6 +143,10 @@ from the rules below by hand rather than relying on autofix:
   feedback is missing, run `bun run format:check <paths>` and, for JS/TS,
   `bun run lint:fast -- <paths>`. Check the active harness and worktree
   before assuming the hook ran.
+- **Codex:** In the checkout you edit, use `/hooks` to check that the
+  `apply_patch` hook from `.codex/hooks.json` is listed and enabled. Review
+  the command and its script before granting trust. A linked worktree can
+  have an empty hook list even when the file is present.
 - **Before commit:** `.husky/pre-commit` checks for partially staged files
   before and after read-only lint-staged tasks. These check staged JS/TS with
   untyped Oxlint and staged files with `oxfmt --check`. Set aside unstaged

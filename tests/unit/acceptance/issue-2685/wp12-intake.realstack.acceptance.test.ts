@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { readRow, readText } from "../../../fixtures/pg-results";
+import { isObject } from "../../helpers/workflow-values";
 import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import {
@@ -19,6 +21,8 @@ import {
   world,
 } from "../issue-2671/n5-2-signed-in-checkout-harness";
 
+import type { Json } from "@asym/database/types";
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migration database",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -35,7 +39,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
   });
 
   async function service(command: ReturnType<typeof recurringCommand>) {
-    const values = Object.entries(command.args);
+    const values = Object.entries<Json | undefined>(command.args);
 
     const params = values
       .map(([name], index) => `${name} => $${index + 1}`)
@@ -44,9 +48,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
     const sql = `SELECT public.${command.fn}(${params}) AS r`;
 
     const args = values.map(([, value]) =>
-      value !== null && typeof value === "object"
-        ? JSON.stringify(value)
-        : value,
+      isObject(value) ? JSON.stringify(value) : value,
     );
 
     await role(db, null);
@@ -161,7 +163,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
       );
 
       expect(result.rows).toHaveLength(1);
-      const row = result.rows[0];
+      const row = readRow(result.rows[0]);
       expect(row).toMatchObject({
         status: "pending",
         site_id: siteA.siteId,
@@ -173,7 +175,7 @@ describe.skipIf(!ADMIN_URL)("starting a monthly gift", () => {
         request_kind: "create_subscription",
         op_state: "queued",
         terms: 3,
-        idem_key: `rec:${row.id}:create_subscription`,
+        idem_key: `rec:${readText(row.id)}:create_subscription`,
       });
     }));
 

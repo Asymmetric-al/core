@@ -1,87 +1,74 @@
+import { createAuthRequests } from "../../../auth/next-auth-request";
+import {
+  createE2EAuthCookieValue,
+  E2E_AUTH_COOKIE_NAMES,
+} from "../../../../../packages/auth/e2e-auth";
 import { isValidElement } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import Page, {
+  metadata,
+} from "../../../../../apps/admin/app/(app)/contributions/page";
+import PageClient from "../../../../../apps/admin/app/(app)/contributions/page-client";
+import { canChooseOrganizationFunds } from "../../../../../apps/admin/app/(app)/contributions/page-access";
 
-const { getAuthContextMock, hasContextCapabilityMock } = vi.hoisted(() => ({
-  getAuthContextMock: vi.fn(),
-  hasContextCapabilityMock: vi.fn(),
-}));
+async function renderPageClientProps(headers: HeadersInit) {
+  const requests = createAuthRequests();
 
-type PageAuth = {
-  email: string | null;
-  isAuthenticated: boolean;
-  memberships: unknown[];
-  profileId: string | null;
-  role: string | null;
-  tenantId: string | null;
-  userId: string | null;
-};
+  const request = new Request("http://localhost:3030/contributions", {
+    headers,
+  });
 
-let page: typeof import("../../../../../apps/admin/app/(app)/contributions/page");
+  request.headers.set("host", "localhost:3030");
 
-function unauthenticatedContext(): PageAuth {
-  return {
-    email: null,
-    isAuthenticated: false,
-    memberships: [],
-    profileId: null,
-    role: null,
-    tenantId: null,
-    userId: null,
-  };
-}
+  const unexpected = vi
+    .fn<typeof fetch>()
+    .mockRejectedValue(new Error("Unexpected contributions fetch"));
 
-function authenticatedContext(): PageAuth {
-  return {
-    email: "finance@example.com",
-    isAuthenticated: true,
-    memberships: [],
-    profileId: "profile_1",
-    role: "admin",
-    tenantId: "tenant_1",
-    userId: "user_1",
-  };
-}
+  vi.stubGlobal("fetch", unexpected);
 
-async function renderPageClientProps() {
-  const element: unknown = await page.default();
-  expect(isValidElement(element)).toBe(true);
+  let props: unknown;
 
-  if (
-    !isValidElement(element) ||
-    !(element.props instanceof Object) ||
-    !("children" in element.props)
-  ) {
-    throw new TypeError("Expected the contributions page with children");
-  }
+  await requests.inRequest(request, async () => {
+    const element: unknown = await Page();
 
-  const { children } = element.props;
-  expect(isValidElement(children)).toBe(true);
+    expect(isValidElement(element)).toBe(true);
 
-  if (!isValidElement(children)) {
-    throw new TypeError("Expected a contributions page client");
-  }
+    if (
+      !isValidElement(element) ||
+      !(element.props instanceof Object) ||
+      !("children" in element.props)
+    ) {
+      throw new TypeError("Expected the contributions page with children");
+    }
 
-  return children.props;
+    const { children } = element.props;
+    expect(isValidElement(children)).toBe(true);
+
+    if (!isValidElement(children)) {
+      throw new TypeError("Expected a contributions page client");
+    }
+
+    expect(children.type).toBe(PageClient);
+    props = children.props;
+
+    return new Response(null);
+  });
+  await requests.settle();
+  expect(unexpected).not.toHaveBeenCalled();
+
+  return props;
 }
 
 describe("apps/admin/app/(app)/contributions/page auth gate", () => {
-  beforeEach(async () => {
-    vi.resetModules();
-    getAuthContextMock.mockReset();
-    hasContextCapabilityMock.mockReset();
-
-    vi.doMock("@asym/auth/context", () => ({
-      getAuthContext: getAuthContextMock,
-      hasContextCapability: hasContextCapabilityMock,
-    }));
-    page =
-      await import("../../../../../apps/admin/app/(app)/contributions/page");
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   it("names the browser tab from the same title as the page heading", () => {
     // The root layout's template renders this as "Contributions | Mission
     // Control".
-    expect(page.metadata.title).toBe("Contributions");
+    expect(metadata.title).toBe("Contributions");
   });
 
   it.each([
@@ -91,26 +78,53 @@ describe("apps/admin/app/(app)/contributions/page auth gate", () => {
     [[], false],
   ] as const)(
     "offers the organization-funds choice only to a holder of both admin.reports.view and admin.gifts.manage (holding %j: %s)",
-    async (held, offered) => {
-      const auth = authenticatedContext();
-      getAuthContextMock.mockResolvedValue(auth);
-      hasContextCapabilityMock.mockImplementation(
-        (_context: unknown, capability: string) =>
-          held.some((item) => item === capability),
-      );
-
-      const props = await renderPageClientProps();
-
-      expect(props).toHaveProperty("canChooseOrganizationFunds", offered);
+    (held, offered) => {
+      expect(canChooseOrganizationFunds(true, held)).toBe(offered);
     },
   );
 
   it("offers no organization-funds choice to an unauthenticated visitor", async () => {
-    getAuthContextMock.mockResolvedValue(unauthenticatedContext());
-    hasContextCapabilityMock.mockReturnValue(true);
+    expect(
+      canChooseOrganizationFunds(false, [
+        "admin.reports.view",
+        "admin.gifts.manage",
+      ]),
+    ).toBe(false);
+    await expect(renderPageClientProps({})).resolves.toMatchObject({
+      canChooseOrganizationFunds: false,
+      canUseProviderActions: false,
+    });
+  });
 
-    const props = await renderPageClientProps();
+  it("passes the active finance assignment's permissions through the page to the grid", async () => {
+    vi.stubEnv("E2E_AUTH_BYPASS", "1");
+    const userId = "00000000-0000-4000-8000-000000000001";
+    const tenantId = "00000000-0000-4000-8000-000000000002";
 
-    expect(props).toHaveProperty("canChooseOrganizationFunds", false);
+    const cookie = await createE2EAuthCookieValue({
+      userId,
+      tenantId,
+      role: "staff",
+      profileId: userId,
+      memberships: [
+        {
+          id: "00000000-0000-4000-8000-000000000003",
+          tenantId,
+          role: "staff",
+          staffRole: "finance",
+          isTenantAdmin: false,
+        },
+      ],
+    });
+
+    await expect(
+      renderPageClientProps({
+        cookie: `${E2E_AUTH_COOKIE_NAMES.admin}=${cookie}`,
+        "x-asym-role-class": "staff",
+      }),
+    ).resolves.toMatchObject({
+      canChooseOrganizationFunds: true,
+      canUseProviderActions: false,
+    });
   });
 });

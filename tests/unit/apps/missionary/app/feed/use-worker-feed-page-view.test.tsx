@@ -2252,8 +2252,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       expect(view.result.current.postContent).toBe("<p>Mine</p>");
     });
 
-    it("16: a save is judged unchanged against its words as the server stores them, so a link the server's rule drops is not called a change", async () => {
-      const srv = server();
+    async function checkStoredLink(answerRevision: boolean) {
+      const srv = server({ answerRevision });
       const view = await editingDraft();
 
       const linked = JSON.stringify({
@@ -2266,6 +2266,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
                 type: "text",
                 text: "Write to us",
                 marks: [
+                  // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Prove the server drops this script link without reporting an edit conflict.
                   { type: "link", attrs: { href: "javascript:alert(1)" } },
                 ],
               },
@@ -2274,6 +2275,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         ],
       });
 
+      expect(normalizeStoredPostContent(linked)).not.toContain("alert(1)");
       act(() => view.result.current.setPostContent(linked));
       await act(() => view.result.current.handlePost("draft"));
       expect(view.result.current.saveHold).toBeNull();
@@ -2284,7 +2286,16 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       );
       act(() => view.result.current.setPostContent("<p>Next</p>"));
       await act(() => view.result.current.handlePost("draft"));
-      expect(srv.sent).toEqual([R1, R2]);
+
+      return srv.sent;
+    }
+
+    it("16: a save is judged unchanged against its words as the server stores them, so a link the server's rule drops is not called a change", async () => {
+      await expect(checkStoredLink(true)).resolves.toEqual([R1, R2]);
+    });
+
+    it("compares the stored link when a save returns no revision", async () => {
+      await expect(checkStoredLink(false)).resolves.toEqual([R1, R2]);
     });
 
     it("17: a draft's confirming read answered before a newer read of Published never changes Published", async () => {

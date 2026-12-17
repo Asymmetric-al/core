@@ -519,26 +519,34 @@ describe.skipIf(!ADMIN_URL)(
               serverOnlyMissionaries(t) ? [] : ["SELECT"],
             );
 
-            if (serverOnlyMissionaries(t)) {
+            const scopedKeys = serverOnlyMissionaries(t);
+
+            let columns: string[] | undefined;
+
+            if (scopedKeys) {
               const keys = await db.query(
                 "select attname from pg_attribute where attrelid='public.missionaries'::regclass and attnum>0 and not attisdropped and has_column_privilege('authenticated',attrelid,attnum,'SELECT') order by attname",
               );
 
-              expect(
-                keys.rows.map(
-                  (row: unknown) =>
-                    z.object({ attname: z.string() }).parse(row).attname,
-                ),
-              ).toEqual([
-                "created_at",
-                "id",
-                "location",
-                "party_id",
-                "profile_id",
-                "tenant_id",
-                "updated_at",
-              ]);
+              columns = keys.rows.map(
+                (row: unknown) =>
+                  z.object({ attname: z.string() }).parse(row).attname,
+              );
             }
+
+            expect(columns).toEqual(
+              scopedKeys
+                ? [
+                    "created_at",
+                    "id",
+                    "location",
+                    "party_id",
+                    "profile_id",
+                    "tenant_id",
+                    "updated_at",
+                  ]
+                : undefined,
+            );
 
             const col = await db.query(
               `select has_any_column_privilege('anon', $1, 'SELECT, INSERT, UPDATE, REFERENCES') as anon,
@@ -626,18 +634,23 @@ describe.skipIf(!ADMIN_URL)(
             // floor is held by staff, who read their own tenant's row and
             // neither the other tenant's nor the NULL-tenant row.
             // D-18: WP3 forbids tenantless giving targets at insertion instead.
+            let tenantlessCode: string | null | undefined;
+
             if (t === "funds" || t === "missionaries") {
               const columns = t === "funds" ? ", name" : "";
               const values = t === "funds" ? ", 'tenantless'" : "";
-              expect(
-                (
-                  await as(
-                    { role: "postgres" },
-                    `insert into public.${t} (tenant_id, legal_entity_id${columns}) values (null, ${q("A")}${values})`,
-                  )
-                ).code,
-              ).toBe("23502");
+
+              tenantlessCode = (
+                await as(
+                  { role: "postgres" },
+                  `insert into public.${t} (tenant_id, legal_entity_id${columns}) values (null, ${q("A")}${values})`,
+                )
+              ).code;
             }
+
+            expect(tenantlessCode).toBe(
+              t === "funds" || t === "missionaries" ? "23502" : undefined,
+            );
 
             await expect(sees(user("UD1", "A"), t, keys(t))).resolves.toEqual(
               [],

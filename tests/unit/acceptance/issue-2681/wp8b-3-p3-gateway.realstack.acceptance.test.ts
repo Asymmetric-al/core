@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
   SENDER,
   accepted,
   giftReceipt,
@@ -30,6 +32,8 @@ function must<T>(value: T | null | undefined): T {
   return value;
 }
 
+registerMailGuard();
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -53,7 +57,7 @@ describe.skipIf(!ADMIN_URL)(
       deps: ReturnType<typeof mailDeps>,
     ) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: fileClient() as never,
+        supabaseAdmin: receiptClient(fileClient()),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: deps,
@@ -63,9 +67,6 @@ describe.skipIf(!ADMIN_URL)(
       expect(JSON.stringify(value)).not.toMatch(/@/);
 
     beforeAll(async () => {
-      vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in realstack test");
-      });
       replay = await openMailReplay(ADMIN_URL);
       db = new Client({ connectionString: replay.url });
       await db.connect();
@@ -73,7 +74,6 @@ describe.skipIf(!ADMIN_URL)(
     }, 120_000);
 
     afterAll(async () => {
-      vi.unstubAllGlobals();
       await db?.end();
       await replay?.close();
     });

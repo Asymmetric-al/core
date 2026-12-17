@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -22,7 +23,10 @@ const decision = z.object({
   access_level: z.unknown().optional(),
 });
 
-function createDecisionHandler(operation: "update" | "delete") {
+export function createDecisionHandler(
+  operation: "update" | "delete",
+  readAuth = getAuthContext,
+) {
   return withOperation<RequestParams>(
     async ({ auth, request, sessionClient }, routeContext) => {
       const scope = missionaryScope(auth);
@@ -125,6 +129,7 @@ function createDecisionHandler(operation: "update" | "delete") {
       });
     },
     { roleClasses: ["missionary"] },
+    { readAuth },
   );
 }
 

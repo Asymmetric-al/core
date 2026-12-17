@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { z } from "zod";
 
 import policy from "../../../oxlint.config.mts";
@@ -190,13 +190,7 @@ let fail: ReturnType<typeof lint>;
 let clean: ReturnType<typeof lint>;
 
 beforeAll(() => {
-  vi.stubEnv("CORE_LINT_AUDIT_PENDING", "0");
-
-  for (const file of [
-    ...policyFiles,
-    "tooling/quality/lint.mts",
-    "tooling/quality/pending.json",
-  ]) {
+  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }
@@ -225,11 +219,10 @@ beforeAll(() => {
 }, 2 * timeout);
 
 afterAll(() => {
-  vi.unstubAllEnvs();
   removeFixture(tmpdir(), directory);
 });
 
-test("lints every named file with the pending policy applied", () => {
+test("lints every named file through the root policy", () => {
   expect(fail.number_of_files).toBe(targets.length);
   expect(clean.number_of_files).toBe(targets.length);
 });

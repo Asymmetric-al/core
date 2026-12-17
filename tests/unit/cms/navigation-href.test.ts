@@ -51,6 +51,7 @@ describe("test 7: a navigation item is one page of its Site or one absolute http
   );
 
   it.each([
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: isSafeExternalHref must reject this script URL as a navigation address.
     "javascript:alert(1)",
     "data:text/html,x",
     "//x.test",

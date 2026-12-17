@@ -72,11 +72,27 @@ function viewSettingsResetPatch(
   }
 }
 
-export function useGiftHistoryViewController({
-  detail,
-}: {
-  detail: CrmDonorDetailResponse | undefined;
-}) {
+interface GiftHistorySettings {
+  tablePreferencesQuery: Pick<
+    ReturnType<typeof useCrmTablePreferences>,
+    "data"
+  >;
+  namedViewsQuery: Pick<ReturnType<typeof useCrmNamedViews>, "data">;
+  savePinMutation: Pick<ReturnType<typeof useSaveCrmRowActionPin>, "mutate">;
+  saveViewSettingsMutation: Pick<
+    ReturnType<typeof useSaveCrmViewSettings>,
+    "mutate"
+  >;
+  saveTenantDefaultMutation: Pick<
+    ReturnType<typeof useSaveCrmTenantDefault>,
+    "mutate" | "isPending"
+  >;
+  createViewMutation: Pick<ReturnType<typeof useCreateCrmNamedView>, "mutate">;
+  updateViewMutation: Pick<ReturnType<typeof useUpdateCrmNamedView>, "mutate">;
+  deleteViewMutation: Pick<ReturnType<typeof useDeleteCrmNamedView>, "mutate">;
+}
+
+export function useGiftHistorySettings(): GiftHistorySettings {
   const tablePreferencesQuery = useCrmTablePreferences(
     CRM_GIFT_HISTORY_TABLE_ID,
   );
@@ -87,8 +103,6 @@ export function useGiftHistoryViewController({
     CRM_GIFT_HISTORY_TABLE_ID,
   );
 
-  const saveViewSettingsMutate = saveViewSettingsMutation.mutate;
-
   const saveTenantDefaultMutation = useSaveCrmTenantDefault(
     CRM_GIFT_HISTORY_TABLE_ID,
   );
@@ -97,6 +111,38 @@ export function useGiftHistoryViewController({
   const createViewMutation = useCreateCrmNamedView(CRM_GIFT_HISTORY_TABLE_ID);
   const updateViewMutation = useUpdateCrmNamedView(CRM_GIFT_HISTORY_TABLE_ID);
   const deleteViewMutation = useDeleteCrmNamedView(CRM_GIFT_HISTORY_TABLE_ID);
+
+  return {
+    tablePreferencesQuery,
+    savePinMutation,
+    saveViewSettingsMutation,
+    saveTenantDefaultMutation,
+    namedViewsQuery,
+    createViewMutation,
+    updateViewMutation,
+    deleteViewMutation,
+  };
+}
+
+export function useGiftHistoryViewController({
+  detail,
+  settings,
+}: {
+  detail: CrmDonorDetailResponse | undefined;
+  settings: ReturnType<typeof useGiftHistorySettings>;
+}) {
+  const {
+    tablePreferencesQuery,
+    savePinMutation,
+    saveViewSettingsMutation,
+    saveTenantDefaultMutation,
+    namedViewsQuery,
+    createViewMutation,
+    updateViewMutation,
+    deleteViewMutation,
+  } = settings;
+
+  const saveViewSettingsMutate = saveViewSettingsMutation.mutate;
 
   const [inlineOperation, setInlineOperation] = useState<{
     donationId: string;

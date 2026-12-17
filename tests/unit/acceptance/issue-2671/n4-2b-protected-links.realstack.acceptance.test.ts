@@ -515,6 +515,7 @@ describe.skipIf(!ADMIN_URL)(
           "registration",
           pending.email,
         ),
+        "registration needs a stored entry Site",
       ).resolves.toBe(false);
 
       const refused: Answer = { issued: false };
@@ -739,6 +740,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await expect(
         admit(elsewhereInvitation, "staff", invited.email),
+        "another organization's invitation",
       ).resolves.toBe(false);
       await expect(admit(newSelector(), "staff", invited.email)).resolves.toBe(
         false,
@@ -931,6 +933,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(
           open(link, mine, CORE, ["invitation"]),
+          who.email,
         ).resolves.toMatchObject({
           status: "sealed",
           awaits_confirmation: awaits,

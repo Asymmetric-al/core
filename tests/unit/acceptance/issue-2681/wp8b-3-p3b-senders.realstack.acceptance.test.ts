@@ -9,7 +9,6 @@ import {
   expect,
   it,
   test,
-  vi,
 } from "vitest";
 
 import { laneChannel } from "./notification-lane-harness";
@@ -17,6 +16,8 @@ import {
   ADMIN_URL,
   SENDER,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
   MAIL_PART_WAIT_MS,
   accepted,
   holdMailPart,
@@ -45,6 +46,8 @@ import { prepareEveNotificationEnvelope } from "../../../../packages/api/src/eve
 import { finding } from "../../packages/api/eve-notification-test-fixture";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { readInteger, readRow } from "./postgres-result";
+
+registerMailGuard();
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -147,16 +150,11 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     beforeAll(async () => {
-      vi.stubGlobal("fetch", () => {
-        throw new Error("Unexpected external fetch in realstack test");
-      });
       await db.connect();
       await holdMailPart(db);
     }, MAIL_PART_WAIT_MS);
 
     afterAll(async () => {
-      vi.unstubAllGlobals();
-
       try {
         if (sides.length > 0) {
           const tenants = sides.map((entry) => entry.tenant);
@@ -486,7 +484,7 @@ describe.skipIf(!ADMIN_URL)(
         await arrange(s);
 
         const record = await evaluateEmailConsentRecord({
-          supabaseAdmin: serviceClient(ADMIN_URL) as never,
+          supabaseAdmin: receiptClient(serviceClient(ADMIN_URL), "consent"),
           tenantId: s.tenant,
           email: s.email,
           everyDonorAtAddress: true,
@@ -645,7 +643,7 @@ describe.skipIf(!ADMIN_URL)(
           key,
         ],
       );
-      const client = serviceClient(ADMIN_URL) as never;
+      const client = receiptClient(serviceClient(ADMIN_URL), "eve");
 
       const record = await claimEveNotificationRecord({
         notificationId: notification,

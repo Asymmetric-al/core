@@ -476,7 +476,11 @@ function CrmNoteComposer({
 
 const NO_NOTES: CrmNoteRow[] = [];
 
-export default function CrmNotesPageClient() {
+export function CrmNotesWorkspace({
+  grid,
+}: {
+  grid: ReturnType<typeof useAdminCrmNotesGrid>;
+}) {
   const {
     configured,
     createNote,
@@ -496,7 +500,7 @@ export default function CrmNotesPageClient() {
     sorting,
     tableError: queryError,
     totalCount,
-  } = useAdminCrmNotesGrid();
+  } = grid;
 
   const notes = hasIncompleteRows ? NO_NOTES : loadedRows;
 
@@ -745,4 +749,8 @@ export default function CrmNotesPageClient() {
       <CrmNoteDialog note={openNote} onClose={() => setOpenNote(null)} />
     </PageShell>
   );
+}
+
+export default function CrmNotesPageClient() {
+  return <CrmNotesWorkspace grid={useAdminCrmNotesGrid()} />;
 }

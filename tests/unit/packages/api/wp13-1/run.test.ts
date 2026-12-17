@@ -67,7 +67,10 @@ describe("bounded import decoding", () => {
       JSON.stringify({ ...donor, id: "injected" }),
       JSON.stringify({ ...donor, name: "\0" }),
       JSON.stringify({ ...donor, name: "\uD800" }),
-      JSON.stringify({ ...gift, lines: Array(21).fill(gift.lines[0]) }),
+      JSON.stringify({
+        ...gift,
+        lines: Array.from({ length: 21 }, () => gift.lines[0]),
+      }),
       JSON.stringify({ ...gift, is_anonymous: "false" }),
       JSON.stringify({ ...donor, name: "a".repeat(16_384) }),
     ];
@@ -75,11 +78,14 @@ describe("bounded import decoding", () => {
     const { p_rows } = parse(`${malformed.join("\n")}\n`);
     expect(p_rows).toHaveLength(malformed.length);
 
+    const code: unknown = expect.stringMatching(/^[a-z_]+$/);
+    const raw_hash: unknown = expect.stringMatching(/^[0-9a-f]{64}$/);
+
     for (const row of p_rows) {
       expect(row).toMatchObject({
         row: null,
-        code: expect.stringMatching(/^[a-z_]+$/),
-        raw_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        code,
+        raw_hash,
       });
     }
 
@@ -87,6 +93,8 @@ describe("bounded import decoding", () => {
   });
 
   it("rejects a truncated last row and an oversized unterminated range without advancing into a partial row", () => {
+    const code: unknown = expect.any(String);
+
     for (const result of [
       parse(line.trim()),
       parse("a".repeat(262_144), false),
@@ -94,7 +102,7 @@ describe("bounded import decoding", () => {
       expect(result).toMatchObject({
         p_next: 12,
         p_eof: true,
-        p_rows: [{ row: null, code: expect.any(String) }],
+        p_rows: [{ row: null, code }],
       });
     }
 
@@ -117,10 +125,12 @@ function ports() {
   const tick = { state: "ready", cursor: 5, problem: null } as const;
 
   const db: WorkerImports = {
-    claim_import_chunk: vi.fn(async ({ p_phase }) => ({
-      ...claim,
-      phase: p_phase,
-    })),
+    claim_import_chunk: vi.fn<WorkerImports["claim_import_chunk"]>(
+      async ({ p_phase }) => ({
+        ...claim,
+        phase: p_phase,
+      }),
+    ),
     stage_import_chunk: vi.fn(async () => tick),
     apply_import_chunk: vi.fn(async () => tick),
     reverse_import_chunk: vi.fn(async () => tick),

@@ -380,14 +380,16 @@ describe.skipIf(!ADMIN_URL)(
               }),
             );
 
-            await expect(intake(r.donation_id)).resolves.toMatchObject({
+            await expect(intake(r.donation_id), name).resolves.toMatchObject({
               site_id: w.hostsA.siteId,
               entry_surface: "website",
             });
-            await expect(contactOf(r.donation_id)).resolves.toMatchObject({
-              actor_user_id: null,
-              actor_email_confirmed: null,
-            });
+            await expect(contactOf(r.donation_id), name).resolves.toMatchObject(
+              {
+                actor_user_id: null,
+                actor_email_confirmed: null,
+              },
+            );
           }
         }));
 

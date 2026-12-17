@@ -51,71 +51,79 @@ function parsePositiveInteger(value: string | null): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-export const servedSite = cache(async (): Promise<ServedSite> => {
-  const requestHeaders = await headers();
-  const host = publicRequestHost(requestHeaders);
+export function createSiteChrome(verify: typeof verifySiteChromeProof) {
+  const servedSite = cache(async (): Promise<ServedSite> => {
+    const requestHeaders = await headers();
+    const host = publicRequestHost(requestHeaders);
 
-  if (!host || isCoreName(host)) {
-    return { kind: "core" };
-  }
+    if (!host || isCoreName(host)) {
+      return { kind: "core" };
+    }
 
-  if (!isPublicReleaseAdmissionOn()) {
-    return { kind: "organization", host, site: null };
-  }
+    if (!isPublicReleaseAdmissionOn()) {
+      return { kind: "organization", host, site: null };
+    }
 
-  const pathname = requestHeaders.get(PATHNAME_HEADER);
-  const stamp = requestHeaders.get(SITE_CHROME_STAMP_HEADER);
-  const verifiedSiteId = requestHeaders.get(SITE_ID_HEADER);
+    const pathname = requestHeaders.get(PATHNAME_HEADER);
+    const stamp = requestHeaders.get(SITE_CHROME_STAMP_HEADER);
+    const verifiedSiteId = requestHeaders.get(SITE_ID_HEADER);
 
-  const verifiedGeneration = parsePositiveInteger(
-    requestHeaders.get(NAME_GENERATION_HEADER),
-  );
+    const verifiedGeneration = parsePositiveInteger(
+      requestHeaders.get(NAME_GENERATION_HEADER),
+    );
 
-  if (
-    !pathname ||
-    isProxySkippedPath(pathname) ||
-    !verifiedSiteId ||
-    !CANONICAL_SITE_ID.test(verifiedSiteId) ||
-    verifiedGeneration === null ||
-    !(await verifySiteChromeProof(host, pathname, stamp))
-  ) {
-    return { kind: "organization", host, site: null };
-  }
+    if (
+      !pathname ||
+      isProxySkippedPath(pathname) ||
+      !verifiedSiteId ||
+      !CANONICAL_SITE_ID.test(verifiedSiteId) ||
+      verifiedGeneration === null ||
+      !(await verify(host, pathname, stamp))
+    ) {
+      return { kind: "organization", host, site: null };
+    }
 
-  const site = await readPublicSite(host);
+    const site = await readPublicSite(host);
 
-  if (
-    !site ||
-    site.siteId !== verifiedSiteId ||
-    site.generation !== verifiedGeneration
-  ) {
-    return { kind: "organization", host, site: null };
-  }
+    if (
+      !site ||
+      site.siteId !== verifiedSiteId ||
+      site.generation !== verifiedGeneration
+    ) {
+      return { kind: "organization", host, site: null };
+    }
 
-  return { kind: "organization", host, site };
-});
+    return { kind: "organization", host, site };
+  });
 
-export async function SiteHeader() {
-  const served = await servedSite();
+  async function SiteHeader() {
+    const served = await servedSite();
 
-  return served.kind === "core" ? (
-    <Navbar />
-  ) : (
-    <SiteNavbar site={served.site} />
-  );
-}
-
-export async function SiteFooterBrand() {
-  const served = await servedSite();
-
-  if (served.kind === "core") {
-    return (
-      <FooterBrand name={siteConfig.name} shortName={siteConfig.shortName} />
+    return served.kind === "core" ? (
+      <Navbar />
+    ) : (
+      <SiteNavbar site={served.site} />
     );
   }
 
-  return <SiteFooterBrandSlot initialName={served.site?.name ?? null} />;
+  async function SiteFooterBrand() {
+    const served = await servedSite();
+
+    if (served.kind === "core") {
+      return (
+        <FooterBrand name={siteConfig.name} shortName={siteConfig.shortName} />
+      );
+    }
+
+    return <SiteFooterBrandSlot initialName={served.site?.name ?? null} />;
+  }
+
+  return { servedSite, SiteHeader, SiteFooterBrand };
 }
+
+export const { servedSite, SiteHeader, SiteFooterBrand } = createSiteChrome(
+  verifySiteChromeProof,
+);
 
 export async function SiteFooterCredit() {
   const served = await servedSite();

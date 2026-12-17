@@ -12,6 +12,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { ImportBatchPanel } from "../../../../../apps/admin/app/(app)/crm/imports/import-batch-panel";
 import {
@@ -75,10 +76,10 @@ function serve(read: () => Status, post: (method: string) => Response) {
       return answer(read());
     }
 
-    const body = JSON.parse(String(init?.body)) as { method: string };
+    const body: unknown = JSON.parse(z.string().parse(init?.body));
     calls.push({ method: "POST", body });
 
-    return post(body.method);
+    return post(z.object({ method: z.string() }).parse(body).method);
   });
 
   vi.stubGlobal("fetch", fetchMock);

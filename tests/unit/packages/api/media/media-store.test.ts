@@ -1,13 +1,18 @@
 import { randomUUID } from "node:crypto";
 
-import { createClient } from "@supabase/supabase-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { AuthClient } from "@supabase/supabase-js";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import type { CommandClient } from "../../../../../packages/api/src/posts/command-client";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
-
-import type { AuthenticatedContext } from "@asym/auth/context";
-import type { Database } from "@asym/database/types";
 
 import {
   MEDIA_BUCKET,
@@ -17,20 +22,44 @@ import {
   MEDIA_VARIANT_NAMES,
 } from "@asym/api/storage/media-constants";
 import {
-  finalizeMediaUpload,
-  issueSignedUpload,
-  readMediaVariant,
   readPublicMediaVariant,
   runMediaPurgeAndSweep,
 } from "@asym/api/storage/media-store";
-import { getAdminClient } from "@asym/database/supabase/admin";
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: vi.fn(() => ({
-    client: null,
-    error: "Admin client unavailable",
-  })),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://storage.invalid");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unit-test");
+});
+
+const transportErrors: unknown[] = [];
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => {
+    const error = new Error("Unexpected media request");
+    transportErrors.push(error);
+    throw error;
+  });
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+async function observeMediaAdmin() {
+  vi.resetModules();
+  const initialized = vi.spyOn(AuthClient.prototype, "initialize");
+  const store = await import("@asym/api/storage/media-store");
+
+  async function expectNoAdminClient() {
+    expect(initialized).not.toHaveBeenCalled();
+    const { getAdminClient } = await import("@asym/database/supabase/admin");
+    const { client } = getAdminClient();
+    expect(client).not.toBeNull();
+    expect(initialized).toHaveBeenCalledOnce();
+    expect(initialized.mock.contexts[0]).toBe(client?.auth);
+    initialized.mockRestore();
+  }
+
+  return { store, expectNoAdminClient };
+}
 
 describe("@asym/api/storage/media-store package surface", () => {
   it("exports media constants and rejects unauthenticated contexts before acquiring the admin client", async () => {
@@ -40,6 +69,9 @@ describe("@asym/api/storage/media-store package surface", () => {
     expect(MEDIA_PURGE_DELAY_DAYS).toBe(35);
     expect(MEDIA_VARIANT_NAMES).toEqual(["w320", "w960", "w1600"]);
 
+    const { store, expectNoAdminClient } = await observeMediaAdmin();
+    const { issueSignedUpload, finalizeMediaUpload, readMediaVariant } = store;
+
     const unauth = {
       userId: null,
       email: null,
@@ -48,17 +80,20 @@ describe("@asym/api/storage/media-store package surface", () => {
       profileId: null,
       isAuthenticated: false,
       memberships: [],
-    } as unknown as AuthenticatedContext;
+    };
 
     const assetId = randomUUID();
 
-    await expect(issueSignedUpload(unauth, { assetId })).rejects.toMatchObject({
-      status: 401,
-    });
     await expect(
+      // @ts-expect-error AL-2728: signed upload must reject a signed-out caller before admin acquisition.
+      issueSignedUpload(unauth, { assetId }),
+    ).rejects.toMatchObject({ status: 401 });
+    await expect(
+      // @ts-expect-error AL-2728: finalization must reject a signed-out caller before admin acquisition.
       finalizeMediaUpload(unauth, { assetId }),
     ).rejects.toMatchObject({ status: 401 });
     await expect(
+      // @ts-expect-error AL-2728: variant reads must reject a signed-out caller before admin acquisition.
       readMediaVariant(unauth, {
         assetId,
         sessionClient: { rpc: vi.fn<CommandClient["rpc"]>() },
@@ -66,37 +101,48 @@ describe("@asym/api/storage/media-store package surface", () => {
     ).rejects.toMatchObject({
       status: 401,
     });
+    await expectNoAdminClient();
   });
 });
 
 describe("AL-2680 WP7 4f part 1: readPublicMediaVariant reads by the tenant admission answered", () => {
   it("refuses a malformed tenant or asset ID with 404 before it acquires the admin client", async () => {
-    vi.mocked(getAdminClient).mockClear();
+    const { store, expectNoAdminClient } = await observeMediaAdmin();
+    const { readPublicMediaVariant: readPublic } = store;
+
     await expect(
-      readPublicMediaVariant("not-a-tenant", { assetId: randomUUID() }),
+      readPublic("not-a-tenant", { assetId: randomUUID() }),
     ).rejects.toMatchObject({ status: 404 });
     await expect(
-      readPublicMediaVariant(randomUUID(), { assetId: "not-an-asset" }),
+      readPublic(randomUUID(), { assetId: "not-an-asset" }),
     ).rejects.toMatchObject({ status: 404 });
     await expect(
-      readPublicMediaVariant(randomUUID(), {
+      readPublic(randomUUID(), {
         assetId: randomUUID(),
         variant: "original",
       }),
     ).rejects.toMatchObject({ status: 404 });
-    expect(getAdminClient).not.toHaveBeenCalled();
+    await expectNoAdminClient();
   });
 
   it("answers 503 when media storage is unavailable", async () => {
+    vi.resetModules();
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
+
+    const { readPublicMediaVariant: unavailable } =
+      await import("@asym/api/storage/media-store");
+
     await expect(
-      readPublicMediaVariant(randomUUID(), { assetId: randomUUID() }),
+      unavailable(randomUUID(), { assetId: randomUUID() }),
     ).rejects.toMatchObject({ status: 503 });
   });
 });
 
-const transportErrors: unknown[] = [];
-
 afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unit-test");
+
   if (transportErrors.length > 0) {
     throw new AggregateError(
       transportErrors.splice(0),
@@ -106,31 +152,26 @@ afterEach(() => {
 });
 
 function installStorageTransport(transport: typeof fetch) {
-  const client = createClient<Database>(
-    "https://storage.invalid",
-    "unit-test",
-    {
-      auth: { persistSession: false, autoRefreshToken: false },
-      global: {
-        fetch: async (input, init) => {
-          try {
-            const url = new URL(input instanceof Request ? input.url : input);
+  vi.stubGlobal(
+    "fetch",
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      try {
+        const request = new Request(input, init);
 
-            if (url.origin !== "https://storage.invalid") {
-              throw new Error("Unexpected media origin");
-            }
+        if (
+          new URL(request.url).origin !== "https://storage.invalid" ||
+          request.headers.get("authorization") !== "Bearer unit-test"
+        ) {
+          throw new Error("Unexpected media origin or client");
+        }
 
-            return await transport(input, init);
-          } catch (error) {
-            transportErrors.push(error);
-            throw error;
-          }
-        },
-      },
+        return await transport(input, init);
+      } catch (error) {
+        transportErrors.push(error);
+        throw error;
+      }
     },
   );
-
-  vi.mocked(getAdminClient).mockReturnValueOnce({ client, error: null });
 }
 
 describe("media storage responses", () => {

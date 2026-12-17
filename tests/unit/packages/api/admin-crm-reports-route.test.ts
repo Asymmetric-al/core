@@ -1,35 +1,18 @@
+import { offlineRequests } from "./admin/staff-requests";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
-import { GET } from "../../../../packages/api/src/admin/crm/reports";
+import { readCrmReport } from "../../../../packages/api/src/admin/crm/reports";
 
-const { auth, buildReport } = vi.hoisted(() => ({
-  auth: vi.fn<() => AuthenticatedContext>(),
-  buildReport: vi.fn(),
-}));
+import { buildAdminCrmReport } from "../../../../packages/api/src/admin/crm/reports/service";
+import {
+  createCallerClient,
+  givingTables,
+} from "./admin/organization-funds-fixture";
 
-vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation:
-    (
-      handler: (context: {
-        auth: AuthenticatedContext;
-        request: NextRequest;
-        requestId: string;
-        sessionClient: { kind: string };
-      }) => Promise<Response>,
-    ) =>
-    (request: NextRequest) =>
-      handler({
-        auth: auth(),
-        request,
-        requestId: "req-1",
-        sessionClient: { kind: "session" },
-      }),
-}));
-
-vi.mock("../../../../packages/api/src/admin/crm/reports/service", () => ({
-  buildAdminCrmReport: buildReport,
-}));
+offlineRequests(async () => {
+  throw new Error("Unexpected external request");
+});
 
 describe("GET /api/admin/crm/reports audience threading", () => {
   it.each([
@@ -76,21 +59,9 @@ describe("GET /api/admin/crm/reports audience threading", () => {
   ] as const)(
     "K5(b): passes %s audience to buildAdminCrmReport",
     async (_label, assignment, expectedAudience) => {
-      buildReport.mockReset();
-      buildReport.mockResolvedValue({
-        slice: "donors",
-        rows: [],
-        filters: { dateFrom: null, dateTo: null, search: null },
-        totals: { amountCents: 0, donorCount: 0, giftCount: 0, rowCount: 0 },
-        completeness: {
-          complete: true,
-          donationLimit: 50_000,
-          includedGiftCount: 0,
-        },
-        audit: { exportRequired: true, loggedEvents: [] },
-      });
+      const buildReport = vi.fn(buildAdminCrmReport);
 
-      auth.mockReturnValue({
+      const auth: AuthenticatedContext = {
         isAuthenticated: true,
         tenantId: "tenant-1",
         userId: "user-1",
@@ -108,10 +79,18 @@ describe("GET /api/admin/crm/reports audience threading", () => {
           },
         ],
         assignment,
-      });
+      };
 
-      const response = await GET(
-        new NextRequest("http://localhost/api/admin/crm/reports?slice=donors"),
+      const response = await readCrmReport(
+        {
+          request: new NextRequest(
+            "http://localhost/api/admin/crm/reports?slice=donors",
+          ),
+          requestId: "req-1",
+          auth,
+          sessionClient: createCallerClient(givingTables(), "tenant-1"),
+        },
+        buildReport,
       );
 
       expect(response.status).toBe(200);

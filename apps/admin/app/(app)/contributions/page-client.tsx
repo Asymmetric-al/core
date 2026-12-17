@@ -119,23 +119,39 @@ function ContributionsLoadError({
   );
 }
 
-export default function ContributionsPage({
-  canUseProviderActions = false,
-  canChooseOrganizationFunds = false,
-}: {
+type ContributionAccess = {
   canUseProviderActions?: boolean;
   canChooseOrganizationFunds?: boolean;
+};
+
+export function ContributionsWorkspace({
+  canUseProviderActions = false,
+  canChooseOrganizationFunds = false,
+  contributionsQuery,
+  needsAttentionQuery,
+  MainBody = ContributionsMainBody,
+  Overlay = ContributionDetailOverlay,
+}: ContributionAccess & {
+  contributionsQuery: ReturnType<typeof useAdminContributions>;
+  needsAttentionQuery: Pick<
+    ReturnType<typeof useMissionControlNeedsAttention>,
+    "data" | "isError" | "refetch"
+  >;
+  MainBody?: React.ComponentType<
+    React.ComponentProps<typeof ContributionsMainBody>
+  >;
+  Overlay?: React.ComponentType<
+    React.ComponentProps<typeof ContributionDetailOverlay>
+  >;
 }) {
-  const contributionsQuery = useAdminContributions();
-  const needsAttentionQuery = useMissionControlNeedsAttention();
   const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const fundScope = useContributionFundScope(searchParams);
   const giftParam = searchParams.get("gift");
   // Home links to one needs-attention kind with ?attention=<group key>.
   const attentionKeys = searchParams.getAll("attention").filter(Boolean);
-  const fundScope = useContributionFundScope(searchParams);
 
   const selectedGiftParam = isContributionGiftParam(giftParam)
     ? giftParam
@@ -317,7 +333,7 @@ export default function ContributionsPage({
             loading={isPagePending}
             fallback={<ContributionsBoneyardFallback />}
             fixture={
-              <ContributionsMainBody
+              <MainBody
                 data={boneyardContributionsFixture}
                 isLoading={false}
                 onSelectContribution={handleSelectContribution}
@@ -329,7 +345,7 @@ export default function ContributionsPage({
               excludeTags: ["footer"],
             }}
           >
-            <ContributionsMainBody
+            <MainBody
               data={contributionRows}
               isLoading={isPagePending}
               isLoadingOlder={isLoadingOlder}
@@ -351,7 +367,7 @@ export default function ContributionsPage({
           </BoneyardSkeleton>
         )}
 
-        <ContributionDetailOverlay
+        <Overlay
           donationId={selectedDonationId}
           sourceSurface="contribution_hub"
           onClose={closeGift}
@@ -360,4 +376,27 @@ export default function ContributionsPage({
       </div>
     </PageShell>
   );
+}
+
+type ContributionPageProps = ContributionAccess &
+  Pick<
+    React.ComponentProps<typeof ContributionsWorkspace>,
+    "MainBody" | "Overlay"
+  >;
+
+export function ContributionsPageContent(props: ContributionPageProps) {
+  const contributionsQuery = useAdminContributions();
+  const needsAttentionQuery = useMissionControlNeedsAttention();
+
+  return (
+    <ContributionsWorkspace
+      {...props}
+      contributionsQuery={contributionsQuery}
+      needsAttentionQuery={needsAttentionQuery}
+    />
+  );
+}
+
+export default function ContributionsPage(props: ContributionAccess) {
+  return <ContributionsPageContent {...props} />;
 }

@@ -1,6 +1,19 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "http://localhost/crm"}
 
+import { contributionRequests } from "./contribution-requests";
+import {
+  CrmRecordsSource,
+  CrmWorkspace,
+} from "../../../../../apps/admin/app/(app)/crm/page-client";
+import type { CrmSelection } from "../../../../../apps/admin/app/(app)/crm/page-client";
+import { RecordDrawer } from "../../../../../apps/admin/app/(app)/crm/detail-drawer";
+import {
+  GiftHistorySource,
+  GiftHistoryView,
+} from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
+import type { GiftHistorySectionProps } from "../../../../../apps/admin/app/(app)/crm/gift-history-section";
+
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
   PathnameContext,
@@ -8,7 +21,11 @@ import {
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { useMemo, useSyncExternalStore } from "react";
 import { z } from "zod";
-import { QueryProvider } from "@asym/database/providers";
+import type {
+  CrmDonorDetailResponse,
+  CrmGiftHistoryRow,
+} from "@asym/database/types";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   act,
   cleanup,
@@ -36,41 +53,98 @@ import { projectContributionDetailForViewer } from "../../../../../packages/api/
 type CrmPageComponent =
   typeof import("../../../../../apps/admin/app/(app)/crm/page").default;
 
-const useAdminCrmRecordsInfiniteGridMock = vi.fn();
-const useAdminCrmRecordDetailMock = vi.fn();
-const useCreateLinkedCrmNoteMock = vi.fn();
-const useCrmTablePreferencesMock = vi.fn();
-const useSaveCrmRowActionPinMock = vi.fn();
-const useSaveCrmTenantDefaultMock = vi.fn();
-const useSaveCrmViewSettingsMock = vi.fn();
-const useCrmNamedViewsMock = vi.fn();
-const useCreateCrmNamedViewMock = vi.fn();
-const useUpdateCrmNamedViewMock = vi.fn();
-const useDeleteCrmNamedViewMock = vi.fn();
+type WorkspaceInputs = React.ComponentProps<typeof CrmWorkspace>;
 
-vi.mock("@asym/database/hooks", () => ({
-  useAdminCrmTagOptions: () => ({ data: [] }),
-  ADMIN_CRM_NAMED_VIEWS_QUERY_KEY: ["admin", "crm", "named-views"],
-  ADMIN_CRM_RECORD_DETAIL_QUERY_KEY: ["admin", "crm", "records", "detail"],
-  ADMIN_CRM_RECORDS_QUERY_KEY: ["admin", "crm", "records"],
-  ADMIN_CRM_TABLE_PREFERENCES_QUERY_KEY: ["admin", "crm", "table-preferences"],
-  MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY: [
-    "admin",
-    "mission-control",
-    "needs-attention",
-  ],
-  useAdminCrmRecordDetail: useAdminCrmRecordDetailMock,
-  useAdminCrmRecordsInfiniteGrid: useAdminCrmRecordsInfiniteGridMock,
-  useCreateCrmNamedView: useCreateCrmNamedViewMock,
-  useCreateLinkedCrmNote: useCreateLinkedCrmNoteMock,
-  useCrmNamedViews: useCrmNamedViewsMock,
-  useCrmTablePreferences: useCrmTablePreferencesMock,
-  useDeleteCrmNamedView: useDeleteCrmNamedViewMock,
-  useSaveCrmRowActionPin: useSaveCrmRowActionPinMock,
-  useSaveCrmTenantDefault: useSaveCrmTenantDefaultMock,
-  useSaveCrmViewSettings: useSaveCrmViewSettingsMock,
-  useUpdateCrmNamedView: useUpdateCrmNamedViewMock,
-}));
+type DrawerInputs = React.ComponentProps<typeof RecordDrawer>;
+
+type HistoryInputs = React.ComponentProps<typeof GiftHistoryView>["settings"];
+
+const readGrid =
+  vi.fn<
+    (
+      options: Parameters<
+        typeof import("@asym/database/hooks").useAdminCrmRecordsInfiniteGrid
+      >[0],
+    ) => WorkspaceInputs["records"]
+  >();
+
+const readDetail = vi.fn<(id: string | null) => WorkspaceInputs["detail"]>();
+
+const createNote = vi.fn<(id: string) => DrawerInputs["createNoteMutation"]>();
+
+const tablePreferencesQuery =
+  vi.fn<() => HistoryInputs["tablePreferencesQuery"]>();
+
+const savePinMutation =
+  vi.fn<() => HistoryInputs["savePinMutation"] & { isPending: boolean }>();
+
+const saveTenantDefaultMutation =
+  vi.fn<
+    () => HistoryInputs["saveTenantDefaultMutation"] & { isPending: boolean }
+  >();
+
+const saveViewSettingsMutation =
+  vi.fn<
+    () => HistoryInputs["saveViewSettingsMutation"] & { isPending: boolean }
+  >();
+
+const namedViewsQuery = vi.fn<() => HistoryInputs["namedViewsQuery"]>();
+
+const createViewMutation =
+  vi.fn<() => HistoryInputs["createViewMutation"] & { isPending: boolean }>();
+
+const updateViewMutation =
+  vi.fn<() => HistoryInputs["updateViewMutation"] & { isPending: boolean }>();
+
+const deleteViewMutation =
+  vi.fn<() => HistoryInputs["deleteViewMutation"] & { isPending: boolean }>();
+
+function Drawer(
+  props: Omit<
+    React.ComponentProps<typeof RecordDrawer>,
+    "detailQuery" | "createNoteMutation"
+  >,
+) {
+  return (
+    <RecordDrawer
+      {...props}
+      detailQuery={readDetail(props.contact.id)}
+      createNoteMutation={createNote(props.contact.id)}
+    />
+  );
+}
+
+function renderRecords(selection: CrmSelection) {
+  return (
+    <CrmWorkspace
+      selection={selection}
+      records={readGrid({
+        initialColumnFilters: selection.initialUrlState.columnFilters,
+        initialSorting: selection.initialUrlState.sorting,
+      })}
+      detail={readDetail(selection.selectedDonorId)}
+      Drawer={Drawer}
+    />
+  );
+}
+
+function renderHistory(props: GiftHistorySectionProps) {
+  return (
+    <GiftHistoryView
+      {...props}
+      settings={{
+        tablePreferencesQuery: tablePreferencesQuery(),
+        savePinMutation: savePinMutation(),
+        saveViewSettingsMutation: saveViewSettingsMutation(),
+        saveTenantDefaultMutation: saveTenantDefaultMutation(),
+        namedViewsQuery: namedViewsQuery(),
+        createViewMutation: createViewMutation(),
+        updateViewMutation: updateViewMutation(),
+        deleteViewMutation: deleteViewMutation(),
+      }}
+    />
+  );
+}
 
 const routerPushMock =
   vi.fn<(url: string, options?: { scroll?: boolean }) => void>();
@@ -117,7 +191,11 @@ function CrmProviders({ children }: { children: React.ReactNode }) {
       <AppRouterContext.Provider value={router}>
         <PathnameContext.Provider value="/crm">
           <SearchParamsContext.Provider value={params}>
-            {children}
+            <CrmRecordsSource value={renderRecords}>
+              <GiftHistorySource value={renderHistory}>
+                {children}
+              </GiftHistorySource>
+            </CrmRecordsSource>
           </SearchParamsContext.Provider>
         </PathnameContext.Provider>
       </AppRouterContext.Provider>
@@ -154,7 +232,8 @@ const crmGridRow = {
   updatedAt: "2026-05-01T00:00:00.000Z",
 };
 
-const sharedGiftFields = {
+const sharedGiftFields: CrmGiftHistoryRow["shared"] = {
+  recurringLinkState: "none",
   donationId: DONATION_ID,
   amountCents: 25_000,
   currencyCode: "USD",
@@ -166,6 +245,7 @@ const sharedGiftFields = {
     fundName: "Clean Water Initiative",
     missionaryId: null,
     missionaryName: null,
+    lineCount: 1,
   },
   paymentStatus: "completed",
   receiptStatus: "sent",
@@ -175,7 +255,9 @@ const sharedGiftFields = {
   correctionState: "none",
 };
 
-const crmDonorDetail = {
+const crmDonorDetail: CrmDonorDetailResponse & {
+  giftHistory: [CrmGiftHistoryRow];
+} = {
   donor: {
     id: DONOR_RECORD_ID,
     name: "Alice Johnson",
@@ -358,56 +440,20 @@ function crmDonorDetailFor(donationId: string, options?: GiftScenario) {
 }
 
 let CrmPage: CrmPageComponent;
-let fetchDescriptor: PropertyDescriptor | undefined;
-let unexpected: Error | undefined;
-
-function serveGift(
-  id: string | null,
-  respond: (
-    path: string,
-    init?: RequestInit,
-  ) => Promise<Pick<Response, "ok" | "json">>,
-  allowWrite = false,
-) {
-  Object.defineProperty(globalThis, "fetch", {
-    configurable: true,
-    value: async (path: string, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-
-      if (
-        id !== null &&
-        method === "GET" &&
-        path === `/api/admin/contribution-operations/${id}`
-      ) {
-        return await respond(path, init);
-      }
-
-      if (
-        allowWrite &&
-        method === "POST" &&
-        path === "/api/admin/contribution-operations/actions"
-      ) {
-        return await respond(path, init);
-      }
-
-      unexpected = new Error(`Unexpected request: ${method} ${path}`);
-
-      throw unexpected;
-    },
-  });
-}
+const { serveGift, verifyRequests } = contributionRequests();
 
 function mockQuery<T>(partial: {
   data: T;
-  refetch?: () => Promise<{ isError?: boolean }>;
+  refetch?: () => Promise<{ isError: boolean; error?: Error | null }>;
 }) {
   return {
     isError: false,
     isPending: false,
+    dataUpdatedAt: 0,
     isLoading: false,
     isFetching: false,
     error: null as Error | null,
-    refetch: vi.fn().mockResolvedValue({}),
+    refetch: vi.fn().mockResolvedValue({ isError: false }),
     ...partial,
   };
 }
@@ -463,81 +509,71 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
   beforeEach(() => {
     mockSearch = "";
+    getQueryClient().setQueryData(["admin-crm-tag-options"], []);
     routerPushMock.mockImplementation((url: string) => {
       syncMockSearchFromRouterUrl(url);
     });
     routerReplaceMock.mockImplementation((url: string) => {
       syncMockSearchFromRouterUrl(url);
     });
-    fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
     serveGift(null, vi.fn());
     installDom();
 
-    useAdminCrmRecordsInfiniteGridMock.mockReturnValue({
+    readGrid.mockReturnValue({
+      hasIncompleteRows: false,
+      isError: false,
       columnFilters: [],
       hasMore: false,
       isFetchingMore: false,
       isLoading: false,
-      loadMore: vi.fn(),
-      onFiltersChange: vi.fn(),
+      loadMore: vi.fn<() => void>(),
+      onFiltersChange: vi.fn<() => void>(),
       onRefresh: vi.fn().mockResolvedValue(undefined),
-      onSortingChange: vi.fn(),
+      onSortingChange: vi.fn<() => void>(),
       rows: [crmGridRow],
       sorting: [],
       tableError: null,
     });
-    useAdminCrmRecordDetailMock.mockReturnValue(
-      mockQuery({ data: crmDonorDetail }),
-    );
-    useCreateLinkedCrmNoteMock.mockReturnValue({
+    readDetail.mockReturnValue(mockQuery({ data: crmDonorDetail }));
+    createNote.mockReturnValue({
       isPending: false,
       mutateAsync: vi.fn().mockResolvedValue({}),
     });
-    useCrmTablePreferencesMock.mockReturnValue(mockQuery({ data: undefined }));
-    useSaveCrmRowActionPinMock.mockReturnValue({
+    tablePreferencesQuery.mockReturnValue(mockQuery({ data: undefined }));
+    savePinMutation.mockReturnValue({
       isPending: false,
-      mutate: vi.fn(),
+      mutate: vi.fn<() => void>(),
     });
-    useSaveCrmTenantDefaultMock.mockReturnValue({
+    saveTenantDefaultMutation.mockReturnValue({
       isPending: false,
-      mutate: vi.fn(),
+      mutate: vi.fn<() => void>(),
     });
-    useSaveCrmViewSettingsMock.mockReturnValue({
+    saveViewSettingsMutation.mockReturnValue({
       isPending: false,
-      mutate: vi.fn(),
+      mutate: vi.fn<() => void>(),
     });
-    useCrmNamedViewsMock.mockReturnValue(mockQuery({ data: undefined }));
-    useCreateCrmNamedViewMock.mockReturnValue({
+    namedViewsQuery.mockReturnValue(mockQuery({ data: undefined }));
+    createViewMutation.mockReturnValue({
       isPending: false,
-      mutate: vi.fn(),
+      mutate: vi.fn<() => void>(),
     });
-    useUpdateCrmNamedViewMock.mockReturnValue({
+    updateViewMutation.mockReturnValue({
       isPending: false,
-      mutate: vi.fn(),
+      mutate: vi.fn<() => void>(),
     });
-    useDeleteCrmNamedViewMock.mockReturnValue({
+    deleteViewMutation.mockReturnValue({
       isPending: false,
-      mutate: vi.fn(),
+      mutate: vi.fn<() => void>(),
     });
   }, 90_000);
 
   afterEach(() => {
     cleanup();
+    getQueryClient().clear();
     vi.restoreAllMocks();
     vi.clearAllMocks();
 
-    if (fetchDescriptor) {
-      Object.defineProperty(globalThis, "fetch", fetchDescriptor);
-    } else {
-      Reflect.deleteProperty(globalThis, "fetch");
-    }
-
-    const failure = unexpected;
-    unexpected = undefined;
-
-    if (failure) {
-      throw failure;
-    }
+    verifyRequests();
   });
 
   it.each([
@@ -549,8 +585,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     "shows a $amountCents-cent gift consistently in history and activity",
     async ({ amountCents, currencyCode, display }) => {
       mockSearch = `donor=${DONOR_RECORD_ID}`;
-      useAdminCrmRecordDetailMock.mockReturnValue(
-        mockQuery({
+      readDetail.mockReturnValue(
+        mockQuery<CrmDonorDetailResponse>({
           data: {
             ...crmDonorDetail,
             giftHistory: [
@@ -598,8 +634,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     "does not show an activity amount when its cents value is %s",
     async (amountCents) => {
       mockSearch = `donor=${DONOR_RECORD_ID}`;
-      useAdminCrmRecordDetailMock.mockReturnValue(
-        mockQuery({
+      readDetail.mockReturnValue(
+        mockQuery<CrmDonorDetailResponse>({
           data: {
             ...crmDonorDetail,
             timeline: [
@@ -632,14 +668,11 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   );
 
   it("treats fallback activity amounts as integer cents", async () => {
-    const { DetailDrawer } =
-      await import("../../../../../apps/admin/app/(app)/crm/detail-drawer");
-
-    useAdminCrmRecordDetailMock.mockReturnValue(mockQuery({ data: undefined }));
+    readDetail.mockReturnValue(mockQuery({ data: undefined }));
 
     const view = render(
       <CrmProviders>
-        <DetailDrawer
+        <Drawer
           contact={{
             ...crmGridRow,
             activities: [
@@ -811,7 +844,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("renders the next-best action and a grouped, filtered more-actions menu", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d002";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
 
@@ -857,15 +890,17 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
   it("restores donor drawer deep links even when the donor is off the loaded grid", async () => {
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordsInfiniteGridMock.mockReturnValue({
+    readGrid.mockReturnValue({
+      hasIncompleteRows: false,
+      isError: false,
       columnFilters: [],
       hasMore: false,
       isFetchingMore: false,
       isLoading: false,
-      loadMore: vi.fn(),
-      onFiltersChange: vi.fn(),
+      loadMore: vi.fn<() => void>(),
+      onFiltersChange: vi.fn<() => void>(),
       onRefresh: vi.fn().mockResolvedValue(undefined),
-      onSortingChange: vi.fn(),
+      onSortingChange: vi.fn<() => void>(),
       rows: [],
       sorting: [],
       tableError: null,
@@ -905,7 +940,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         }),
     );
 
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({
         data: crmDonorDetailFor(donationId),
         refetch: detailRefetch,
@@ -1011,7 +1046,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
       isError: true,
     });
 
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({
         data: crmDonorDetailFor(donationId),
         refetch: detailRefetch,
@@ -1161,7 +1196,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     const donationId = "00000000-0000-4000-8000-00000000d00c";
     const legacy: GiftScenario = { intakeFormat: "legacy_header" };
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId, legacy) }),
     );
 
@@ -1210,8 +1245,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     };
 
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    const detailRefetch = vi.fn().mockResolvedValue({});
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    const detailRefetch = vi.fn().mockResolvedValue({ isError: false });
+    readDetail.mockReturnValue(
       mockQuery({
         data: crmDonorDetailFor(donationId, reviewOptions),
         refetch: detailRefetch,
@@ -1293,7 +1328,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("opens the full contribution detail from the result panel without leaving CRM", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00c";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
 
@@ -1372,7 +1407,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("returns focus to the triggering row action when the operation shell closes", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00d";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
     serveGift(
@@ -1444,10 +1479,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     };
 
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId, postedOptions) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -1492,10 +1527,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     };
 
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId, postedOptions) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -1541,10 +1576,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     };
 
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(DONATION_ID, options) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -1572,11 +1607,11 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("pins a row action by stable operation id from the menu", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d006";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    const pinMutate = vi.fn();
-    useSaveCrmRowActionPinMock.mockReturnValue({
+    const pinMutate = vi.fn<() => void>();
+    savePinMutation.mockReturnValue({
       isPending: false,
       mutate: pinMutate,
     });
@@ -1623,7 +1658,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     const base = crmDonorDetailFor(giftA).giftHistory[0];
     assert.isDefined(base);
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({
         data: {
           ...crmDonorDetail,
@@ -1644,7 +1679,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -1693,10 +1728,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("previews a scoped reset before applying it", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d009";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -1714,8 +1749,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    const viewSettingsMutate = vi.fn();
-    useSaveCrmViewSettingsMock.mockReturnValue({
+    const viewSettingsMutate = vi.fn<() => void>();
+    saveViewSettingsMutation.mockReturnValue({
       isPending: false,
       mutate: viewSettingsMutate,
     });
@@ -1764,10 +1799,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("hides tenant-default management without the server capability flag", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00c";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -1809,10 +1844,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("saves the current resolved settings as the tenant default after confirming", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00d";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -1830,8 +1865,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    const tenantDefaultMutate = vi.fn();
-    useSaveCrmTenantDefaultMock.mockReturnValue({
+    const tenantDefaultMutate = vi.fn<() => void>();
+    saveTenantDefaultMutation.mockReturnValue({
       isPending: false,
       mutate: tenantDefaultMutate,
     });
@@ -1894,10 +1929,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   ) {
     const donationId = "00000000-0000-4000-8000-00000000d00e";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -1935,8 +1970,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   ] as const)(
     "copies only a current personal pin when saving a view with %s",
     async (userPin, expected) => {
-      const createView = vi.fn();
-      useCreateCrmNamedViewMock.mockReturnValue({
+      const createView = vi.fn<() => void>();
+      createViewMutation.mockReturnValue({
         isPending: false,
         mutate: createView,
       });
@@ -1973,8 +2008,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   ] as const)(
     "publishes the effective pin from user %s and organization %s",
     async (userPin, tenantPin, expected) => {
-      const tenantDefaultMutate = vi.fn();
-      useSaveCrmTenantDefaultMock.mockReturnValue({
+      const tenantDefaultMutate = vi.fn<() => void>();
+      saveTenantDefaultMutation.mockReturnValue({
         isPending: false,
         mutate: tenantDefaultMutate,
       });
@@ -2008,10 +2043,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("disables the tenant-default confirm button while the publish is pending", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00f";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -2022,10 +2057,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    const tenantDefaultMutate = vi.fn();
+    const tenantDefaultMutate = vi.fn<() => void>();
     // A publish is already in flight: the confirm button must not fire a
     // second tenant-wide write.
-    useSaveCrmTenantDefaultMock.mockReturnValue({
+    saveTenantDefaultMutation.mockReturnValue({
       isPending: true,
       mutate: tenantDefaultMutate,
     });
@@ -2068,10 +2103,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("applies the default named view automatically when no working preference exists", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00a";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -2081,7 +2116,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    useCrmNamedViewsMock.mockReturnValue(
+    namedViewsQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -2098,8 +2133,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    const viewSettingsMutate = vi.fn();
-    useSaveCrmViewSettingsMock.mockReturnValue({
+    const viewSettingsMutate = vi.fn<() => void>();
+    saveViewSettingsMutation.mockReturnValue({
       isPending: false,
       mutate: viewSettingsMutate,
     });
@@ -2133,10 +2168,10 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
   it("deleting the default view asks for a replacement default", async () => {
     const donationId = "00000000-0000-4000-8000-00000000d00b";
     mockSearch = `donor=${DONOR_RECORD_ID}`;
-    useAdminCrmRecordDetailMock.mockReturnValue(
+    readDetail.mockReturnValue(
       mockQuery({ data: crmDonorDetailFor(donationId) }),
     );
-    useCrmTablePreferencesMock.mockReturnValue(
+    tablePreferencesQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -2150,7 +2185,7 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    useCrmNamedViewsMock.mockReturnValue(
+    namedViewsQuery.mockReturnValue(
       mockQuery({
         data: {
           tableId: "crm.giftHistory",
@@ -2175,8 +2210,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
         },
       }),
     );
-    const deleteMutate = vi.fn();
-    useDeleteCrmNamedViewMock.mockReturnValue({
+    const deleteMutate = vi.fn<() => void>();
+    deleteViewMutation.mockReturnValue({
       isPending: false,
       mutate: deleteMutate,
     });

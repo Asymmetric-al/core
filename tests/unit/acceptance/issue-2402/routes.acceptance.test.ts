@@ -6,6 +6,7 @@
  * D-18 (AL-2671 N6 PR 1, invariant 2): the session cookie fixture is the
  * active project's name only, with __Host- over HTTPS, as a browser sends it.
  */
+import { createAuthRequests } from "../../auth/next-auth-request";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { getAdminClient } from "@asym/database/supabase/admin";
@@ -22,13 +23,13 @@ const m = vi.hoisted(() => {
   const auth: AuthContext = {
     email: null,
     isAuthenticated: true,
-    userId: "user",
+    userId: "55555555-5555-4555-8555-555555555555",
     tenantId: "11111111-1111-4111-8111-111111111111",
     profileId: "22222222-2222-4222-8222-222222222222",
     // D-18: supply the session's selected assignment, now required before the same route assertions run.
     assignment: {
       assignmentId: "44444444-4444-4444-8444-444444444444",
-      userId: "user",
+      userId: "55555555-5555-4555-8555-555555555555",
       tenantId: "11111111-1111-4111-8111-111111111111",
       revision: "1",
       membershipRole: "staff",
@@ -50,15 +51,7 @@ const m = vi.hoisted(() => {
   return { auth };
 });
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Vitest has no Next.js request cookie store. The cookie-only CRM route must construct its own session client with an empty store.
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ getAll: () => [] }),
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: async () => m.auth,
-}));
+const requests = createAuthRequests();
 
 const { client: admin } = getAdminClient();
 
@@ -86,7 +79,49 @@ async function offline(input: RequestInfo | URL, init?: RequestInit) {
   try {
     if (
       origin !== "http://127.0.0.1:54321" ||
-      request.headers.get("apikey") !== "test-anon-key" ||
+      request.headers.get("authorization") !== "Bearer acceptance-token" ||
+      request.headers.get("apikey") !== "test-anon-key"
+    ) {
+      throw new Error("Unexpected CRM origin or key");
+    }
+
+    const { assignment } = m.auth;
+
+    if (!assignment) {
+      throw new Error("Missing assignment");
+    }
+
+    if (request.method === "GET" && pathname === "/auth/v1/user") {
+      return Response.json({ id: m.auth.userId });
+    }
+
+    if (
+      request.method === "GET" &&
+      pathname === "/rest/v1/profiles" &&
+      new URL(request.url).searchParams.get("user_id") === `eq.${m.auth.userId}`
+    ) {
+      return Response.json({ id: m.auth.profileId });
+    }
+
+    if (
+      request.method === "POST" &&
+      name === "current_user_assignments" &&
+      pathname === "/rest/v1/rpc/current_user_assignments"
+    ) {
+      return Response.json([
+        {
+          id: assignment.assignmentId,
+          user_id: assignment.userId,
+          tenant_id: assignment.tenantId,
+          role: assignment.membershipRole,
+          staff_role: assignment.staffRole,
+          is_tenant_admin: assignment.isTenantAdmin,
+          updated_at: assignment.revision,
+        },
+      ]);
+    }
+
+    if (
       request.headers.get("x-asym-tenant") !== m.auth.tenantId ||
       request.headers.get("x-asym-assignment") !==
         m.auth.assignment?.assignmentId
@@ -137,8 +172,9 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllGlobals();
+  await requests.settle();
 
   if (unexpected.length > 0) {
     throw new Error(`Unexpected requests: ${unexpected.join(", ")}`);
@@ -167,6 +203,15 @@ const names = [
   "delete_crm_table_named_view",
 ];
 
+const cookieSession = Buffer.from(
+  JSON.stringify({
+    access_token: "acceptance-token",
+    refresh_token: "offline-refresh",
+    expires_at: 4_102_444_800,
+    user: { id: "55555555-5555-4555-8555-555555555555" },
+  }),
+).toString("base64url");
+
 function run(i: number, body?: unknown, bearer = true) {
   const writeMethod = i === 2 ? "POST" : "PUT";
 
@@ -176,9 +221,13 @@ function run(i: number, body?: unknown, bearer = true) {
       method: i === 4 ? "DELETE" : writeMethod,
       headers: {
         "content-type": "application/json",
+        "x-asym-role-class": "staff",
         ...(bearer
           ? { authorization: "Bearer acceptance-token" }
-          : { cookie: "sb-127-auth-token=session" }),
+          : {
+              cookie: `sb-127-auth-token=base64-${cookieSession}`,
+              host: "localhost",
+            }),
       },
       ...(i === 4
         ? undefined
@@ -187,6 +236,14 @@ function run(i: number, body?: unknown, bearer = true) {
           }),
     },
   );
+
+  if (!bearer) {
+    return requests.inRequest(request, () => R.PUT(request));
+  }
+
+  if (i === 2 && m.auth.profileId === null) {
+    return R.createNamedViewPost(async () => m.auth)(request);
+  }
 
   const handler = routes[i];
 

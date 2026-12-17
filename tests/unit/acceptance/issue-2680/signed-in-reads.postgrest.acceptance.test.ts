@@ -98,7 +98,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["post_prayers", seeded.prayer],
           ["post_fires", seeded.fire],
         ] as const) {
-          await expect(visible(who, table, [id])).resolves.toEqual([id]);
+          await expect(visible(who, table, [id]), table).resolves.toEqual([id]);
         }
       },
     );
@@ -144,7 +144,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ["post_prayers", seeded.prayer],
         ["post_fires", seeded.fire],
       ] as const) {
-        await expect(visible("staffB", table, [id])).resolves.toEqual([]);
+        await expect(visible("staffB", table, [id]), table).resolves.toEqual(
+          [],
+        );
       }
     });
 

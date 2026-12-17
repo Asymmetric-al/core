@@ -163,16 +163,16 @@ describe.skipIf(!ADMIN_URL)(
       const file = migration(suffix);
       catchUp(file.slice(MIG.length + 1, MIG.length + 15));
       const before = await snapshot();
-      await expect(committed(file)).resolves.toBe(false);
+      await expect(committed(file), "before the file").resolves.toBe(false);
       apply(file);
-      await expect(committed(file)).resolves.toBe(true);
+      await expect(committed(file), "after the file").resolves.toBe(true);
       await data.afterUp?.();
       await db.query(downSql(file));
-      await expect(snapshot()).resolves.toEqual(before);
-      await expect(committed(file)).resolves.toBe(false);
+      await expect(snapshot(), "after the Down").resolves.toEqual(before);
+      await expect(committed(file), "after the Down").resolves.toBe(false);
       await data.afterDown?.();
       apply(file);
-      await expect(committed(file)).resolves.toBe(true);
+      await expect(committed(file), "applied again").resolves.toBe(true);
     };
 
     async function prepareMigrationDatabase() {
@@ -293,7 +293,7 @@ describe.skipIf(!ADMIN_URL)(
 
       await upAndDown("_wp5_rest2_add_partner_digest", {
         afterUp: async () => {
-          await expect(preferences()).resolves.toEqual({
+          await expect(preferences(), "after the file").resolves.toEqual({
             corrected: "phone",
             blankEmail: null,
             text: "text",
@@ -311,7 +311,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         },
         afterDown: async () => {
-          await expect(preferences()).resolves.toEqual({
+          await expect(preferences(), "after the Down").resolves.toEqual({
             corrected: "email",
             blankEmail: "text",
             text: "text",
@@ -409,8 +409,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(refused.stderr).toContain(
         "2 donors have no Party; nothing was changed",
       );
-      await expect(snapshot()).resolves.toEqual(beforeRefusal);
-      await expect(committed(file)).resolves.toBe(false);
+      await expect(snapshot(), "after refused migration").resolves.toEqual(
+        beforeRefusal,
+      );
+      await expect(committed(file), "after refused migration").resolves.toBe(
+        false,
+      );
       expect(
         (
           await db.query(
@@ -430,7 +434,7 @@ describe.skipIf(!ADMIN_URL)(
           const again = psql(file);
           expect(again.status).not.toBe(0);
           expect(again.stderr).toMatch(/does not exist/);
-          await expect(committed(file)).resolves.toBe(true);
+          await expect(committed(file), "after second run").resolves.toBe(true);
         },
       });
     }, 300_000);

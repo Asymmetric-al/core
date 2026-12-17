@@ -372,6 +372,7 @@ export function loadSpec(rel: string, opts: Opts = {}) {
     { filename: rel },
   );
 
+  // oxlint-disable-next-line typescript/no-unsafe-call -- AL-2728: Node types compileFunction as Function. This runs the transpiled spec with its require, exports, console and process bindings in declaration order.
   execute(require, {}, { ...console, log }, { env });
 
   async function run(c: Case) {

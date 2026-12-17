@@ -7,7 +7,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { act, cleanup, render, screen, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+
 import {
   afterEach,
   assert,
@@ -15,21 +15,24 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 
-const state = vi.hoisted(() => ({
-  funds: [] as unknown[],
-  hosts: [] as string[],
-}));
+import type { PublicOrganizationFund } from "../../../../packages/api/src/donate/public-organization-funds";
 
-vi.mock("@asym/api/donate/guest/giving-accepted", () => ({
-  givableOrganizationFunds: async (host: string) => {
-    state.hosts.push(host);
+type FundRow = PublicOrganizationFund & {
+  description?: string;
+  restriction_class?: string;
+};
 
-    return state.funds;
-  },
-}));
+const state = { funds: new Array<FundRow>(), hosts: new Array<string>() };
+
+async function readFunds(host: string) {
+  state.hosts.push(host);
+
+  return state.funds;
+}
 
 const { SupportOurMinistry } =
   await import("../../../../apps/donor/app/(public)/(solid)/[[...cmsSlug]]/support-our-ministry");
@@ -65,7 +68,7 @@ afterEach(() => {
 });
 
 async function renderSection(host = HOST) {
-  const node = (await SupportOurMinistry({ host })) as ReactNode;
+  const node = await SupportOurMinistry({ readFunds, host });
 
   if (node === null) {
     return null;
@@ -177,14 +180,18 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
   it("is left out when no fund can be given to now: guest giving closed, no payment account, every fund hidden or closed, a host of no organization, or a failed or late read", async () => {
     state.funds = [];
 
-    await expect(SupportOurMinistry({ host: HOST })).resolves.toBeNull();
+    await expect(
+      SupportOurMinistry({ readFunds, host: HOST }),
+    ).resolves.toBeNull();
     expect(state.hosts).toEqual([HOST]);
   });
 
   it("is left out without asking for funds when there is no host", async () => {
     state.funds = [{ id: GENERAL, name: "General Fund", publicNote: null }];
 
-    await expect(SupportOurMinistry({ host: "  " })).resolves.toBeNull();
+    await expect(
+      SupportOurMinistry({ readFunds, host: "  " }),
+    ).resolves.toBeNull();
     expect(state.hosts).toEqual([]);
   });
 });
@@ -239,4 +246,21 @@ describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the 
       expect(source, file).not.toMatch(/fund=general/i);
     }
   });
+});
+
+test("uses the default closed giving gate without reading funds", async () => {
+  vi.stubEnv("GUEST_GIVING_ENABLED", "false");
+
+  const fetchFunds = vi.fn(() => {
+    throw new Error("Unexpected funds request");
+  });
+
+  vi.stubGlobal("fetch", fetchFunds);
+
+  try {
+    await expect(SupportOurMinistry({ host: HOST })).resolves.toBeNull();
+    expect(fetchFunds).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

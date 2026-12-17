@@ -12,7 +12,12 @@ import {
 import { z } from "zod";
 
 import { WorkflowLedgerTable } from "../../../../../packages/api/tests/oracles/workflow-ledger-table";
-import type * as LedgerModule from "../../../../../packages/api/src/workflows/ledger";
+import { requestWorkflowDispatch } from "../../../../../packages/api/src/workflows/ledger";
+import { verifyResendWebhookSignature } from "@asym/email";
+import { SupabaseClient } from "@supabase/supabase-js";
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { mailRequests } from "./mail-requests";
 
 import type { Json } from "@asym/database/types";
 
@@ -27,188 +32,32 @@ const appliedEvent = z.object({ p_event: z.looseObject({}) });
 
 const dispatchInput = z.object({ idempotencyKey: z.string() });
 
-const {
-  verifyResendWebhookSignatureMock,
-  getReceivedEmailMock,
-  listReceivedEmailAttachmentsMock,
-  getAdminClientMock,
-  fromMock,
-  lifecycle,
-  upsertEmailEventsMock,
-  insertEmailEventsMock,
-  upsertSuppressionsMock,
-  updateSendLogsMock,
-  applyEventMock,
-  storeInboundMock,
-  emailSendLogsSelectMock,
-  emailSendLogsSelectLimitMock,
-  routeInboundToSupportHubMock,
-  requestWorkflowDispatchMock,
-} = vi.hoisted(() => {
-  const upsertEmailEvents = vi
-    .fn()
-    .mockResolvedValue({ data: null, error: null });
+const transport = mailRequests();
+const verify = vi.fn(verifyResendWebhookSignature);
+const requestWorkflowDispatchMock = vi.fn<typeof requestWorkflowDispatch>();
 
-  const insertEmailEvents = vi
-    .fn()
-    .mockResolvedValue({ data: null, error: null });
+const applyEventMock =
+  vi.fn<(fn: string, args: RpcArgs) => Promise<RpcAnswer>>();
 
-  const upsertSuppressions = vi
-    .fn()
-    .mockResolvedValue({ data: null, error: null });
-
-  const storeInbound = vi.fn(
-    async (_message: Json | undefined): Promise<RpcAnswer> => ({
-      data: {
-        stored: true,
-        held: false,
-        created: true,
-        id: "inbound-row-1",
-        tenant_id: "tenant_inbound",
-      },
-      error: null,
-    }),
-  );
-
-  const emailSendLogsSelectLimit = vi
-    .fn()
-    .mockResolvedValue({ data: [], error: null });
-
-  const emailSendLogsSelectEq = vi.fn(() => ({
-    limit: emailSendLogsSelectLimit,
-  }));
-
-  const emailSendLogsSelect = vi.fn(() => ({ eq: emailSendLogsSelectEq }));
-
-  const updateSendLogsIs = vi
-    .fn()
-    .mockResolvedValue({ data: null, error: null });
-
-  const updateSendLogsEqSecond = vi.fn(() => ({ is: updateSendLogsIs }));
-
-  const applyEvent = vi
-    .fn<(fn: string, args: RpcArgs) => Promise<RpcAnswer>>()
-    .mockResolvedValue({ data: { attached: false }, error: null });
-
-  const updateSendLogsEqFirst = vi.fn(() => ({ eq: updateSendLogsEqSecond }));
-  const updateSendLogs = vi.fn(() => ({ eq: updateSendLogsEqFirst }));
-
-  const tenantLifecycle = { status: "active" };
-
-  const read = <Result>(result: () => Result) => {
-    const query = Object.assign(Promise.resolve().then(result), {
-      select: vi.fn(() => query),
-      eq: vi.fn(() => query),
-      is: vi.fn(() => query),
-      order: vi.fn(() => query),
-      maybeSingle: vi.fn(async () => result()),
-    });
-
-    return query;
-  };
-
-  const from = vi.fn((table: string) => {
-    if (table === "tenants") {
-      return read(() => ({
-        data: { status: tenantLifecycle.status },
-        error: null,
-      }));
-    }
-
-    if (table === "workflow_dispatch_requests") {
-      return read(() => ({ data: [], count: 0, error: null }));
-    }
-
-    if (table === "email_inbound_messages") {
-      return read(() => ({
-        data: { initial_dispatch_request_id: null },
-        error: null,
-      }));
-    }
-
-    if (table === "email_events") {
-      return {
-        upsert: upsertEmailEvents,
-        insert: insertEmailEvents,
-      };
-    }
-
-    if (table === "email_suppressions") {
-      return {
-        upsert: upsertSuppressions,
-      };
-    }
-
-    if (table === "email_send_logs") {
-      return {
-        select: emailSendLogsSelect,
-        update: updateSendLogs,
-      };
-    }
-
-    return {};
-  });
-
-  return {
-    verifyResendWebhookSignatureMock: vi.fn(),
-    getReceivedEmailMock: vi.fn(),
-    listReceivedEmailAttachmentsMock: vi.fn(),
-    getAdminClientMock: vi.fn(),
-    fromMock: from,
-    lifecycle: tenantLifecycle,
-    upsertEmailEventsMock: upsertEmailEvents,
-    insertEmailEventsMock: insertEmailEvents,
-    upsertSuppressionsMock: upsertSuppressions,
-    updateSendLogsMock: updateSendLogs,
-    updateSendLogsEqFirstMock: updateSendLogsEqFirst,
-    updateSendLogsEqSecondMock: updateSendLogsEqSecond,
-    updateSendLogsIsMock: updateSendLogsIs,
-    applyEventMock: applyEvent,
-    storeInboundMock: storeInbound,
-    emailSendLogsSelectMock: emailSendLogsSelect,
-    emailSendLogsSelectEqMock: emailSendLogsSelectEq,
-    emailSendLogsSelectLimitMock: emailSendLogsSelectLimit,
-    routeInboundToSupportHubMock: vi.fn(),
-    requestWorkflowDispatchMock: vi.fn(),
-  };
-});
-
-vi.mock("@asym/email", () => ({
-  verifyResendWebhookSignature: verifyResendWebhookSignatureMock,
-  getReceivedEmail: getReceivedEmailMock,
-  listReceivedEmailAttachments: listReceivedEmailAttachmentsMock,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/admin/support-hub/inbound-router",
-  () => ({
-    routeInboundToSupportHub: routeInboundToSupportHubMock,
+const storeInboundMock = vi.fn(
+  async (_message: Json | undefined): Promise<RpcAnswer> => ({
+    data: {
+      stored: true,
+      held: false,
+      created: true,
+      id: "inbound-row-1",
+      tenant_id: "tenant_inbound",
+    },
+    error: null,
   }),
 );
 
-vi.mock("../../../../../packages/api/src/workflows/ledger", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../../../../packages/api/src/workflows/ledger")
-  >("../../../../../packages/api/src/workflows/ledger");
-
-  return {
-    ...actual,
-    requestWorkflowDispatch: requestWorkflowDispatchMock,
-  };
-});
-
-async function POST(request: NextRequest) {
-  vi.resetModules();
-
-  const route =
-    await import("../../../../../packages/api/src/email/webhooks/resend");
-
-  return await route.POST(request);
-}
+const lifecycle = { status: "active" };
+const fromCalls = () => vi.spyOn(SupabaseClient.prototype, "from");
+let fromMock: ReturnType<typeof fromCalls>;
+const external: string[] = [];
+const signingKey = Buffer.from("offline-mail-signing-fixture");
+const hookSecret = `whsec_${signingKey.toString("base64")}`;
 
 function createWebhookRequest(payload: unknown): NextRequest {
   return new NextRequest("https://example.com/api/email/webhooks/resend", {
@@ -223,54 +72,194 @@ function createWebhookRequest(payload: unknown): NextRequest {
   });
 }
 
+function signedWebhook(event: unknown) {
+  const body = JSON.stringify(event);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+
+  const signature = createHmac("sha256", signingKey)
+    .update(`evt_1.${timestamp}.${body}`)
+    .digest("base64");
+
+  const request = createWebhookRequest(body);
+  request.headers.set("svix-timestamp", timestamp);
+  request.headers.set("svix-signature", `v1,${signature}`);
+
+  return request;
+}
+
+function dispatchAnswer(
+  outcome: "failed" | "dispatched" | "already_dispatched",
+) {
+  return async (
+    ...[, input]: Parameters<typeof requestWorkflowDispatch>
+  ): ReturnType<typeof requestWorkflowDispatch> => {
+    const now = "2026-02-23T10:00:00.000Z";
+    const failed = outcome === "failed";
+    const error = failed ? "connect ECONNREFUSED" : null;
+
+    return {
+      outcome,
+      reused: outcome === "already_dispatched",
+      error,
+      request: {
+        ...input,
+        id: "wdr-1",
+        context: {},
+        schemaVersion: 1,
+        status: failed ? "failed" : "dispatched",
+        dispatchAttempts: 1,
+        nextAttemptAt: now,
+        lastErrorCode: null,
+        lastErrorMessage: error,
+        eventIds: [],
+        dispatchedAt: failed ? null : now,
+        deadLetterAt: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    };
+  };
+}
+
+async function POST(request: NextRequest) {
+  vi.resetModules();
+
+  const route =
+    await import("../../../../../packages/api/src/email/webhooks/resend");
+
+  return await route.processResendWebhook(
+    request,
+    verify,
+    requestWorkflowDispatchMock,
+  );
+}
+
+async function webhookFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, init);
+  const { origin, pathname, searchParams } = new URL(request.url);
+
+  if (origin !== "http://127.0.0.1:54321") {
+    external.push(pathname);
+    throw new Error("Unexpected provider request");
+  }
+
+  if (
+    request.headers.get("authorization") !== "Bearer webhook-fixture" ||
+    request.headers.get("apikey") !== "webhook-fixture"
+  ) {
+    throw new Error("Unexpected webhook client");
+  }
+
+  if (request.method === "POST" && searchParams.size === 0) {
+    const args = z.record(z.string(), z.json()).parse(await request.json());
+    let reply: RpcAnswer;
+
+    if (pathname === "/rest/v1/rpc/mail_inbound_store") {
+      reply = await storeInboundMock(args.p_message);
+    } else if (pathname === "/rest/v1/rpc/mail_delivery_apply_event") {
+      reply = await applyEventMock("mail_delivery_apply_event", args);
+    } else {
+      throw new Error("Unexpected webhook write");
+    }
+
+    return Response.json(reply.error ?? reply.data, {
+      status: reply.error ? 400 : 200,
+    });
+  }
+
+  if (request.method === "GET") {
+    const tenant = z
+      .object({
+        value: z.object({ data: z.object({ tenant_id: z.string() }) }),
+      })
+      .parse(storeInboundMock.mock.settledResults.at(-1)).value.data.tenant_id;
+
+    const filters = Object.fromEntries(searchParams);
+
+    if (pathname === "/rest/v1/tenants") {
+      z.strictObject({
+        select: z.literal("status"),
+        id: z.literal(`eq.${tenant}`),
+      }).parse(filters);
+
+      return Response.json([{ status: lifecycle.status }]);
+    }
+
+    if (pathname === "/rest/v1/email_inbound_messages") {
+      z.strictObject({
+        select: z.literal("initial_dispatch_request_id"),
+        id: z.literal("eq.inbound-row-1"),
+        tenant_id: z.literal(`eq.${tenant}`),
+      }).parse(filters);
+
+      return Response.json([{ initial_dispatch_request_id: null }]);
+    }
+
+    if (pathname === "/rest/v1/workflow_dispatch_requests") {
+      z.strictObject({
+        tenant_id: z.literal(`eq.${tenant}`),
+        subject_type: z.literal("eq.email_inbound_message"),
+        subject_id: z.literal("eq.inbound-row-1"),
+        workflow_name: z.literal("eq.email/inbound-email.process.requested"),
+        order: z.literal("created_at.desc,id.desc"),
+        select: z.literal(
+          "id,idempotency_key,status,dispatch_attempts,created_at",
+        ),
+      }).parse(filters);
+
+      return Response.json([]);
+    }
+  }
+
+  throw new Error("Unexpected webhook request");
+}
+
 describe("api/email/webhooks/resend", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     lifecycle.status = "active";
-    verifyResendWebhookSignatureMock.mockReset();
-    requestWorkflowDispatchMock.mockReset();
-    applyEventMock.mockReset();
-    applyEventMock.mockResolvedValue({
-      data: { attached: false },
-      error: null,
-    });
-    vi.stubEnv("RESEND_WEBHOOK_SECRET", "whsec_test");
+    external.length = 0;
+    fromMock = fromCalls();
+    transport.mockImplementation(webhookFetch);
+    requestWorkflowDispatchMock
+      .mockReset()
+      .mockImplementation(dispatchAnswer("dispatched"));
+    applyEventMock
+      .mockReset()
+      .mockResolvedValue({ data: { attached: false }, error: null });
+    vi.stubEnv("RESEND_WEBHOOK_SECRET", hookSecret);
     vi.stubEnv("RESEND_API_KEY", "re_test");
-    getReceivedEmailMock.mockResolvedValue({
-      success: true,
-      data: { text: "body", html: "<p>body</p>" },
-    });
-    listReceivedEmailAttachmentsMock.mockResolvedValue({
-      success: true,
-      data: [],
-    });
-    emailSendLogsSelectLimitMock.mockResolvedValue({ data: [], error: null });
-    routeInboundToSupportHubMock.mockResolvedValue({
-      status: "skipped",
-      conversationId: null,
-      messageId: null,
-      reason: "No Support Hub inbox matched the inbound recipients.",
-    });
-    requestWorkflowDispatchMock.mockResolvedValue({
-      outcome: "dispatched",
-      request: { id: "wdr-1" },
-      reused: false,
-      error: null,
-    });
-    getAdminClientMock.mockReturnValue({
-      client: {
-        from: fromMock,
-        rpc: (fn: string, args: RpcArgs) =>
-          fn === "mail_inbound_store"
-            ? storeInboundMock(args.p_message)
-            : applyEventMock(fn, args),
-      },
-      error: null,
-    });
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "webhook-fixture");
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("accepts a signed event on the default webhook and refuses a changed signature before persistence", async () => {
+    vi.resetModules();
+
+    const route =
+      await import("../../../../../packages/api/src/email/webhooks/resend");
+
+    const event = {
+      type: "email.delivered",
+      created_at: "2026-02-23T10:00:00.000Z",
+      data: { email_id: "msg_default" },
+    };
+
+    const changed = signedWebhook(event);
+    changed.headers.set("svix-id", "other");
+    const refused = await route.POST(changed);
+    expect(refused.status).toBe(401);
+    expect(transport).not.toHaveBeenCalled();
+    applyEventMock.mockResolvedValueOnce({
+      data: { attached: true },
+      error: null,
+    });
+    const accepted = await route.POST(signedWebhook(event));
+    expect(accepted.status).toBe(200);
+    expect(applyEventMock).toHaveBeenCalledOnce();
   });
 
   it("returns 503 when webhook verification secret is not configured", async () => {
@@ -281,7 +270,7 @@ describe("api/email/webhooks/resend", () => {
     await expect(response.json()).resolves.toMatchObject({
       code: "webhook_verification_unconfigured",
     });
-    expect(verifyResendWebhookSignatureMock).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
   });
 
   it("returns 503 when Resend API access is not configured", async () => {
@@ -292,19 +281,13 @@ describe("api/email/webhooks/resend", () => {
     await expect(response.json()).resolves.toMatchObject({
       code: "resend_api_key_unconfigured",
     });
-    expect(verifyResendWebhookSignatureMock).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
   });
 
   it("returns 401 when webhook signature verification fails", async () => {
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: false,
-      error: "invalid signature",
-      errorCode: "webhook_signature_invalid",
-    });
-
     const response = await POST(createWebhookRequest({ hello: "world" }));
     expect(response.status).toBe(401);
-    expect(verifyResendWebhookSignatureMock).toHaveBeenCalledWith(
+    expect(verify).toHaveBeenCalledWith(
       expect.objectContaining({ payload: '{"hello":"world"}' }),
     );
     await expect(response.json()).resolves.toMatchObject({
@@ -318,30 +301,25 @@ describe("api/email/webhooks/resend", () => {
       .mockReturnValue(undefined);
 
     try {
-      getAdminClientMock.mockReturnValueOnce({
-        client: null,
-        error: "Admin client unavailable",
-      });
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-02-23T10:00:00.000Z",
-          data: {
-            tenant_id: "tenant_direct",
-            email_id: "msg_123",
-          },
-        },
-      });
+      vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", undefined);
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.delivered",
+        created_at: "2026-02-23T10:00:00.000Z",
+        data: {
+          tenant_id: "tenant_direct",
+          email_id: "msg_123",
+        },
+      };
+
+      const response = await POST(signedWebhook(incoming));
       expect(response.status).toBe(503);
       await expect(response.json()).resolves.toMatchObject({
         code: "webhook_persistence_unavailable",
         accepted: false,
       });
-      expect(upsertEmailEventsMock).not.toHaveBeenCalled();
-      expect(insertEmailEventsMock).not.toHaveBeenCalled();
+      expect(tableCalls()).not.toContain("email_events");
+      expect(transport).not.toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
     }
@@ -362,18 +340,17 @@ describe("api/email/webhooks/resend", () => {
       },
       error: null,
     });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.failed",
-        created_at: "2026-12-05T10:00:00.000Z",
-        data: {
-          email_id: "msg_failed",
-          failed: { reason: "reached_daily_quota" },
-        },
+
+    const incoming = {
+      type: "email.failed",
+      created_at: "2026-12-05T10:00:00.000Z",
+      data: {
+        email_id: "msg_failed",
+        failed: { reason: "reached_daily_quota" },
       },
-    });
-    const response = await POST(createWebhookRequest({}));
+    };
+
+    const response = await POST(signedWebhook(incoming));
     expect(response.status).toBe(200);
 
     const expectedEvent: unknown = expect.objectContaining({
@@ -395,24 +372,22 @@ describe("api/email/webhooks/resend", () => {
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.bounced",
-          created_at: "2026-12-05T10:00:00.000Z",
-          data: {
-            tenant_id: "tenant_direct",
-            metadata: { tenant_id: "tenant_metadata" },
-            tags: [{ name: "tenant_id", value: "tenant_tag" }],
-            resend_event_id: "evt_123",
-            email_id: "msg_123",
-            to: ["recipient@example.com"],
-            subject: "Quarterly letter",
-          },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.bounced",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: {
+          tenant_id: "tenant_direct",
+          metadata: { tenant_id: "tenant_metadata" },
+          tags: [{ name: "tenant_id", value: "tenant_tag" }],
+          resend_event_id: "evt_123",
+          email_id: "msg_123",
+          to: ["recipient@example.com"],
+          subject: "Quarterly letter",
+        },
+      };
+
+      const response = await POST(signedWebhook(incoming));
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({
         accepted: true,
@@ -458,16 +433,14 @@ describe("api/email/webhooks/resend", () => {
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record", true));
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-12-05T10:00:00.000Z",
-          data: { resend_event_id: "evt_again", email_id: "msg_again" },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.delivered",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: { resend_event_id: "evt_again", email_id: "msg_again" },
+      };
+
+      const response = await POST(signedWebhook(incoming));
 
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toMatchObject({
@@ -487,20 +460,18 @@ describe("api/email/webhooks/resend", () => {
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_message"));
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.complained",
-          created_at: "2026-12-05T10:00:00.000Z",
-          data: {
-            tenant_id: "tenant_direct",
-            resend_event_id: "evt_no_message",
-            email: "recipient@example.com",
-          },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.complained",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: {
+          tenant_id: "tenant_direct",
+          resend_event_id: "evt_no_message",
+          email: "recipient@example.com",
+        },
+      };
+
+      const response = await POST(signedWebhook(incoming));
 
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toMatchObject({
@@ -533,20 +504,18 @@ describe("api/email/webhooks/resend", () => {
         data: { attached: false },
         error: null,
       });
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-12-05T10:00:00.000Z",
-          data: {
-            tenant_id: "tenant_direct",
-            resend_event_id: "evt_lost",
-            email_id: "msg_lost",
-          },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.delivered",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: {
+          tenant_id: "tenant_direct",
+          resend_event_id: "evt_lost",
+          email_id: "msg_lost",
+        },
+      };
+
+      const response = await POST(signedWebhook(incoming));
       expect(response.status).toBe(503);
       await expect(response.json()).resolves.toMatchObject({ accepted: false });
       expect(tableCalls()).toEqual([]);
@@ -560,20 +529,18 @@ describe("api/email/webhooks/resend", () => {
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-12-05T10:00:00.000Z",
-          data: {
-            resend_event_id: "evt_early",
-            email_id: "msg_early",
-            tags: { asym_record: "1" },
-          },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.delivered",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: {
+          resend_event_id: "evt_early",
+          email_id: "msg_early",
+          tags: { asym_record: "1" },
+        },
+      };
+
+      const response = await POST(signedWebhook(incoming));
 
       expect(response.status).toBe(503);
       await expect(response.json()).resolves.toMatchObject({
@@ -592,16 +559,14 @@ describe("api/email/webhooks/resend", () => {
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-12-05T10:00:00.000Z",
-          data: { resend_event_id: "evt_body", email_id: "msg_svix" },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.delivered",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: { resend_event_id: "evt_body", email_id: "msg_svix" },
+      };
+
+      const response = await POST(signedWebhook(incoming));
 
       expect(response.status).toBe(200);
 
@@ -624,12 +589,9 @@ describe("api/email/webhooks/resend", () => {
 
     try {
       const marked = {
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-12-05T10:00:00.000Z",
-          data: { email_id: "msg_logged", tags: { asym_record: "1" } },
-        },
+        type: "email.delivered",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: { email_id: "msg_logged", tags: { asym_record: "1" } },
       };
 
       applyEventMock.mockResolvedValueOnce({
@@ -641,9 +603,8 @@ describe("api/email/webhooks/resend", () => {
           details: "Key (email)=(donor@example.org) already exists.",
         },
       });
-      verifyResendWebhookSignatureMock.mockReturnValueOnce(marked);
 
-      const refused = await POST(createWebhookRequest({ hello: "world" }));
+      const refused = await POST(signedWebhook(marked));
 
       expect(refused.status).toBe(503);
       expect(error).toHaveBeenCalledWith(
@@ -654,14 +615,16 @@ describe("api/email/webhooks/resend", () => {
         }),
       );
 
-      applyEventMock.mockRejectedValueOnce(
-        new Error("socket closed while writing for donor@example.org"),
-      );
-      verifyResendWebhookSignatureMock.mockReturnValueOnce(marked);
+      const broken = vi
+        .spyOn(SupabaseClient.prototype, "rpc")
+        .mockImplementationOnce(() => {
+          throw new Error("socket closed while writing for donor@example.org");
+        });
 
-      const thrown = await POST(createWebhookRequest({ hello: "world" }));
+      const thrown = await POST(signedWebhook(marked));
 
       expect(thrown.status).toBe(503);
+      expect(broken).toHaveBeenCalledOnce();
       const logged = JSON.stringify(error.mock.calls);
       expect(logged).not.toContain("@");
       expect(logged).not.toContain("donor");
@@ -675,16 +638,14 @@ describe("api/email/webhooks/resend", () => {
 
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record", true));
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-12-05T10:00:00.000Z",
-          data: { email_id: "msg_still_early", tags: { asym_record: "1" } },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.delivered",
+        created_at: "2026-12-05T10:00:00.000Z",
+        data: { email_id: "msg_still_early", tags: { asym_record: "1" } },
+      };
+
+      const response = await POST(signedWebhook(incoming));
 
       expect(response.status).toBe(503);
       await expect(response.json()).resolves.toMatchObject({
@@ -704,16 +665,13 @@ describe("api/email/webhooks/resend", () => {
       const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
 
       try {
-        verifyResendWebhookSignatureMock.mockReturnValueOnce({
-          success: true,
-          event: {
-            type,
-            created_at: "2026-12-05T10:00:00.000Z",
-            data: { id: "d_1", name: "example.org", email: "a@example.org" },
-          },
-        });
+        const incoming = {
+          type,
+          created_at: "2026-12-05T10:00:00.000Z",
+          data: { id: "d_1", name: "example.org", email: "a@example.org" },
+        };
 
-        const response = await POST(createWebhookRequest({ hello: "world" }));
+        const response = await POST(signedWebhook(incoming));
 
         expect(response.status).toBe(200);
         await expect(response.json()).resolves.toEqual({
@@ -740,25 +698,19 @@ describe("api/email/webhooks/resend", () => {
       applyEventMock
         .mockResolvedValueOnce(held("no_record"))
         .mockResolvedValueOnce(held("no_record", true));
-      verifyResendWebhookSignatureMock.mockReturnValue({
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-02-23T10:00:00.000Z",
-          data: {
-            email_id: "msg_synthetic_1",
-            email: "recipient@example.com",
-          },
+
+      const incoming = {
+        type: "email.delivered",
+        created_at: "2026-02-23T10:00:00.000Z",
+        data: {
+          email_id: "msg_synthetic_1",
+          email: "recipient@example.com",
         },
-      });
+      };
 
-      const firstResponse = await POST(
-        createWebhookRequest({ hello: "world" }),
-      );
+      const firstResponse = await POST(signedWebhook(incoming));
 
-      const secondResponse = await POST(
-        createWebhookRequest({ hello: "world" }),
-      );
+      const secondResponse = await POST(signedWebhook(incoming));
 
       expect(firstResponse.status).toBe(200);
       expect(secondResponse.status).toBe(200);
@@ -781,27 +733,24 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("resolves inbound tenant from recipient domain, ignoring an organization the payload names, and stores no provider event row", async () => {
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          tenant_id: "tenant_payload",
-          metadata: { tenant_id: "tenant_metadata" },
-          tags: [{ name: "tenant_id", value: "tenant_tag" }],
-          resend_event_id: "evt_inbound",
-          email_id: "inbound_1",
-          from: "sender@example.com",
-          to: ["Receiver <user@one.org>"],
-          cc: [],
-          bcc: [],
-          subject: "hello",
-        },
+    const incoming = {
+      type: "email.received",
+      created_at: "2026-02-23T10:00:00.000Z",
+      data: {
+        tenant_id: "tenant_payload",
+        metadata: { tenant_id: "tenant_metadata" },
+        tags: [{ name: "tenant_id", value: "tenant_tag" }],
+        resend_event_id: "evt_inbound",
+        email_id: "inbound_1",
+        from: "sender@example.com",
+        to: ["Receiver <user@one.org>"],
+        cc: [],
+        bcc: [],
+        subject: "hello",
       },
-    });
+    };
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const response = await POST(signedWebhook(incoming));
     const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
@@ -824,8 +773,8 @@ describe("api/email/webhooks/resend", () => {
       expect.anything(),
       expect.objectContaining({ tenantId: "tenant_inbound" }),
     );
-    expect(insertEmailEventsMock).not.toHaveBeenCalled();
-    expect(upsertEmailEventsMock).not.toHaveBeenCalled();
+    expect(tableCalls()).not.toContain("email_events");
+    expect(tableCalls()).not.toContain("email_suppressions");
     expect(applyEventMock).not.toHaveBeenCalled();
     expect(JSON.stringify(body)).not.toContain("tenant_payload");
   });
@@ -837,23 +786,21 @@ describe("api/email/webhooks/resend", () => {
       storeInboundMock.mockResolvedValueOnce(
         held("inbound_many_organizations"),
       );
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.received",
-          created_at: "2026-02-23T10:00:00.000Z",
-          data: {
-            tenant_id: "tenant_a",
-            resend_event_id: "evt_inbound_ambiguous",
-            email_id: "inbound_ambiguous_1",
-            from: "sender@example.com",
-            to: ["user@shared.org"],
-            subject: "ambiguous",
-          },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.received",
+        created_at: "2026-02-23T10:00:00.000Z",
+        data: {
+          tenant_id: "tenant_a",
+          resend_event_id: "evt_inbound_ambiguous",
+          email_id: "inbound_ambiguous_1",
+          from: "sender@example.com",
+          to: ["user@shared.org"],
+          subject: "ambiguous",
+        },
+      };
+
+      const response = await POST(signedWebhook(incoming));
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({
         accepted: true,
@@ -866,8 +813,10 @@ describe("api/email/webhooks/resend", () => {
       expect(applyEventMock).not.toHaveBeenCalled();
       expect(tableCalls()).toEqual([]);
       expect(requestWorkflowDispatchMock).not.toHaveBeenCalled();
-      expect(getReceivedEmailMock).not.toHaveBeenCalled();
-      expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
+      expect(external).toEqual([]);
+      expect(
+        readFileSync("packages/api/src/email/webhooks/resend.ts", "utf-8"),
+      ).not.toMatch(/listReceivedEmailAttachments|getReceivedEmail/u);
       expect(warn).toHaveBeenCalledWith(
         expect.stringMatching(/held/i),
         expect.objectContaining({ cause: "inbound_many_organizations" }),
@@ -883,22 +832,20 @@ describe("api/email/webhooks/resend", () => {
 
     try {
       storeInboundMock.mockResolvedValueOnce(held("inbound_no_organization"));
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.received",
-          created_at: "2026-02-23T10:00:00.000Z",
-          data: {
-            tenant_id: "tenant_payload",
-            email_id: "inbound_invalid_1",
-            from: "sender@example.com",
-            to: ["not-an-email"],
-            subject: "invalid recipient",
-          },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.received",
+        created_at: "2026-02-23T10:00:00.000Z",
+        data: {
+          tenant_id: "tenant_payload",
+          email_id: "inbound_invalid_1",
+          from: "sender@example.com",
+          to: ["not-an-email"],
+          subject: "invalid recipient",
+        },
+      };
+
+      const response = await POST(signedWebhook(incoming));
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toMatchObject({
         accepted: true,
@@ -919,29 +866,29 @@ describe("api/email/webhooks/resend", () => {
       data: null,
       error: { code: "MI001", message: "mail_inbound_resolution_unavailable" },
     });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_inbound_lookup_error",
-          email_id: "inbound_lookup_error_1",
-          from: "sender@example.com",
-          to: ["user@one.org"],
-          subject: "lookup failed",
-        },
-      },
-    });
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const incoming = {
+      type: "email.received",
+      created_at: "2026-02-23T10:00:00.000Z",
+      data: {
+        resend_event_id: "evt_inbound_lookup_error",
+        email_id: "inbound_lookup_error_1",
+        from: "sender@example.com",
+        to: ["user@one.org"],
+        subject: "lookup failed",
+      },
+    };
+
+    const response = await POST(signedWebhook(incoming));
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({
       accepted: false,
       code: "tenant_resolution_dependency_unavailable",
     });
-    expect(getReceivedEmailMock).not.toHaveBeenCalled();
-    expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
+    expect(external).toEqual([]);
+    expect(
+      readFileSync("packages/api/src/email/webhooks/resend.ts", "utf-8"),
+    ).not.toMatch(/listReceivedEmailAttachments|getReceivedEmail/u);
     expect(storeInboundMock).toHaveBeenCalledOnce();
   });
 
@@ -957,28 +904,26 @@ describe("api/email/webhooks/resend", () => {
       },
       error: null,
     });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.delivered",
-        created_at: "2026-12-03T10:00:00.000Z",
-        data: {
-          email_id: "msg_record",
-          to: ["Donor <Donor@Example.com>"],
-          tags: { asym_record: "1" },
-          url: "https://staff.example.test/auth/link/selP3b#v1.verP3b",
-          click: {
-            link: "https://staff.example.test/auth/link/selP3b#v1.verP3b",
-            userAgent: "Fixture Agent",
-            ipAddress: "203.0.113.7",
-          },
-          useragent: "Fixture Agent",
-          ip: "203.0.113.7",
-        },
-      },
-    });
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const incoming = {
+      type: "email.delivered",
+      created_at: "2026-12-03T10:00:00.000Z",
+      data: {
+        email_id: "msg_record",
+        to: ["Donor <Donor@Example.com>"],
+        tags: { asym_record: "1" },
+        url: "https://staff.example.test/auth/link/selP3b#v1.verP3b",
+        click: {
+          link: "https://staff.example.test/auth/link/selP3b#v1.verP3b",
+          userAgent: "Fixture Agent",
+          ipAddress: "203.0.113.7",
+        },
+        useragent: "Fixture Agent",
+        ip: "203.0.113.7",
+      },
+    };
+
+    const response = await POST(signedWebhook(incoming));
     const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
@@ -1015,10 +960,10 @@ describe("api/email/webhooks/resend", () => {
     expect(JSON.stringify(sent)).not.toMatch(
       /selP3b|verP3b|Fixture Agent|203\.0\.113\.7/,
     );
-    expect(emailSendLogsSelectMock).not.toHaveBeenCalled();
-    expect(insertEmailEventsMock).not.toHaveBeenCalled();
-    expect(upsertSuppressionsMock).not.toHaveBeenCalled();
-    expect(updateSendLogsMock).not.toHaveBeenCalled();
+    expect(tableCalls()).not.toContain("email_send_logs");
+    expect(tableCalls()).not.toContain("email_events");
+    expect(tableCalls()).not.toContain("email_suppressions");
+    expect(tableCalls()).toEqual([]);
     expect(JSON.stringify(body)).not.toContain("@");
   });
 
@@ -1032,16 +977,14 @@ describe("api/email/webhooks/resend", () => {
         data: null,
         error: { code: "57014", message: "canceling statement" },
       });
-      verifyResendWebhookSignatureMock.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.delivered",
-          created_at: "2026-12-03T10:00:00.000Z",
-          data: { email_id: "msg_down", tags: { asym_record: "1" } },
-        },
-      });
 
-      const response = await POST(createWebhookRequest({ hello: "world" }));
+      const incoming = {
+        type: "email.delivered",
+        created_at: "2026-12-03T10:00:00.000Z",
+        data: { email_id: "msg_down", tags: { asym_record: "1" } },
+      };
+
+      const response = await POST(signedWebhook(incoming));
       const body: unknown = await response.json();
 
       expect(response.status).toBe(503);
@@ -1058,30 +1001,27 @@ describe("api/email/webhooks/resend", () => {
       });
       expect(body).not.toHaveProperty("operation");
       expect(body).not.toHaveProperty("messageId");
-      expect(insertEmailEventsMock).not.toHaveBeenCalled();
-      expect(updateSendLogsMock).not.toHaveBeenCalled();
+      expect(tableCalls()).not.toContain("email_events");
+      expect(tableCalls()).toEqual([]);
     } finally {
       consoleErrorSpy.mockRestore();
     }
   });
 
   it("stores a metadata-only placeholder and dispatches the inbound workflow (#293)", async () => {
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_inbound_placeholder",
-          email_id: "inbound_placeholder_1",
-          from: "sender@example.com",
-          to: ["user@one.org"],
-          subject: "placeholder",
-        },
+    const incoming = {
+      type: "email.received",
+      created_at: "2026-02-23T10:00:00.000Z",
+      data: {
+        resend_event_id: "evt_inbound_placeholder",
+        email_id: "inbound_placeholder_1",
+        from: "sender@example.com",
+        to: ["user@one.org"],
+        subject: "placeholder",
       },
-    });
+    };
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const response = await POST(signedWebhook(incoming));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       accepted: true,
@@ -1090,9 +1030,13 @@ describe("api/email/webhooks/resend", () => {
 
     // The webhook never calls the provider for content; the placeholder
     // carries verified metadata only.
-    expect(getReceivedEmailMock).not.toHaveBeenCalled();
-    expect(listReceivedEmailAttachmentsMock).not.toHaveBeenCalled();
-    expect(routeInboundToSupportHubMock).not.toHaveBeenCalled();
+    expect(external).toEqual([]);
+    expect(
+      readFileSync("packages/api/src/email/webhooks/resend.ts", "utf-8"),
+    ).not.toMatch(/listReceivedEmailAttachments|getReceivedEmail/u);
+    expect(
+      readFileSync("packages/api/src/email/webhooks/resend.ts", "utf-8"),
+    ).not.toMatch(/routeInboundToSupportHub|inbound-router/u);
 
     expect(storeInboundMock).toHaveBeenCalledOnce();
 
@@ -1126,28 +1070,23 @@ describe("api/email/webhooks/resend", () => {
   });
 
   it("acknowledges stored inbound events when immediate dispatch fails (#293)", async () => {
-    requestWorkflowDispatchMock.mockResolvedValueOnce({
-      outcome: "failed",
-      request: { id: "wdr-1" },
-      reused: false,
-      error: "connect ECONNREFUSED",
-    });
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_inbound_dispatch_fail",
-          email_id: "inbound_dispatch_fail_1",
-          from: "sender@example.com",
-          to: ["user@one.org"],
-          subject: "dispatch failure",
-        },
-      },
-    });
+    requestWorkflowDispatchMock.mockImplementationOnce(
+      dispatchAnswer("failed"),
+    );
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const incoming = {
+      type: "email.received",
+      created_at: "2026-02-23T10:00:00.000Z",
+      data: {
+        resend_event_id: "evt_inbound_dispatch_fail",
+        email_id: "inbound_dispatch_fail_1",
+        from: "sender@example.com",
+        to: ["user@one.org"],
+        subject: "dispatch failure",
+      },
+    };
+
+    const response = await POST(signedWebhook(incoming));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       accepted: true,
@@ -1157,22 +1096,20 @@ describe("api/email/webhooks/resend", () => {
 
   it("stores a suspended organization's inbound event without a handoff and answers as a pending handoff", async () => {
     lifecycle.status = "suspended";
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_inbound_quiet",
-          email_id: "inbound_quiet_1",
-          from: "sender@example.com",
-          to: ["user@one.org"],
-          subject: "quiet",
-        },
-      },
-    });
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const incoming = {
+      type: "email.received",
+      created_at: "2026-02-23T10:00:00.000Z",
+      data: {
+        resend_event_id: "evt_inbound_quiet",
+        email_id: "inbound_quiet_1",
+        from: "sender@example.com",
+        to: ["user@one.org"],
+        subject: "quiet",
+      },
+    };
+
+    const response = await POST(signedWebhook(incoming));
     const body: unknown = await response.json();
 
     expect(response.status).toBe(200);
@@ -1186,22 +1123,20 @@ describe("api/email/webhooks/resend", () => {
     requestWorkflowDispatchMock.mockRejectedValueOnce(
       new Error("ledger unavailable"),
     );
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_inbound_no_ledger",
-          email_id: "inbound_no_ledger_1",
-          from: "sender@example.com",
-          to: ["user@one.org"],
-          subject: "no ledger",
-        },
-      },
-    });
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const incoming = {
+      type: "email.received",
+      created_at: "2026-02-23T10:00:00.000Z",
+      data: {
+        resend_event_id: "evt_inbound_no_ledger",
+        email_id: "inbound_no_ledger_1",
+        from: "sender@example.com",
+        to: ["user@one.org"],
+        subject: "no ledger",
+      },
+    };
+
+    const response = await POST(signedWebhook(incoming));
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toMatchObject({
       accepted: false,
@@ -1222,16 +1157,12 @@ describe("api/email/webhooks/resend", () => {
       error: null,
     });
 
-    const ledger = await vi.importActual<typeof LedgerModule>(
-      "../../../../../packages/api/src/workflows/ledger",
-    );
-
     const table = new WorkflowLedgerTable();
     table.now = "2026-02-23T10:00:00.000Z";
     table.autoOwnInbound = true;
     requestWorkflowDispatchMock.mockImplementationOnce(
-      (_deps, input: Parameters<typeof ledger.requestWorkflowDispatch>[1]) =>
-        ledger.requestWorkflowDispatch(
+      (_deps, input: Parameters<typeof requestWorkflowDispatch>[1]) =>
+        requestWorkflowDispatch(
           {
             client: table.client(),
             dispatcher: async () => {
@@ -1251,22 +1182,20 @@ describe("api/email/webhooks/resend", () => {
           input,
         ),
     );
-    verifyResendWebhookSignatureMock.mockReturnValueOnce({
-      success: true,
-      event: {
-        type: "email.received",
-        created_at: "2026-02-23T10:00:00.000Z",
-        data: {
-          resend_event_id: "evt_inbound_contended",
-          email_id: "inbound_contended_1",
-          from: "sender@example.com",
-          to: ["user@one.org"],
-          subject: "contended handoff",
-        },
-      },
-    });
 
-    const response = await POST(createWebhookRequest({ hello: "world" }));
+    const incoming = {
+      type: "email.received",
+      created_at: "2026-02-23T10:00:00.000Z",
+      data: {
+        resend_event_id: "evt_inbound_contended",
+        email_id: "inbound_contended_1",
+        from: "sender@example.com",
+        to: ["user@one.org"],
+        subject: "contended handoff",
+      },
+    };
+
+    const response = await POST(signedWebhook(incoming));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
       accepted: true,
@@ -1281,18 +1210,8 @@ describe("api/email/webhooks/resend", () => {
 
   it("reuses the same handoff for duplicate inbound webhook replays (#293)", async () => {
     requestWorkflowDispatchMock
-      .mockResolvedValueOnce({
-        outcome: "dispatched",
-        request: { id: "wdr-1" },
-        reused: false,
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        outcome: "already_dispatched",
-        request: { id: "wdr-1" },
-        reused: true,
-        error: null,
-      });
+      .mockImplementationOnce(dispatchAnswer("dispatched"))
+      .mockImplementationOnce(dispatchAnswer("already_dispatched"));
 
     const inboundEvent = {
       type: "email.received",
@@ -1306,12 +1225,8 @@ describe("api/email/webhooks/resend", () => {
       },
     };
 
-    verifyResendWebhookSignatureMock
-      .mockReturnValueOnce({ success: true, event: inboundEvent })
-      .mockReturnValueOnce({ success: true, event: inboundEvent });
-
-    const first = await POST(createWebhookRequest({ hello: "world" }));
-    const second = await POST(createWebhookRequest({ hello: "world" }));
+    const first = await POST(signedWebhook(inboundEvent));
+    const second = await POST(signedWebhook(inboundEvent));
 
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);

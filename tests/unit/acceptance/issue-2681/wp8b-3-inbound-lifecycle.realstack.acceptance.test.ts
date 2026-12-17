@@ -1,4 +1,18 @@
-import { NextRequest } from "next/server";
+import { inngest } from "../../../../packages/api/src/workflows/inngest/client";
+import { createResendValidationSnapshot } from "@asym/email";
+import { verifiedResendValidationResult } from "../../packages/api/email/resend-validation-fixtures";
+import {
+  FAKE_SUPABASE_URL,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  dispatchClient,
+  dispatchTransport,
+  inboundRecovery,
+  inboundWebhook,
+  recoveryDeps,
+  transportFailures,
+} from "./wp8b-3-inbound-transport";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { requiredFixture } from "./wp8a-rest1-harness";
 import { randomUUID } from "node:crypto";
@@ -28,7 +42,6 @@ import { dispatchInboundMessage } from "../../../../packages/api/src/email/inbou
 import { recoverInboundReplies } from "../../../../packages/api/src/email/inbound-recovery";
 import { recordVerifiedProviderFacts } from "../../../../packages/api/src/email/sender-secrets";
 import { upsertTenantEmailSettings } from "../../../../packages/api/src/email/settings-store";
-import { POST } from "../../../../packages/api/src/email/webhooks/resend";
 import {
   holdInboundForInactiveTenant,
   recordInboundProcessingFailure,
@@ -43,35 +56,58 @@ import type {
 } from "../../../../packages/api/src/workflows/dispatch";
 import { readRow, readRowId, readRows, readText } from "./postgres-result";
 
-const wire = vi.hoisted(() => ({
-  client: undefined as unknown,
+function validationSnapshot(tenant: string, verifiedAt: string) {
+  const validation = verifiedResendValidationResult();
+  const domain = `${tenant}.example`;
+
+  return createResendValidationSnapshot(
+    {
+      ...validation,
+      senderIdentities: validation.senderIdentities?.map((sender) => ({
+        ...sender,
+        from_email: `team@${domain}`,
+        from_name: "Team",
+      })),
+      domainAuthentication: validation.domainAuthentication?.map((record) => ({
+        ...record,
+        domain,
+      })),
+    },
+    verifiedAt,
+  );
+}
+
+function missedReplies(id: string, owner: string) {
+  return [
+    {
+      id,
+      from: "donor@example.org",
+      subject: "Reply",
+      to: [`reply@${owner}.example`],
+      cc: [],
+      bcc: [],
+      created_at: new Date().toISOString(),
+    },
+  ];
+}
+
+const wire = {
   dispatch:
     vi.fn<(call: WorkflowDispatchInput) => Promise<WorkflowDispatchResult>>(),
-  verify: vi.fn(),
-  body: vi.fn(),
-  attachments: vi.fn(),
-  list: vi.fn(),
+  body: vi.fn(async () => ({ text: "Hello", html: null, headers: null })),
+  attachments: vi.fn(async () => []),
+  list: vi.fn<() => Promise<ReturnType<typeof missedReplies>>>(),
   route:
     vi.fn<
       typeof import("../../../../packages/api/src/admin/support-hub/inbound-router").routeInboundToSupportHub
     >(),
-  decide: vi.fn(),
-  settings: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: wire.client, error: null }),
-}));
-
-vi.mock("@asym/email", async (original) => ({
-  ...(await original<typeof import("@asym/email")>()),
-  verifyResendWebhookSignature: wire.verify,
-  getReceivedEmail: wire.body,
-  listReceivedEmailAttachments: wire.attachments,
-  listReceivedEmails: wire.list,
-}));
+  decide: vi.fn<NonNullable<Parameters<typeof routeReadyInboundEmail>[3]>>(),
+  settings: vi.fn<() => Promise<ReturnType<typeof mailConnection>>>(),
+};
 
 vi.hoisted(() => {
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "dispatch-test-client");
   vi.stubEnv("RESEND_API_KEY", "local-fixture");
   vi.stubEnv("RESEND_WEBHOOK_SECRET", "local-fixture");
 });
@@ -91,25 +127,100 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-vi.mock(
-  "../../../../packages/api/src/email/sender-secrets",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../packages/api/src/email/sender-secrets")
-    >()),
-    readSystemTenantSender: wire.settings,
-  }),
-);
+function lifecycleTransport(
+  resolve: () => ReturnType<typeof serviceClient>,
+  messages: Map<string, string>,
+  statusOutage: () => string | undefined,
+): typeof fetch {
+  const database = dispatchTransport(resolve);
 
-vi.mock(
-  "../../../../packages/api/src/workflows/dispatch",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../packages/api/src/workflows/dispatch")
-    >()),
-    dispatchWorkflowEvent: wire.dispatch,
-  }),
-);
+  return async (input, init) => {
+    try {
+      const url = postgrestRequestUrl(input);
+      const { origin, pathname, searchParams } = url;
+
+      if (origin === FAKE_SUPABASE_URL) {
+        const owner = statusOutage();
+
+        if (
+          owner &&
+          pathname === "/rest/v1/tenants" &&
+          init?.method === "GET" &&
+          searchParams.get("select") === "status" &&
+          searchParams.get("id") === `eq.${owner}` &&
+          searchParams.size === 2
+        ) {
+          return Response.json({ message: "fixture outage" }, { status: 400 });
+        }
+
+        if (
+          pathname === "/rest/v1/rpc/mail_read_tenant_sender" &&
+          init?.method === "POST" &&
+          searchParams.size === 0
+        ) {
+          const params = readRow(await new Response(init.body).json());
+          const tenant = readText(params.p_tenant_id);
+
+          if (![...messages.values()].includes(tenant)) {
+            throw new Error("Unexpected sender tenant");
+          }
+
+          return Response.json({
+            id: randomUUID(),
+            tenant_id: tenant,
+            domain_authenticated: true,
+            default_from_email: `team@${tenant}.example`,
+            default_from_name: "Team",
+            reply_to_email: null,
+            ...(await wire.settings()),
+          });
+        }
+
+        return await database(input, init);
+      }
+
+      if (
+        origin !== "https://api.resend.com" ||
+        init?.method !== "GET" ||
+        new Headers(init.headers).get("authorization") !==
+          "Bearer local-fixture"
+      ) {
+        throw new Error("Unexpected inbound request");
+      }
+
+      if (pathname === "/emails/receiving" && url.search === "?limit=25") {
+        const data = await wire.list();
+
+        return Response.json({ object: "list", has_more: false, data });
+      }
+
+      const match =
+        /^\/emails\/receiving\/([a-zA-Z0-9_-]+)(\/attachments)?$/.exec(
+          pathname,
+        );
+
+      if (!match?.[1] || !messages.has(match[1]) || searchParams.size !== 0) {
+        throw new Error("Unexpected inbound provider request");
+      }
+
+      if (match[2]) {
+        return Response.json({
+          object: "list",
+          has_more: false,
+          data: await wire.attachments(),
+        });
+      }
+
+      return Response.json(await wire.body());
+    } catch (error) {
+      if (!transportFailures.includes(error)) {
+        transportFailures.push(error);
+      }
+
+      throw error;
+    }
+  };
+}
 
 const inboundEmailProcessing = createInboundEmailProcessing({
   routeReadyInboundEmail: (client, target, route, decide, getWorkerClient) =>
@@ -148,6 +259,9 @@ describe.skipIf(!ADMIN_URL)(
     let replay: Awaited<ReturnType<typeof openMailReplay>>;
     let db: Client;
     let client: ReturnType<typeof serviceClient>;
+    let webhookClient: ReturnType<typeof serviceClient>;
+    let statusOutage: string | undefined;
+    const messages = new Map<string, string>();
 
     const [active, held] = [randomUUID(), randomUUID()];
     beforeAll(async () => {
@@ -155,7 +269,15 @@ describe.skipIf(!ADMIN_URL)(
       db = new Client({ connectionString: replay.url });
       await db.connect();
       client = serviceClient(replay.url);
-      wire.client = client;
+      webhookClient = client;
+      vi.stubGlobal(
+        "fetch",
+        lifecycleTransport(
+          () => webhookClient,
+          messages,
+          () => statusOutage,
+        ),
+      );
 
       for (const tenant of [active, held]) {
         const domain = `${tenant}.example`;
@@ -188,16 +310,12 @@ describe.skipIf(!ADMIN_URL)(
         eventIds: ["accepted"],
         error: null,
       });
-      wire.verify.mockReset();
-      wire.body.mockReset().mockResolvedValue({
-        success: true,
-        error: null,
-        data: { text: "Hello", html: null, headers: null },
-      });
-      wire.attachments
+      messages.clear();
+      wire.body.mockReset();
+      wire.attachments.mockReset();
+      wire.list
         .mockReset()
-        .mockResolvedValue({ success: true, error: null, data: [] });
-      wire.list.mockReset().mockResolvedValue([]);
+        .mockRejectedValue(new Error("Unexpected inbound list request"));
       wire.route.mockReset().mockResolvedValue({
         status: "skipped",
         conversationId: null,
@@ -219,12 +337,20 @@ describe.skipIf(!ADMIN_URL)(
       while (running.size > 0) {
         await Promise.allSettled(running);
       }
+
+      if (transportFailures.length > 0) {
+        throw new AggregateError(
+          transportFailures.splice(0),
+          "Unexpected inbound requests",
+        );
+      }
     });
 
     afterAll(async () => {
       try {
         await db?.end();
       } finally {
+        vi.unstubAllGlobals();
         await replay?.close();
       }
     });
@@ -250,32 +376,15 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(result.error).toBeNull();
 
+      messages.set(email, owner);
+
       return { id: readRowId(result.data), email, event, recipient, owner };
     }
 
     const store = tracked(storeMail);
 
     const webhook = tracked(async (mail: Awaited<ReturnType<typeof store>>) => {
-      wire.verify.mockReturnValueOnce({
-        success: true,
-        event: {
-          type: "email.received",
-          created_at: new Date().toISOString(),
-          data: { email_id: mail.email, to: [mail.recipient] },
-        },
-      });
-
-      const response = await POST(
-        new NextRequest("http://localhost/api/email/webhooks/resend", {
-          method: "POST",
-          headers: {
-            "svix-id": mail.event,
-            "svix-timestamp": "123",
-            "svix-signature": "fixture",
-          },
-          body: "{}",
-        }),
-      );
+      const response = await inboundWebhook(mail, wire.dispatch);
 
       const body: unknown = await response.json();
 
@@ -283,10 +392,10 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const scan = tracked((limit?: number, afterDueAt?: Date) =>
-      runDispatchRecoveryScan(
-        { client: client as never },
-        { limit, now: afterDueAt && new Date(afterDueAt.getTime() + 1) },
-      ),
+      runDispatchRecoveryScan(recoveryDeps(client, wire.dispatch), {
+        limit,
+        now: afterDueAt && new Date(afterDueAt.getTime() + 1),
+      }),
     );
 
     const sent = () =>
@@ -353,10 +462,12 @@ describe.skipIf(!ADMIN_URL)(
           /held|suspend|closed|status/i,
         );
         await recoverInboundReplies(
-          client as never,
+          dispatchClient(client),
           held,
           new Date().toISOString(),
           "local-fixture",
+          undefined,
+          inboundRecovery(wire.dispatch),
         );
 
         for (let pass = 0; pass < 3; pass++) {
@@ -397,11 +508,7 @@ describe.skipIf(!ADMIN_URL)(
         wire.body.mockImplementationOnce(async () => {
           await status(held, "suspended");
 
-          return {
-            success: true,
-            error: null,
-            data: { text: "Hello", html: null, headers: null },
-          };
+          return { text: "Hello", html: null, headers: null };
         });
         const { result } = await work(requiredFixture(envelope));
         expect(result).toEqual({ held: true });
@@ -418,11 +525,11 @@ describe.skipIf(!ADMIN_URL)(
         const mail = await store(held);
         const ended = caseEnded.promise;
         const atStore = Promise.withResolvers<undefined>();
-        wire.client = {
+        webhookClient = {
           ...client,
           async rpc(name: string, args: Parameters<typeof client.rpc>[1]) {
             if (name === "mail_inbound_store") {
-              wire.client = client;
+              webhookClient = client;
               atStore.resolve(undefined);
               await ended;
             }
@@ -775,35 +882,13 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(mail);
         const [envelope] = sent();
 
-        const real = wire.client;
-
-        const failing = {
-          ...client,
-          from(table: string) {
-            if (table === "tenants") {
-              return {
-                select: () => ({
-                  eq: () => ({
-                    maybeSingle: async () => ({
-                      data: null,
-                      error: { message: "fixture outage" },
-                    }),
-                  }),
-                }),
-              };
-            }
-
-            return client.from(table);
-          },
-        };
-
         wire.route.mockImplementation(async (message) => {
-          wire.client = failing;
+          statusOutage = held;
 
           try {
             return await router.routeInboundToSupportHub(message);
           } finally {
-            wire.client = real;
+            statusOutage = undefined;
           }
         });
 
@@ -811,7 +896,7 @@ describe.skipIf(!ADMIN_URL)(
           const attempts =
             1 + requiredFixture(inboundEmailProcessing.opts.retries);
 
-          let failure: Error | undefined;
+          let lastRun: Awaited<ReturnType<typeof work>> | undefined;
 
           const statusFailure: unknown = expect.stringContaining(
             "inbound_tenant_status_failed",
@@ -822,19 +907,51 @@ describe.skipIf(!ADMIN_URL)(
             expect(run.error).toMatchObject({
               message: statusFailure,
             });
-            failure = new Error(readText(readRow(run.error).message));
+            lastRun = run;
           }
 
           expect(wire.route).toHaveBeenCalledTimes(attempts);
-          await requiredFixture(inboundEmailProcessing.opts.onFailure)({
-            event: {
-              name: "inngest/function.failed",
-              data: {
-                event: { name: EMAIL_INBOUND_PROCESS_EVENT, data: envelope },
-              },
+          const { ctx, error } = requiredFixture(lastRun);
+          const failure = new Error(readText(readRow(error).message));
+
+          const onFailure = requiredFixture(
+            inboundEmailProcessing.opts.onFailure,
+          );
+
+          const failureHandler = inngest.createFunction(
+            {
+              id: "inbound-exhausted-retries",
+              triggers: [{ event: EMAIL_INBOUND_PROCESS_EVENT }],
             },
-            error: failure,
-          } as never);
+            async (context) => {
+              await onFailure({
+                ...context,
+                event: {
+                  name: "inngest/function.failed",
+                  data: {
+                    function_id: inboundEmailProcessing.opts.id,
+                    run_id: ctx.runId,
+                    error: { name: failure.name, message: failure.message },
+                    event: context.event,
+                  },
+                },
+                error: failure,
+              });
+            },
+          );
+
+          const handled = await new InngestTestEngine({
+            function: failureHandler,
+          }).execute({
+            events: [
+              {
+                name: EMAIL_INBOUND_PROCESS_EVENT,
+                data: requiredFixture(envelope),
+              },
+            ],
+          });
+
+          expect(handled.error).toBeUndefined();
 
           const row = await db.query(
             "SELECT body_retrieval_status AS body, initial_dispatch_request_id AS link FROM public.email_inbound_messages WHERE id = $1",
@@ -848,7 +965,7 @@ describe.skipIf(!ADMIN_URL)(
             conversations: 0,
           });
         } finally {
-          wire.client = real;
+          statusOutage = undefined;
           await clearSupport(held);
         }
       }),
@@ -867,7 +984,13 @@ describe.skipIf(!ADMIN_URL)(
           wire.dispatch.mockRejectedValueOnce(new Error("handoff answer lost"));
         }
 
-        await webhook(mail);
+        const handoff = await webhook(mail);
+        expect(handoff.status).toBe(outcome === "failed" ? 200 : 503);
+        expect(handoff.body).toMatchObject(
+          outcome === "failed"
+            ? { accepted: true, dispatch: "failed" }
+            : { accepted: false, code: "workflow_dispatch_unrecorded" },
+        );
         const [old] = sent();
         await status(held, "suspended");
         expect((await work(requiredFixture(old))).result).toEqual({
@@ -975,10 +1098,11 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await dispatchInboundMessage(
-          staleClient as never,
+          dispatchClient(staleClient),
           held,
           mail.id,
           mail.email,
+          wire.dispatch,
         );
         expect(interleaved).toBe(true);
         await expect(link(mail.id)).resolves.toBeNull();
@@ -1034,7 +1158,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await recordInboundProcessingFailure(
-          client as never,
+          dispatchClient(client),
           {
             tenantId: held,
             inboundEmailRowId: mail.id,
@@ -1071,7 +1195,7 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           await expect(
-            holdInboundForInactiveTenant(client as never, target),
+            holdInboundForInactiveTenant(dispatchClient(client), target),
           ).resolves.toBe(true);
           await expect(link(mail.id)).resolves.toBe(current);
         }
@@ -1298,7 +1422,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await recordInboundProcessingFailure(
-          client as never,
+          dispatchClient(client),
           {
             tenantId: held,
             inboundEmailRowId: lost.id,
@@ -1312,7 +1436,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         await recordInboundProcessingFailure(
-          client as never,
+          dispatchClient(client),
           {
             tenantId: held,
             inboundEmailRowId: failed.id,
@@ -1350,10 +1474,10 @@ describe.skipIf(!ADMIN_URL)(
         const who = await caller(db, held, "admin");
 
         const saved = await upsertTenantEmailSettings({
-          client: sessionClient(
-            replay.url,
-            await humanContext(db, who),
-          ) as never,
+          client: dispatchClient(
+            sessionClient(replay.url, await humanContext(db, who)),
+            "session",
+          ),
           tenantId: held,
           defaultFromEmail: `team@${held}.example`,
           defaultFromName: "Team",
@@ -1372,7 +1496,10 @@ describe.skipIf(!ADMIN_URL)(
             dkimVerified: true,
             spfVerified: true,
             deliverabilityScore: 100,
-            validationSnapshot: {} as never,
+            validationSnapshot: validationSnapshot(
+              held,
+              requiredFixture(saved.connection_verified_at),
+            ),
             inboundDomainProven: `${held}.example`,
           },
         });
@@ -1385,17 +1512,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await status(held, "active");
         const missed = randomUUID();
-        wire.list.mockResolvedValue([
-          {
-            id: missed,
-            from: "donor@example.org",
-            subject: "Reply",
-            to: [`reply@${held}.example`],
-            cc: [],
-            bcc: [],
-            created_at: new Date().toISOString(),
-          },
-        ]);
+        wire.list.mockResolvedValueOnce(missedReplies(missed, held));
         await scan();
         expect(wire.list).toHaveBeenCalledOnce();
 
@@ -1425,10 +1542,10 @@ describe.skipIf(!ADMIN_URL)(
         const who = await caller(db, active, "admin");
 
         const saved = await upsertTenantEmailSettings({
-          client: sessionClient(
-            replay.url,
-            await humanContext(db, who),
-          ) as never,
+          client: dispatchClient(
+            sessionClient(replay.url, await humanContext(db, who)),
+            "session",
+          ),
           tenantId: active,
           defaultFromEmail: `team@${active}.example`,
           defaultFromName: "Team",
@@ -1445,24 +1562,17 @@ describe.skipIf(!ADMIN_URL)(
             dkimVerified: true,
             spfVerified: true,
             deliverabilityScore: 100,
-            validationSnapshot: {} as never,
+            validationSnapshot: validationSnapshot(
+              active,
+              requiredFixture(saved.connection_verified_at),
+            ),
             inboundDomainProven: `${active}.example`,
           },
         });
 
         expect(proved?.last_error).toBe("inbound_recovery_pending");
         const missed = randomUUID();
-        wire.list.mockResolvedValue([
-          {
-            id: missed,
-            from: "donor@example.org",
-            subject: "Reply",
-            to: [`reply@${active}.example`],
-            cc: [],
-            bcc: [],
-            created_at: new Date().toISOString(),
-          },
-        ]);
+        wire.list.mockResolvedValueOnce(missedReplies(missed, active));
         await scan();
         expect(wire.list).toHaveBeenCalledOnce();
         expect(

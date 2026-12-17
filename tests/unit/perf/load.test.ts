@@ -101,7 +101,10 @@ test("takes page TTFB before consuming a slow body", async () => {
     .mockImplementation(async (input, init) => {
       const response = await httpFetch(input, init);
 
-      if (new URL(String(input)).pathname === "/tp3-directory") {
+      if (
+        new URL(input instanceof Request ? input.url : input).pathname ===
+        "/tp3-directory"
+      ) {
         const consume = response.arrayBuffer.bind(response);
         vi.spyOn(response, "arrayBuffer").mockImplementation(async () => {
           const bytes = await consume();

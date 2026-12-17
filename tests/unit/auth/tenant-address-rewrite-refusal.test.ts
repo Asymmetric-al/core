@@ -1,3 +1,4 @@
+import { parseTenantAddress } from "../../../packages/auth/tenant-address";
 import { NextRequest } from "next/server";
 import {
   afterEach,
@@ -25,32 +26,15 @@ import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
 const USER = "00000000-0000-4000-8000-0000000000e1";
 const TA = "00000000-0000-0000-0000-000000000001";
 const ORIGIN = "http://localhost:3330";
+const ASSIGNMENT = "00000000-0000-4000-8000-0000000000e2";
 
-const state = vi.hoisted(() => ({
-  inner: "/",
-  rows: [] as unknown[],
-}));
+function withInnerPath(innerPathname: string) {
+  return vi.fn((pathname: string) => {
+    const address = parseTenantAddress(pathname);
 
-vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("../../../packages/auth/tenant-address")
-    >();
-
-  return {
-    ...actual,
-    // A parse that lets a second authority through as the inner path.
-    parseTenantAddress: (pathname: string) =>
-      pathname.startsWith(`/${TA}`)
-        ? {
-            tenantId: TA,
-            subRole: null,
-            prefix: `/${TA}`,
-            innerPathname: state.inner,
-          }
-        : actual.parseTenantAddress(pathname),
-  };
-});
+    return address?.tenantId === TA ? { ...address, innerPathname } : address;
+  });
+}
 
 const session = Buffer.from(
   JSON.stringify({
@@ -60,9 +44,21 @@ const session = Buffer.from(
   }),
 ).toString("base64url");
 
+function memberRequest() {
+  return new NextRequest(new URL(`/${TA}/x`, ORIGIN), {
+    headers: {
+      cookie: `sb-session=member-token; sb-example-auth-token=base64-${session}`,
+    },
+  });
+}
+
 const unexpected: string[] = [];
 
-async function provider(input: RequestInfo | URL, init?: RequestInit) {
+async function provider(
+  rows: unknown[],
+  input: RequestInfo | URL,
+  init?: RequestInit,
+) {
   const request = new Request(input, init);
 
   if (
@@ -90,19 +86,13 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
         "https://example.supabase.co/rest/v1/rpc/current_user_assignments" &&
       (await request.text()) === "{}"
     ) {
-      return Response.json(state.rows);
+      return Response.json(rows);
     }
   }
 
   unexpected.push(request.url);
   throw new Error("Unexpected membership request");
 }
-
-beforeEach(() => {
-  vi.stubGlobal("fetch", provider);
-
-  return stubSupabasePublicEnv();
-});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -119,9 +109,9 @@ describe.each([
   ["the missionary workspace", missionaryProxy, "missionary", null],
 ])("%s: a target on another origin", (_app, proxy, role, staffRole) => {
   beforeEach(() => {
-    state.rows = [
+    const rows = [
       {
-        id: "00000000-0000-4000-8000-0000000000e2",
+        id: ASSIGNMENT,
         user_id: USER,
         tenant_id: TA,
         role,
@@ -130,6 +120,35 @@ describe.each([
         updated_at: "2026-11-18T00:00:00.000000+00:00",
       },
     ];
+
+    vi.stubGlobal("fetch", provider.bind(null, rows));
+
+    return stubSupabasePublicEnv();
+  });
+
+  it("rewrites the actual member address using the default parser and app scope", async () => {
+    const response = await proxy(memberRequest());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-middleware-rewrite")).toBe(`${ORIGIN}/x`);
+    expect(response.headers.get("x-middleware-request-x-asym-tenant")).toBe(TA);
+    expect(response.headers.get("x-middleware-request-x-asym-assignment")).toBe(
+      ASSIGNMENT,
+    );
+    expect(response.headers.get("x-middleware-request-x-asym-role-class")).toBe(
+      role,
+    );
+  });
+
+  it("rewrites the inner path returned by the parser when it stays on this origin", async () => {
+    const parseAddress = withInnerPath("/inside");
+    const response = await proxy(memberRequest(), undefined, parseAddress);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-middleware-rewrite")).toBe(
+      `${ORIGIN}/inside`,
+    );
+    expect(parseAddress).toHaveBeenCalledExactlyOnceWith(`/${TA}/x`);
   });
 
   it.each([
@@ -146,20 +165,14 @@ describe.each([
   ])(
     "is refused as no page, with nothing sent elsewhere, for the inner path %j",
     async (inner) => {
-      state.inner = inner;
-
-      const response = await proxy(
-        new NextRequest(new URL(`/${TA}/x`, ORIGIN), {
-          headers: {
-            cookie: `sb-session=member-token; sb-example-auth-token=base64-${session}`,
-          },
-        }),
-      );
+      const parseAddress = withInnerPath(inner);
+      const response = await proxy(memberRequest(), undefined, parseAddress);
 
       expect(response.status).toBe(404);
       expect(response.headers.get("x-middleware-rewrite")).toBeNull();
       expect(response.headers.get("location")).toBeNull();
       expect(response.headers.get("x-middleware-request-cookie")).toBeNull();
+      expect(parseAddress).toHaveBeenCalledExactlyOnceWith(`/${TA}/x`);
     },
   );
 
@@ -168,10 +181,12 @@ describe.each([
     async (inner) => {
       // The proxy takes an account path out of the tenant segment with a
       // redirect to the inner path; that redirect stays on the origin too.
-      state.inner = inner.replace("/x", "/login");
+      const parseAddress = withInnerPath(inner.replace("/x", "/login"));
 
       const response = await proxy(
         new NextRequest(new URL(`/${TA}/x`, ORIGIN)),
+        undefined,
+        parseAddress,
       );
 
       const rewrite = response.headers.get("x-middleware-rewrite");
@@ -184,6 +199,8 @@ describe.each([
 
         expect(new URL(target, ORIGIN).origin, target).toBe(ORIGIN);
       }
+
+      expect(parseAddress).toHaveBeenCalledExactlyOnceWith(`/${TA}/x`);
     },
   );
 });

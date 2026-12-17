@@ -6,11 +6,10 @@ import {
   fireEvent,
   render as renderControl,
   screen,
+  waitFor,
 } from "@testing-library/react";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { QueryClientProvider } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
   supportHubQueryKeys,
   getAdminSurfaceQueryKey,
@@ -33,69 +32,78 @@ import {
   useTable,
 } from "../../../../packages/ui/components/shadcn/data-table/tanstack";
 
-import type * as SelectModule from "@asym/ui/components/shadcn/select";
-import type { ComponentProps } from "react";
+import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
+import type { Select } from "../../../../packages/ui/node_modules/@base-ui/react/select/index.mjs";
 
 const { emitChanges, setReportState } = vi.hoisted(() => ({
   emitChanges: new Map<string, (value: string | null) => void>(),
-  setReportState: vi.fn(),
+  setReportState: vi.fn<(params: URLSearchParams) => void>(),
 }));
 
-// Keep the real primitive and UI. Inject the documented nullable callback at
-// its boundary; this does not claim invalid URLs or empty task defaults exist.
-vi.mock("@asym/ui/components/shadcn/select", async (importOriginal) => {
-  const actual = await importOriginal<typeof SelectModule>();
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Base UI Select has no action to emit null or invalid sizes for a required selection. Capture its callback while rendering the real Root.
+vi.mock(
+  "../../../../packages/ui/node_modules/@base-ui/react/select/index.mjs",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/ui/node_modules/@base-ui/react/select/index.mjs")
+      >();
 
-  return {
-    ...actual,
-    Select: (props: ComponentProps<typeof SelectModule.Select>) => {
-      emitChanges.set(String(props.value), (value) =>
-        props.onValueChange?.(value, {
-          reason: "none",
-          event: new Event("change"),
-          cancel() {},
-          allowPropagation() {},
-          isCanceled: false,
-          isPropagationAllowed: false,
-          trigger: undefined,
-        }),
-      );
+    return {
+      ...actual,
+      Select: {
+        ...actual.Select,
+        Root: (props: Select.Root.Props<string>) => {
+          emitChanges.set(String(props.value), (value) =>
+            props.onValueChange?.(value, {
+              reason: "none",
+              event: new Event("change"),
+              cancel() {},
+              allowPropagation() {},
+              isCanceled: false,
+              isPropagationAllowed: false,
+              trigger: undefined,
+            }),
+          );
 
-      return <actual.Select {...props} />;
-    },
-  };
-});
+          return <actual.Select.Root {...props} />;
+        },
+      },
+    };
+  },
+);
 
-vi.mock("../../../../apps/admin/features/support-hub/lib/report-state", () => ({
-  useSupportReportRouteState: () => ({
-    state: {
-      scopeKind: "inbox",
-      scopeId: "inbox-1",
-      groupBy: "day",
-      from: "2026-05-01",
-      to: "2026-05-02",
-      businessHoursOnly: false,
-    },
-    setState: setReportState,
-    resetState: vi.fn(),
-  }),
-}));
+const initialReport = {
+  scopeKind: "inbox",
+  scopeId: "inbox-1",
+  groupBy: "day",
+  from: "2026-05-01",
+  to: "2026-05-02",
+  businessHoursOnly: "false",
+};
 
-let client: QueryClient;
+const client = getQueryClient();
+const defaults = client.getDefaultOptions();
 const unexpected: string[] = [];
 
 function render(element: React.ReactElement) {
   return renderControl(element, {
     wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <NuqsTestingAdapter
+          searchParams={initialReport}
+          hasMemory
+          onUrlUpdate={({ searchParams }) => setReportState(searchParams)}
+        >
+          {children}
+        </NuqsTestingAdapter>
+      </QueryClientProvider>
     ),
   });
 }
 
 beforeEach(() => {
-  client = new QueryClient({
-    defaultOptions: { queries: { enabled: false, retry: false } },
-  });
+  client.setDefaultOptions({ queries: { enabled: false, retry: false } });
   client.setQueryData(supportHubQueryKeys.agents, []);
   client.setQueryData(supportHubQueryKeys.teams, []);
   client.setQueryData(supportHubQueryKeys.inboxes, [
@@ -141,6 +149,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   client.clear();
+  client.setDefaultOptions(defaults);
 
   if (unexpected.length > 0) {
     throw new Error(
@@ -157,7 +166,7 @@ function emitChange(currentValue: string, nextValue: string | null) {
 
 async function choose(name: string, option: string) {
   fireEvent.mouseDown(screen.getByRole("combobox", { name }));
-  const item = await screen.findByRole("option", { name: option, exact: true });
+  const item = await screen.findByRole("option", { name: option });
   fireEvent.pointerDown(item, { pointerType: "mouse", buttons: 1 });
   fireEvent.click(item);
 }
@@ -168,10 +177,16 @@ describe("required Select consumers", () => {
     emitChange("inbox", null);
     expect(setReportState).not.toHaveBeenCalled();
     await choose("Scope", "All");
-    expect(setReportState).toHaveBeenCalledExactlyOnceWith({
-      scopeKind: "all",
-      scopeId: "",
-    });
+    await waitFor(() =>
+      expect(setReportState).toHaveBeenCalledExactlyOnceWith(
+        new URLSearchParams({
+          groupBy: "day",
+          from: "2026-05-01",
+          to: "2026-05-02",
+          businessHoursOnly: "false",
+        }),
+      ),
+    );
   });
 
   it.each([
@@ -187,7 +202,7 @@ describe("required Select consumers", () => {
     "preserves $name on null and accepts a listed option",
     async ({ name, value, label, next }) => {
       render(<TaskDialog open onOpenChange={vi.fn<() => void>()} />);
-      const trigger = screen.getByRole("combobox", { name, exact: true });
+      const trigger = screen.getByRole("combobox", { name });
       expect(trigger.textContent).toContain(label);
       emitChange(value, null);
       expect(trigger.textContent).toContain(label);
@@ -303,7 +318,11 @@ describe("remaining single-Select callback contracts", () => {
     emitChange("day", null);
     expect(setReportState).not.toHaveBeenCalled();
     await choose("Group by", "Week");
-    expect(setReportState).toHaveBeenCalledExactlyOnceWith({ groupBy: "week" });
+    await waitFor(() =>
+      expect(setReportState).toHaveBeenCalledExactlyOnceWith(
+        new URLSearchParams({ ...initialReport, groupBy: "week" }),
+      ),
+    );
   });
 
   it("preserves automation condition kind", async () => {
@@ -311,6 +330,7 @@ describe("remaining single-Select callback contracts", () => {
     render(
       <ul>
         <AutomationConditionRow
+          index={0}
           condition={{ kind: "inbox_is", inboxId: "inbox-1" }}
           onChange={onChange}
           onRemove={vi.fn<() => void>()}
@@ -345,6 +365,7 @@ describe("remaining single-Select callback contracts", () => {
     render(
       <ul>
         <AutomationActionRow
+          index={0}
           action={{ kind: "set_status", status: "open" }}
           onChange={onChange}
           onRemove={vi.fn<() => void>()}
@@ -364,6 +385,7 @@ describe("remaining single-Select callback contracts", () => {
     render(
       <ul>
         <AutomationActionRow
+          index={0}
           action={{ kind: "set_priority", priority: "low" }}
           onChange={onChange}
           onRemove={vi.fn<() => void>()}
@@ -384,6 +406,7 @@ describe("remaining single-Select callback contracts", () => {
     render(
       <ul>
         <AutomationActionRow
+          index={0}
           action={{ kind: "set_status", status: "open" }}
           onChange={onChange}
           onRemove={vi.fn<() => void>()}

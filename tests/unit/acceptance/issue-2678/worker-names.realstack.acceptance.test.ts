@@ -651,21 +651,25 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'critical' where id = $1",
           [id.pM2],
         );
-        await expect(name()).resolves.toBeNull();
+        await expect(name(), "an unknown level, no alias").resolves.toBeNull();
         await withoutAliasCheck(
           `update public.parties set security_level = null where id = '${id.pM2}'`,
         );
-        await expect(name()).resolves.toBeNull();
+        await expect(name(), "a NULL level, no alias").resolves.toBeNull();
         await db.query(
           "update public.parties set public_alias = 'Willow' where id = $1",
           [id.pM2],
         );
-        await expect(name()).resolves.toBe("Willow");
+        await expect(name(), "a NULL level with an alias").resolves.toBe(
+          "Willow",
+        );
         await db.query(
           "update public.parties set security_level = 'critical' where id = $1",
           [id.pM2],
         );
-        await expect(name()).resolves.toBe("Willow");
+        await expect(name(), "an unknown level with an alias").resolves.toBe(
+          "Willow",
+        );
       } finally {
         await db.query("rollback to savepoint s");
       }

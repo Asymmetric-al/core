@@ -1,4 +1,15 @@
 import { randomUUID } from "node:crypto";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  readColumn,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+} from "../../../fixtures/pg-results";
+import { DonorCommitment } from "../../../../packages/api/src/donate/recurring-contract";
 import { donorRecurring } from "../../../../packages/api/src/donor-portal/recurring";
 import {
   cancelCommitmentAsStaff,
@@ -8,12 +19,8 @@ import {
   claimArgs,
   reportArgs,
 } from "../../../../packages/api/src/donate/recurring-operations/run";
-import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 import { invoiceApplyArgs } from "../../../../packages/api/src/stripe/payment-event-types";
-import * as pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
-
 import { migrationBody } from "../issue-2674/harness";
 import { launch } from "../issue-2681/wp8a-rest2a-harness";
 import {
@@ -24,15 +31,26 @@ import {
   claimEvent,
   inTx,
   person,
+  requiredFixture,
   role,
   seedTwoTenants,
   staff,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
 
+import type { Database, Tables } from "@asym/database/types";
+import type { DonorRecurringRpc } from "../../../../packages/api/src/donor-portal/recurring";
+import type { RecurringSession } from "../../../../packages/api/src/admin/recurring/service";
+import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
+
 const giftChanged = "This gift has changed. Reload before trying again.";
 
 type Caller = { user: string; tenant: string; assignment: string };
+
+type CallerCommand =
+  | Parameters<DonorRecurringRpc>[0]
+  | Parameters<RecurringSession["rpc"]>[0]
+  | "missionary_recurring_support";
 
 async function donorLogin(
   db: pg.Client,
@@ -47,11 +65,18 @@ async function donorLogin(
     [side.tenant, login.user, assignment],
   );
 
-  return { user: login.user, tenant: side.tenant, assignment: rows[0].id };
+  return {
+    user: login.user,
+    tenant: side.tenant,
+    assignment: readRowId(rows[0]),
+  };
 }
 
 function callerRpc(db: pg.Client, who: Caller) {
-  return async (name: string, args: Record<string, unknown>) => {
+  return async <Name extends CallerCommand>(
+    name: Name,
+    args: Database["public"]["Functions"][Name]["Args"],
+  ) => {
     const named = Object.keys(args).map((arg, i) => `${arg} => $${i + 1}`);
 
     const result = await asCaller(
@@ -329,7 +354,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       ]);
       expect(
         (
-          await db.query(
+          await db.query<
+            Pick<Tables<"recurring_provider_ops">, "request_kind">
+          >(
             "select request_kind from public.recurring_provider_ops where group_id=$1 order by cohort_seq",
             [group],
           )
@@ -436,7 +463,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     const rpc = callerRpc(db, login);
 
     const portal = donorRecurring({
-      rpc: async (name: string, args: Record<string, unknown>) => {
+      rpc: async (name, args) => {
         const answer = await rpc(name, args);
         codes.push(answer.error?.code);
 
@@ -481,7 +508,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     });
 
     const refusal = async (
-      call: () => Promise<unknown>,
+      call: () => ReturnType<
+        typeof portal.amount | typeof portal.cancel | typeof portal.setup
+      >,
       message = giftChanged,
     ) => {
       const before = codes.length;
@@ -493,19 +522,25 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
     const ops = async () =>
       (
-        await db.query(
+        await db.query<
+          Pick<
+            Tables<"recurring_provider_ops">,
+            "id" | "request_kind" | "status" | "attempts"
+          >
+        >(
           "select id, request_kind, status, attempts from public.recurring_provider_ops where group_id=$1 order by cohort_seq",
           [group],
         )
       ).rows;
 
-    const revision = async () =>
-      (
-        await db.query(
-          "select commitment_revision as revision from public.recurring_groups where id=$1",
-          [group],
-        )
-      ).rows[0].revision as number;
+    const revision = async () => {
+      const result = await db.query(
+        "select commitment_revision as revision from public.recurring_groups where id=$1",
+        [group],
+      );
+
+      return readInteger(readColumn(result.rows[0], "revision"));
+    };
 
     return {
       A,
@@ -523,7 +558,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     };
   }
 
-  it.each([
+  it.each<[string, string, ...number[]]>([
     [
       "expired setup",
       "UPDATE public.recurring_pm_setups SET created_at=clock_timestamp()-interval '1 hour' WHERE tenant_id=$1",
@@ -531,6 +566,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     [
       "later revision",
       "UPDATE public.recurring_groups SET commitment_revision=2 WHERE tenant_id=$1",
+      2,
     ],
     [
       "stop in progress",
@@ -546,7 +582,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     ],
   ])(
     "withholds the card form after a concurrent change (%s)",
-    (reason, change) =>
+    (_reason, change, ...revisions) =>
       inTx(db, async () => {
         const { A, group, portal, ops } = await stoppableGift(
           undefined,
@@ -571,8 +607,8 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         ).toEqual([{ setup_intent_id: null }]);
         await expect(ops()).resolves.toEqual([]);
 
-        if (reason === "later revision") {
-          const fresh = await portal.setup(group, { revision: 2 });
+        for (const revision of revisions) {
+          const fresh = await portal.setup(group, { revision });
           expect(
             (
               await db.query(
@@ -668,16 +704,18 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
         expect(result.ok).toBe(true);
 
-        return result.rows[0]!.page as typeof first;
+        return DonorCommitment.array().parse(
+          readColumn(result.rows[0], "page"),
+        );
       }
 
       const current = await portal.list();
       expect(current).toHaveLength(50);
       expect(current.every((gift) => gift.status === "active")).toBe(true);
-      const next = await after(current[49]!.group_id);
+      const next = await after(requiredFixture(current[49]).group_id);
       expect(next).toHaveLength(50);
       expect(next[0]).toMatchObject({ group_id: group, status: "active" });
-      const last = await after(next[49]!.group_id);
+      const last = await after(requiredFixture(next[49]).group_id);
       expect(last).toMatchObject([{ status: "cancelled" }]);
 
       const ids = new Set(
@@ -689,7 +727,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       await expect(after(hidden)).resolves.toEqual([]);
       await expect(
         portal.cancel(group, {
-          revision: next[0]!.revision,
+          revision: requiredFixture(next[0]).revision,
           key: randomUUID(),
         }),
       ).resolves.toMatchObject({ status: "stop_pending" });
@@ -715,10 +753,11 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "supabase/migrations/rollback_20270233010000_wp12_donor.sql",
       );
 
+      const intake: unknown = expect.stringMatching(/intake/i);
       await expect(launch(db, down)).resolves.toMatchObject({
         ok: false,
         code: "55000",
-        message: expect.stringMatching(/intake/i),
+        message: intake,
       });
     }));
 
@@ -754,7 +793,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       await role(db, null);
       expect(result, result.message).toMatchObject({ ok: true });
 
-      return result.rows[0]!.answer as Record<string, unknown>;
+      return readRow(readColumn(result.rows[0], "answer"));
     }
 
     async function send(op: string, answer: RecurringProviderAnswer) {
@@ -770,7 +809,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       );
 
       expect(claimed.outcome).toBe("claimed");
-      const report = reportArgs(op, claimed.attempt as number, answer);
+      const report = reportArgs(op, readInteger(claimed.attempt), answer);
 
       const recorded = await service(
         "SELECT public.record_recurring_op_result($1,$2,$3) AS answer",
@@ -787,7 +826,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
       const support = callerRpc(
         db,
-        await donorLogin(db, A, recipient!, "missionary"),
+        await donorLogin(db, A, requiredFixture(recipient), "missionary"),
       );
 
       const readStaff = () => listStaffCommitments(finance, A.tenant, {});
@@ -1013,21 +1052,23 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           },
         ]);
 
-        const recorded = async () =>
-          (
-            await db.query(
-              `SELECT g.commitment_status, g.commitment_revision, g.cancel_kind, g.cancel_user_id,
+        const recorded = async () => {
+          const result = await db.query(
+            `SELECT g.commitment_status, g.commitment_revision, g.cancel_kind, g.cancel_user_id,
                     g.cancel_at IS NOT NULL AS requested, g.ended_at, g.ended_reason,
                     o.id, o.cohort_id, o.binding_id, o.provider_account_id, o.request_kind,
                     o.status, o.park_reason, o.parked_at::text, o.attempts, o.sent_at, o.lease_at
                FROM public.recurring_groups g
                JOIN public.recurring_provider_ops o ON o.tenant_id=g.tenant_id AND o.group_id=g.id
               WHERE g.tenant_id=$1 AND g.id=$2`,
-              [A.tenant, group],
-            )
-          ).rows;
+            [A.tenant, group],
+          );
+
+          return readRows(result.rows);
+        };
 
         const saved = await recorded();
+        const parkedAt: unknown = expect.any(String);
         expect(saved).toEqual([
           {
             commitment_status: "stop_pending",
@@ -1044,7 +1085,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             request_kind: "cancel_subscription",
             status: "parked",
             park_reason: "binding_disconnected",
-            parked_at: expect.any(String),
+            parked_at: parkedAt,
             attempts: 0,
             sent_at: null,
             lease_at: null,
@@ -1164,12 +1205,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
       const event = await storeEvent(db, side, {
         type: "invoice.paid",
-        payload: (e: Record<string, unknown>) => ({ ...e, data: { object } }),
+        payload: (e) => ({ ...e, data: { object } }),
       });
 
       const claim = await claimEvent(db, event.id);
 
-      const args = invoiceApplyArgs(event.id, claim.attempt as number, {
+      const args = invoiceApplyArgs(event.id, readInteger(claim.attempt), {
         id,
         object: "invoice",
         payments: {
@@ -1201,7 +1242,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
           const first = await stop(1);
 
-          const failed = await send(first.op_id!, {
+          const op = requiredFixture(first.op_id);
+
+          const failed = await send(op, {
             result: "not_performed",
             errorCode: "not_sent",
           });
@@ -1228,7 +1271,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             { status: "stop_pending", stop_failed: false },
           ]);
 
-          const sent = await send(first.op_id!, {
+          const sent = await send(op, {
             result: "succeeded",
             providerObjectId: "sub_Example",
             status: "canceled",
@@ -1542,7 +1585,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       };
 
       await portal.amount(group, change);
-      const [amount] = await ops();
+      const amount = requiredFixture((await ops())[0]);
       await db.query(
         "update public.recurring_provider_ops set status='dead_letter',park_reason='dead_letter',parked_at=now(),attempts=8 where id=$1",
         [amount.id],
@@ -1569,11 +1612,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
       const stop = { revision: await revision(), key: randomUUID() };
       await portal.cancel(group, stop);
-      const cancel = (await ops()).at(-1)!;
-      expect(cancel).toMatchObject({
+      const lastOp = (await ops()).at(-1);
+      expect(lastOp).toMatchObject({
         request_kind: "cancel_subscription",
         status: "queued",
       });
+      const cancel = requiredFixture(lastOp);
 
       for (const dead of [
         "status='dead_letter',park_reason='dead_letter',attempts=8",

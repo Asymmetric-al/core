@@ -24,7 +24,6 @@ import {
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 import type {
   FrozenRendererQualificationCharter,
-  Phase18ContestFreezeInput,
   RendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
@@ -1234,20 +1233,21 @@ describe("freezeRendererQualificationCharter", () => {
       ),
     ).toContain("budget_unbounded");
 
+    const inputWithExtraBudget = buildFixtureContestInput();
+
+    const budgets = [
+      ...inputWithExtraBudget.budgets,
+      {
+        metric: "unregistered_metric" as const,
+        limit: 1,
+        unit: "items",
+        basis: "not part of the protocol",
+      },
+    ];
+
     expect(
-      issueCodes(
-        mutated((input) => {
-          input.budgets = [
-            ...input.budgets,
-            {
-              metric: "unregistered_metric",
-              limit: 1,
-              unit: "items",
-              basis: "not part of the protocol",
-            } as never,
-          ];
-        }),
-      ),
+      // @ts-expect-error AL-2728: the protocol must reject an unregistered budget metric at runtime.
+      issueCodes({ ...inputWithExtraBudget, budgets }),
     ).toContain("protocol_fixed_field_changed");
 
     expect(
@@ -1326,15 +1326,16 @@ describe("freezeRendererQualificationCharter", () => {
       ),
     ).toContain("approval_missing");
 
+    const charter = buildFixtureContestInput();
     expect(
-      issueCodes(
-        mutated((input) => {
-          input.remediation_policy = {
-            ...input.remediation_policy,
-            max_cycles: 3 as never,
-          };
-        }),
-      ),
+      issueCodes({
+        ...charter,
+        remediation_policy: {
+          ...charter.remediation_policy,
+          // @ts-expect-error AL-2728: three remediation cycles exceed the fixed two-cycle protocol.
+          max_cycles: 3,
+        },
+      }),
     ).toContain("charter_incomplete");
 
     expect(
@@ -1809,7 +1810,7 @@ describe("protocol-fixed fields are pinned at freeze", () => {
       approvals: [
         {
           actor: FIXTURE_ROLES.final_approver,
-          role: "final_approver",
+          role: "final_approver" as const,
           approved_at: "2026-07-22T11:59:00.000Z",
           statement:
             "Charter approved for freeze before any candidate result exists.",
@@ -1832,12 +1833,13 @@ describe("protocol-fixed fields are pinned at freeze", () => {
           },
         ],
       },
-    } as Phase18ContestFreezeInput;
+    };
 
     let thrown: unknown;
 
     try {
       freezeRendererQualificationCharter(
+        // @ts-expect-error AL-2728: the partial freeze omits O01 and required launch evidence to exercise corpus validation.
         buildPhase18RendererContestInput(incompleteInput),
       );
     } catch (error) {

@@ -20,9 +20,16 @@ import path from "node:path";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import {
+  factoryPath,
+  factoryStorage,
+  loadFactoryHost,
+  storageDirectories,
+  storagePolicy,
+} from "./archon-admission-fixture";
+
 import { CheckCleanupError } from "../../../scripts/archon-factory/pack/.shared/executor.mjs";
 import * as gitModule from "../../../scripts/archon-factory/pack/.shared/git.mjs";
-import * as publicationModule from "../../../scripts/archon-factory/pack/.shared/publication.mjs";
 import * as roundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
 import { prepareRoleView } from "../../../scripts/archon-factory/pack/.shared/views.mjs";
 import { PRE_PUSH_PROFILE_ENV } from "../../../scripts/git/pre-push.mjs";
@@ -78,12 +85,12 @@ type CheckReceipt = {
   labels: Record<string, string>;
 };
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
-  () => ({
-    checkFactoryStorage: async () => ({ ok: true, code: "STORAGE_READY" }),
-  }),
-);
+const storage = factoryStorage();
+
+await loadFactoryHost(storage);
+
+const publicationModule =
+  await import("../../../scripts/archon-factory/pack/.shared/publication.mjs");
 
 const { createGit, ensureIssueRepo } = gitModule;
 
@@ -115,6 +122,8 @@ afterEach(() => {
   for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
   }
+
+  storage.assertClean();
 });
 
 const plain = (cwd: string, ...args: string[]) =>
@@ -135,11 +144,12 @@ const plain = (cwd: string, ...args: string[]) =>
   ).trim();
 
 async function issueRound() {
-  const root = realpathSync(
+  const directory = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-round-")),
-  ).replaceAll("\\", "/");
+  );
 
-  roots.push(root);
+  roots.push(directory);
+  const root = factoryPath(directory);
   const upstream = `${root}/upstream`;
   mkdirSync(`${upstream}/.husky`, { recursive: true });
   plain(upstream, "init", "--quiet", "--initial-branch", "develop");
@@ -187,17 +197,32 @@ async function issueRound() {
     "origin/develop",
   );
   const ledger: Record<string, LedgerEntry> = {};
+  const artifacts = `${root}/artifacts/${RUN}`;
+  const home = `${root}/native`;
+
+  const targets = storageDirectories(root, RUN, home, artifacts);
+  storage.provision([
+    ...targets,
+    `${artifacts}/round`,
+    `${paths.issues}/7`,
+    `${paths.issues}/7/repo`,
+    `${paths.issues}/7/outbox.git`,
+  ]);
 
   return {
     root,
     round: {
       runId: RUN,
+      artifacts,
       issue: 7,
       assignment: "A-7",
       where,
       paths,
       git,
       config: {
+        root,
+        archon: { home },
+        storage: storagePolicy(),
         executor: { docker: "/usr/bin/docker", image: IMAGE },
         git: {
           executable: gitExecutable,

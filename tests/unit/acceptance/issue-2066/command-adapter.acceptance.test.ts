@@ -15,7 +15,7 @@
  * Owned by Acceptance. Implementers must not edit this file to satisfy their PR.
  */
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   LOCAL_TARGET_ENV,
@@ -54,13 +54,6 @@ function withoutFlag(args: string[], flag: string): string[] {
     : [...args.slice(0, index), ...args.slice(index + 2)];
 }
 
-/**
- * Opt-in read-only Supabase target (./migrations-read-mock.ts). While
- * `targetMigrations.version` is null (every test except the --verify exit-0
- * case) `createClient` is the real one, so no other test's fixture changes.
- * When set, the client reports that version from the migrations table, other
- * reads are empty, and every write method (including `rpc`) throws.
- */
 interface MigrationTarget {
   version: string | null;
 }
@@ -69,24 +62,54 @@ const targetMigrations = vi.hoisted((): MigrationTarget => ({
   version: null,
 }));
 
-vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@supabase/supabase-js")>();
+let unexpectedRequests = 0;
 
-  const realCreateClient = actual.createClient;
+beforeEach(() => {
+  unexpectedRequests = 0;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+    unexpectedRequests += 1;
+    const request = new Request(input, init);
+    const { origin, pathname } = new URL(request.url);
+    const version = targetMigrations.version;
 
-  const { readOnlySupabaseClient } = await import("./migrations-read-mock");
+    if (
+      version === null ||
+      origin !== LOCAL_TARGET_URL ||
+      !/^\/rest\/v1\/[^/]+$/.test(pathname) ||
+      !["GET", "HEAD"].includes(request.method)
+    ) {
+      throw new Error(
+        "#2066 DC3 fixture: forbidden write or unexpected request",
+      );
+    }
 
-  return {
-    ...actual,
-    createClient: (...args: Parameters<typeof realCreateClient>) =>
-      targetMigrations.version === null
-        ? realCreateClient(...args)
-        : readOnlySupabaseClient({
-            migrationsVersion: () => targetMigrations.version,
-            onWrite: () => undefined,
-            writeErrorPrefix: "#2066 DC3 fixture: forbidden write",
-          }),
-  };
+    const schema = request.headers.get("Accept-Profile") ?? "";
+
+    const rows =
+      /migrations/i.test(pathname) || /migrations/i.test(schema)
+        ? [{ version }]
+        : [];
+
+    const single = request.headers
+      .get("Accept")
+      ?.includes("application/vnd.pgrst.object+json");
+
+    const response = new Response(
+      request.method === "HEAD"
+        ? null
+        : JSON.stringify(single && rows.length ? rows[0] : rows),
+      {
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Range": `*/${rows.length}`,
+        },
+      },
+    );
+
+    unexpectedRequests -= 1;
+
+    return Promise.resolve(response);
+  });
 });
 
 /**
@@ -116,8 +139,13 @@ vi.mock("pg", async () => {
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   targetMigrations.version = null;
   cleanupWrittenProofFiles();
+
+  if (unexpectedRequests !== 0) {
+    throw new Error("#2066 DC3 fixture: unexpected network request");
+  }
 });
 
 describe("issue #2066 — minimal test seam (spec §2)", () => {

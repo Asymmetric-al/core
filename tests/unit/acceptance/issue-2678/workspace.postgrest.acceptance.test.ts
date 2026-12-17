@@ -26,16 +26,8 @@ import * as post from "../../../../packages/api/src/posts/post";
 import { POST as withdraw } from "../../../../packages/api/src/posts/withdraw";
 import * as profile from "../../../../packages/api/src/profile";
 
-import type * as AuthModule from "../../../../packages/auth/context";
 import { readColumn, readText } from "../../../fixtures/pg-results";
 import { readResponseRows, readResponse, readResponseText } from "./harness";
-
-let currentAuth: AuthModule.AuthContext | null = null;
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => currentAuth,
-}));
 
 vi.hoisted(() => {
   vi.stubEnv(
@@ -68,13 +60,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(() => f.cleanup(), 120_000);
 
     const as = (who: Person, tenant: "TA" | "TB" = "TA") => {
-      currentAuth = f.auth(who, tenant);
+      const { assignment } = f.auth(who, tenant);
 
-      return {
-        get: (path: string) => f.request(who, "GET", path),
-        send: (method: string, path: string, body?: unknown) =>
-          f.request(who, method, path, body),
+      if (!assignment) {
+        throw new Error("Expected a workspace assignment");
+      }
+
+      const send = (method: string, path: string, body?: unknown) => {
+        const request = f.request(who, method, path, body);
+        request.headers.set("x-asym-role-class", assignment.membershipRole);
+        request.headers.set("x-asym-tenant", assignment.tenantId);
+        request.headers.set("x-asym-assignment", assignment.assignmentId);
+
+        return request;
       };
+
+      return { get: (path: string) => send("GET", path), send };
     };
 
     const route = (key: string) => ({

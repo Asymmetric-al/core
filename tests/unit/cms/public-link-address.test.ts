@@ -32,6 +32,7 @@ describe("a stored link is drawn as the address the parse step judged", () => {
   });
 
   it.each([
+    // oxlint-disable-next-line eslint/no-script-url -- AL-2728: readPublicLinkAddress must return null for this stored script URL.
     ["a script", "javascript:alert(1)"],
     ["a data address", "data:text/html,<b>x</b>"],
     ["a name with no slash", "team"],

@@ -1,3 +1,11 @@
+import {
+  eveCookie,
+  eveRequest,
+  offlineEveFetch,
+  stubEveSession,
+  adminClient,
+} from "./eve-route-fixture";
+import { createEveRetentionPost } from "../../../../packages/api/src/eve/retention/route";
 import { jsonObjectSchema } from "../../../../packages/database/types/json";
 import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
@@ -7,7 +15,8 @@ import {
   postgrestRequestUrl,
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { assert, describe, expect, it, vi } from "vitest";
+import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
+import { AuthClient } from "@supabase/supabase-js";
 
 import { eveRpcClient } from "./eve-rpc-client";
 import type { EveRpcReply } from "./eve-rpc-client";
@@ -20,7 +29,6 @@ import { entryAt } from "../../../../packages/api/tests/fixtures/defined";
 import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
-import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const auth = {
   userId: "user_1",
@@ -616,101 +624,98 @@ describe("Eve retention controls", () => {
     ).rejects.toMatchObject({ status });
   });
 
-  const ROUTE_BOUNDARIES = [
-    "@asym/auth/context",
-    "@supabase/supabase-js",
-    "@supabase/ssr",
-    "next/headers",
-  ] as const;
-
-  async function retentionRoute(input: {
+  function retentionRoute(input: {
     auth: () => AuthenticatedContext;
-    serviceKey: unknown;
-    sessionClient: unknown;
+    rpc: (
+      name: string,
+      args?: JsonObject,
+    ) => Promise<{ data: unknown; error: unknown }>;
   }) {
-    vi.resetModules();
-
-    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "retention-fixture");
-
-    const createClient = vi.fn(
-      (_scope: { tenantId: string; assignmentId: string } | null) =>
-        input.sessionClient,
-    );
-
-    vi.doMock("@asym/auth/context", async () => {
-      const actual =
-        await vi.importActual<typeof import("@asym/auth/context")>(
-          "@asym/auth/context",
-        );
-
-      return {
-        ...actual,
-        getAuthContext: vi.fn(async () => input.auth()),
-      } satisfies typeof actual;
+    const sessions = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+    onTestFinished(() => {
+      sessions.mockRestore();
     });
-    // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Isolate the retention service client so a caller command cannot silently switch to a privileged RPC.
-    vi.doMock("@supabase/supabase-js", async () => {
-      const actual = await vi.importActual<
-        typeof import("@supabase/supabase-js")
-      >("@supabase/supabase-js");
 
-      return {
-        ...actual,
-        createClient: (...args: Parameters<typeof actual.createClient>) =>
-          args[1] === "retention-fixture"
-            ? input.serviceKey
-            : actual.createClient(...args),
-      };
-    });
-    // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply retention cookies only within the isolated route import outside the Next request store.
-    vi.doMock("next/headers", () => ({
-      cookies: async () => ({
-        getAll: () => [{ name: "sb-127-auth-token", value: "session" }],
-      }),
-    }));
-    // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Observe both operator and command scope at session creation even when no command follows.
-    vi.doMock("@supabase/ssr", () => ({
-      createServerClient: (
-        _url: string,
-        _key: string,
-        options: { global: { headers: HeadersInit } },
-      ) => {
-        const headers = new Headers(options.global.headers);
-        const tenantId = headers.get("x-asym-tenant");
-        const assignmentId = headers.get("x-asym-assignment");
+    function scopes() {
+      return [...new Set(sessions.mock.contexts)].map((client) => {
+        const { headers } = z
+          .object({ headers: z.record(z.string(), z.string()) })
+          .parse(client);
 
-        if (tenantId === null && assignmentId === null) {
-          return createClient(null);
+        const tenantId = headers["x-asym-tenant"];
+        const assignmentId = headers["x-asym-assignment"];
+
+        if (tenantId === undefined && assignmentId === undefined) {
+          return null;
         }
 
-        if (tenantId === null || assignmentId === null) {
+        if (!tenantId || !assignmentId) {
           throw new Error("Incomplete caller scope");
         }
 
-        return createClient({ tenantId, assignmentId });
-      },
-    }));
-
-    const { POST } =
-      await import("../../../../packages/api/src/eve/retention/route");
-
-    return { POST, createClient };
-  }
-
-  function unmockRetentionRoute() {
-    for (const specifier of ROUTE_BOUNDARIES) {
-      vi.doUnmock(specifier);
+        return { tenantId, assignmentId };
+      });
     }
 
-    vi.unstubAllEnvs();
-    vi.resetModules();
+    const POST = createEveRetentionPost(async () => input.auth());
+    stubEveSession(
+      {
+        userId: auth.userId,
+        profileId: auth.profileId,
+        tenantId: auth.tenantId,
+        email: auth.email,
+        role: "staff",
+        staffRole: "development",
+        revision: "1",
+        assignmentId: "asg-1",
+        isTenantAdmin: true,
+      },
+      async (url, request) => {
+        if (request.method !== "POST" || url.search) {
+          throw new Error("Unexpected retention request");
+        }
+
+        const name = url.pathname.slice("/rest/v1/rpc/".length);
+        const args = jsonObjectSchema.parse(await request.json());
+
+        if (name === "platform_operator_session") {
+          z.strictObject({}).parse(args);
+        }
+
+        const { data, error } =
+          name === "platform_operator_session"
+            ? await input.rpc(name)
+            : await input.rpc(name, args);
+
+        if (error instanceof Error) {
+          return Response.json(
+            {
+              message: error.message,
+              code: "code" in error ? error.code : undefined,
+            },
+            { status: 403 },
+          );
+        }
+
+        return Response.json(error ?? data, {
+          status: error === null ? 200 : 400,
+        });
+      },
+      () => Boolean(input.auth().assignment),
+    );
+
+    return {
+      POST: (request: NextRequest) => eveRequest(request, POST),
+      scopes,
+      sessions,
+    };
   }
 
   function retentionRequest(body: unknown, session: boolean) {
     const headers = new Headers({ "content-type": "application/json" });
 
     if (session) {
-      headers.set("cookie", "sb-127-auth-token=session");
+      headers.set("cookie", eveCookie(auth.userId, false));
     }
 
     return new NextRequest("http://localhost/api/admin/eve/retention", {
@@ -742,23 +747,18 @@ describe("Eve retention controls", () => {
     },
   } satisfies AuthenticatedContext;
 
-  const untouchableServiceKey = new Proxy(
-    {},
-    {
-      get: (_target, key) => {
-        throw new Error(`service-key client used: ${String(key)}`);
-      },
-    },
-  );
-
   it("the route runs the artifact and hold commands as the caller's own session, and refuses a request with no session, no assignment or no operator session before any command", async () => {
     let current: AuthenticatedContext = administrator;
     let operator = true;
 
     const sessionClient = {
-      rpc: vi.fn(async (fn: string) => {
-        if (fn !== "platform_operator_session") {
+      rpc: vi.fn(async (fn: string, _args?: JsonObject) => {
+        if (fn === "set_eve_retention_hold") {
           return { data: { holdId: "hold-1" }, error: null };
+        }
+
+        if (fn !== "platform_operator_session") {
+          throw new Error(`Unexpected hold RPC ${fn}`);
         }
 
         return operator
@@ -772,72 +772,66 @@ describe("Eve retention controls", () => {
         ([fn]) => fn !== "platform_operator_session",
       );
 
-    try {
-      const { POST, createClient } = await retentionRoute({
-        auth: () => current,
-        serviceKey: untouchableServiceKey,
-        sessionClient,
-      });
+    const { POST, scopes, sessions } = retentionRoute({
+      auth: () => current,
+      rpc: sessionClient.rpc,
+    });
 
-      const send = (session: boolean) =>
-        POST(
-          retentionRequest(
-            {
-              action: "set_hold",
-              holdType: "legal",
-              scopeType: "category",
-              targetId: "audit_record",
-              reason: "Kept for review",
-            },
-            session,
-          ),
-        );
-
-      const noSession = await send(false);
-      expect(noSession.status).toBe(403);
-      expect(createClient).not.toHaveBeenCalled();
-
-      operator = false;
-      expect((await send(true)).status).toBe(403);
-      expect(commands()).toEqual([]);
-      operator = true;
-      createClient.mockClear();
-
-      current = {
-        ...administrator,
-        assignment: null,
-      };
-      expect((await send(true)).status).toBe(403);
-      expect(createClient.mock.calls.every((call) => call[0] === null)).toBe(
-        true,
-      );
-      expect(commands()).toEqual([]);
-
-      current = administrator;
-      createClient.mockClear();
-      const held = await send(true);
-      expect(held.status).toBe(200);
-      await expect(held.json()).resolves.toMatchObject({
-        result: { holdId: "hold-1" },
-      });
-      expect(createClient.mock.calls.map((call) => call[0])).toEqual([
-        { tenantId: auth.tenantId, assignmentId: "asg-1" },
-        { tenantId: auth.tenantId, assignmentId: "asg-1" },
-      ]);
-      expect(commands()).toEqual([
-        [
-          "set_eve_retention_hold",
+    const send = (session: boolean) =>
+      POST(
+        retentionRequest(
           {
-            p_hold_type: "legal",
-            p_scope_type: "category",
-            p_target_id: "audit_record",
-            p_reason: "Kept for review",
+            action: "set_hold",
+            holdType: "legal",
+            scopeType: "category",
+            targetId: "audit_record",
+            reason: "Kept for review",
           },
-        ],
-      ]);
-    } finally {
-      unmockRetentionRoute();
-    }
+          session,
+        ),
+      );
+
+    const noSession = await send(false);
+    expect(noSession.status).toBe(403);
+    expect(scopes()).toEqual([]);
+
+    operator = false;
+    expect((await send(true)).status).toBe(403);
+    expect(commands()).toEqual([]);
+    operator = true;
+    sessions.mockClear();
+
+    current = {
+      ...administrator,
+      assignment: null,
+    };
+    expect((await send(true)).status).toBe(403);
+    expect(scopes()).toEqual([null]);
+    expect(commands()).toEqual([]);
+
+    current = administrator;
+    sessions.mockClear();
+    const held = await send(true);
+    expect(held.status).toBe(200);
+    await expect(held.json()).resolves.toMatchObject({
+      result: { holdId: "hold-1" },
+    });
+    expect(scopes()).toEqual([
+      { tenantId: auth.tenantId, assignmentId: "asg-1" },
+      { tenantId: auth.tenantId, assignmentId: "asg-1" },
+    ]);
+    expect(commands()).toEqual([
+      [
+        "set_eve_retention_hold",
+        {
+          p_hold_type: "legal",
+          p_scope_type: "category",
+          p_target_id: "audit_record",
+          p_reason: "Kept for review",
+        },
+      ],
+    ]);
+    expect(adminClient).not.toHaveBeenCalled();
   });
 
   const T = auth.tenantId;
@@ -865,7 +859,7 @@ describe("Eve retention controls", () => {
       const answer = answers[name];
 
       if (!answer) {
-        return { data: null, error: { message: `unexpected ${name}` } };
+        throw new Error(`unexpected ${name}`);
       }
 
       const value = answer(args);
@@ -915,10 +909,46 @@ describe("Eve retention controls", () => {
       auth: superAdminAuth,
       limit,
       platformOperator: true,
-      supabaseAdmin: {
-        rpc,
-        storage: { from: () => ({ remove }) },
-      } as unknown as AdminSupabaseClient,
+      supabaseAdmin: createFakeSupabaseClient(
+        offlineEveFetch(async (input, init) => {
+          const { pathname, search } = postgrestRequestUrl(input);
+
+          if (
+            init?.method !== "POST" ||
+            search ||
+            !pathname.startsWith("/rest/v1/rpc/")
+          ) {
+            throw new Error(`Unexpected expiry request ${pathname}`);
+          }
+
+          const args = await parsePostgrestJsonBody(
+            init,
+            z.strictObject({
+              p_artifact_id: z.string().optional(),
+              p_deletion_started_at: z.string().optional(),
+              p_manifest_id: z.string().optional(),
+              p_limit: z.number().optional(),
+              p_run_summary_id: z.string().optional(),
+              p_audit_event_id: z.string().optional(),
+              p_notification_id: z.string().optional(),
+            }),
+          );
+
+          const { data, error } = await rpc(
+            pathname.slice("/rest/v1/rpc/".length),
+            args,
+          );
+
+          return Response.json(error ?? data, { status: error ? 400 : 200 });
+        }),
+      ),
+      removeStorageObject: (bucket, path) => {
+        if (bucket !== "eve-replay-artifacts") {
+          throw new Error("Unexpected replay bucket");
+        }
+
+        return remove([path]);
+      },
     });
   }
 
@@ -2046,7 +2076,7 @@ describe("Eve retention controls", () => {
     } satisfies AuthenticatedContext;
 
     const sessionClient = {
-      rpc: vi.fn(async (name: string, args: ExpiryArgs = {}) => {
+      rpc: vi.fn(async (name: string, args: JsonObject = {}) => {
         switch (name) {
           case "platform_operator_session": {
             return { data: { operator_id: operator.userId }, error: null };
@@ -2108,53 +2138,39 @@ describe("Eve retention controls", () => {
           }
 
           default: {
-            return { data: null, error: { message: `unexpected ${name}` } };
+            throw new Error(`unexpected ${name}`);
           }
         }
       }),
     };
 
-    const rpc = vi.fn();
+    const { POST } = retentionRoute({
+      auth: () => operator,
+      rpc: sessionClient.rpc,
+    });
 
-    try {
-      const { POST } = await retentionRoute({
-        auth: () => operator,
-        serviceKey: {
-          rpc,
-          storage: {
-            from: () => ({ remove: async () => ({ data: [], error: null }) }),
-          },
-        },
-        sessionClient,
-      });
+    const response = await POST(
+      retentionRequest({ action: "run_expiry", limit: 100 }, true),
+    );
 
-      const response = await POST(
-        retentionRequest({ action: "run_expiry", limit: 100 }, true),
-      );
+    expect(adminClient).not.toHaveBeenCalled();
+    expect(sessionClient.rpc).toHaveBeenCalledWith("platform_operator_session");
+    expect(response.status).toBe(500);
+    const body: unknown = await response.json();
 
-      expect(rpc).not.toHaveBeenCalled();
-      expect(sessionClient.rpc).toHaveBeenCalledWith(
-        "platform_operator_session",
-      );
-      expect(response.status).toBe(500);
-      const body: unknown = await response.json();
+    const notificationError: unknown = expect.stringContaining("notification");
 
-      const notificationError: unknown =
-        expect.stringContaining("notification");
+    const requestId: unknown = expect.any(String);
 
-      const requestId: unknown = expect.any(String);
-
-      expect(body).toMatchObject({
-        error: notificationError,
-        result: { launchManifests: 4, failedSteps: ["notification_records"] },
-        requestId,
-      });
-      expect(
-        eveRetentionIncompleteRunAnswerSchema.safeParse(body).success,
-      ).toBe(true);
-    } finally {
-      unmockRetentionRoute();
-    }
+    expect(body).toMatchObject({
+      error: notificationError,
+      result: { launchManifests: 4, failedSteps: ["notification_records"] },
+      requestId,
+    });
+    expect(eveRetentionIncompleteRunAnswerSchema.safeParse(body).success).toBe(
+      true,
+    );
+    expect(adminClient).not.toHaveBeenCalled();
   });
 
   it("rejects tenant admins before global expiry RPCs execute", async () => {

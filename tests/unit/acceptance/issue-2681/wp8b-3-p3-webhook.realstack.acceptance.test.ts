@@ -19,6 +19,9 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
+  guardMailFetch,
   MAIL_PART_WAIT_MS,
   accepted,
   giftReceipt,
@@ -54,6 +57,8 @@ afterAll(() => {
 
 const MARK = { asym_record: "1" };
 
+registerMailGuard();
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -77,7 +82,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const receipt = (s: MailSide, send: ReturnType<typeof provider>["send"]) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: fileClient() as never,
+        supabaseAdmin: receiptClient(fileClient()),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: mailDeps(replay.url, send),
@@ -178,6 +183,8 @@ describe.skipIf(!ADMIN_URL)(
 
         if (
           request.method !== "POST" ||
+          request.headers.get("apikey") !== "local-mail-replay" ||
+          request.headers.get("authorization") !== "Bearer local-mail-replay" ||
           request.url !==
             "https://mail-replay.example.test/rest/v1/rpc/mail_delivery_apply_event"
         ) {
@@ -197,7 +204,7 @@ describe.skipIf(!ADMIN_URL)(
           : Response.json(data);
       };
 
-      vi.stubGlobal("fetch", transport);
+      vi.stubGlobal("fetch", guardMailFetch(transport));
       replay = await openMailReplay(ADMIN_URL);
       db = new Client({ connectionString: replay.url });
       await db.connect();
@@ -267,12 +274,12 @@ describe.skipIf(!ADMIN_URL)(
       const ended = provider([noAnswer()]);
       const requestedAt = new Date(Date.now() - 5 * 60_000);
       await sendStagedGiftReceipt({
-        supabaseAdmin: {
+        supabaseAdmin: receiptClient({
           ...receiptClockClient(replay.url, async () =>
             requestedAt.toISOString(),
           ),
           storage: files.storage,
-        } as never,
+        }),
         tenantId: s.tenant,
         stagedGiftId: second.gift,
         mail: mailDeps(replay.url, ended.send),

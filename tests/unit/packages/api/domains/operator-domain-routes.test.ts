@@ -1,7 +1,19 @@
+import type { CookieMethodsServer } from "@supabase/ssr";
+import type { SupabaseClientOptions } from "@supabase/supabase-js";
+import { domainWorker } from "./worker-transport";
+import { z } from "zod";
 import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { createOperatorDomainRouteHandlers } from "../../../../../packages/api/src/domains/operator-routes";
 import { EXPECTED_PROJECT_IDS } from "../../../../../packages/api/src/domains/host-validator";
 import {
@@ -14,7 +26,6 @@ import {
   DOMAIN_PROBE_PATH,
   verifyDomainProbe,
 } from "../../../../../packages/auth/domain-probe";
-import type * as RequestSessionClientModule from "../../../../../packages/api/src/shared/request-session-client";
 import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
 
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
@@ -27,26 +38,87 @@ function futureIso(daysFromNow: number): string {
 
 const OP_USER = "00000000-0000-4000-9000-0000000000f1";
 
-const h = vi.hoisted(() => ({
-  sessionClient: vi.fn(),
-  workerClaim: vi.fn(),
-  workerRecordCheck: vi.fn(),
-  workerIssueStart: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-domain-worker");
+});
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof RequestSessionClientModule>()),
-    createRequestSessionClient: h.sessionClient,
-  }),
-);
+afterAll(() => vi.unstubAllEnvs());
 
-vi.mock("../../../../../packages/api/src/identity/domains", () => ({
-  claimVerifiedDomain: h.workerClaim,
-  recordDomainCheck: h.workerRecordCheck,
-  issueDomainCheckStart: h.workerIssueStart,
-}));
+const sessionClient = vi.hoisted(() => vi.fn());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Reject session construction on refused hosts and inspect its initial scope. An unused SSR client emits no request.
+vi.mock("@supabase/ssr", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/ssr")>();
+
+  return {
+    ...sdk,
+    createServerClient: (
+      url: string,
+      key: string,
+      options: SupabaseClientOptions<"public"> & {
+        cookies: CookieMethodsServer;
+      },
+    ) => {
+      sessionClient(options.global?.headers);
+
+      return sdk.createServerClient(url, key, options);
+    },
+  };
+});
+
+const h = { ...domainWorker(), sessionClient };
+
+type OperatorCommand = (
+  fn: string,
+  args: unknown,
+) => Promise<{ data: unknown; error: unknown }>;
+
+const command = vi.fn<OperatorCommand>();
+
+const transport = vi.fn<typeof fetch>(async (input, init) => {
+  const request = new Request(input, init);
+  const url = new URL(request.url);
+  const token = request.headers.get("authorization");
+
+  if (token === "Bearer offline-domain-worker") {
+    return await h.respond(request);
+  }
+
+  if (
+    url.origin !== "http://127.0.0.1:54321" ||
+    url.search ||
+    token !== "Bearer operator-fixture" ||
+    request.headers.has("x-asym-tenant") ||
+    request.headers.has("x-asym-assignment")
+  ) {
+    throw new Error("Unexpected domain operator scope");
+  }
+
+  if (request.method === "GET" && url.pathname === "/auth/v1/user") {
+    return Response.json({ id: OP_USER });
+  }
+
+  const fn = url.pathname.slice("/rest/v1/rpc/".length);
+
+  if (
+    request.method !== "POST" ||
+    !url.pathname.startsWith("/rest/v1/rpc/") ||
+    ![
+      "platform_operator_session",
+      "start_first_domain_verification",
+      "record_domain_attachment",
+      "read_operator_domain_onboarding",
+      "touch_domain_verification_check",
+    ].includes(fn)
+  ) {
+    throw new Error(`Unexpected operator call ${url.pathname}`);
+  }
+
+  const args = z.record(z.string(), z.json()).parse(await request.json());
+  const { data, error } = await command(fn, args);
+
+  return Response.json(error ?? data, { status: error === null ? 200 : 400 });
+});
 
 const OPS_HOST = "ops.asymmetric.al";
 
@@ -136,6 +208,8 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
   }
 
   beforeEach(() => {
+    command.mockReset();
+    vi.stubGlobal("fetch", transport);
     probeKey = randomBytes(32).toString("hex").slice(0, 32);
     vi.stubEnv("OPERATIONS_NAMES", OPS_HOST);
     vi.stubEnv("FRONT_STAMP_KEY", probeKey);
@@ -193,6 +267,15 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+
+    for (const result of transport.mock.settledResults) {
+      if (result.type !== "fulfilled") {
+        throw new Error("Unexpected operator transport", {
+          cause: result.value,
+        });
+      }
+    }
   });
 
   it("refuses non-operations host and front-stamped requests with 404 no-store before any session read", async () => {
@@ -230,12 +313,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
 
@@ -246,7 +324,9 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toContain("no-store");
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(h.sessionClient).toHaveBeenCalledWith(expect.anything(), null);
+    expect(h.sessionClient).toHaveBeenCalledExactlyOnceWith({
+      Authorization: "Bearer operator-fixture",
+    });
   });
 
   it("admits AAL2 operator on OPERATIONS_NAMES to start first TXT, record manual attachment, check proofs with the website name refusing sign-in rather than serving /admin/login; first-home designation answers 403 because Core never makes an organization's name its home", async () => {
@@ -331,12 +411,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
     h.workerRecordCheck.mockResolvedValue({
       recorded: true,
       tenant_id: TENANT_A,
@@ -482,15 +557,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
         return { data: null, error: null };
       });
 
-      h.sessionClient.mockResolvedValue({
-        auth: {
-          getUser: async () => ({
-            data: { user: { id: OP_USER } },
-            error: null,
-          }),
-        },
-        rpc,
-      });
+      command.mockImplementation(rpc);
       const handlers = createOperatorDomainRouteHandlers({ ports });
 
       const res = await handlers.checkPOST(
@@ -561,15 +628,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({
-          data: { user: { id: OP_USER } },
-          error: null,
-        }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
     const handlers = createOperatorDomainRouteHandlers({ ports });
 
     const res = await handlers.checkPOST(
@@ -649,12 +708,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
 
@@ -694,12 +748,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
 
@@ -765,12 +814,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
 
@@ -842,12 +886,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
 
@@ -946,12 +985,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
 
@@ -1038,12 +1072,7 @@ describe("N5 PR 1 operator domain onboarding routes", () => {
       return { data: null, error: null };
     });
 
-    h.sessionClient.mockResolvedValue({
-      auth: {
-        getUser: async () => ({ data: { user: { id: OP_USER } }, error: null }),
-      },
-      rpc,
-    });
+    command.mockImplementation(rpc);
 
     const handlers = createOperatorDomainRouteHandlers({ ports });
 

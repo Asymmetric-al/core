@@ -1,3 +1,4 @@
+import "next/dist/server/node-environment-baseline";
 import { readdirSync } from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +12,11 @@ import { isPlainObject } from "../../../../packages/api/src/eve/value-guards";
 import { defined } from "../../../../packages/api/tests/fixtures/defined";
 import { admittedEveRouteExamples as ADMITTED } from "../../../../packages/api/tests/fixtures/eve-operator-route-examples";
 
-import { callerFetch } from "./admin/organization-funds-fixture";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { createAuthRequests } from "../../auth/next-auth-request";
+
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
+import { emptyAdminClient, stubEveSession } from "./eve-route-fixture";
 
 type RouteState = {
   operator: boolean;
@@ -25,66 +30,102 @@ const h = vi.hoisted((): RouteState => ({
   calls: [],
 }));
 
-function recordingClient() {
-  const rows = Promise.resolve({ data: [], error: null, count: 0 });
+const readTables = new Set([
+  "eve_budget_usage_windows",
+  "eve_budget_emergency_overrides",
+  "eve_action_approvals",
+  "eve_policy_decisions",
+  "eve_engineering_monitor_configs",
+  "eve_engineering_findings",
+  "eve_engineering_monitor_runs",
+  "eve_run_summaries",
+  "eve_audit_events",
+  "eve_launch_manifests",
+  "eve_launch_reviews",
+  "eve_launch_records",
+  "eve_launch_permission_grants",
+  "eve_replay_artifacts",
+  "eve_retention_holds",
+  "eve_retention_lifecycle_events",
+]);
 
-  const chain = new Proxy(
-    {},
-    {
-      get: (_target, prop) => {
-        if (prop === "then") {
-          return rows.then.bind(rows);
-        }
+const reads = new Set([
+  "tenant_member_directory",
+  "read_eve_approval_policy_catalog_for_session",
+  "read_eve_governance_snapshot_for_session",
+  "read_eve_model_policy_catalog",
+  "tenant_operators",
+  "read_eve_retention_categories_for_session",
+]);
 
-        if (prop === "single" || prop === "maybeSingle") {
-          return () => Promise.resolve({ data: null, error: null });
-        }
+const requests = createAuthRequests();
 
-        return () => chain;
-      },
-    },
-  );
+async function answerEveQuery(url: URL, request: Request) {
+  if (request.method === "GET") {
+    const table = url.pathname.slice("/rest/v1/".length);
 
-  return {
-    from: (table: string) => {
-      h.calls.push(`from ${table}`);
+    if (
+      !url.pathname.startsWith("/rest/v1/") ||
+      !readTables.has(table) ||
+      url.searchParams.get("tenant_id") !== `eq.${TENANT}`
+    ) {
+      throw new Error(`Unexpected Eve table ${table}`);
+    }
 
-      return chain;
-    },
-    rpc: (name: string) => {
-      if (name === "platform_operator_session") {
-        if (h.operatorCheckFails) {
-          return Promise.resolve({
-            data: null,
-            error: { code: "08006", message: "connection failure" },
-          });
-        }
+    h.calls.push(`from ${table}`);
 
-        return Promise.resolve(
-          h.operator
-            ? { data: { operator_id: USER }, error: null }
-            : {
-                data: null,
-                error: { code: "42501", message: "not an operator" },
-              },
+    return Response.json([]);
+  }
+
+  const fn = url.pathname.slice("/rest/v1/rpc/".length);
+
+  if (fn !== "platform_operator_session") {
+    h.calls.push(`rpc ${fn}`);
+  }
+
+  const body: unknown = await request.json();
+
+  if (fn === "platform_operator_session") {
+    z.strictObject({}).parse(body);
+
+    if (h.operatorCheckFails) {
+      return Response.json(
+        { code: "08006", message: "connection failure" },
+        { status: 400 },
+      );
+    }
+
+    return h.operator
+      ? Response.json({ operator_id: USER })
+      : Response.json(
+          { code: "42501", message: "not an operator" },
+          { status: 403 },
         );
-      }
+  }
 
-      h.calls.push(`rpc ${name}`);
+  if (fn === "append_eve_audit_event_for_session") {
+    z.strictObject({
+      p_tenant_id: z.literal(TENANT),
+      p_event: z.looseObject({
+        action: z.literal("audit.tracer.verify"),
+        result: z.literal("succeeded"),
+      }),
+    }).parse(body);
 
-      return chain;
-    },
-    storage: { from: () => chain },
-  };
+    return Response.json(null);
+  }
+
+  if (!reads.has(fn)) {
+    throw new Error(`Unexpected Eve command ${fn}`);
+  }
+
+  z.strictObject({
+    p_tenant_id: z.literal(TENANT),
+    p_limit: z.number().optional(),
+  }).parse(body);
+
+  return Response.json([]);
 }
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: async () => recordingClient(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({ client: recordingClient(), error: null }),
-}));
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000a2910";
@@ -149,29 +190,21 @@ const CASES = [...ROUTES].flatMap(([path, route]) =>
   ),
 );
 
-const authTransport = vi.fn<typeof fetch>();
-
 function caller(isTenantAdmin: boolean) {
-  authTransport.mockImplementation(
-    callerFetch(
-      {
-        userId: USER,
-        email: "staff@example.test",
-        tenantId: TENANT,
-        profileId: "00000000-0000-4000-8000-0000000b2910",
-        assignmentId: "00000000-0000-4000-8000-0000000c2910",
-        revision: "1",
-        role: "staff",
-        staffRole: "development",
-        isTenantAdmin,
-      },
-      async (url) => {
-        throw new Error(`Unexpected operator identity request ${url.pathname}`);
-      },
-      "session",
-    ),
+  stubEveSession(
+    {
+      userId: USER,
+      email: "staff@example.test",
+      tenantId: TENANT,
+      profileId: "00000000-0000-4000-8000-0000000b2910",
+      assignmentId: "00000000-0000-4000-8000-0000000c2910",
+      revision: "1",
+      role: "staff",
+      staffRole: "development",
+      isTenantAdmin,
+    },
+    answerEveQuery,
   );
-  vi.stubGlobal("fetch", authTransport);
 }
 
 function requestFor(path: string, method: (typeof METHODS)[number]) {
@@ -208,11 +241,23 @@ function requestFor(path: string, method: (typeof METHODS)[number]) {
 
 async function call(path: string, method: (typeof METHODS)[number]) {
   const handler = handlerSchema.parse(defined(ROUTES.get(path))[method]);
-  const response = await handler(requestFor(path, method));
+  const request = requestFor(path, method);
 
-  if (!(response instanceof Response)) {
-    throw new TypeError(`Invalid ${method} response for ${path}`);
-  }
+  const response = await requests.inRequest(request, async () => {
+    const result: unknown = await runWithOperationResources(
+      {
+        createAuditLogger,
+        getAdminClient: () => ({ client: emptyAdminClient(), error: null }),
+      },
+      () => handler(request),
+    );
+
+    if (!(result instanceof Response)) {
+      throw new TypeError(`Invalid ${method} response for ${path}`);
+    }
+
+    return result;
+  });
 
   return response;
 }
@@ -234,16 +279,8 @@ beforeEach(() => {
   h.operatorCheckFails = false;
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-
-  for (const result of authTransport.mock.settledResults) {
-    if (result.type !== "fulfilled") {
-      throw new Error("Unexpected operator identity request", {
-        cause: result.value,
-      });
-    }
-  }
+afterEach(async () => {
+  await requests.settle();
 });
 
 describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform operator's", () => {

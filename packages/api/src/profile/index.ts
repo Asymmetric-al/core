@@ -1,4 +1,4 @@
-import { hasContextRoleClass } from "@asym/auth/context";
+import { getAuthContext, hasContextRoleClass } from "@asym/auth/context";
 import type { AuthenticatedContext } from "@asym/auth/context";
 import { custodyImagePath } from "@asym/database/media-address";
 import { rpcArgs, toJsonObject } from "@asym/database/types";
@@ -24,6 +24,7 @@ import {
 } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
 import { findWorkspaceRecord } from "../shared/queries";
+import type { OperationContext } from "../shared/with-operation";
 import { withOperation } from "../shared/with-operation";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -375,7 +376,7 @@ async function projectOwnProfileResponse(input: {
   };
 }
 
-export const GET = withOperation(async ({ sessionClient, auth, request }) => {
+async function getProfile({ sessionClient, auth, request }: OperationContext) {
   const ctx = auth;
 
   const scope = hasContextRoleClass(ctx, "missionary")
@@ -440,7 +441,13 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     },
     { headers: { "Cache-Control": "private, no-store" } },
   );
-});
+}
+
+export function createProfileGet(readAuth = getAuthContext) {
+  return withOperation(getProfile, undefined, { readAuth });
+}
+
+export const GET = createProfileGet();
 
 interface PatchProfileResponseBody {
   profile: ReturnType<typeof serializeProfileResponse>;
@@ -448,7 +455,14 @@ interface PatchProfileResponseBody {
   public_profile_notice?: string;
 }
 
-export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
+export async function patchProfile(
+  {
+    sessionClient,
+    auth,
+    request,
+  }: Pick<OperationContext, "sessionClient" | "auth" | "request">,
+  validateImage: typeof checkProfileImageUrl,
+) {
   const ctx = auth;
 
   const scope = hasContextRoleClass(ctx, "missionary")
@@ -542,7 +556,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   const writeAvatar =
     !scope &&
     !isDonor &&
-    checkProfileImageUrl(patch.avatarUrl, {
+    validateImage(patch.avatarUrl, {
       ...owner,
       purpose: "avatars",
       stored: [storedAvatar?.data?.avatar_url],
@@ -551,7 +565,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   const writeCover =
     !scope &&
     !isDonor &&
-    checkProfileImageUrl(patch.coverUrl, {
+    validateImage(patch.coverUrl, {
       ...owner,
       purpose: "covers",
       stored: [missionaryRow?.cover_url],
@@ -763,4 +777,14 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   return NextResponse.json(responseBody, {
     headers: { "Cache-Control": "private, no-store" },
   });
-});
+}
+
+export function createProfilePatch(readAuth = getAuthContext) {
+  return withOperation(
+    async (context) => await patchProfile(context, checkProfileImageUrl),
+    undefined,
+    { readAuth },
+  );
+}
+
+export const PATCH = createProfilePatch();

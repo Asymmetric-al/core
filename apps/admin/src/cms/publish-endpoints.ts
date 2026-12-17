@@ -139,8 +139,8 @@ function requirePublishingActor(req: PayloadRequest) {
   return actor;
 }
 
-async function openSession(req: PayloadRequest) {
-  const session = await openCoreSession(req);
+async function openSession(req: PayloadRequest, open: typeof openCoreSession) {
+  const session = await open(req);
 
   if (session) {
     return session;
@@ -319,10 +319,19 @@ function mapReadRefusal(
   }
 }
 
-export const webStudioPublishEndpoint: Endpoint = {
-  method: "post",
-  path: "/web-studio/publish",
-  handler: async (req): Promise<Response> => {
+const publishPorts = {
+  open: openCoreSession,
+  read: readPublishDocuments,
+  fulfil: fulfilSitePublish,
+  find: actorFind,
+};
+
+function publishHandler({
+  open,
+  read,
+  fulfil,
+}: typeof publishPorts): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
     const body = await readBody(req, publishBodySchema);
 
@@ -340,7 +349,7 @@ export const webStudioPublishEndpoint: Endpoint = {
       );
     }
 
-    const session = await openSession(req);
+    const session = await openSession(req, open);
     let ownHosts: ReadonlySet<string>;
     let liveSitePages: Map<string, string>;
 
@@ -356,7 +365,7 @@ export const webStudioPublishEndpoint: Endpoint = {
       );
     }
 
-    const initialRead = await readPublishDocuments(req.payload, {
+    const initialRead = await read(req.payload, {
       tenantId: actor.tenantId,
       siteId,
       page: page ?? null,
@@ -463,7 +472,7 @@ export const webStudioPublishEndpoint: Endpoint = {
 
     const { intentId, resolvedReach } = parsedIntent;
 
-    const verifiedRead = await readPublishDocuments(req.payload, {
+    const verifiedRead = await read(req.payload, {
       tenantId: actor.tenantId,
       siteId,
       page: page ?? null,
@@ -539,7 +548,7 @@ export const webStudioPublishEndpoint: Endpoint = {
     );
 
     try {
-      const fulfilled = await fulfilSitePublish({
+      const fulfilled = await fulfil({
         intentId,
         pageDocId: page?.docId ?? null,
         pageVersionId: page?.versionId ?? null,
@@ -571,13 +580,11 @@ export const webStudioPublishEndpoint: Endpoint = {
 
       return json({ error: "Publish fulfillment failed." }, 500);
     }
-  },
-};
+  };
+}
 
-export const webStudioWithdrawEndpoint: Endpoint = {
-  method: "post",
-  path: "/web-studio/withdraw",
-  handler: async (req): Promise<Response> => {
+function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
     const body = await readBody(req, withdrawBodySchema);
 
@@ -592,7 +599,7 @@ export const webStudioWithdrawEndpoint: Endpoint = {
       );
     }
 
-    const session = await openSession(req);
+    const session = await openSession(req, open);
 
     const { data, error } = await session.client.rpc("withdraw_site_release", {
       p_tenant_id: actor.tenantId,
@@ -618,13 +625,14 @@ export const webStudioWithdrawEndpoint: Endpoint = {
       ...parsedWithdraw,
       status: "withdrawn",
     });
-  },
-};
+  };
+}
 
-export const webStudioHeadsEndpoint: Endpoint = {
-  method: "get",
-  path: "/web-studio/heads",
-  handler: async (req): Promise<Response> => {
+function headsHandler({
+  open,
+  find,
+}: typeof publishPorts): Endpoint["handler"] {
+  return async (req): Promise<Response> => {
     const actor = requireEditingActor(req);
 
     const url = new URL(
@@ -651,7 +659,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
 
     const docId = docIdRaw.toLowerCase();
     const siteId = siteIdRaw.toLowerCase();
-    const session = await openCoreSession(req);
+    const session = await open(req);
 
     if (!session) {
       return json(
@@ -672,7 +680,7 @@ export const webStudioHeadsEndpoint: Endpoint = {
         locale,
       }),
       docKind === "page"
-        ? actorFind(req, {
+        ? find(req, {
             collection: "navigation",
             where: { site: { equals: siteId } },
           })
@@ -722,5 +730,37 @@ export const webStudioHeadsEndpoint: Endpoint = {
         updatedAt: isString(nav.updatedAt) ? nav.updatedAt : "",
       })),
     });
-  },
-};
+  };
+}
+
+export function createPublishEndpoints(ports: typeof publishPorts) {
+  const webStudioPublishEndpoint: Endpoint = {
+    method: "post",
+    path: "/web-studio/publish",
+    handler: publishHandler(ports),
+  };
+
+  const webStudioWithdrawEndpoint: Endpoint = {
+    method: "post",
+    path: "/web-studio/withdraw",
+    handler: withdrawHandler(ports.open),
+  };
+
+  const webStudioHeadsEndpoint: Endpoint = {
+    method: "get",
+    path: "/web-studio/heads",
+    handler: headsHandler(ports),
+  };
+
+  return {
+    webStudioPublishEndpoint,
+    webStudioWithdrawEndpoint,
+    webStudioHeadsEndpoint,
+  };
+}
+
+export const {
+  webStudioPublishEndpoint,
+  webStudioWithdrawEndpoint,
+  webStudioHeadsEndpoint,
+} = createPublishEndpoints(publishPorts);

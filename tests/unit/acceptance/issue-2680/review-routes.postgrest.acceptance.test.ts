@@ -1,7 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { GET as moderationFeed } from "../../../../packages/api/src/admin/posts/index";
 import { POST as review } from "../../../../packages/api/src/admin/posts/review";
@@ -22,7 +30,6 @@ import {
   url,
 } from "../issue-2678/identity-keys.postgrest-fixture";
 
-import type * as AuthModule from "../../../../packages/auth/context";
 import type { AuthContext } from "../../../../packages/auth/context";
 import {
   readColumn,
@@ -31,20 +38,23 @@ import {
   readText,
 } from "../../../fixtures/pg-results";
 
-const s = vi.hoisted<{ auth: AuthContext | { isAuthenticated: false } | null }>(
-  () => ({ auth: null }),
-);
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
-
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Editing the reviewed post calls revalidateTag outside a Next.js request store. This suite checks the write and subsequent reads through PostgREST.
 vi.mock("next/cache", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/cache")>()),
   revalidateTag: vi.fn(),
 }));
+
+const reviewRequests = new Set([
+  "GET /rest/v1/posts",
+  "HEAD /rest/v1/posts",
+  "POST /rest/v1/rpc/approve_ministry_update",
+  "POST /rest/v1/rpc/feed_post_authors",
+  "POST /rest/v1/rpc/get_user_post_interactions",
+  "POST /rest/v1/rpc/post_comments_for_reader",
+  "POST /rest/v1/rpc/save_ministry_update",
+  "POST /rest/v1/rpc/staff_post_authors",
+  "POST /rest/v1/rpc/withdraw_own_ministry_update",
+]);
 
 function postIds(posts: unknown) {
   if (posts === null || posts === undefined) {
@@ -126,27 +136,130 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       assignmentDenial: null,
     });
 
+    let currentCaller: AuthContext | { isAuthenticated: false } | null = null;
+
+    const send = fetch;
+    const unexpected: unknown[] = [];
+
     const call = (
       who: keyof typeof token,
       path: string,
       init?: Pick<RequestInit, "body" | "method"> & {
         headers?: Record<string, string>;
       },
-    ) =>
-      new NextRequest(`http://localhost${path}`, {
+    ) => {
+      const auth = currentCaller;
+
+      if (!auth?.isAuthenticated) {
+        throw new Error("Expected a signed-in review caller");
+      }
+
+      const { assignment } = auth;
+      const [tenantId, assignmentId] = fx.assignment[who];
+
+      if (
+        !assignment ||
+        auth.userId !== user[who] ||
+        auth.tenantId !== tenantId ||
+        assignment.userId !== user[who] ||
+        assignment.tenantId !== tenantId ||
+        assignment.assignmentId !== assignmentId
+      ) {
+        throw new Error("Review caller does not match the fixture assignment");
+      }
+
+      const authorization = `Bearer ${token[who]}`;
+      const serviceOrigin = new URL(readText(url)).origin;
+
+      const transport: typeof fetch = async (input, options) => {
+        try {
+          const request = new Request(input, options);
+          const { origin, pathname, searchParams } = new URL(request.url);
+
+          if (
+            origin !== serviceOrigin ||
+            request.headers.get("authorization") !== authorization
+          ) {
+            throw new Error("Unexpected review caller or origin");
+          }
+
+          if (
+            !request.headers.has("x-asym-tenant") &&
+            !request.headers.has("x-asym-assignment")
+          ) {
+            if (
+              request.method === "GET" &&
+              !searchParams.size &&
+              pathname === "/auth/v1/user"
+            ) {
+              return Response.json({ id: auth.userId, email: auth.email });
+            }
+
+            if (
+              request.method === "GET" &&
+              pathname === "/rest/v1/profiles" &&
+              searchParams.size === 2 &&
+              searchParams.get("user_id") === `eq.${auth.userId}` &&
+              searchParams.get("select") === "id"
+            ) {
+              return Response.json({ id: auth.profileId });
+            }
+
+            if (
+              request.method === "POST" &&
+              pathname === "/rest/v1/rpc/current_user_assignments" &&
+              !searchParams.size &&
+              (await request.text()) === "{}"
+            ) {
+              return Response.json([
+                {
+                  id: assignmentId,
+                  user_id: assignment.userId,
+                  tenant_id: tenantId,
+                  role: assignment.membershipRole,
+                  staff_role: assignment.staffRole,
+                  is_tenant_admin: assignment.isTenantAdmin,
+                  updated_at: assignment.revision,
+                },
+              ]);
+            }
+          }
+
+          if (
+            request.headers.get("x-asym-tenant") !== tenantId ||
+            request.headers.get("x-asym-assignment") !== assignmentId ||
+            !reviewRequests.has(`${request.method} ${pathname}`)
+          ) {
+            throw new Error("Unexpected review request or scope");
+          }
+
+          return await send(request);
+        } catch (error) {
+          unexpected.push(error);
+          throw error;
+        }
+      };
+
+      vi.stubGlobal("fetch", transport);
+
+      return new NextRequest(`http://localhost${path}`, {
         ...init,
         headers: {
-          authorization: `Bearer ${token[who]}`,
+          authorization,
+          "x-asym-role-class": assignment.membershipRole,
+          "x-asym-tenant": tenantId,
+          "x-asym-assignment": assignmentId,
           "content-type": "application/json",
           ...init?.headers,
         },
       });
+    };
 
     const feedIds = async (
       who: "donor" | "giver",
       assignment: string,
     ): Promise<string[]> => {
-      s.auth = member(user[who], assignment, "donor");
+      currentCaller = member(user[who], assignment, "donor");
       const response = await feed(call(who, "/api/posts?limit=100"));
       const json = readRow(await response.json());
       expect(response.status, JSON.stringify(json)).toBe(200);
@@ -180,7 +293,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       auth: AuthContext | { isAuthenticated: false },
       post: string,
     ) => {
-      s.auth = auth;
+      currentCaller = auth;
 
       const response = await feed(
         who
@@ -210,6 +323,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
     });
 
+    afterEach(() => {
+      currentCaller = null;
+      vi.unstubAllGlobals();
+
+      if (unexpected.length > 0) {
+        throw new AggregateError(
+          unexpected.splice(0),
+          "Unexpected review request",
+        );
+      }
+    });
+
     afterAll(() => {
       process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
@@ -217,7 +342,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("a missionary's partners-only update waits for review, reaches only a following donor once another person approves it, leaves when the follow goes, and leaves every feed when its author withdraws it", async () => {
       await follow("approved");
-      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
+      currentCaller = member(
+        user.missionary,
+        readText(ids.mMissionary),
+        "missionary",
+      );
 
       const created = await submit(
         call("missionary", "/api/posts", {
@@ -246,7 +375,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         feedIds("donor", readText(ids.mDonor)),
       ).resolves.not.toContain(postId);
 
-      s.auth = reviewer();
+      currentCaller = reviewer();
 
       const approved = await review(
         call("admin", `/api/admin/posts/${postId}/review`, {
@@ -277,7 +406,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         postId,
       );
 
-      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
+      currentCaller = member(
+        user.missionary,
+        readText(ids.mMissionary),
+        "missionary",
+      );
 
       const withdrawn = await withdrawOwn(
         call("missionary", `/api/posts/${postId}/withdraw`, {
@@ -296,7 +429,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("a donor is refused by the review route (403), and the update stays waiting and out of every feed", async () => {
-      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
+      currentCaller = member(
+        user.missionary,
+        readText(ids.mMissionary),
+        "missionary",
+      );
 
       const created = await submit(
         call("missionary", "/api/posts", {
@@ -313,7 +450,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         id: readText(readColumn(await created.json(), "post", "id")),
       };
 
-      s.auth = member(user.donor, readText(ids.mDonor), "donor");
+      currentCaller = member(user.donor, readText(ids.mDonor), "donor");
 
       const refused = await review(
         call("donor", `/api/admin/posts/${post.id}/review`, {
@@ -341,7 +478,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("T5 partners.11: the feed route answers 401 to anon and leaves an approved partners-only update out for a pending follow, staff of another organization and its author once their assignment is revoked", async () => {
       await follow("approved");
-      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
+      currentCaller = member(
+        user.missionary,
+        readText(ids.mMissionary),
+        "missionary",
+      );
 
       const created = await submit(
         call("missionary", "/api/posts", {
@@ -358,7 +499,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         id: readText(readColumn(await created.json(), "post", "id")),
       };
 
-      s.auth = reviewer();
+      currentCaller = reviewer();
 
       const approved = await review(
         call("admin", `/api/admin/posts/${post.id}/review`, {
@@ -444,7 +585,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           visibility: "public" | "partners",
           approve: boolean,
         ) => {
-          s.auth = member(
+          currentCaller = member(
             user.missionary,
             readText(ids.mMissionary),
             "missionary",
@@ -468,7 +609,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           let approvalStatus: number | undefined;
 
           if (approve) {
-            s.auth = reviewer();
+            currentCaller = reviewer();
 
             const approved = await review(
               call("admin", `/api/admin/posts/${post.id}/review`, {
@@ -503,7 +644,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           auth: AuthContext,
           post: string,
         ) => {
-          s.auth = auth;
+          currentCaller = auth;
 
           const response = await readComments(
             call(who, `/api/posts/${post}/comments`),
@@ -618,7 +759,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     it("C1: an edit goes through the lane on the missionary's own token: refused while their assignment is revoked, writing nothing, and once it is live again it lands with an audit row naming the assignment", async () => {
-      s.auth = member(user.missionary, readText(ids.mMissionary), "missionary");
+      currentCaller = member(
+        user.missionary,
+        readText(ids.mMissionary),
+        "missionary",
+      );
 
       const created = await submit(
         call("missionary", "/api/posts", {
@@ -791,7 +936,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         readRowId(inserted.rows.find((row) => row.status === status));
 
       const read = async (path: string) => {
-        s.auth = reviewer();
+        currentCaller = reviewer();
         const response = await moderationFeed(call("admin", path));
 
         const json = readRow(await response.json());

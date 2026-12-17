@@ -1,89 +1,128 @@
+import { createAuthRequests } from "../../../auth/next-auth-request";
+import { IncrementalCache } from "next/dist/server/lib/incremental-cache";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import { PATCH } from "../../../../../packages/api/src/posts/post";
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { AuthClient } from "@supabase/supabase-js";
 
-import type * as AuthModule from "../../../../../packages/auth/context";
+import {
+  assignment,
+  callerTransport,
+  tenant as TENANT,
+  userId,
+} from "../file-route-fixture";
+
 import type { Json } from "@asym/database/types";
 
 interface PatchPayload {
   [field: string]: Json | undefined;
 }
 
-let actor: Omit<AuthModule.AuthContext, "email"> | null = null;
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-post-admin");
+});
 
-const s = vi.hoisted(() => ({
+const requests = createAuthRequests();
+const initialize = vi.spyOn(AuthClient.prototype, "initialize");
+
+const PATCH = (request: NextRequest, context: typeof params) =>
+  requests.inRequest(request, async () => {
+    const { PATCH: patchPost } =
+      await import("../../../../../packages/api/src/posts/post");
+
+    return await patchPost(request, context);
+  });
+
+const s = {
   rpc: vi.fn<
     (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>
   >(),
   reads: [] as [string, ...unknown[]][],
   row: null as Record<string, Json> | null,
-  serviceKeyUsed: vi.fn(),
-}));
+};
 
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => actor,
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    s.serviceKeyUsed();
-    throw new Error("service-key client used");
+const transport = callerTransport(
+  {
+    token: "patch-fixture",
+    role: "missionary",
+    userId,
+    profileId: "profile-1",
   },
-}));
+  async (input, init) => {
+    const request = new Request(input, init);
 
-const transport = vi.fn<typeof fetch>(async (input, init) => {
-  const request = new Request(input, init);
-
-  if (new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    throw new Error("Unexpected database destination");
-  }
-
-  const { pathname, searchParams } = new URL(request.url);
-
-  if (
-    request.headers.get("authorization") !== "Bearer patch-fixture" ||
-    request.headers.get("x-asym-tenant") !== TENANT ||
-    request.headers.get("x-asym-assignment") !== "assignment-1"
-  ) {
-    throw new Error("The post edit lost the missionary's scope");
-  }
-
-  if (
-    request.method === "POST" &&
-    pathname === "/rest/v1/rpc/save_ministry_update"
-  ) {
-    const { data, error } = await s.rpc(
-      "save_ministry_update",
-      await request.json(),
-    );
-
-    return Response.json(error ?? data, { status: error === null ? 200 : 400 });
-  }
-
-  if (request.method === "GET" && pathname === "/rest/v1/posts") {
-    s.reads.push(["from", "posts"]);
-
-    for (const [column, value] of searchParams) {
-      if (value.startsWith("eq.")) {
-        s.reads.push(["eq", column, value.slice(3)]);
-      } else if (column === "select") {
-        s.reads.push(["select", value]);
-      } else {
-        throw new Error(`Unexpected post filter ${column}`);
-      }
+    if (new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+      throw new Error("Unexpected database destination");
     }
 
-    return Response.json(s.row);
-  }
+    const { pathname, searchParams } = new URL(request.url);
 
-  throw new Error(`Unexpected post request ${pathname}`);
-});
+    if (
+      request.headers.get("authorization") !== "Bearer patch-fixture" ||
+      request.headers.get("x-asym-tenant") !== TENANT ||
+      request.headers.get("x-asym-assignment") !== assignment
+    ) {
+      throw new Error("The post edit lost the missionary's scope");
+    }
 
-afterEach(() => {
+    if (
+      request.method === "POST" &&
+      pathname === "/rest/v1/rpc/save_ministry_update"
+    ) {
+      const { data, error } = await s.rpc(
+        "save_ministry_update",
+        await request.json(),
+      );
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
+    }
+
+    if (request.method === "GET" && pathname === "/rest/v1/posts") {
+      s.reads.push(["from", "posts"]);
+
+      for (const [column, value] of searchParams) {
+        if (value.startsWith("eq.")) {
+          s.reads.push(["eq", column, value.slice(3)]);
+        } else if (column === "select") {
+          s.reads.push(["select", value]);
+        } else {
+          throw new Error(`Unexpected post filter ${column}`);
+        }
+      }
+
+      return Response.json(s.row);
+    }
+
+    throw new Error(`Unexpected post request ${pathname}`);
+  },
+);
+
+afterEach(async () => {
+  await requests.settle();
   vi.unstubAllGlobals();
+
+  const identityChecks = transport.mock.calls.filter(
+    ([input]) =>
+      new URL(input instanceof Request ? input.url : input).pathname ===
+      "/auth/v1/user",
+  );
+
+  assert.lengthOf(
+    initialize.mock.calls,
+    identityChecks.length,
+    "Only the request authenticates a client",
+  );
 
   for (const result of transport.mock.settledResults) {
     if (result.type !== "fulfilled") {
@@ -92,10 +131,11 @@ afterEach(() => {
   }
 });
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: A saved ministry update invalidates its post tag before the revision readback and there is no Next cache store in Vitest.
-vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+afterAll(() => {
+  initialize.mockRestore();
+  vi.unstubAllEnvs();
+});
 
-const TENANT = "tenant-1";
 const version = "2026-11-11T12:00:00.000Z";
 const postId = "11111111-2222-4333-8444-555555555555";
 
@@ -114,6 +154,7 @@ const request = (payload: PatchPayload) =>
     headers: {
       "content-type": "application/json",
       authorization: "Bearer patch-fixture",
+      "x-asym-role-class": "missionary",
     },
     body: JSON.stringify(payload),
   });
@@ -121,33 +162,40 @@ const request = (payload: PatchPayload) =>
 const params = { params: Promise.resolve({ postId }) };
 
 beforeEach(() => {
+  vi.resetModules();
+
+  const preview = {
+    previewModeId: "unit",
+    previewModeSigningKey: "unit",
+    previewModeEncryptionKey: "unit",
+  };
+
+  const prerenderManifest = {
+    version: 4 as const,
+    routes: {},
+    dynamicRoutes: {},
+    notFoundRoutes: [],
+    preview,
+  };
+
+  vi.stubGlobal(
+    "__incrementalCache",
+    new IncrementalCache({
+      dev: false,
+      requestHeaders: {},
+      previewProps: preview,
+      prerenderManifest,
+    }),
+  );
   vi.stubGlobal("fetch", transport);
   s.rpc.mockReset();
   s.reads.length = 0;
-  s.serviceKeyUsed.mockReset();
+
   s.row = {
     image_url: "https://example.org/cover.jpg",
     media: [{ type: "image", url: "https://example.org/old.jpg" }],
     id: postId,
     updated_at: "2026-11-11T12:00:01.000Z",
-  };
-  actor = {
-    userId: "user-1",
-    profileId: "profile-1",
-    tenantId: TENANT,
-    role: "missionary",
-    isAuthenticated: true,
-    memberships: membershipsForRole("missionary", TENANT),
-    assignment: {
-      assignmentId: "assignment-1",
-      userId: "user-1",
-      tenantId: TENANT,
-      membershipRole: "missionary",
-      staffRole: null,
-      isTenantAdmin: false,
-      revision: "1",
-    },
-    assignmentDenial: null,
   };
 });
 
@@ -178,7 +226,7 @@ describe("PATCH /api/posts/[postId]: an edit goes through the own-ministry lane 
     });
     expect(s.reads).toContainEqual(["from", "posts"]);
     expect(s.reads).toContainEqual(["eq", "id", postId]);
-    expect(s.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(initialize).toHaveBeenCalledOnce();
     await expect(response.json()).resolves.toMatchObject({
       post: {
         id: postId,

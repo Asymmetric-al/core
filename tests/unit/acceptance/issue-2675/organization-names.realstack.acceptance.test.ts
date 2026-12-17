@@ -142,7 +142,10 @@ describe.skipIf(!ADMIN_URL)(
               ),
             ].sort();
 
-            await expect(names(user)).resolves.toEqual(
+            await expect(
+              names(user),
+              `${user} sees the names of its own live tenants and no others`,
+            ).resolves.toEqual(
               own.map((tenant) => ({ tenant, name: NAMES[tenant] })),
             );
           }

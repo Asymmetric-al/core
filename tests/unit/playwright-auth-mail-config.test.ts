@@ -234,7 +234,7 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
   });
 
   it("R1: keeps the admin server's log, which can hold forwarded browser output, outside every path a workflow uploads", () => {
-    const log = adminServerLogFile({} as NodeJS.ProcessEnv);
+    const log = adminServerLogFile({ NODE_ENV: "test" });
     expect(log).toBe(".e2e-logs/auth-mail-admin-server.log");
     const uploads = uploadedPaths();
     expect(uploads).toContain("test-results/auth-mail/");

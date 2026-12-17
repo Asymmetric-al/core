@@ -2,8 +2,17 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
+import { readRequiredRow, readRows } from "../../../fixtures/pg-results";
 import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
 import {
   ADMIN_URL,
@@ -93,7 +102,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       group,
     ]);
 
-    expect(match.rows[0]!.giver).toMatchObject({
+    expect(readRequiredRow(match.rows[0]).giver).toMatchObject({
       via: "email_match",
       needs_proof: true,
     });
@@ -110,7 +119,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       [member.user],
     );
 
-    const admin = { ...member, email: user.rows[0]!.email };
+    const admin = { ...member, email: readRequiredRow(user.rows[0]).email };
 
     const row = {
       kind: "donor",
@@ -157,19 +166,19 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       await readImportBatchRpc(db, admin, { p_batch_id: id, p_after: 0 }),
     );
 
-    expect(ready.errors).toEqual([]);
-    expect(ready.state).toBe("ready");
+    assert.deepEqual(ready.errors, []);
+    assert.strictEqual(ready.state, "ready");
     ok(
       await commitImportRpc(db, admin, {
         p_batch_id: id,
-        p_digest: ready.digest!,
-        p_expected: ready.expected!,
+        p_digest: ready.digest,
+        p_expected: ready.expected,
         p_reason: "Checked donor import",
       }),
     );
 
     const { ticks } = await applyUntilSettled(db, id, people.length + 1);
-    expect(ticks.map(ok).at(-1)?.state).toBe("committed");
+    assert.strictEqual(ticks.map(ok).at(-1)?.state, "committed");
     await resetRole(db);
     await bindMonthlyGift();
     ok(
@@ -189,7 +198,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       );
 
       if (reversed.state !== "reversing") {
-        expect(reversed.state).toBe("reversed");
+        assert.strictEqual(reversed.state, "reversed");
 
         return;
       }
@@ -218,7 +227,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
       [fx.A.tenant],
     );
 
-    return rows[0];
+    return readRows(rows)[0];
   }
 
   it("preserves the donor and worker on a monthly gift before an invoice in review is posted", async () => {
@@ -265,12 +274,13 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
   it("records the payment once and leaves an exact archived match unassigned for staff review", () =>
     inTx(db, async () => {
       const archived = await archivedDonor();
+      const archivedAt: unknown = expect.any(Date);
       expect(archived).toMatchObject({
         name: "Ann Lee",
         email,
         status: "archived",
-        import_archived_at: expect.any(Date),
-        archived_at: expect.any(Date),
+        import_archived_at: archivedAt,
+        archived_at: archivedAt,
         touched_at: null,
       });
       const before = await identityRows(db, fx.A.tenant);
@@ -338,7 +348,7 @@ describe.skipIf(!ADMIN_URL)("AL-2686 guest gifts after import reversal", () => {
           "SELECT pg_get_functiondef('tenant_guard.money_apply_payment_event(uuid)'::regprocedure) AS body",
         );
 
-        return rows[0]!.body;
+        return readRequiredRow(rows[0]).body;
       };
 
       const installed = await definition();

@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
-
 import { Client } from "pg";
+import { z } from "zod";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { readInteger, readText } from "../../../fixtures/pg-results";
+import { isObject, isString } from "../../helpers/workflow-values";
+import { creation } from "../../../../packages/api/src/donate/recurring-operations/contract";
 import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { rpcErrorResponse } from "../../../../packages/api/src/admin/funds/contract";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
@@ -29,12 +32,16 @@ import {
   paymentIntent,
   person,
   pidOf,
+  requiredFixture,
   role,
   seedTwoTenants,
   staff,
   storeEvent,
   uniqueEmail,
 } from "../issue-2681/wp8a-rest2a-harness";
+
+import type { RpcFunctionName } from "@asym/database/types";
+import type { RecurringRpcArgs } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires the migration database",
@@ -48,8 +55,8 @@ const providerId = (prefix: string) =>
 
 async function service(
   client: Client,
-  name: string,
-  args: Record<string, unknown>,
+  name: RpcFunctionName,
+  args: RecurringRpcArgs,
 ) {
   const values = Object.entries(args);
   const params = values.map(([key], i) => `${key} => $${i + 1}`).join(",");
@@ -61,9 +68,7 @@ async function service(
     client,
     `SELECT public.${name}(${params}) AS r`,
     values.map(([, value]) =>
-      value !== null && typeof value === "object"
-        ? JSON.stringify(value)
-        : value,
+      isObject(value) ? JSON.stringify(value) : value,
     ),
   );
 
@@ -148,7 +153,7 @@ describe.skipIf(!ADMIN_URL)(
       const fx = await setup(amountCents);
       const feeTarget = plan === "covered" ? await feeFund(db, fx.A) : null;
       const gift = outcomeOf(await fx.checkout(db, plan));
-      const op = gift.op_id as string;
+      const op = readText(gift.op_id);
       const sub = providerId("sub");
       const customer = providerId("cus");
 
@@ -156,7 +161,7 @@ describe.skipIf(!ADMIN_URL)(
         await service(db, "claim_recurring_op", claimArgs(op)),
       );
 
-      const request = claim.request as { items: { line_id: string }[] };
+      const request = creation.pick({ items: true }).parse(claim.request);
 
       const items = request.items.map(({ line_id }) => ({
         lineId: line_id,
@@ -164,7 +169,7 @@ describe.skipIf(!ADMIN_URL)(
         priceId: providerId("price"),
       }));
 
-      const report = reportArgs(op, claim.attempt as number, {
+      const report = reportArgs(op, readInteger(claim.attempt), {
         result: "succeeded",
         providerObjectId: sub,
         subscriptionId: sub,
@@ -198,7 +203,7 @@ describe.skipIf(!ADMIN_URL)(
           await service(
             db,
             "apply_subscription_state",
-            subscriptionApplyArgs(event.id, claimed.attempt as number),
+            subscriptionApplyArgs(event.id, readInteger(claimed.attempt)),
           ),
         );
       }
@@ -239,7 +244,7 @@ describe.skipIf(!ADMIN_URL)(
                 subscription_item_details: {
                   subscription_item: options.unbound
                     ? providerId("si")
-                    : items[index]!.itemId,
+                    : requiredFixture(items[index]).itemId,
                 },
               },
             })),
@@ -254,7 +259,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const claimed = await claimEvent(db, event.id);
 
-        const args = invoiceApplyArgs(event.id, claimed.attempt as number, {
+        const args = invoiceApplyArgs(event.id, readInteger(claimed.attempt), {
           id: invoice,
           object: "invoice",
           payments: {
@@ -283,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
               payment.case_id,
               JSON.stringify(
                 allocation.map((amount, index) => ({
-                  line_id: items[index]!.lineId,
+                  line_id: requiredFixture(items[index]).lineId,
                   amount_cents: amount,
                 })),
               ),
@@ -298,7 +303,7 @@ describe.skipIf(!ADMIN_URL)(
           await service(db, "claim_recurring_op", claimArgs(stopOp)),
         );
 
-        const stopReport = reportArgs(stopOp, stopClaim.attempt as number, {
+        const stopReport = reportArgs(stopOp, readInteger(stopClaim.attempt), {
           result: "succeeded",
           providerObjectId: sub,
           status: "canceled",
@@ -326,16 +331,22 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       if (visibility === "hidden") {
-        const hidden = await asCaller(
-          db,
-          fx.admin,
-          "SELECT public.set_organization_fund_visibility($1,$2,'hidden','Appeal ended') AS r",
-          [fx.A.tenant, fx.fund],
+        outcomeOf(
+          await asCaller(
+            db,
+            fx.admin,
+            "SELECT public.set_organization_fund_visibility($1,$2,'hidden','Appeal ended') AS r",
+            [fx.A.tenant, fx.fund],
+          ),
         );
-
-        expect(hidden.ok).toBe(true);
       }
 
+      const fund = await db.query(
+        "SELECT public_visibility FROM public.funds WHERE tenant_id=$1 AND id=$2",
+        [fx.A.tenant, fx.fund],
+      );
+
+      expect(fund.rows).toEqual([{ public_visibility: visibility }]);
       expect(outcomeOf(await fx.close(db)).is_active).toBe(false);
 
       return { ...fx, start };
@@ -359,7 +370,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(
-          outcomeOf(await close(db, unrelated.id as string)).is_active,
+          outcomeOf(await close(db, readText(unrelated.id))).is_active,
         ).toBe(false);
 
         const refusal = await close(db);
@@ -372,7 +383,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(response.status).toBe(409);
-        const { error } = await response.json();
+
+        const { error } = z
+          .object({ error: z.string() })
+          .parse(await response.json());
+
         expect(error).toMatch(/monthly gift/i);
         expect(error).toMatch(/donor/i);
         expect(error).toMatch(/confirm.*stop/i);
@@ -426,7 +441,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(stop.status).toBe("stop_pending");
         await expect(close(db)).resolves.toMatchObject({ code: "23514" });
 
-        await recordStop(stop.op_id as string);
+        await recordStop(readText(stop.op_id));
         expect(outcomeOf(await close(db))).toMatchObject({
           is_active: false,
           pin_removed: true,
@@ -509,7 +524,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, fund, state, close, renewal, gift } = await subscription();
 
-        if (typeof gift.anchor_date !== "string") {
+        if (!isString(gift.anchor_date)) {
           throw new TypeError(
             "Expected the monthly gift to have an anchor date.",
           );
@@ -571,7 +586,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(stop.status).toBe("stop_pending");
-        await recordStop(stop.op_id as string);
+        await recordStop(readText(stop.op_id));
         await expect(state("canceled", start + 60)).resolves.toMatchObject({
           status: "cancelled",
         });
@@ -594,10 +609,11 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         const refusal = await close(db);
+        const collected: unknown = expect.stringMatching(/collected/i);
         expect(refusal).toMatchObject({
           ok: false,
           code: "23514",
-          message: expect.stringMatching(/collected/i),
+          message: collected,
         });
         const first = outcomeOf(await adopt());
         expect(first.outcome).toBe("adopted");
@@ -808,10 +824,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(outcomeOf(await close(db)).is_active).toBe(false);
         await db.query("COMMIT");
 
+        const collected: unknown = expect.stringMatching(/collected/i);
         expect(answer).toMatchObject({
           ok: false,
           code: "23514",
-          message: expect.stringMatching(/collected/i),
+          message: collected,
         });
         expect(waited).toBe(true);
 

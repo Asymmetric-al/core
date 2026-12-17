@@ -100,15 +100,15 @@ describe("Contributions needs attention panel", () => {
   it("names the groups beyond the three cards on wider screens too", () => {
     render(
       <ContributionNeedsAttentionPanel
-        groups={
-          [
-            group("critical:receipt_failed", "Receipt", 2, "critical"),
-            group("high:correction_review", "Correction review", 1, "high"),
-            group("high:refund_review", "Refund review", 1, "high"),
-            group("medium:import_review", "Import review", 4, "medium"),
-            group("low:receipt_pending", "Receipt", 1, "low"),
-          ] as never
-        }
+        groups={[
+          group("critical:receipt_failed", "Receipt", 2, "critical"),
+          group("high:correction_review", "Correction review", 1, "high"),
+          group("high:refund_review", "Refund review", 1, "high"),
+          // @ts-expect-error AL-2728: medium is not a wire urgency but the overflow summary must retain its label.
+          group("medium:import_review", "Import review", 4, "medium"),
+          // @ts-expect-error AL-2728: low is not a wire urgency but the overflow summary must retain its label.
+          group("low:receipt_pending", "Receipt", 1, "low"),
+        ]}
         onOpenContribution={vi.fn<() => void>()}
       />,
     );

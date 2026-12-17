@@ -1,70 +1,85 @@
+import { withOperation } from "../../../../../../packages/api/src/shared/with-operation";
+import { requireCapability } from "@asym/auth/context";
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { beforeEach, expect, test, vi } from "vitest";
 import {
+  postedChangesHandler,
   postedChangesGET,
   postedChangesPOST,
 } from "../../../../../../packages/api/src/admin/contribution-operations/posted-change-routes";
 
-const { rpc, auth } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  auth: { grants: new Set<string>() },
-}));
+import { administrator, callerHeaders } from "../organization-funds-fixture";
+import { stubCaller, stubCommands } from "../contribution-route-fixture";
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  requireCapability: (ctx: typeof auth, capability: string) => {
-    if (!ctx.grants.has(capability)) {
-      throw new Error(`Forbidden: requires ${capability}`);
-    }
-  },
-}));
+const requestId = "00000000-0000-4000-8000-000000000009";
+const rpc = vi.fn<Parameters<typeof stubCommands>[2]>();
 
-vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation:
-    (
-      handler: (ctx: {
-        request: NextRequest;
-        requestId: string;
-        sessionClient: { rpc: typeof rpc };
-        auth: typeof auth;
-      }) => Promise<Response>,
-      options: { capability: string },
-    ) =>
-    (request: NextRequest) =>
-      auth.grants.has(options.capability)
-        ? handler({
-            request,
-            requestId: "approval",
-            sessionClient: { rpc },
-            auth,
-          })
-        : Response.json({ error: "Forbidden" }, { status: 403 }),
-}));
+async function expectGiftManagementGate(method: "GET" | "POST") {
+  const donor = {
+    ...administrator,
+    role: "donor" as const,
+    staffRole: null,
+    isTenantAdmin: false,
+  };
+
+  const deniedRead = vi.fn<typeof fetch>(async () => {
+    throw new Error("Unexpected donor query");
+  });
+
+  const observed = stubCaller(donor, deniedRead);
+
+  const before = observed.rpc.mock.calls.length;
+  const handle = method === "GET" ? postedChangesGET : postedChangesPOST;
+
+  const denied = await handle(
+    new NextRequest(
+      "http://localhost/api/admin/contribution-operations/posted-changes?giftId=10000000-0000-4000-8000-000000000001",
+      {
+        method,
+        headers: {
+          ...callerHeaders(donor),
+          "content-type": "application/json",
+        },
+      },
+    ),
+  );
+
+  expect(denied.status).toBe(403);
+  await expect(denied.json()).resolves.toMatchObject({
+    error: "Forbidden: requires admin.gifts.manage",
+  });
+  expect(deniedRead).not.toHaveBeenCalled();
+  expect(observed.rpc).toHaveBeenCalledTimes(before);
+}
 
 beforeEach(() => {
   rpc.mockReset();
-  auth.grants = new Set([
-    "admin.gifts.manage",
-    "contributions.apply_corrections",
-    "contributions.run_refunds",
-    "contributions.request_corrections",
-  ]);
+  vi.spyOn(crypto, "randomUUID").mockReturnValue(requestId);
+  stubCommands(
+    administrator,
+    [
+      "read_contribution_change_approvals",
+      "apply_posted_gift_item",
+      "request_contribution_change",
+    ],
+    rpc,
+  );
 });
 
 test.each([
   {
     hint: "SESSION_EXPIRED",
     status: 401,
-    body: { code: "SESSION_EXPIRED", error: "Sign in again." },
+    body: { requestId, code: "SESSION_EXPIRED", error: "Sign in again." },
   },
   {
     hint: null,
     status: 403,
     body: {
       error: "You do not have permission for this request.",
-      requestId: "approval",
+      requestId,
     },
   },
 ])(
@@ -78,6 +93,7 @@ test.each([
     const reply = await postedChangesGET(
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/posted-changes?giftId=10000000-0000-4000-8000-000000000001",
+        { headers: callerHeaders(administrator) },
       ),
     );
 
@@ -85,6 +101,7 @@ test.each([
     await expect(reply.json()).resolves.toEqual(body);
 
     expect(reply.headers.get("cache-control")).toContain("no-store");
+    await expectGiftManagementGate("GET");
   },
 );
 
@@ -99,7 +116,10 @@ test("uses the staff session for an explicit execution and keeps the original ke
       "http://localhost/api/admin/contribution-operations/posted-changes",
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          ...callerHeaders(administrator),
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           giftId,
           key,
@@ -124,6 +144,7 @@ test("uses the staff session for an explicit execution and keeps the original ke
     p_reason: "Reviewed refund",
     p_confirmed: true,
   });
+  await expectGiftManagementGate("POST");
 });
 
 test.each([
@@ -136,15 +157,28 @@ test.each([
 ] as const)(
   "gates %s execute=%s with %s at %i",
   async (action, execute, grant, status) => {
-    auth.grants = new Set(["admin.gifts.manage", grant]);
+    const submit = withOperation(
+      postedChangesHandler((auth, capability) => {
+        requireCapability(auth, capability);
+
+        if (grant !== capability) {
+          throw new Error(`Forbidden: requires ${capability}`);
+        }
+      }),
+      { capability: "admin.gifts.manage" },
+    );
+
     rpc.mockResolvedValue({ data: {}, error: null });
 
-    const res = await postedChangesPOST(
+    const changeRequest = (caller = administrator) =>
       new NextRequest(
         "http://localhost/api/admin/contribution-operations/posted-changes",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            ...callerHeaders(caller),
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             action,
             revision: 0,
@@ -156,8 +190,9 @@ test.each([
             confirmed: true,
           }),
         },
-      ),
-    );
+      );
+
+    const res = await submit(changeRequest());
 
     expect(res.status).toBe(status);
 
@@ -168,6 +203,24 @@ test.each([
     expect(rpc.mock.calls.map(([name]) => z.string().parse(name))).toEqual(
       status === 403 ? [] : [command],
     );
+
+    const care = {
+      ...administrator,
+      isTenantAdmin: false,
+      staffRole: "development" as const,
+    };
+
+    rpc.mockClear();
+    stubCommands(care, ["request_contribution_change"], rpc);
+
+    const limited = await postedChangesPOST(changeRequest(care));
+
+    expect(limited.status).toBe(execute ? 403 : 200);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(
+      execute ? [] : ["request_contribution_change"],
+    );
+
+    await expectGiftManagementGate("POST");
   },
 );
 
@@ -191,7 +244,10 @@ test.each([false, true])(
         "http://localhost/api/admin/contribution-operations/posted-changes",
         {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            ...callerHeaders(administrator),
+            "content-type": "application/json",
+          },
           body: JSON.stringify(fields),
         },
       );
@@ -206,5 +262,6 @@ test.each([false, true])(
         ? { p_revision: 3 }
         : { p_proposal: { anonymous: false, reviewedRevision: 3 } },
     );
+    await expectGiftManagementGate("POST");
   },
 );

@@ -1,8 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
-import { membershipsForRole } from "../../../../fixtures/auth-memberships";
+import { AuthClient } from "@supabase/supabase-js";
+import { Stripe } from "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node.js";
+import { isRecord } from "../../../../../packages/api/src/shared/json-coerce";
+import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
+import { createFakeSupabaseClient } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { offlineFetch } from "../../../../../packages/api/tests/unit/offline-supabase";
+import { callerHeaders, rpcFetch } from "../admin/organization-funds-fixture";
+import type { Caller } from "../admin/organization-funds-fixture";
+import type { DonorRecurringRpc } from "../../../../../packages/api/src/donor-portal/recurring";
 import * as routes from "../../../../../packages/api/src/donor-portal";
 
 import {
@@ -40,6 +48,10 @@ const parkedStop = {
   revision: 3,
 };
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 function recurringResult(name: string) {
   if (name === "prepare_recurring_pm_setup") {
     return {
@@ -63,7 +75,7 @@ function recurringResult(name: string) {
 }
 
 function fixture(answer = intent) {
-  const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => ({
+  const rpc = vi.fn<DonorRecurringRpc>(async (name) => ({
     data: recurringResult(name),
     error: null,
   }));
@@ -106,9 +118,8 @@ test("creates and binds a setup on the commitment account without exposing the c
 });
 
 test("records a disconnected donor stop without dispatching a provider operation", async () => {
-  const { adapter, dispatch } = fixture();
-  const rpc = vi.fn(async () => ({ data: parkedStop, error: null }));
-  const portal = donorRecurring({ tenantId, rpc, adapter, dispatch });
+  const { portal, rpc, adapter, dispatch } = fixture();
+  rpc.mockResolvedValueOnce({ data: parkedStop, error: null });
 
   await expect(portal.cancel(groupId, { revision: 2, key })).resolves.toEqual(
     parkedStop,
@@ -203,57 +214,91 @@ test("retrieves with a params argument before the connected account options", as
   expect(method).toHaveBeenCalledWith(intent.payment_method.id, {}, options);
 });
 
-const endpoint = vi.hoisted(() => ({
-  auth: vi.fn(),
-  session: vi.fn(),
-  rpc: vi.fn(),
-  stripe: vi.fn(),
-}));
+const sample = createFakeSupabaseClient(async () => {
+  throw new Error("The SDK sample must not send a request");
+});
 
-vi.mock("@asym/auth/context", async (original) => ({
-  ...(await original<typeof import("@asym/auth/context")>()),
-  getAuthContext: endpoint.auth,
-}));
+function sharesMethod<
+  T extends object,
+  K extends keyof T & ("setHeader" | "onAuthStateChange"),
+>(prototype: unknown, instance: T, name: K): prototype is Pick<T, K> {
+  return (
+    isRecord(prototype) &&
+    name in prototype &&
+    prototype[name] === instance[name]
+  );
+}
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<
-      typeof import("../../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: endpoint.session,
-  }),
-);
+function observeCursorHeaders() {
+  const query = sample.rpc("donor_recurring_commitments", {
+    p_tenant: tenantId,
+    p_limit: 51,
+  });
 
-vi.mock("../../../../../packages/api/src/stripe/client", () => ({
-  createStripeClient: endpoint.stripe,
-}));
+  const prototype = Reflect.getPrototypeOf(query);
+
+  if (!sharesMethod(prototype, query, "setHeader")) {
+    throw new Error("Missing PostgREST header writer");
+  }
+
+  return vi.spyOn(prototype, "setHeader");
+}
+
+function observeSession() {
+  const prototype = Reflect.getPrototypeOf(sample.auth);
+
+  if (!sharesMethod(prototype, sample.auth, "onAuthStateChange")) {
+    throw new Error("Missing session registration");
+  }
+
+  const auth = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+  const session = vi.spyOn(prototype, "onAuthStateChange");
+
+  return () => new Set([...auth.mock.contexts, ...session.mock.contexts]);
+}
 
 function signIn(role: "staff" | "donor") {
   const userId = randomUUID();
-  endpoint.auth.mockResolvedValue({
+
+  const caller: Caller = {
     userId,
     profileId: userId,
     tenantId,
     role,
-    isAuthenticated: true,
-    memberships: membershipsForRole(role, tenantId),
-    assignment: { assignmentId: randomUUID(), tenantId, membershipRole: role },
-  });
-  endpoint.session.mockResolvedValue({ rpc: endpoint.rpc });
-  endpoint.rpc.mockReset().mockResolvedValue({ data: [], error: null });
-}
+    email: null,
+    assignmentId: randomUUID(),
+    staffRole: role === "staff" ? "development" : null,
+    isTenantAdmin: false,
+    revision: "1",
+  };
 
-function request(path: string, body?: Record<string, string | number>) {
-  return new NextRequest(`http://localhost/api/donor/recurring${path}`, {
-    method: body ? "POST" : "GET",
-    headers: {
-      authorization: "Bearer fixture",
-      "content-type": "application/json",
-      "sec-fetch-site": "same-origin",
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  const session = observeSession();
+
+  const stripe = vi.spyOn(
+    Stripe.resources.Subscriptions.prototype,
+    "initialize",
+  );
+
+  const rpc = vi
+    .fn<Parameters<typeof rpcFetch>[1]>()
+    .mockResolvedValue({ data: [], error: null });
+
+  const transport = rpcFetch(caller, rpc);
+  const requests = offlineFetch((_url, outgoing) => transport(outgoing));
+
+  function request(path: string, body?: Record<string, string | number>) {
+    return new NextRequest(`http://localhost/api/donor/recurring${path}`, {
+      method: body ? "POST" : "GET",
+      headers: {
+        ...callerHeaders(caller),
+        "content-type": "application/json",
+        "sec-fetch-site": "same-origin",
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  return { session, stripe, rpc, request, requests };
 }
 
 test.each([
@@ -285,22 +330,29 @@ test.each([
 ] as const)(
   "refuses a staff session on the donor %s route before service access",
   async (_name, handler, path, body) => {
-    signIn("staff");
+    const { request, session, rpc, stripe } = signIn("staff");
 
     const response = await handler(request(path, body), {
       params: Promise.resolve({ groupId }),
     });
 
     expect(response.status).toBe(403);
-    expect(endpoint.session).not.toHaveBeenCalled();
-    expect(endpoint.rpc).not.toHaveBeenCalled();
-    expect(endpoint.stripe).not.toHaveBeenCalled();
+    const clients = session();
+    expect(clients.size).toBe(1);
+
+    for (const client of clients) {
+      expect(client).not.toHaveProperty(["headers", "x-asym-tenant"]);
+      expect(client).not.toHaveProperty(["headers", "x-asym-assignment"]);
+    }
+
+    expect(rpc).not.toHaveBeenCalled();
+    expect(stripe).not.toHaveBeenCalled();
   },
 );
 
 test("allows the signed-in donor to request a stop on their own session", async () => {
-  signIn("donor");
-  endpoint.rpc.mockResolvedValueOnce({
+  const { request, rpc, stripe, session } = signIn("donor");
+  rpc.mockResolvedValueOnce({
     data: {
       group_id: groupId,
       op_id: randomUUID(),
@@ -317,22 +369,23 @@ test("allows the signed-in donor to request a stop on their own session", async 
   );
 
   expect(response.status).toBe(202);
+  expect(session().size).toBe(2);
   await expect(response.json()).resolves.toEqual({
     status: "stop_pending",
     revision: 3,
   });
-  expect(endpoint.rpc).toHaveBeenCalledWith("cancel_recurring", {
+  expect(rpc).toHaveBeenCalledWith("cancel_recurring", {
     p_tenant: tenantId,
     p_group: groupId,
     p_rev: 2,
     p_key: key,
   });
-  expect(endpoint.stripe).not.toHaveBeenCalled();
+  expect(stripe).not.toHaveBeenCalled();
 });
 
 test("returns a parked stop as pending without disclosing the operation or calling Stripe", async () => {
-  signIn("donor");
-  endpoint.rpc.mockResolvedValueOnce({ data: parkedStop, error: null });
+  const { request, rpc, stripe, session } = signIn("donor");
+  rpc.mockResolvedValueOnce({ data: parkedStop, error: null });
 
   const response = await routes.cancelRecurring(
     request(`/${groupId}/cancel`, { revision: 2, key }),
@@ -345,7 +398,14 @@ test("returns a parked stop as pending without disclosing the operation or calli
     status: "stop_pending",
     revision: 3,
   });
-  expect(endpoint.stripe).not.toHaveBeenCalled();
+  expect(session().size).toBe(2);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("cancel_recurring", {
+    p_tenant: tenantId,
+    p_group: groupId,
+    p_rev: 2,
+    p_key: key,
+  });
+  expect(stripe).not.toHaveBeenCalled();
 });
 
 function monthlyCommitment() {
@@ -371,7 +431,7 @@ function monthlyCommitment() {
 }
 
 test("keeps the stop permission separate from lost control and edit permission", async () => {
-  signIn("donor");
+  const { request, rpc } = signIn("donor");
   const gift = { ...monthlyCommitment(), ctrl_state: "control_lost" };
 
   const commitments = [
@@ -380,7 +440,7 @@ test("keeps the stop permission separate from lost control and edit permission",
     { ...gift, group_id: randomUUID() },
   ];
 
-  endpoint.rpc.mockResolvedValueOnce({ data: commitments, error: null });
+  rpc.mockResolvedValueOnce({ data: commitments, error: null });
 
   const response = await routes.getDonorRecurring(request(""));
 
@@ -392,40 +452,40 @@ test("keeps the stop permission separate from lost control and edit permission",
 });
 
 test("returns a bounded first page with a cursor only when another monthly gift exists", async () => {
-  signIn("donor");
+  const { request, rpc, requests } = signIn("donor");
 
   const rows = Array.from({ length: 51 }, monthlyCommitment);
 
-  endpoint.rpc.mockResolvedValueOnce({ data: rows, error: null });
+  rpc.mockResolvedValueOnce({ data: rows, error: null });
   const page = await routes.getDonorRecurring(request(""));
+  const last = entryAt(rows, 49).group_id;
   expect(page.status).toBe(200);
   await expect(page.json()).resolves.toEqual({
     commitments: rows.slice(0, 50),
-    nextCursor: `current:${rows[49]!.group_id}`,
+    nextCursor: `current:${last}`,
   });
-  expect(endpoint.rpc).toHaveBeenCalledWith("donor_recurring_commitments", {
+  expect(rpc).toHaveBeenCalledWith("donor_recurring_commitments", {
     p_tenant: tenantId,
     p_limit: 51,
   });
 
-  const setHeader = vi.fn().mockReturnThis();
+  const setHeader = observeCursorHeaders();
 
-  endpoint.rpc.mockReturnValueOnce({
-    setHeader,
+  rpc.mockResolvedValueOnce({
     data: rows.slice(50),
     error: null,
   });
 
   const later = await routes.getDonorRecurring(
-    request(`?after=current:${rows[49]!.group_id}`),
+    request(`?after=current:${last}`),
   );
 
   expect(later.status).toBe(200);
-  expect(setHeader).toHaveBeenCalledWith(
-    "x-asym-recurring-after",
-    rows[49]!.group_id,
-  );
+  expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-after", last);
   expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-current", "true");
+  const headers = entryAt(requests, requests.length - 1).headers;
+  expect(headers.get("x-asym-recurring-after")).toBe(last);
+  expect(headers.get("x-asym-recurring-current")).toBe("true");
   await expect(later.json()).resolves.toEqual({
     commitments: rows.slice(50),
     nextCursor: null,
@@ -436,9 +496,9 @@ test.each([
   ["history:", "false"],
   ["", null],
 ])("reads an older monthly page with a %s cursor", async (prefix, current) => {
-  signIn("donor");
-  const setHeader = vi.fn().mockReturnThis();
-  endpoint.rpc.mockReturnValueOnce({ setHeader, data: [], error: null });
+  const { request, rpc, requests } = signIn("donor");
+  const setHeader = observeCursorHeaders();
+  rpc.mockResolvedValueOnce({ data: [], error: null });
 
   const result = await routes.getDonorRecurring(
     request(`?after=${prefix}${groupId}`),
@@ -447,16 +507,21 @@ test.each([
   expect(result.status).toBe(200);
   expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-after", groupId);
 
-  if (current === null) {
-    expect(setHeader).toHaveBeenCalledOnce();
-  } else {
-    expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-current", current);
+  const expected = [["x-asym-recurring-after", groupId]];
+
+  if (current !== null) {
+    expected.push(["x-asym-recurring-current", current]);
   }
+
+  expect(setHeader.mock.calls).toEqual(expected);
+  const headers = entryAt(requests, requests.length - 1).headers;
+  expect(headers.get("x-asym-recurring-after")).toBe(groupId);
+  expect(headers.get("x-asym-recurring-current")).toBe(current);
 });
 
 test("rejects a malformed monthly gift cursor before calling the database", async () => {
-  signIn("donor");
+  const { request, rpc } = signIn("donor");
   const response = await routes.getDonorRecurring(request("?after=not-an-id"));
   expect(response.status).toBe(400);
-  expect(endpoint.rpc).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
 });

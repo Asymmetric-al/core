@@ -14,19 +14,29 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { runCheck } from "../../../scripts/archon-factory/pack/.shared/check-mcp.mjs";
 
-import { nativeFaultRequiresHold } from "../../../scripts/archon-factory/pack/.shared/native-faults.mjs";
+import {
+  nativeFaultRequiresHold,
+  readNativeFaults,
+} from "../../../scripts/archon-factory/pack/.shared/native-faults.mjs";
 import {
   createAssignment,
   planClaim,
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
 import type { ClaimPlan, WorkItem } from "./archon-workitem-fixtures";
-import type * as cleanupReconciliation from "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs";
+import { recordFixture, offlineTransport } from "./archon-record-fixture";
 
 type RecordItem = Omit<WorkItem, "cleanup"> & {
   cleanup?: {
@@ -40,34 +50,7 @@ type RecordItem = Omit<WorkItem, "cleanup"> & {
   cleanupReconciliation?: { confirmed: boolean };
 };
 
-const state = vi.hoisted(() => ({
-  openRound: vi.fn<() => ReturnType<typeof fixture>["round"]>(),
-  spawn: vi.fn(),
-  fire: vi.fn(),
-  emit: vi.fn(),
-}));
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
-  openRound: state.openRound,
-  emit: state.emit,
-}));
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/webhook.mjs", () => ({
-  fireRound: state.fire,
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs",
-  async (importOriginal) => {
-    const actual = await importOriginal<typeof cleanupReconciliation>();
-
-    return {
-      ...actual,
-      createCleanupReconciler: (trusted: unknown) =>
-        actual.createCleanupReconciler(trusted, { spawn: state.spawn }),
-    };
-  },
-);
+const spawn = vi.fn<(file: string, args: string[]) => ChildProcess>();
 
 const runId = "run-record-12345678";
 const assignment = "a12-0123456789ab";
@@ -85,10 +68,8 @@ const roots: string[] = [];
 
 beforeEach(() => {
   vi.resetModules();
-  state.fire.mockResolvedValue({
-    ok: true,
-    outcome: "accepted",
-    deliveryId: "record-integration-delivery",
+  spawn.mockReset().mockImplementation(() => {
+    throw new Error("Unexpected Docker call");
   });
 });
 
@@ -119,11 +100,20 @@ function fixture() {
   );
   vi.stubEnv("NODE_OUTCOMES_FILE", outcomesFile);
 
+  const boundary = recordFixture({
+    root,
+    artifacts,
+    runId,
+    owner: "operator",
+    assignment,
+    now,
+  });
+
   const value = createAssignment({
     issue: 12,
     assignmentId: assignment,
     owner: "operator",
-    profileDigest: "a".repeat(64),
+    profileDigest: boundary.profileDigest,
     scopeRevision: "b".repeat(64),
     policyRevision,
     endState: "PR_READY",
@@ -154,11 +144,17 @@ function fixture() {
     json: { id: runId, status: "running", metadata: {}, events: [] },
   }));
 
+  const persisted = {
+    ...document,
+    value: z.looseObject({}).parse(document.value),
+  };
+
   const archon = {
     raw,
+    docker: spawn,
     get: vi.fn(async (name: string) =>
       name === document.name
-        ? structuredClone(document)
+        ? structuredClone(persisted)
         : {
             name,
             revision: 3,
@@ -169,19 +165,19 @@ function fixture() {
     put: vi.fn(
       async (
         name: string,
-        next: RecordItem,
+        next: unknown,
         options: { ifRevision: number; lease?: string },
       ) => {
         expect(name).toBe(document.name);
-        expect(options.ifRevision).toBe(document.revision);
-        document.revision += 1;
-        document.value = structuredClone(next);
+        expect(options.ifRevision).toBe(persisted.revision);
+        persisted.revision += 1;
+        persisted.value = z.looseObject({}).parse(next);
 
         if (options.lease === "release") {
-          document.lease.live = false;
+          persisted.lease.live = false;
         }
 
-        return structuredClone(document);
+        return structuredClone(persisted);
       },
     ),
   };
@@ -195,21 +191,36 @@ function fixture() {
   ledger["claim-lease"] = { taken: true };
   ledger.context = { ok: true };
 
-  const round = {
-    archon,
-    issue: 12,
-    assignment,
-    runId,
-    artifacts,
-    runDir: root,
-    paths: { views },
-    config: { executor: { docker: path.join(root, "operator-docker") } },
-    limits: { maxRounds: 8, maxFeedbackRounds: 12, noProgressRepeats: 2 },
-    now: () => now,
-    ledger: { all: () => ledger, write: vi.fn() },
-  };
+  async function record() {
+    persisted.value = z.looseObject({}).parse(document.value);
 
-  state.openRound.mockReturnValue(round);
+    for (const [node, entry] of Object.entries(ledger)) {
+      const file = path.join(artifacts, "round", `${node}.json`);
+
+      if (existsSync(file)) {
+        expect(JSON.parse(readFileSync(file, "utf-8"))).toEqual(entry);
+      } else {
+        writeFileSync(file, JSON.stringify(entry));
+      }
+    }
+
+    boundary.connect(archon);
+    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    boundary.checkSuccessor();
+    expect(raw).toHaveBeenCalledOnce();
+
+    return {
+      ...persisted,
+      value: z
+        .looseObject({
+          cleanup: z.looseObject({}).nullish(),
+          cleanupReconciliation: z
+            .looseObject({ confirmed: z.boolean() })
+            .nullish(),
+        })
+        .parse(persisted.value),
+    };
+  }
 
   return {
     root,
@@ -219,14 +230,26 @@ function fixture() {
     ledger,
     raw,
     outcomesFile,
-    round,
+    record,
+    ...boundary,
   };
 }
 
 function docker(
-  steps: { operation: "ps" | "rm"; code?: number; stdout?: string }[],
+  steps: {
+    operation: "ps" | "rm";
+    code?: number;
+    stdout?: string;
+    missing?: boolean;
+  }[],
 ) {
-  state.spawn.mockImplementation((_executable: string, args: string[]) => {
+  const allowed = steps.map((step) => step.operation);
+  onTestFinished(() => {
+    expect(spawn.mock.calls.map(([, args]) => args[4])).toEqual(
+      allowed.slice(0, spawn.mock.calls.length),
+    );
+  });
+  spawn.mockImplementation((_executable: string, args: string[]) => {
     const child = Object.assign(new ChildProcess(), {
       stdout: new PassThrough(),
       stderr: new PassThrough(),
@@ -236,7 +259,7 @@ function docker(
     queueMicrotask(() => {
       const step = steps.shift();
 
-      if (!step || args[4] !== step.operation) {
+      if (!step || step.missing || args[4] !== step.operation) {
         child.emit("error", new Error("Missing exact Docker command evidence"));
 
         return;
@@ -283,18 +306,41 @@ test.each(["inline", "reference"])(
           }),
     };
 
+    current.raw.mockResolvedValue({
+      code: 0,
+      json: {
+        id: runId,
+        status: "running",
+        metadata: { detail: "x".repeat(512 * 1024) },
+        events: [],
+      },
+    });
     current.ledger["executor-cleanup"] = { cleanup };
     docker([{ operation: "ps" }]);
 
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    const recorded = await current.record();
 
     // The run's event record is read with the larger output bound.
-    expect(current.raw).toHaveBeenCalledExactlyOnceWith(
+    const raw = vi.fn(async () => ({
+      code: 0,
+      json: { id: runId, status: "running", metadata: {}, events: [] },
+    }));
+
+    const outcomes: unknown = JSON.parse(
+      readFileSync(current.outcomesFile, "utf-8"),
+    );
+
+    await readNativeFaults({
+      archon: { raw },
+      runId,
+      outcomes,
+    });
+    expect(raw).toHaveBeenCalledExactlyOnceWith(
       ["workflow", "get", runId, "--json", "--verbose", "--events"],
       undefined,
       { maxOutput: 64 * 1024 * 1024 },
     );
-    expect(current.document).toMatchObject({
+    expect(recorded).toMatchObject({
       value: {
         status: "waiting",
         cleanup,
@@ -311,7 +357,7 @@ test.each(["inline", "reference"])(
       },
       lease: { live: false },
     });
-    expect(state.fire).toHaveBeenCalledOnce();
+    expect(current.fire).toHaveBeenCalledOnce();
     expect(existsSync(current.candidate)).toBe(false);
     expect(readFileSync(file)).toEqual(content);
   },
@@ -335,9 +381,9 @@ test("keeps cleanup priority over native reconciliation when a removal command f
     { operation: "ps" },
   ]);
 
-  await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+  const recorded = await current.record();
 
-  expect(current.document).toMatchObject({
+  expect(recorded).toMatchObject({
     value: {
       status: "active",
       blocker: { code: "cleanup-unconfirmed" },
@@ -345,7 +391,7 @@ test("keeps cleanup priority over native reconciliation when a removal command f
     },
     lease: { live: true },
   });
-  expect(state.fire).not.toHaveBeenCalled();
+  expect(current.fire).not.toHaveBeenCalled();
   expect(existsSync(current.candidate)).toBe(true);
 });
 
@@ -363,9 +409,9 @@ test("confirms cleanup but retains native ownership and views when the reader is
   };
   docker([{ operation: "ps" }]);
 
-  await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+  const recorded = await current.record();
 
-  expect(current.document).toMatchObject({
+  expect(recorded).toMatchObject({
     value: {
       status: "active",
       nativeFaults: { runId, action: "reconcile", automaticRetry: false },
@@ -382,10 +428,10 @@ test("confirms cleanup but retains native ownership and views when the reader is
     },
     lease: { live: true },
   });
-  expect(state.emit).toHaveBeenCalledWith(
+  expect(current.emit).toHaveBeenCalledWith(
     expect.objectContaining({ outcome: "reconcile" }),
   );
-  expect(state.fire).not.toHaveBeenCalled();
+  expect(current.fire).not.toHaveBeenCalled();
   expect(existsSync(current.candidate)).toBe(true);
 });
 
@@ -414,14 +460,14 @@ test.each([false, true])(
 
     current.document.value.nativeFaults = nativeFaults;
 
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    const recorded = await current.record();
 
-    expect(current.document).toMatchObject({
+    expect(recorded).toMatchObject({
       value: { status: "active", nativeFaults },
       lease: { live: true },
     });
-    expect(state.fire).not.toHaveBeenCalled();
-    expect(state.spawn).not.toHaveBeenCalled();
+    expect(current.fire).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
     expect(existsSync(current.candidate)).toBe(true);
   },
 );
@@ -432,7 +478,7 @@ test.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
     const current = fixture();
 
     if (mode === "unavailable") {
-      current.raw.mockRejectedValue(new Error("offline transport"));
+      current.raw.mockRejectedValue(offlineTransport);
     }
 
     if (mode === "malformed") {
@@ -455,20 +501,18 @@ test.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
       writeFileSync(current.outcomesFile, "null");
     }
 
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    const recorded = await current.record();
 
-    expect(current.document).toMatchObject({
+    expect(recorded).toMatchObject({
       value: {
         status: "active",
         nativeFaults: { runId, action: "reconcile", automaticRetry: false },
       },
       lease: { live: true },
     });
-    expect(nativeFaultRequiresHold(current.document.value.nativeFaults)).toBe(
-      true,
-    );
-    expect(state.fire).not.toHaveBeenCalled();
-    expect(state.spawn).not.toHaveBeenCalled();
+    expect(nativeFaultRequiresHold(recorded.value.nativeFaults)).toBe(true);
+    expect(current.fire).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
     expect(existsSync(current.candidate)).toBe(true);
   },
 );
@@ -541,11 +585,14 @@ test.each([false, true])(
         );
     }
 
-    docker(confirmed ? [{ operation: "ps" }, { operation: "ps" }] : []);
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    docker([
+      { operation: "ps", missing: !confirmed },
+      { operation: "ps", missing: !confirmed },
+    ]);
+    const recorded = await current.record();
 
-    expect(state.fire).toHaveBeenCalledTimes(confirmed ? 1 : 0);
-    expect(current.document.lease.live).toBe(!confirmed);
+    expect(current.fire).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+    expect(recorded.lease.live).toBe(!confirmed);
     expect(existsSync(current.candidate)).toBe(!confirmed);
 
     if (confirmed) {
@@ -556,7 +603,7 @@ test.each([false, true])(
 
     const cleanup = entry
       .extend({ additionalCleanups: z.array(entry) })
-      .parse(current.document.value.cleanup);
+      .parse(recorded.value.cleanup);
 
     expect([
       cleanup.receipt,
@@ -597,20 +644,20 @@ test.each([false, true])(
     docker(
       proveAll
         ? [{ operation: "ps" }, { operation: "ps" }]
-        : [{ operation: "ps" }],
+        : [{ operation: "ps" }, { operation: "ps", missing: true }],
     );
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    const recorded = await current.record();
 
-    expect(state.spawn).toHaveBeenCalledTimes(2);
-    expect(state.fire).toHaveBeenCalledTimes(proveAll ? 1 : 0);
-    expect(current.document.lease.live).toBe(!proveAll);
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(current.fire).toHaveBeenCalledTimes(proveAll ? 1 : 0);
+    expect(recorded.lease.live).toBe(!proveAll);
     expect(existsSync(current.candidate)).toBe(!proveAll);
 
     if (proveAll) {
       return;
     }
 
-    expect(current.document.value.cleanup.additionalCleanups).toEqual([second]);
+    expect(recorded.value.cleanup?.additionalCleanups).toEqual([second]);
   },
 );
 
@@ -647,11 +694,11 @@ test.each([null, false, 0, "", [], "invalid"])(
       route: "oracle",
     };
     docker([{ operation: "ps" }, { operation: "ps" }]);
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
-    expect(state.fire).not.toHaveBeenCalled();
-    expect(current.document.lease.live).toBe(true);
+    const recorded = await current.record();
+    expect(current.fire).not.toHaveBeenCalled();
+    expect(recorded.lease.live).toBe(true);
     expect(existsSync(current.candidate)).toBe(true);
-    expect(JSON.stringify(current.document.value.cleanup)).toContain(
+    expect(JSON.stringify(recorded.value.cleanup)).toContain(
       JSON.stringify(retained),
     );
   },
@@ -720,11 +767,11 @@ test.each([
     }
 
     docker([{ operation: "ps" }, { operation: "ps" }]);
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
-    expect(state.fire).not.toHaveBeenCalled();
-    expect(current.document.lease.live).toBe(true);
+    const recorded = await current.record();
+    expect(current.fire).not.toHaveBeenCalled();
+    expect(recorded.lease.live).toBe(true);
     expect(existsSync(current.candidate)).toBe(true);
-    expect(current.document.value.cleanup.additionalCleanups).toContainEqual(
+    expect(recorded.value.cleanup?.additionalCleanups).toContainEqual(
       reference,
     );
   },
@@ -767,10 +814,10 @@ test("confirms both inline and valid archived evidence before advancing", async 
   current.document.value.cleanup = original;
   current.ledger.freeze = { cleanup: reference };
   docker([{ operation: "ps" }, { operation: "ps" }]);
-  await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
-  expect(state.spawn).toHaveBeenCalledTimes(2);
-  expect(state.fire).toHaveBeenCalledOnce();
-  expect(current.document.lease.live).toBe(false);
+  const recorded = await current.record();
+  expect(spawn).toHaveBeenCalledTimes(2);
+  expect(current.fire).toHaveBeenCalledOnce();
+  expect(recorded.lease.live).toBe(false);
   expect(existsSync(current.candidate)).toBe(false);
 });
 
@@ -818,15 +865,13 @@ test.each(["labels", "path", "bytes"])(
     // Only the inline attempt can be proven; nothing vouches for the reference.
     docker([{ operation: "ps" }, { operation: "ps" }]);
 
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+    const recorded = await current.record();
 
-    expect(state.fire).not.toHaveBeenCalled();
-    expect(current.document.lease.live).toBe(true);
+    expect(current.fire).not.toHaveBeenCalled();
+    expect(recorded.lease.live).toBe(true);
     expect(existsSync(current.candidate)).toBe(true);
-    expect(current.document.value.cleanupReconciliation?.confirmed).not.toBe(
-      true,
-    );
-    expect(JSON.stringify(current.document.value.cleanup)).toContain(
+    expect(recorded.value.cleanupReconciliation?.confirmed).not.toBe(true);
+    expect(JSON.stringify(recorded.value.cleanup)).toContain(
       JSON.stringify(conflicting),
     );
   },

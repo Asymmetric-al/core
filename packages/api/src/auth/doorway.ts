@@ -160,7 +160,11 @@ function trustedPost(request: Request, form: URLSearchParams): boolean {
   return !!sent && !!kept && sameText(sent, kept);
 }
 
-export async function POST(request: Request, route: Selector) {
+export async function postToDoorway(
+  request: Request,
+  route: Selector,
+  producerFor: typeof doorwayProducer,
+) {
   const { selector } = await route.params;
   const surface = served(request);
 
@@ -246,7 +250,7 @@ export async function POST(request: Request, route: Selector) {
           return refused();
         }
 
-        const stop = await doorwayProducer(answer.kind)?.admit?.(
+        const stop = await producerFor(answer.kind)?.admit?.(
           answer.recipientUserId,
           recoveryPath,
         );
@@ -261,7 +265,7 @@ export async function POST(request: Request, route: Selector) {
           return refused();
         }
 
-        const stop = await doorwayProducer(answer.kind)?.admit?.(
+        const stop = await producerFor(answer.kind)?.admit?.(
           answer.recipientUserId,
           recoveryPath,
         );
@@ -305,7 +309,7 @@ export async function POST(request: Request, route: Selector) {
         return refused();
       }
 
-      const producer = doorwayProducer(answer.kind);
+      const producer = producerFor(answer.kind);
 
       if (!producer) {
         return refused();
@@ -343,7 +347,7 @@ export async function POST(request: Request, route: Selector) {
 
     const producer =
       landing.status === "live" && landing.surface === surface
-        ? doorwayProducer(landing.kind)
+        ? producerFor(landing.kind)
         : undefined;
 
     if (!producer) {
@@ -356,4 +360,8 @@ export async function POST(request: Request, route: Selector) {
 
     return doorwayUnavailable(recoveryPath);
   }
+}
+
+export async function POST(request: Request, route: Selector) {
+  return await postToDoorway(request, route, doorwayProducer);
 }

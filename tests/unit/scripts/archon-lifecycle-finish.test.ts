@@ -22,7 +22,19 @@ import type {
 // (lease-control#9), consecutive no-progress (lease-control#10) and the route a
 // retry or reopen resumes (wiring-bugs#9).
 
-type Args = Record<string, unknown>;
+type FinishInput = {
+  outcome: string;
+  route?: string;
+} & Record<
+  string,
+  | string
+  | boolean
+  | typeof LIMITS
+  | { head: string }
+  | { pr: { number: number; url: string } }
+  | { code: string; detail?: string }
+  | { areas: string[]; holders: { migrations: number } }
+>;
 
 const T0 = "2026-11-11T09:00:00.000Z";
 const T1 = "2026-11-11T10:00:00.000Z";
@@ -30,7 +42,7 @@ const ASSIGNMENT = "a12-0123456789ab";
 const POLICY = "c".repeat(64);
 const LIMITS = { maxRounds: 8, maxFeedbackRounds: 12, noProgressRepeats: 2 };
 
-function assign(overrides: Args = {}) {
+function assign(overrides: { endState?: string } = {}) {
   return createAssignment({
     issue: 12,
     assignmentId: ASSIGNMENT,
@@ -64,30 +76,28 @@ function claimed(document: Doc, runId: string): Doc {
   return observed(plan.value, document.revision + 1, { runId, live: true });
 }
 
-function finish(document: Doc, runId: string, args: Args): SettlementPlan {
+function finish(
+  document: Doc,
+  runId: string,
+  args: FinishInput,
+): SettlementPlan {
   return planFinish(document, { runId, now: T1, ...args });
 }
 
-function cycle(document: Doc, runId: string, args: Args): Doc {
+function cycle(document: Doc, runId: string, args: FinishInput): Doc {
   const active = claimed(document, runId);
   const plan = finish(active, runId, args);
 
   return observed(plan.value, active.revision + 1, { runId, live: false });
 }
 
-function control(
-  document: Doc,
-  action: string,
-  requestId: string,
-  extra: Args = {},
-) {
+function control(document: Doc, action: string, requestId: string) {
   const plan: ControlPlan = planControl(document, {
     action,
     requestId,
     by: "ops",
     now: T1,
     installed: { policyRevision: POLICY },
-    ...extra,
   });
 
   return observed(plan.value, document.revision + 1, document.lease);

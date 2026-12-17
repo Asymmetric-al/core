@@ -70,14 +70,17 @@ function jsonNoStore(body: HealthStatus | null, status: number) {
   return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
 }
 
-export async function GET(request: NextRequest) {
+export async function databaseHealth(
+  request: NextRequest,
+  getClient: typeof healthAdminClient,
+) {
   const cronSecret = process.env.CRON_SECRET;
 
   if (cronSecret && !hasServiceBearer(request, cronSecret)) {
     return jsonNoStore(null, 401);
   }
 
-  const { client, error } = healthAdminClient();
+  const { client, error } = getClient();
 
   if (!client) {
     const payload: HealthStatus = {
@@ -137,4 +140,8 @@ export async function GET(request: NextRequest) {
   };
 
   return jsonNoStore(payload, 200);
+}
+
+export async function GET(request: NextRequest) {
+  return await databaseHealth(request, healthAdminClient);
 }

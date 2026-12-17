@@ -150,6 +150,7 @@ describe("postWriteSchema", () => {
     expect(() =>
       postWriteSchema.parse({
         content: doc("Hi"),
+        // oxlint-disable-next-line no-script-url -- AL-2728: The post schema must reject this script URL as image media.
         media: [{ url: "javascript:alert(1)", type: "image" }],
       }),
     ).toThrow(z.ZodError);

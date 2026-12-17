@@ -1,30 +1,25 @@
 import { NextRequest } from "next/server";
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
 import {
   parkedGET,
   parkedPOST,
 } from "../../../../../../packages/api/src/admin/contribution-operations/parked";
 
-const { rpc, gates } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  gates: [] as string[],
-}));
+import { administrator, callerHeaders } from "../organization-funds-fixture";
+import { stubCommands } from "../contribution-route-fixture";
 
-vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation(
-    handler: (c: {
-      request: Request;
-      requestId: string;
-      sessionClient: { rpc: typeof rpc };
-    }) => Promise<Response>,
-    options: { capability: string },
-  ) {
-    gates.push(options.capability);
+const requestId = "00000000-0000-4000-8000-000000000009";
+const rpc = vi.fn<Parameters<typeof stubCommands>[2]>();
 
-    return (request: Request) =>
-      handler({ request, requestId: "parked", sessionClient: { rpc } });
-  },
-}));
+beforeEach(() => {
+  rpc.mockReset();
+  vi.spyOn(crypto, "randomUUID").mockReturnValue(requestId);
+  stubCommands(
+    administrator,
+    ["parked_provider_work", "resolve_parked_provider_work"],
+    rpc,
+  );
+});
 
 const endpoint = "http://localhost/api/admin/contribution-operations/parked";
 
@@ -37,15 +32,26 @@ describe("parked provider command routes", () => {
     const resp = await parkedGET(
       new NextRequest(
         `${endpoint}?${new URLSearchParams({ before: time, id, limit: "12" })}`,
+        { headers: callerHeaders(administrator) },
       ),
     );
 
     expect(resp.status).toBe(200);
-    expect(gates).toEqual([
-      "contributions.use_provider_actions",
-      "contributions.use_provider_actions",
-    ]);
-    expect(rpc).toHaveBeenCalledWith("parked_provider_work", {
+    const finance = { ...administrator, isTenantAdmin: false };
+    stubCommands(finance, [], rpc);
+
+    for (const method of ["GET", "POST"]) {
+      const denied = await (method === "GET" ? parkedGET : parkedPOST)(
+        new NextRequest(endpoint, { method, headers: callerHeaders(finance) }),
+      );
+
+      expect(denied.status).toBe(403);
+      await expect(denied.json()).resolves.toMatchObject({
+        error: "Forbidden: requires contributions.use_provider_actions",
+      });
+    }
+
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("parked_provider_work", {
       p_before: time,
       p_id: id,
       p_limit: 12,
@@ -66,7 +72,10 @@ describe("parked provider command routes", () => {
     const res = await parkedPOST(
       new NextRequest(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          ...callerHeaders(administrator),
+          "Content-Type": "application/json",
+        },
         body: JSON.stringify({
           kind: "operation",
           id: "00000000-0000-4000-8000-000000000001",
@@ -80,6 +89,7 @@ describe("parked provider command routes", () => {
 
     expect(res.status).toBe(401);
     await expect(res.json()).resolves.toEqual({
+      requestId,
       code: "SESSION_EXPIRED",
       error: "Sign in again.",
     });
@@ -89,7 +99,9 @@ describe("parked provider command routes", () => {
     rpc.mockClear();
 
     const res = await parkedGET(
-      new NextRequest(`${endpoint}?before=2027-01-01T00:00:00Z`),
+      new NextRequest(`${endpoint}?before=2027-01-01T00:00:00Z`, {
+        headers: callerHeaders(administrator),
+      }),
     );
 
     expect(res.status).toBe(400);
@@ -109,7 +121,10 @@ describe("parked provider command routes", () => {
         await parkedPOST(
           new NextRequest(endpoint, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              ...callerHeaders(administrator),
+              "Content-Type": "application/json",
+            },
             body: JSON.stringify(body),
           }),
         )
@@ -123,7 +138,10 @@ describe("parked provider command routes", () => {
       parkedPOST(
         new NextRequest(endpoint, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            ...callerHeaders(administrator),
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
             kind: "event_case",
             id: "00000000-0000-4000-8000-000000000001",

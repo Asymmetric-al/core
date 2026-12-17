@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request, Route } from "@playwright/test";
+import { z } from "zod";
 
 import { DEMO_TENANT_ID } from "../../packages/auth/constants";
 import { adminBaseURL } from "./base-urls";
@@ -39,6 +40,8 @@ function status(overrides: Partial<Status> = {}): Status {
     ...overrides,
   };
 }
+
+const command = z.object({ method: z.string() });
 
 interface Seen {
   method: string;
@@ -97,7 +100,7 @@ async function serveImports(
       return;
     }
 
-    const method = (body as { method: string }).method;
+    const method = command.parse(body).method;
     const planned = commands[method];
 
     let answer: Answer | undefined;
@@ -597,7 +600,7 @@ test("A check that failed to start starts again without storing the file twice",
   expect(
     seen
       .filter((request) => request.method === "POST")
-      .map((request) => (request.body as { method: string }).method),
+      .map((request) => command.parse(request.body).method),
   ).toEqual([
     "issue_import_upload",
     "start_import_dry_run",
@@ -646,7 +649,7 @@ test("A retry opens the finished check if its first response went missing", asyn
   expect(
     seen
       .filter((r) => r.method === "POST")
-      .map((r) => (r.body as { method: string }).method),
+      .map((r) => command.parse(r.body).method),
   ).toEqual(["issue_import_upload", "start_import_dry_run"]);
 });
 

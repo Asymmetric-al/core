@@ -23,11 +23,8 @@ import {
 import { GET as annualExport } from "../../../../packages/api/src/donor-portal/statements";
 import { GET as getFeedPreferences } from "../../../../packages/api/src/feed-preferences";
 import { findOwnDonor } from "../../../../packages/api/src/shared/queries";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { expectSecondDonorRefused } from "../shared/donor-party";
 
-import type { AuthContext } from "../../../../packages/auth/context";
-import type * as AuthModule from "../../../../packages/auth/context";
 import { readRowId, readText } from "../../../fixtures/pg-results";
 import {
   fixtureSetting,
@@ -36,15 +33,6 @@ import {
   readResponseText,
 } from "./harness";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
-
-const s = vi.hoisted<{ auth: AuthContext | null }>(() => ({
-  auth: null,
-}));
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
 
 const PEOPLE = [
   "linked",
@@ -136,37 +124,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         },
       });
 
-    const auth = (who: Person, tenant = TA): AuthContext => {
-      const userId = readResponseText(user, who);
+    const request = (path: string, who: Person, tenant = TA) => {
+      readResponseText(user, who);
 
-      return {
-        userId,
-        email: null,
-        tenantId: tenant,
-        role: role[who],
-        memberships: membershipsForRole(role[who], tenant),
-        profileId: userId,
-        isAuthenticated: true,
-        assignment: {
-          assignmentId: readText(membership[`${who}:${tenant}`]),
-          userId,
-          tenantId: tenant,
-          revision: "1",
-          membershipRole: role[who],
-          staffRole: role[who] === "staff" ? "development" : null,
-          isTenantAdmin: false,
-        },
-      };
-    };
-
-    const request = (path: string, who: Person, tenant = TA) =>
-      new NextRequest(`http://localhost${path}`, {
+      return new NextRequest(`http://localhost${path}`, {
         headers: {
           authorization: `Bearer ${token[who]}`,
+          "x-asym-role-class": role[who],
+          "x-asym-name-tenant": tenant,
+          "x-asym-name-generation": "1",
+          "x-asym-scope-generation": "1",
           "x-asym-tenant": tenant,
           "x-asym-assignment": readText(membership[`${who}:${tenant}`]),
         },
       });
+    };
 
     const asUser = (who: Person, tenant = TA) =>
       createClient<Database>(fixtureSetting(url), fixtureSetting(anon), {
@@ -193,6 +165,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw new Error("A disposable local Supabase stack is required");
       }
 
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
 
@@ -334,6 +307,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     beforeAll(prepareDonors);
 
     async function cleanUpDonors() {
+      vi.unstubAllEnvs();
       process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
 
@@ -383,7 +357,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(cleanUpDonors);
 
     async function readAll(who: Person, tenant = TA) {
-      s.auth = auth(who, tenant);
       const serviceClient = admin();
       const userId = readResponseText(user, who);
 
@@ -567,6 +540,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
 
       const transport = globalThis.fetch;
+      let started = false;
       let committed = false;
 
       const watch = vi
@@ -579,46 +553,47 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ).pathname;
 
           if (
-            !committed &&
-            [
+            started ||
+            ![
               "/rest/v1/donations",
               "/rest/v1/rpc/donor_annual_activity",
-            ].includes(path) &&
-            result.ok
+            ].includes(path) ||
+            !result.ok
           ) {
-            committed = true;
-            await db.query("BEGIN");
+            return result;
+          }
 
-            try {
-              expect(
-                (
-                  await db.query(
-                    "UPDATE public.donations SET refund_amount=50 WHERE id=ANY($1::uuid[]) RETURNING id",
-                    [[first, last]],
-                  )
-                ).rowCount,
-              ).toBe(2);
-              expect(
-                (
-                  await db.query(
-                    "UPDATE public.donations SET status='completed',completed_at=now() WHERE id=$1 RETURNING id",
-                    [late],
-                  )
-                ).rowCount,
-              ).toBe(1);
-              await db.query("COMMIT");
-            } catch (error) {
-              await db.query("ROLLBACK");
-              throw error;
-            }
+          started = true;
+          await db.query("BEGIN");
+
+          try {
+            expect(
+              (
+                await db.query(
+                  "UPDATE public.donations SET refund_amount=50 WHERE id=ANY($1::uuid[]) RETURNING id",
+                  [[first, last]],
+                )
+              ).rowCount,
+            ).toBe(2);
+            expect(
+              (
+                await db.query(
+                  "UPDATE public.donations SET status='completed',completed_at=now() WHERE id=$1 RETURNING id",
+                  [late],
+                )
+              ).rowCount,
+            ).toBe(1);
+            await db.query("COMMIT");
+            committed = true;
+          } catch (error) {
+            await db.query("ROLLBACK");
+            throw error;
           }
 
           return result;
         });
 
       try {
-        s.auth = auth(who, TA);
-
         const response = await annualExport(
           request("/api/donor/statements/2007", who),
           { params: Promise.resolve({ year: String(year) }) },
@@ -670,7 +645,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "insert into public.donations (id, tenant_id, donor_id, missionary_id, amount, status, gift_date) values ($1, $2, $3, $4, 1000, 'completed', $5::date)",
           [gift, TA, k.dC, missionary, `${new Date().getUTCFullYear()}-03-01`],
         );
-        s.auth = auth("claimed");
         const res = await getDonations(request("/api/donations", "claimed"));
 
         const body = readResponse(await res.json());

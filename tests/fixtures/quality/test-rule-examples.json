@@ -765,5 +765,222 @@
     "file": "tests/unit/quality/vitest-require-to-throw-message.test.ts",
     "fail": "import { expect, test } from \"vitest\";\n\ntest(\"rejects\", () => { expect(() => JSON.parse(\"{\")).toThrow(); });\n",
     "clean": "import { expect, test } from \"vitest\";\n\ntest(\"rejects\", () => { expect(() => JSON.parse(\"{\")).toThrow(SyntaxError); });\n"
+  },
+  {
+    "rule": "anti-slop/no-chained-type-assertions",
+    "file": "tests/quality/anti-slop-no-chained-type-assertions.ts",
+    "fail": "export function label(amount: number) { return amount as unknown as string; }\n",
+    "clean": "export function label(amount: number) { return amount.toString(); }\n"
+  },
+  {
+    "rule": "anti-slop/no-module-mocking",
+    "file": "tests/unit/quality/anti-slop-no-module-mocking.test.ts",
+    "fail": "import { hasMagic } from \"glob\";\nimport { expect, test, vi } from \"vitest\";\n\nvi.mock(\"glob\", () => ({ hasMagic: () => true }));\n\ntest(\"detects a wildcard\", () => {\n  expect(hasMagic(\"reports/*.csv\")).toBe(true);\n});\n",
+    "clean": "import { hasMagic } from \"glob\";\nimport { expect, test } from \"vitest\";\n\ntest(\"detects a wildcard\", () => {\n  expect(hasMagic(\"reports/*.csv\")).toBe(true);\n});\n"
+  },
+  {
+    "rule": "anti-slop/no-reflect-apply",
+    "file": "tests/quality/anti-slop-no-reflect-apply.ts",
+    "fail": "export function trim(text: string) { return Reflect.apply(String.prototype.trim, text, []); }\n",
+    "clean": "export function trim(text: string) { return text.trim(); }\n"
+  },
+  {
+    "rule": "anti-slop/no-reflect-get",
+    "file": "tests/quality/anti-slop-no-reflect-get.ts",
+    "fail": "export function title(item: { title: string }) { return Reflect.get(item, \"title\"); }\n",
+    "clean": "export function title(item: { title: string }) { return item.title; }\n"
+  },
+  {
+    "rule": "anti-slop/no-runtime-typeof",
+    "file": "tests/quality/anti-slop-no-runtime-typeof.ts",
+    "fail": "export function label(value: number | string) { return typeof value === \"string\" ? value : value.toString(); }\n",
+    "clean": "export function label(value: number | string) { return value.toString(); }\n"
+  },
+  {
+    "rule": "anti-slop/no-unknown-returns",
+    "file": "tests/quality/anti-slop-no-unknown-returns.ts",
+    "fail": "export function year(date: Date): unknown { return date.getFullYear(); }\n",
+    "clean": "export function year(date: Date): number { return date.getFullYear(); }\n"
+  },
+  {
+    "rule": "anti-slop/no-unsafe-dictionary-type",
+    "file": "tests/quality/anti-slop-no-unsafe-dictionary-type.ts",
+    "fail": "export type Labels = Record<string, unknown>;\n",
+    "clean": "export type Labels = Record<string, string>;\n"
+  },
+  {
+    "rule": "eslint/max-classes-per-file",
+    "file": "tests/quality/eslint-max-classes-per-file.ts",
+    "fail": "export class Draft { published = false; }\n\nexport class Post { published = true; }\n",
+    "clean": "export class Draft { published = false; }\n\nexport const createPost = () => ({ published: true });\n"
+  },
+  {
+    "rule": "eslint/no-new-wrappers",
+    "file": "tests/quality/eslint-no-new-wrappers.ts",
+    "fail": "export function label(value: number) { return new String(value); }\n",
+    "clean": "export function label(value: number) { return value.toString(); }\n"
+  },
+  {
+    "rule": "eslint/no-script-url",
+    "file": "tests/quality/eslint-no-script-url.ts",
+    "fail": "export const home = \"javascript:location.assign('/')\";\n",
+    "clean": "export const home = \"/\";\n"
+  },
+  {
+    "rule": "import/no-mutable-exports",
+    "file": "tests/quality/import-no-mutable-exports.ts",
+    "fail": "export let count = 0;\n\nexport function increment() { count += 1; }\n",
+    "clean": "let count = 0;\n\nexport function increment() { count += 1; }\n\nexport function readCount() { return count; }\n"
+  },
+  {
+    "rule": "node/callback-return",
+    "file": "tests/quality/node-callback-return.ts",
+    "fail": "export function choose(valid: boolean, next: (value: string) => void) {\n  if (!valid) { next(\"invalid\"); }\n\n  next(\"ok\");\n}\n",
+    "clean": "export function choose(valid: boolean, next: (value: string) => void) {\n  next(valid ? \"ok\" : \"invalid\");\n}\n"
+  },
+  {
+    "rule": "playwright/no-networkidle",
+    "file": "tests/e2e/playwright-no-networkidle.spec.ts",
+    "fail": "import { expect, test } from \"@playwright/test\";\n\ntest(\"shows reports\", async ({ page }) => {\n  await page.goto(\"/reports\", { waitUntil: \"networkidle\" });\n  await expect(page.getByRole(\"heading\", { name: \"Reports\" })).toBeVisible();\n});\n",
+    "clean": "import { expect, test } from \"@playwright/test\";\n\ntest(\"shows reports\", async ({ page }) => {\n  await page.goto(\"/reports\");\n  await expect(page.getByRole(\"heading\", { name: \"Reports\" })).toBeVisible();\n});\n"
+  },
+  {
+    "rule": "promise/prefer-await-to-callbacks",
+    "file": "tests/quality/promise-prefer-await-to-callbacks.ts",
+    "fail": "export function pause(callback: () => void) { setTimeout(callback, 10); }\n",
+    "clean": "export function pause() { return new Promise<void>((resolve) => { setTimeout(resolve, 10); }); }\n"
+  },
+  {
+    "rule": "promise/prefer-catch",
+    "file": "tests/quality/promise-prefer-catch.ts",
+    "fail": "export function read(value: Promise<string>) { return value.then((text) => text.trim(), () => \"missing\"); }\n",
+    "clean": "export function read(value: Promise<string>) { return value.then((text) => text.trim()).catch(() => \"missing\"); }\n"
+  },
+  {
+    "rule": "typescript/method-signature-style",
+    "file": "tests/quality/typescript-method-signature-style.ts",
+    "fail": "export interface Store { save(): void; }\n",
+    "clean": "export interface Store { save: () => void; }\n"
+  },
+  {
+    "rule": "typescript/no-base-to-string",
+    "file": "tests/quality/typescript-no-base-to-string.ts",
+    "fail": "export function label(input: { id: number }) { return input.toString(); }\n",
+    "clean": "export function label(input: { id: number }) { return input.id.toFixed(0); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-deprecated",
+    "file": "tests/quality/typescript-no-deprecated.ts",
+    "fail": "export function source(event: Event) { return event.srcElement; }\n",
+    "clean": "export function source(event: Event) { return event.target; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-non-null-assertion",
+    "file": "tests/quality/typescript-no-non-null-assertion.ts",
+    "fail": "export function first(names: readonly string[]) { return names.at(0)!; }\n",
+    "clean": "export function first(names: readonly string[]) { return names.at(0); }\n"
+  },
+  {
+    "rule": "typescript/no-unsafe-assignment",
+    "file": "tests/quality/typescript-no-unsafe-assignment.ts",
+    "fail": "export function lengthOf(event: MessageEvent) {\n  const text: string = event.data;\n\n  return text.length;\n}\n",
+    "clean": "export function lengthOf(event: MessageEvent<string>) {\n  const text: string = event.data;\n\n  return text.length;\n}\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-call",
+    "file": "tests/quality/typescript-no-unsafe-call.ts",
+    "fail": "export function run(event: CustomEvent) { event.detail(); }\n",
+    "clean": "export function run(event: CustomEvent<() => void>) { event.detail(); }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-member-access",
+    "file": "tests/quality/typescript-no-unsafe-member-access.ts",
+    "fail": "export function matches(event: MessageEvent, id: string) { return event.data.id === id; }\n",
+    "clean": "export function matches(event: MessageEvent<{ id: string }>, id: string) { return event.data.id === id; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-return",
+    "file": "tests/quality/typescript-no-unsafe-return.ts",
+    "fail": "export function title(event: MessageEvent): string { return event.data; }\n",
+    "clean": "export function title(event: MessageEvent<string>): string { return event.data; }\n",
+    "typed": true
+  },
+  {
+    "rule": "typescript/no-unsafe-type-assertion",
+    "file": "tests/quality/typescript-no-unsafe-type-assertion.ts",
+    "fail": "export function title(text: string | null) { return text as string; }\n",
+    "clean": "export function title(text: string | null) { return text; }\n",
+    "typed": true
+  },
+  {
+    "rule": "unicorn/custom-error-definition",
+    "file": "tests/quality/unicorn-custom-error-definition.ts",
+    "fail": "export class LoginError extends Error {\n  name = \"SessionError\";\n}\n",
+    "clean": "export class LoginError extends Error {\n  name = \"LoginError\";\n}\n"
+  },
+  {
+    "rule": "unicorn/error-message",
+    "file": "tests/quality/unicorn-error-message.ts",
+    "fail": "export const failure = new Error();\n",
+    "clean": "export const failure = new Error(\"Missing title\");\n"
+  },
+  {
+    "rule": "unicorn/new-for-builtins",
+    "file": "tests/quality/unicorn-new-for-builtins.ts",
+    "fail": "export function timestamp() { return Date(); }\n",
+    "clean": "export function timestamp() { return new Date().toString(); }\n"
+  },
+  {
+    "rule": "unicorn/no-thenable",
+    "file": "tests/quality/unicorn-no-thenable.ts",
+    "fail": "export const steps = { then: \"review\" };\n",
+    "clean": "export const steps = { next: \"review\" };\n"
+  },
+  {
+    "rule": "unicorn/prefer-event-target",
+    "file": "tests/quality/unicorn-prefer-event-target.ts",
+    "fail": "import { EventEmitter } from \"node:events\";\n\nexport const events = new EventEmitter();\n",
+    "clean": "export const events = new EventTarget();\n"
+  },
+  {
+    "rule": "unicorn/prefer-module",
+    "file": "tests/quality/unicorn-prefer-module.ts",
+    "fail": "module.exports = { total: 3 };\n",
+    "clean": "export const total = 3;\n"
+  },
+  {
+    "rule": "unicorn/require-module-specifiers",
+    "file": "tests/quality/unicorn-require-module-specifiers.ts",
+    "fail": "export {} from \"node:path\";\n",
+    "clean": "export { basename } from \"node:path\";\n"
+  },
+  {
+    "rule": "vitest/expect-expect",
+    "file": "tests/unit/quality/vitest-expect-expect.test.ts",
+    "fail": "import { test } from \"vitest\";\n\ntest(\"rounds to the nearest integer\", () => { Math.round(3.2); });\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"rounds to the nearest integer\", () => { expect(Math.round(3.2)).toBe(3); });\n"
+  },
+  {
+    "rule": "vitest/no-conditional-expect",
+    "file": "tests/unit/quality/vitest-no-conditional-expect.test.ts",
+    "fail": "import { expect, test } from \"vitest\";\n\ntest(\"extracts the numeric suffix\", () => {\n  const match = /^item-([0-9]+)$/.exec(\"item-42\");\n\n  if (match) {\n    expect(match[1]).toBe(\"42\");\n  }\n});\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"extracts the numeric suffix\", () => {\n  const match = /^item-([0-9]+)$/.exec(\"item-42\");\n\n  expect(match?.[1]).toBe(\"42\");\n});\n"
+  },
+  {
+    "rule": "vitest/no-standalone-expect",
+    "file": "tests/unit/quality/vitest-no-standalone-expect.test.ts",
+    "fail": "import { expect } from \"vitest\";\n\nexpect(Math.abs(-7)).toBe(7);\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"returns the magnitude\", () => {\n  expect(Math.abs(-7)).toBe(7);\n});\n"
+  },
+  {
+    "rule": "vitest/warn-todo",
+    "file": "tests/unit/quality/vitest-warn-todo.test.ts",
+    "fail": "import { test } from \"vitest\";\n\ntest.todo(\"trims the title\");\n",
+    "clean": "import { expect, test } from \"vitest\";\n\ntest(\"trims the title\", () => {\n  expect(\"  Reports  \".trim()).toBe(\"Reports\");\n});\n"
   }
 ]

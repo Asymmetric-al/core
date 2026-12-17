@@ -15,19 +15,7 @@ import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
-import type { TaskKanbanBoard } from "../../../../../../packages/missionary/components/task-kanban-board";
-
 const hooks = { tasks: new Array<Task>() };
-
-vi.mock("@asym/missionary/components/task-kanban-board", () => ({
-  TaskKanbanBoard: ({
-    tasks,
-  }: React.ComponentProps<typeof TaskKanbanBoard>) => (
-    <output aria-label="Shown task IDs">
-      {tasks.map((task) => task.id).join(",")}
-    </output>
-  ),
-}));
 
 const unexpected: string[] = [];
 
@@ -126,7 +114,20 @@ afterEach(() => {
 });
 
 function shownTaskIds() {
-  return screen.getByRole("status", { name: "Shown task IDs" }).textContent;
+  return Array.from(
+    document.querySelectorAll('button[aria-label^="Move "]'),
+    (button) => {
+      const row = hooks.tasks.find(
+        (task) => button.getAttribute("aria-label") === `Move ${task.title}`,
+      );
+
+      if (!row) {
+        throw new Error("Unexpected task on board");
+      }
+
+      return row.id;
+    },
+  ).join(",");
 }
 
 /** One of the Refine menu's labelled groups; the menu stays open after a choice. */

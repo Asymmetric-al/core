@@ -19,6 +19,8 @@ import {
   accepted,
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
   MAIL_PART_WAIT_MS,
   giftReceipt,
   holdMailPart,
@@ -40,6 +42,8 @@ import {
   readRows,
   readText,
 } from "./postgres-result";
+
+registerMailGuard();
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job supplies its database",
@@ -69,9 +73,11 @@ function outcomeFixtures(db: Client, url: string) {
 
   const send = (s: MailSide, p: ReturnType<typeof provider>) =>
     sendPriorBuildReceipt({
-      supabaseAdmin: (url === ADMIN_URL
-        ? serviceClient(url)
-        : historicalReceiptClient(url, db)) as never,
+      supabaseAdmin: receiptClient(
+        url === ADMIN_URL
+          ? serviceClient(url)
+          : historicalReceiptClient(url, db),
+      ),
       tenantId: s.tenant,
       stagedGiftId: s.gift,
       mail: mailDeps(url, p.send),

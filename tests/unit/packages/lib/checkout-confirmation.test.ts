@@ -139,8 +139,8 @@ describe("decideCheckoutOutcome (server truth only)", () => {
 
   it("fails safe (non-success, no confirmation) on an out-of-contract status", () => {
     const outcome = decideCheckoutOutcome({
-      // Force an invalid value past the type to simulate a malformed payload.
-      paymentIntentStatus: "totally_unknown" as never,
+      // @ts-expect-error AL-2728: An unrecognized provider status must never show a successful checkout.
+      paymentIntentStatus: "totally_unknown",
     });
 
     expect(outcome.isSuccess).toBe(false);

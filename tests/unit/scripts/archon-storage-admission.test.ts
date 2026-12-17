@@ -1,176 +1,54 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type * as ChildProcesses from "node:child_process";
+import type * as Crypto from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { writeAdmissionFiles } from "./support/archon-admission-files";
-import { scopeDigest } from "../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs";
-import type * as ArchonModule from "../../../scripts/archon-factory/pack/.shared/archon.mjs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-type Storage = {
-  ok: boolean;
-  code: string;
-  targetIndex?: number;
-  role?: string;
-};
+import { bindRunIdentity } from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
+import { setupAdmission, writeEligibility } from "./archon-admission-fixture";
 
-type Observation = {
-  scopeRevision: string;
-  scopeDocumentRevision: number;
-  capacity: number;
-  input: typeof state.input;
-};
-
-const state = vi.hoisted(() => ({
-  config: {
-    version: 1,
-    root: "",
-    archon: {
-      home: "/native",
-      executable: "/native/archon",
-      hostId: "selector",
-    },
-    repository: {
-      slug: "Asymmetric-al/core",
-      remote: "https://example.invalid/core.git",
-      targetBranch: "develop",
-      mergeMethod: "squash",
-    },
-    git: {
-      executable: "/usr/bin/git",
-      authorName: "Factory",
-      authorEmail: "factory@example.invalid",
-    },
-    github: { executable: "/usr/bin/gh", configDir: "/factory/gh" },
-    executor: { docker: "/usr/bin/docker", image: `sha256:${"d".repeat(64)}` },
-    owners: { conrad: { profile: "/native/conrad", githubLogin: "conrad" } },
-    defaultEndState: "PR_READY",
-  },
-  scope: { v: 1, issues: [12], owner: "conrad", endState: "PR_READY" },
-  input: {
-    scope: { revision: "b".repeat(64), approvedIssueIds: ["#12"] },
-    items: {
-      "#12": {
-        status: "found",
-        value: {
-          id: "#12",
-          contextRevision: "context-v1",
-          eligibleSinceMs: 1,
-          dependenciesReconciled: true,
-          dependencies: [],
-          evidence: [],
-          admission: {
-            hold: "clear",
-            owner: "clear",
-            sharedArea: "clear",
-            resources: "clear",
-          },
-        },
-      },
-    },
-  },
-  observe: vi.fn<(...args: unknown[]) => Promise<Observation>>(),
-  guard: vi.fn<(...args: unknown[]) => Promise<Storage>>(),
-  put: vi.fn<(...args: unknown[]) => Promise<never>>(),
-  fire: vi.fn<(...args: unknown[]) => void>(),
-  identity: vi.fn<(...args: unknown[]) => Promise<{ profileDigest: string }>>(),
-  events: [] as string[],
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The selector has no transport argument. Record native status, gh and Archon commands to detect assignment or a second identity check for dispatch during a stalled probe.
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof ChildProcesses>()),
+  spawn: (file: string, args: string[], options: ChildProcesses.SpawnOptions) =>
+    state.spawn(file, args, options),
 }));
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
-  () => ({
-    checkFactoryStorage: (...args: unknown[]) => state.guard(...args),
-  }),
-);
+const beforeHash = vi.fn<() => void>();
 
-vi.mock("../../../scripts/archon-factory/pack/.shared/identity.mjs", () => ({
-  NativeIdentityRefusal: class extends Error {},
-  readRunIdentity: () => ({ owner: "conrad", profileDigest: "a".repeat(64) }),
-  verifyNativeIdentity: (...args: unknown[]) => state.identity(...args),
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: CLI and file errors are normalized to identity refusals. Fail SHA-256 creation for the profile digest after account verification to prove unexpected identity errors propagate before storage.
+vi.mock("node:crypto", async (original) => {
+  const crypto = await original<typeof Crypto>();
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-  async (original) => ({
-    ...(await original<typeof ArchonModule>()),
-    createArchon: () => ({
-      get: async (name: string) => {
-        if (name === "core/issues/12") {
-          return { value: null, revision: 1 };
-        }
+  return {
+    ...crypto,
+    createHash(...args: Parameters<typeof crypto.createHash>) {
+      beforeHash();
 
-        if (name === "core/factory") {
-          return { value: { v: 1, mode: "run", intake: "open" }, revision: 1 };
-        }
-
-        if (name === "core/scope") {
-          return { value: state.scope, revision: 1 };
-        }
-
-        throw new Error(`Unexpected selector document: ${name}`);
-      },
-      put: (...args: unknown[]) => state.put(...args),
-    }),
-  }),
-);
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
-  githubToken: async () => "fixture-token",
-  createGitHub: () => ({}),
-}));
-
-vi.mock(
-  "../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs",
-  () => ({ observeAdmission: (...args: unknown[]) => state.observe(...args) }),
-);
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/webhook.mjs", () => ({
-  fireRound: (...args: unknown[]) => state.fire(...args),
-}));
+      return crypto.createHash(...args);
+    },
+  };
+});
 
 const EXIT = new Error("admission stopped");
-
+const runId = "select-12";
+let state: Awaited<ReturnType<typeof setupAdmission>>;
 let root: string;
 let admissionFile: string;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
-  state.events = [];
+  beforeHash.mockReset();
   root = mkdtempSync(path.join(tmpdir(), "archon-admission-"));
-  state.config.root = root
-    .split(path.sep)
-    .join("/")
-    .replace(/^[A-Za-z]:/, "");
-  state.input.scope.revision = scopeDigest(state.scope);
-
-  const workflow = "select-12";
-  const files = writeAdmissionFiles(state.config, workflow, state.input);
-
-  admissionFile = files.admissionFile;
-  vi.stubEnv("CORE_FACTORY_CONFIG", files.configFile);
-  vi.stubEnv("WORKFLOW_ID", workflow);
-  vi.stubEnv("ARTIFACTS_DIR", "/artifacts/select-12");
-  state.observe.mockResolvedValue({
-    scopeRevision: state.input.scope.revision,
-    scopeDocumentRevision: 1,
-    capacity: 1,
-    input: structuredClone(state.input),
-  });
-  state.guard.mockImplementation(async () => {
-    state.events.push("storage");
-
-    return { ok: true, code: "STORAGE_READY" };
-  });
-  state.identity.mockImplementation(async () => {
-    state.events.push("identity");
-
-    return { profileDigest: "a".repeat(64) };
-  });
-  state.put.mockImplementation(async () => {
-    state.events.push("put");
-    throw EXIT;
+  state = await setupAdmission(root, runId);
+  admissionFile = writeEligibility(state, runId);
+  bindRunIdentity({
+    config: state.config,
+    runId,
+    binding: state.identity.binding,
   });
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw EXIT;
@@ -180,8 +58,15 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  rmSync(root, { recursive: true, force: true });
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+
+  state.storage.assertClean();
+
+  if (state.unexpected.length > 0) {
+    throw new Error(state.unexpected.join(", "));
+  }
 });
 
 const admit = () =>
@@ -189,27 +74,48 @@ const admit = () =>
 
 describe("storage at the actual selector assignment boundary", () => {
   it("awaits storage after native identity and immediately before assignment", async () => {
-    const { promise, resolve: release } = Promise.withResolvers<Storage>();
+    const { probe } = state.storage;
+    const gate = Promise.withResolvers<undefined>();
 
-    state.guard.mockReturnValue(promise);
+    probe.mockReturnValueOnce(gate.promise);
+
     const running = admit();
-    await vi.waitFor(() => expect(state.guard).toHaveBeenCalledOnce());
-    expect(state.put).not.toHaveBeenCalled();
-    expect(state.fire).not.toHaveBeenCalled();
-    expect(state.observe).toHaveBeenCalledOnce();
-    expect(state.identity).toHaveBeenCalledBefore(state.observe);
-    expect(state.observe).toHaveBeenCalledBefore(state.guard);
-    expect(state.guard).toHaveBeenCalledWith({
-      config: state.config,
-      operation: "admission",
-      runId: "select-12",
-      artifacts: "/artifacts/select-12",
+
+    try {
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledOnce(), {
+        timeout: 20_000,
+      });
+      expect(state.put).not.toHaveBeenCalled();
+      expect(state.verify).toHaveBeenCalledOnce();
+      expect(state.unexpected).toEqual([]);
+      expect(state.observe).toHaveBeenCalledOnce();
+      expect(state.verify).toHaveBeenCalledBefore(state.observe);
+      expect(state.observe).toHaveBeenCalledBefore(probe);
+      expect(probe).toHaveBeenCalledWith(state.config.archon.home);
+      expect(state.storage.mounts).toHaveBeenCalledOnce();
+    } finally {
+      gate.resolve(undefined);
+    }
+
+    await expect(running).rejects.toMatchObject({
+      name: "ProcessError",
+      code: 1,
+      message: "state put core/issues/12 failed (1); reconcile before retry",
     });
-    release({ ok: true, code: "STORAGE_READY" });
-    await expect(running).rejects.toBe(EXIT);
+    expect(probe.mock.calls.flat()).toEqual(state.targets);
+    expect(state.storage.mounts).toHaveBeenCalledTimes(2);
+    expect(state.storage.mounts.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      z.number().parse(state.put.mock.invocationCallOrder[0]),
+    );
     expect(state.put).toHaveBeenCalledOnce();
-    expect(state.guard).toHaveBeenCalledBefore(state.put);
-    expect(state.events).toEqual(["identity", "put"]);
+    expect(probe.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      z.number().parse(state.put.mock.invocationCallOrder[0]),
+    );
+    expect(state.verify).toHaveBeenCalledOnce();
+    expect(state.put.mock.calls[0]).toMatchObject([
+      ["state", "put", "core/issues/12", "--if-revision", "1"],
+      { assignment: { profileDigest: state.identity.binding.profileDigest } },
+    ]);
   });
 
   it.each([
@@ -218,15 +124,29 @@ describe("storage at the actual selector assignment boundary", () => {
     "STORAGE_PROBE_MISMATCH",
     "STORAGE_PROBE_FAILED",
   ])("refuses %s without assignment or dispatch", async (code) => {
-    state.guard.mockResolvedValue({
-      ok: false,
-      code,
-      targetIndex: 2,
-      role: "native-state",
-    });
+    if (code === "STORAGE_POLICY_MISSING") {
+      writeFileSync(
+        state.identity.configFile,
+        JSON.stringify({ ...state.config, storage: undefined }),
+      );
+    } else if (code === "STORAGE_INODES_LOW") {
+      state.config.storage.reserves.state.minAvailableInodes =
+        Number.MAX_SAFE_INTEGER;
+      writeFileSync(state.identity.configFile, JSON.stringify(state.config));
+    } else if (code === "STORAGE_PROBE_MISMATCH") {
+      state.storage.corrupt = true;
+    } else {
+      state.storage.probe.mockRejectedValueOnce(
+        new Error("probe create refused"),
+      );
+    }
+
     await expect(admit()).rejects.toBe(EXIT);
     expect(state.put).not.toHaveBeenCalled();
-    expect(state.fire).not.toHaveBeenCalled();
+    expect(state.verify).toHaveBeenCalledOnce();
+    expect(state.authenticate).toHaveBeenCalledOnce();
+    expect(state.observe).toHaveBeenCalledOnce();
+    expect(state.unexpected).toEqual([]);
 
     const record: unknown = JSON.parse(readFileSync(admissionFile, "utf-8"));
 
@@ -234,10 +154,20 @@ describe("storage at the actual selector assignment boundary", () => {
   });
 
   it("preserves the native identity refusal before any storage probe", async () => {
-    state.identity.mockRejectedValue(new Error("identity fixture refusal"));
-    await expect(admit()).rejects.toThrow("identity fixture refusal");
+    const failure = new Error("identity fixture refusal");
+
+    state.verify.mockImplementationOnce(() => {
+      beforeHash.mockReturnValueOnce(undefined).mockImplementationOnce(() => {
+        throw failure;
+      });
+    });
+    await expect(admit()).rejects.toBe(failure);
+    expect(state.verify).toHaveBeenCalledOnce();
+    expect(state.authenticate).not.toHaveBeenCalled();
     expect(state.observe).not.toHaveBeenCalled();
-    expect(state.guard).not.toHaveBeenCalled();
+    expect(state.routes).not.toHaveBeenCalled();
+    expect(state.storage.mounts).not.toHaveBeenCalled();
+    expect(state.storage.probe).not.toHaveBeenCalled();
     expect(state.put).not.toHaveBeenCalled();
   });
 });

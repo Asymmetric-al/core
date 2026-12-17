@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 
 import type { EveGovernanceAnswer, EveKillSwitchAnswer } from "./answer";
@@ -12,35 +13,49 @@ import { traceEveControlDecision } from "../audit/control-decision";
 import { createAdminEveAuditIdentity } from "../audit/identity";
 import { loadRecentEveAuditEvents } from "../audit/store";
 
-export const GET = withOperation(
-  async ({ auth, sessionClient, requestId }) => {
-    try {
-      // The caller's own tenant's history, for a platform operator too: an
-      // operator sees a tenant's data only through an ordinary membership
-      // (AL-2675 WP2c, review WC1). A read across tenants belongs to the
-      // operator area or to support access, not to this route.
-      const [governance, auditHistory] = await Promise.all([
-        loadEveGovernanceAdminView({ sessionClient, tenantId: auth.tenantId }),
-        loadRecentEveAuditEvents({
-          auth,
-          sessionClient,
-          tenantId: auth.tenantId,
-        }),
-      ]);
+export function createEveGovernanceRead(
+  ports: { readAuth: typeof getAuthContext },
+  gate: { tenantAdministrator: true; platformOperator: true },
+) {
+  return withOperation(
+    async ({ auth, sessionClient, requestId }) => {
+      try {
+        // The caller's own tenant's history, for a platform operator too: an
+        // operator sees a tenant's data only through an ordinary membership
+        // (AL-2675 WP2c, review WC1). A read across tenants belongs to the
+        // operator area or to support access, not to this route.
+        const [governance, auditHistory] = await Promise.all([
+          loadEveGovernanceAdminView({
+            sessionClient,
+            tenantId: auth.tenantId,
+          }),
+          loadRecentEveAuditEvents({
+            auth,
+            sessionClient,
+            tenantId: auth.tenantId,
+          }),
+        ]);
 
-      return NextResponse.json({
-        ...governance,
-        auditHistory,
-        requestId,
-      } satisfies EveGovernanceAnswer);
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to load Eve governance state.",
-        requestId,
-      );
-    }
-  },
+        return NextResponse.json({
+          ...governance,
+          auditHistory,
+          requestId,
+        } satisfies EveGovernanceAnswer);
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to load Eve governance state.",
+          requestId,
+        );
+      }
+    },
+    gate,
+    ports,
+  );
+}
+
+export const GET = createEveGovernanceRead(
+  { readAuth: getAuthContext },
   { tenantAdministrator: true, platformOperator: true },
 );
 

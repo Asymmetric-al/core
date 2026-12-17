@@ -1,5 +1,4 @@
 import {
-  getAuthContext,
   hasContextCapability,
   requestScopeOf,
   scopeRefusedHeaders,
@@ -10,7 +9,7 @@ import { SESSION_CACHE_HEADERS } from "@asym/database/session-cookie";
 import { ZodError, z } from "zod";
 import type { ZodType } from "zod";
 
-import { supportHubAdapter } from "./adapter";
+import { supportRouteServices } from "./route-services";
 import { SupportCannedResponseError } from "./canned-response-error";
 import { matchSupportAgentId, SupportHubForbiddenError } from "./ownership";
 import { runWithSupportHubRequestContext } from "./request-context";
@@ -68,7 +67,9 @@ function isPgCodedError(value: unknown): value is { code: string } {
 export async function requireSupportHubAccess(
   request?: Request,
 ): Promise<AuthResult> {
-  const auth = await getAuthContext(request).catch(respondToSessionOutage);
+  const auth = await supportRouteServices()
+    .readAuth(request)
+    .catch(respondToSessionOutage);
 
   if (auth instanceof Response) {
     return { ok: false, response: auth };
@@ -149,7 +150,10 @@ export async function withSupportHubAccess(
 export async function resolveCurrentSupportAgentId(
   context: SupportHubContext,
 ): Promise<string | null> {
-  return matchSupportAgentId(await supportHubAdapter.agents.list(), context);
+  return matchSupportAgentId(
+    await supportRouteServices().adapter.agents.list(),
+    context,
+  );
 }
 
 export async function readJsonBody<T>(

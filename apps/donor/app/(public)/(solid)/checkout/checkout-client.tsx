@@ -89,6 +89,7 @@ import type {
 export type CheckoutSurface = "website" | "donor_account";
 
 export type CheckoutPageClientProps = {
+  challenge?: typeof CheckoutTurnstile;
   link: CheckoutLink;
   surface: CheckoutSurface;
   siteId: string | null;
@@ -839,6 +840,7 @@ function GiveForm(props: {
   const [nameChecked, setNameChecked] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
+  const Challenge = props.client.challenge ?? CheckoutTurnstile;
   const [busy, setBusy] = useState(false);
   const giving = useRef(false);
   const [touched, setTouched] = useState(false);
@@ -1993,7 +1995,7 @@ function GiveForm(props: {
           Give anonymously to the missionary and the public
         </label>
       </div>
-      <CheckoutTurnstile
+      <Challenge
         siteKey={props.client.turnstileSiteKey}
         onToken={setToken}
         resetSignal={resetSignal}

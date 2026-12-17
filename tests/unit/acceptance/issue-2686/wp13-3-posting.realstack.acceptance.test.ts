@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, test } from "vitest";
 
+import type { Tables } from "@asym/database/types";
+
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -92,7 +95,7 @@ describe.skipIf(!ADMIN_URL)(
       await resetRole(db);
 
       return (
-        await db.query<Record<string, unknown>>(
+        await db.query<Pick<Tables<"posted_gifts">, "id">>(
           `SELECT id, source_occurrence_key, posting_kind, entry_surface, recorded_outside_asym,
                   import_batch_id, receipt_eligibility, receipt_ineligibility_reason, posted_by_mode,
                   posted_by_user_id, posted_by_assignment_id, auto_posting_policy_version,
@@ -152,10 +155,11 @@ describe.skipIf(!ADMIN_URL)(
         source_code_id: null,
       };
 
+      const giftId: unknown = expect.any(String);
       expect(gifts).toEqual([
         {
           ...common,
-          id: expect.any(String),
+          id: giftId,
           source_occurrence_key: `${SOURCE}:g-1`,
           amount: "2500",
           gift_date: "2024-03-15",
@@ -163,7 +167,7 @@ describe.skipIf(!ADMIN_URL)(
         },
         {
           ...common,
-          id: expect.any(String),
+          id: giftId,
           source_occurrence_key: `${SOURCE}:g-2`,
           amount: "1500",
           gift_date: "2024-06-01",
@@ -285,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
 
-      const total = fileTotals(rows, w.A.entity)[`${w.A.entity}/usd`]!;
+      const total = fileTotals(rows, w.A.entity)[`${w.A.entity}/usd`];
 
       const sealed = await sealGiftFile(db, w.A.admin, SOURCE, rows, 10);
       expect(sealed.stageMs).toHaveLength(3);
@@ -356,14 +360,16 @@ describe.skipIf(!ADMIN_URL)(
         { state: "committed", cursor: 6, problem: null },
       ]);
 
+      const schedule = readRequiredRow(scheduled[0]);
+
       const { rows: settled } = await db.query(
         `SELECT committed_at >= $3::timestamptz AS on_time, attempt::int, failures
            FROM private.import_batches WHERE tenant_id = $1 AND id = $2`,
-        [w.A.tenant, sealed.batchId, scheduled[0]!.due],
+        [w.A.tenant, sealed.batchId, schedule.due],
       );
 
       expect(settled).toEqual([
-        { on_time: true, attempt: scheduled[0]!.attempt + 1, failures: 0 },
+        { on_time: true, attempt: schedule.attempt + 1, failures: 0 },
       ]);
     });
 
@@ -646,7 +652,11 @@ describe.skipIf(!ADMIN_URL)(
 
       const lease = async () =>
         (
-          await db.query(
+          await db.query<{
+            attempt: string;
+            lease_until: Date | null;
+            next_at: Date | null;
+          }>(
             "SELECT attempt, lease_until, next_at FROM private.import_batches WHERE tenant_id = $1 AND id = $2",
             [w.B.tenant, queued.batchId],
           )

@@ -1,3 +1,5 @@
+import { stubIdentityRequests } from "./identity-transport";
+import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
@@ -20,7 +22,7 @@ import {
   verifierDigest,
 } from "../../../packages/api/src/auth/link-seal";
 import {
-  POST,
+  registrationRoute,
   REGISTRATION_SENT,
 } from "../../../packages/api/src/auth/registration-request";
 
@@ -30,7 +32,7 @@ import type {
   authMailConsent,
   AuthMailAnchor,
 } from "../../../packages/api/src/identity/auth-mail-store";
-import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
+import { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
 
 const unexpected: string[] = [];
 
@@ -65,7 +67,7 @@ const h = vi.hoisted(() => ({
         request: AuthMailRequest,
         mail: AuthMail,
         anchor: AuthMailAnchor,
-      ) => Promise<{ status: string }>
+      ) => Promise<{ status: MailRecordStatus }>
     >(),
   admit: vi.fn(),
   sole: vi.fn(),
@@ -75,20 +77,13 @@ const h = vi.hoisted(() => ({
   release: vi.fn(),
 }));
 
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  issueProtectedLink: h.issue,
-  takeLinkIssuance: h.take,
-  admitLinkRecipient: h.admit,
-  readSoleRecoveryAssignment: h.sole,
-  takeLinkIssuanceLease: h.lease,
-  releaseLinkIssuanceLease: h.release,
-  extendLinkIssuanceLease: h.extend,
-}));
+const submitLink = vi.fn(issueProtectedLink);
 
-vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
+const POST = registrationRoute({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
-}));
+  issueProtectedLink: submitLink,
+});
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
@@ -203,8 +198,16 @@ beforeEach(() => {
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
   vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://issuer.example.test");
-  vi.stubGlobal(
-    "fetch",
+  stubIdentityRequests(
+    {
+      issueProtectedLink: h.issue,
+      takeLinkIssuance: h.take,
+      admitLinkRecipient: h.admit,
+      readSoleRecoveryAssignment: h.sole,
+      takeLinkIssuanceLease: h.lease,
+      releaseLinkIssuanceLease: h.release,
+      extendLinkIssuanceLease: h.extend,
+    },
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
 
@@ -341,7 +344,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   assert.deepEqual(unexpected.splice(0), []);
@@ -493,6 +495,9 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
     assert.isDefined(firstCall);
     const issued = firstCall[0];
     expect(issued).not.toHaveProperty("nameGeneration");
+    const [submission] = submitLink.mock.calls;
+    assert.isDefined(submission);
+    expect(submission[0]).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       anchor: { site: SITE },
       surface: "donor_account",

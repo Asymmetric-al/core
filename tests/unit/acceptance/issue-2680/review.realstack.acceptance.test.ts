@@ -407,7 +407,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(id.pM2)}, 'sensitive', 'Oak', null, 'Alias only') as r`,
         ]) {
           await command(sql);
-          await expect(everyone()).resolves.toEqual([true, true, true]);
+          await expect(everyone(), sql).resolves.toEqual([true, true, true]);
           expect((await state(post)).review_state).toBe("approved");
         }
       }));
@@ -748,8 +748,8 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           await refusedToAnon(reactions);
-          await expect(seen(follower)).resolves.toEqual([post]);
-          await expect(seen(followerInB)).resolves.toEqual([]);
+          await expect(seen(follower), table).resolves.toEqual([post]);
+          await expect(seen(followerInB), table).resolves.toEqual([]);
           expect((await seen(missionary)).sort(), table).toEqual(
             [post, pending].sort(),
           );

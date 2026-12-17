@@ -1,94 +1,83 @@
+import { getDemoDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/demo-snapshot";
+import { donorAssignment, profileTransport } from "./profile-transport";
+import type { getDonorPortalSnapshot as readSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 import { z } from "zod";
 import type { Json } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PATCH } from "../../../../../packages/api/src/donor-portal";
+import { createDonorPortalPatchHandler } from "../../../../../packages/api/src/donor-portal";
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
 type Row = Record<string, Json>;
 
 const m = vi.hoisted(() => ({
-  ctx: {} as Row,
   writes: [] as { table: string; values: Row }[],
   updateError: null as null | { message: string },
-  refresh: vi.fn(),
+  refresh: vi.fn<typeof readSnapshot>(),
 }));
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: async () => m.ctx,
-  requestScopeOf: (ctx: Row) => ({
-    tenantId: ctx.tenantId,
-    assignmentId: "assignment-1",
-  }),
-  requireAuth: () => undefined,
-  requireRole: () => undefined,
-  requireCapability: () => undefined,
-  requireTenantAdministrator: () => undefined,
-  requireRoleClass: () => undefined,
-}));
+const PATCH = createDonorPortalPatchHandler({
+  refresh: m.refresh,
+  readHost: async () => "giving.example.test",
+});
 
 const transport = vi.fn<typeof fetch>();
-
-vi.mock("../../../../../packages/api/src/cms/public/site", () => ({
-  readOrganizationGivingHost: async () => "giving.example.test",
-}));
-
-vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
-  resolveDonorPortalContext: async () => ({
-    profile: { id: "p-1", avatar_url: null },
-    donor: { id: "d-1", avatar_url: null },
-  }),
-  getDonorPortalSnapshot: m.refresh,
-}));
 
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "dddddddd-0000-4000-8000-00000000000d";
 
 async function patch(body: Row) {
-  m.ctx = { userId: U, tenantId: T, profileId: "p-1", role: "donor" };
-  transport.mockImplementation(async (input, init) => {
-    const request = new Request(input, init);
-    const url = new URL(request.url);
+  transport.mockImplementation(
+    profileTransport({
+      userId: U,
+      tenantId: T,
+      profile: { id: "p-1" },
+      donor: { id: "d-1" },
+      command: async (input, init) => {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
 
-    if (
-      url.origin !== "http://127.0.0.1:54321" ||
-      request.headers.get("authorization") !== "Bearer test-token" ||
-      request.headers.get("x-asym-tenant") !== T ||
-      request.headers.get("x-asym-assignment") !== "assignment-1"
-    ) {
-      throw new Error(`Unexpected scope ${url}`);
-    }
+        if (
+          url.origin !== "http://127.0.0.1:54321" ||
+          request.headers.get("authorization") !== "Bearer test-token" ||
+          request.headers.get("x-asym-tenant") !== T ||
+          request.headers.get("x-asym-assignment") !== donorAssignment
+        ) {
+          throw new Error(`Unexpected scope ${url}`);
+        }
 
-    if (
-      request.method !== "POST" ||
-      url.pathname !== "/rest/v1/rpc/update_donor_portal_profile" ||
-      url.search
-    ) {
-      throw new Error(`Unexpected request ${url}`);
-    }
+        if (
+          request.method !== "POST" ||
+          url.pathname !== "/rest/v1/rpc/update_donor_portal_profile" ||
+          url.search
+        ) {
+          throw new Error(`Unexpected request ${url}`);
+        }
 
-    const args = z
-      .looseObject({
-        p_profile_patch: z.record(z.string(), z.json()).nullish(),
-        p_donor_patch: z.record(z.string(), z.json()).nullish(),
-      })
-      .parse(await request.json());
+        const args = z
+          .looseObject({
+            p_profile_patch: z.record(z.string(), z.json()).nullish(),
+            p_donor_patch: z.record(z.string(), z.json()).nullish(),
+          })
+          .parse(await request.json());
 
-    const pPatch = args.p_profile_patch ?? {};
-    const dPatch = args.p_donor_patch ?? {};
+        const pPatch = args.p_profile_patch ?? {};
+        const dPatch = args.p_donor_patch ?? {};
 
-    if (Object.keys(pPatch).length > 0) {
-      m.writes.push({ table: "profiles", values: pPatch });
-    }
+        if (Object.keys(pPatch).length > 0) {
+          m.writes.push({ table: "profiles", values: pPatch });
+        }
 
-    if (Object.keys(dPatch).length > 0) {
-      m.writes.push({ table: "donors", values: dPatch });
-    }
+        if (Object.keys(dPatch).length > 0) {
+          m.writes.push({ table: "donors", values: dPatch });
+        }
 
-    return m.updateError
-      ? Response.json(m.updateError, { status: 400 })
-      : Response.json(null);
-  });
+        return m.updateError
+          ? Response.json(m.updateError, { status: 400 })
+          : Response.json(null);
+      },
+    }),
+  );
   vi.stubGlobal("fetch", transport);
 
   const res = await PATCH(
@@ -143,12 +132,20 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
   });
 
   it("returns the refreshed portal with the save when the refresh succeeds", async () => {
-    m.refresh.mockResolvedValue({ summary: { giftCount: 1 } });
+    const snapshot = getDemoDonorPortalSnapshot(T);
+
+    const saved = {
+      ...snapshot,
+      summary: { ...snapshot.summary, giftCount: 1 },
+    };
+
+    m.refresh.mockResolvedValue(saved);
     const r = await patch({ doNotEmail: false });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       portal: {
-        summary: { giftCount: 1 },
+        ...saved,
+        summary: { ...snapshot.summary, giftCount: 1 },
         organizationWebsiteHost: "giving.example.test",
       },
       saved: true,
@@ -165,6 +162,7 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 
   for (const result of transport.mock.settledResults) {
     if (result.type !== "fulfilled") {

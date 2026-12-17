@@ -577,6 +577,7 @@ describe.skipIf(!ADMIN_URL)(
             `update public.parties set ${column} = ${value} where id = $1`,
             [id.pK],
           ),
+          `UPDATE ${column}`,
         ).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for table parties",
@@ -586,6 +587,7 @@ describe.skipIf(!ADMIN_URL)(
             `insert into public.parties (tenant_id, display_name, ${column}) values ($1, 'Q6', ${value})`,
             [id.TA],
           ),
+          `INSERT ${column}`,
         ).resolves.toMatchObject({
           code: "42501",
           message: "permission denied for table parties",
@@ -721,7 +723,7 @@ describe.skipIf(!ADMIN_URL)(
           const label = codePoints(alias);
           const raised = await restrictDirect(id.pS, "sensitive", alias, null);
           expect(raised.code, `${label}: ${raised.message}`).toBeNull();
-          await expect(partyRow(id.pS)).resolves.toEqual({
+          await expect(partyRow(id.pS), label).resolves.toEqual({
             security_level: "sensitive",
             public_alias: "Ash",
             do_not_publish: false,
@@ -740,7 +742,7 @@ describe.skipIf(!ADMIN_URL)(
             { code: nothing.code, message: nothing.message },
             label,
           ).toEqual({ code: "22023", message: "Nothing to change" });
-          await expect(partyRow(id.pS)).resolves.toEqual({
+          await expect(partyRow(id.pS), label).resolves.toEqual({
             security_level: "standard",
             public_alias: "Ash",
             do_not_publish: false,
@@ -754,7 +756,7 @@ describe.skipIf(!ADMIN_URL)(
           const label = codePoints(alias);
           const kept = await restrictDirect(id.pX, null, alias, true);
           expect(kept.code, `${label}: ${kept.message}`).toBeNull();
-          await expect(partyRow(id.pX)).resolves.toEqual({
+          await expect(partyRow(id.pX), label).resolves.toEqual({
             security_level: "restricted",
             public_alias: "Elm",
             do_not_publish: true,
@@ -883,11 +885,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the committed check is false before the file and true after; a second run stops at its first CREATE FUNCTION (42723) and changes nothing; the Down, as the header writes it, returns the catalog to the chain without the file, column privileges included", async () => {
       const base = captureFingerprint({ databaseUrl: url });
-      await expect(committed()).resolves.toBe(false);
+      await expect(committed(), "before the file").resolves.toBe(false);
 
       const first = psql(file);
       expect(first.status, first.stderr).toBe(0);
-      await expect(committed()).resolves.toBe(true);
+      await expect(committed(), "after the file").resolves.toBe(true);
       const applied = captureFingerprint({ databaseUrl: url });
       expect(diffFingerprints(base, applied)).toMatchObject({ equal: false });
 
@@ -907,7 +909,7 @@ describe.skipIf(!ADMIN_URL)(
       ).toMatchObject({ equal: true });
 
       await db.query(downSql(file));
-      await expect(committed()).resolves.toBe(false);
+      await expect(committed(), "after the Down").resolves.toBe(false);
       expect(
         diffFingerprints(base, captureFingerprint({ databaseUrl: url })),
       ).toMatchObject({
@@ -969,7 +971,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
 
-      await expect(committed()).resolves.toBe(false);
+      await expect(committed(), "before the file").resolves.toBe(false);
       const base = await catalog();
       expect(base.owner).toBe("tenant_guard");
       const createBase = await schemasWithCreate();
@@ -986,7 +988,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(schemasWithCreate()).resolves.toEqual(createBase);
 
       await db.query(down);
-      await expect(committed()).resolves.toBe(false);
+      await expect(committed(), "after the Down").resolves.toBe(false);
       await expect(catalog()).resolves.toEqual(base);
       await expect(schemasWithCreate()).resolves.toEqual(createBase);
     }, 300_000);

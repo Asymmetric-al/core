@@ -181,34 +181,26 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
 
 describe("AL-2679 WP6 rest: the admin app hands a created Site to the step", () => {
   it("runs the step on the app's Payload, acting for the tenant the Site was created in, with Core's reader", async () => {
-    const h = {
-      payload: { marker: "payload" },
-      ensure: vi.fn(),
-      client: vi.fn(),
-    };
+    const { createSitePresenter } =
+      await import("../../../apps/admin/src/cms/site-created");
 
-    vi.doMock("../../../apps/admin/src/cms/get-payload", () => ({
-      getPayloadClient: h.client.mockResolvedValue(h.payload),
-    }));
-    vi.doMock("../../../apps/admin/src/cms/site-presentation-step", () => ({
-      ensureSitePresentation: h.ensure.mockResolvedValue({ id: SITE }),
-    }));
+    const { payload } = store();
 
-    try {
-      const { presentCreatedSite } =
-        await import("../../../apps/admin/src/cms/site-created");
+    const ensure = vi
+      .fn<
+        typeof import("../../../apps/admin/src/cms/site-presentation-step").ensureSitePresentation
+      >()
+      .mockResolvedValue({ id: SITE });
 
-      const readSite = vi.fn();
-      await presentCreatedSite({ siteId: SITE, tenantId: TENANT_A, readSite });
-      expect(h.ensure).toHaveBeenCalledExactlyOnceWith(h.payload, {
-        siteId: SITE,
-        readSite,
-        actingTenantId: TENANT_A,
-      });
-    } finally {
-      vi.doUnmock("../../../apps/admin/src/cms/get-payload");
-      vi.doUnmock("../../../apps/admin/src/cms/site-presentation-step");
-      vi.resetModules();
-    }
+    const client = vi.fn(async () => payload);
+    const presentCreatedSite = createSitePresenter(client, ensure);
+    const readSite = vi.fn<() => Promise<Site | null>>();
+    await presentCreatedSite({ siteId: SITE, tenantId: TENANT_A, readSite });
+    expect(client).toHaveBeenCalledOnce();
+    expect(ensure).toHaveBeenCalledExactlyOnceWith(payload, {
+      siteId: SITE,
+      readSite,
+      actingTenantId: TENANT_A,
+    });
   });
 });

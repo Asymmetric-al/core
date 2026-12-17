@@ -1,4 +1,4 @@
-import { hasContextRoleClass } from "@asym/auth/context";
+import { getAuthContext, hasContextRoleClass } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
@@ -24,6 +24,7 @@ import {
 } from "../shared/line-based-gifts";
 import { resolveWorkspaceWorker } from "../shared/missionary-authority";
 import { readAllPages } from "../shared/read-all-pages";
+import type { OperationContext } from "../shared/with-operation";
 import { withOperation } from "../shared/with-operation";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -767,72 +768,41 @@ async function giftHistoryAnswer(
   );
 }
 
-const getMetricsHandler = withOperation<MetricsParams>(
-  async ({ sessionClient, auth, request }, routeContext) => {
-    if (!routeContext) {
-      return NextResponse.json(
-        { error: "Missing missionary ID" },
-        { status: 400 },
-      );
-    }
-
-    const { id: missionaryId } = await routeContext.params;
-
-    if (!missionaryId) {
-      return NextResponse.json(
-        { error: "Missing missionary ID" },
-        { status: 400 },
-      );
-    }
-
-    const isMissionaryOnly =
-      hasContextRoleClass(auth, "missionary") &&
-      !hasContextRoleClass(auth, "staff");
-
-    if (isMissionaryOnly) {
-      if (!auth.assignment) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-
-      const workerId = await resolveWorkspaceWorker(sessionClient, {
-        tenantId: auth.tenantId,
-        assignmentId: auth.assignment.assignmentId,
-      });
-
-      if (missionaryId !== workerId && missionaryId !== auth.profileId) {
-        return NextResponse.json(
-          { error: "Missionary not found" },
-          { status: 404 },
-        );
-      }
-
-      return await giftHistoryAnswer(
-        request,
-        sessionClient,
-        workerId,
-        auth.tenantId,
-        false,
-      );
-    }
-
-    const { data: missionary, error: missionaryError } = await staffWorkerFor(
-      sessionClient,
-      auth.tenantId,
-      missionaryId,
+async function getMetrics(
+  { sessionClient, auth, request }: OperationContext,
+  routeContext?: MetricsParams,
+) {
+  if (!routeContext) {
+    return NextResponse.json(
+      { error: "Missing missionary ID" },
+      { status: 400 },
     );
+  }
 
-    if (missionaryError) {
-      if (isPermissionError(missionaryError)) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
+  const { id: missionaryId } = await routeContext.params;
 
-      throw toApiHttpError(missionaryError, "Internal server error");
+  if (!missionaryId) {
+    return NextResponse.json(
+      { error: "Missing missionary ID" },
+      { status: 400 },
+    );
+  }
+
+  const isMissionaryOnly =
+    hasContextRoleClass(auth, "missionary") &&
+    !hasContextRoleClass(auth, "staff");
+
+  if (isMissionaryOnly) {
+    if (!auth.assignment) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    if (
-      !missionary ||
-      (missionary.tenant_id && missionary.tenant_id !== auth.tenantId)
-    ) {
+    const workerId = await resolveWorkspaceWorker(sessionClient, {
+      tenantId: auth.tenantId,
+      assignmentId: auth.assignment.assignmentId,
+    });
+
+    if (missionaryId !== workerId && missionaryId !== auth.profileId) {
       return NextResponse.json(
         { error: "Missionary not found" },
         { status: 404 },
@@ -842,13 +812,54 @@ const getMetricsHandler = withOperation<MetricsParams>(
     return await giftHistoryAnswer(
       request,
       sessionClient,
-      missionary.id,
+      workerId,
       auth.tenantId,
-      true,
+      false,
     );
-  },
-  { roleClasses: ["staff", "missionary"] },
-);
+  }
+
+  const { data: missionary, error: missionaryError } = await staffWorkerFor(
+    sessionClient,
+    auth.tenantId,
+    missionaryId,
+  );
+
+  if (missionaryError) {
+    if (isPermissionError(missionaryError)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    throw toApiHttpError(missionaryError, "Internal server error");
+  }
+
+  if (
+    !missionary ||
+    (missionary.tenant_id && missionary.tenant_id !== auth.tenantId)
+  ) {
+    return NextResponse.json(
+      { error: "Missionary not found" },
+      { status: 404 },
+    );
+  }
+
+  return await giftHistoryAnswer(
+    request,
+    sessionClient,
+    missionary.id,
+    auth.tenantId,
+    true,
+  );
+}
+
+export function createMetricsGet(readAuth = getAuthContext) {
+  return withOperation<MetricsParams>(
+    getMetrics,
+    { roleClasses: ["staff", "missionary"] },
+    { readAuth },
+  );
+}
+
+const getMetricsHandler = createMetricsGet();
 
 export function GET(request: NextRequest, context: MetricsParams) {
   return getMetricsHandler(request, context);

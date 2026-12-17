@@ -443,6 +443,7 @@ describe.skipIf(!ADMIN_URL)(
                   role,
                   `update public.parties set security_level = '${level}', public_alias = ${alias} where id = '${id.pMA}'`,
                 ),
+                `${role} ${level} ${alias}`,
               ).resolves.toBe(
                 role === "service_role" ? SERVICE_DENIED : `23514 ${problem}`,
               );
@@ -453,6 +454,7 @@ describe.skipIf(!ADMIN_URL)(
                 role,
                 `update public.parties set security_level = '${level}', public_alias = 'Shepherd' where id = '${id.pMA}'`,
               ),
+              `${role} ${level} with a distinct alias`,
             ).resolves.toBe(role === "service_role" ? SERVICE_DENIED : null);
           }
 
@@ -467,6 +469,7 @@ describe.skipIf(!ADMIN_URL)(
                 role,
                 `update private.party_restricted set legal_name = 'SHEPHERD' where party_id = '${id.pMA}'`,
               ),
+              `${role} renames the legal name to the alias`,
             ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
           }
 
@@ -543,6 +546,7 @@ describe.skipIf(!ADMIN_URL)(
             refusal(
               `select public.set_worker_identity('${id.TA}', '${id.pMA}', ${legal}, null, null, null, 'restricted', ${alias}, 'r')`,
             ),
+            `set_worker_identity at creation: ${label}`,
           ).resolves.toBe(`23514 ${problem}`);
         }
 
@@ -570,11 +574,13 @@ describe.skipIf(!ADMIN_URL)(
             refusal(
               `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'restricted', ${alias}, null, 'r')`,
             ),
+            `restrict_worker_publication: ${label}`,
           ).resolves.toBe(`23514 ${problem}`);
           await expect(
             direct(
               `update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = ${alias} where id = '${id.pM2}'`,
             ),
+            `a direct write of parties: ${label}`,
           ).resolves.toBe(`23514 ${problem}`);
         }
 
@@ -601,7 +607,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ reason: "Reviewed twice" }]);
 
-        for (const [, name] of [
+        for (const [label, name] of [
           ["a trailing line break", "'Cedar' || chr(10)"],
           ["a trailing no-break space", "'Cedar' || chr(160)"],
           ["a zero-width space inside", "'Ced' || chr(8203) || 'ar'"],
@@ -610,11 +616,13 @@ describe.skipIf(!ADMIN_URL)(
             direct(
               `update private.party_restricted set legal_name = ${name} where party_id = '${id.pM2}'`,
             ),
+            `a direct write of the legal name: ${label}`,
           ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
           await expect(
             refusal(
               `select public.set_worker_identity('${id.TA}', '${id.pM2}', ${name}, null, null, null, null, null, 'r')`,
             ),
+            `set_worker_identity editing the legal name: ${label}`,
           ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
         }
 
@@ -622,6 +630,7 @@ describe.skipIf(!ADMIN_URL)(
           direct(
             `insert into private.party_restricted (party_id, tenant_id, legal_name) values ('${id.pMA}', '${id.TA}', chr(9) || chr(160) || chr(8203))`,
           ),
+          "the CHECK refuses a legal name of whitespace and invisible characters",
         ).resolves.toBe(
           '23514 new row for relation "party_restricted" violates check constraint "party_restricted_legal_name_check"',
         );
@@ -636,9 +645,10 @@ describe.skipIf(!ADMIN_URL)(
             "chr(10)",
             "chr(9) || chr(10) || chr(160) || chr(8203)",
           ]) {
-            await expect(refusal(sql.replace("REASON", reason))).resolves.toBe(
-              "22023 A reason is required",
-            );
+            await expect(
+              refusal(sql.replace("REASON", reason)),
+              `${sql.slice(14, 40)} with reason ${reason}`,
+            ).resolves.toBe("22023 A reason is required");
           }
         }
 
@@ -770,6 +780,7 @@ describe.skipIf(!ADMIN_URL)(
             refusal(
               `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'restricted', ${alias}, null, 'r')`,
             ),
+            label,
           ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
           await db.query("rollback to savepoint pair");
         }
@@ -800,16 +811,19 @@ describe.skipIf(!ADMIN_URL)(
           direct(
             `update private.party_restricted set legal_name = 'Rene' || chr(769) where party_id = '${id.pMA}'`,
           ),
+          "the reverse: a decomposed legal name against a stored composed alias",
         ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
         await expect(
           direct(
             `update private.party_restricted set legal_name = 'Ren' || chr(233) where party_id = '${id.pMA}'`,
           ),
+          "the composed legal name, the same",
         ).resolves.toBe(`23514 ${ALIAS_DIFFERS}`);
         await expect(
           direct(
             `update private.party_restricted set legal_name = 'Joseph Cedar' where party_id = '${id.pMA}'`,
           ),
+          "the green case",
         ).resolves.toBeNull();
         expect(
           (

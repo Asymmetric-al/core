@@ -1,6 +1,5 @@
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { redirectInTenant } from "@asym/auth/tenant-server";
-import { renderPublicCmsPageContent } from "@asym/lib/cms/public-page-renderer";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
 import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import {
@@ -19,7 +18,7 @@ import { z } from "zod";
 
 import type { Metadata } from "next";
 
-import { isObjectValue } from "@/lib/value-guards";
+import { PreviewDocument } from "./PreviewDocument";
 import { getPayloadClient } from "@/src/cms/get-payload";
 import {
   buildWebStudioPreviewModel,
@@ -210,21 +209,6 @@ export default async function WebStudioAuthenticatedPreviewPage({
 
   const preview = buildWebStudioPreviewModel({ collection, doc });
 
-  const content = preview.content;
-
-  const renderedContent = isObjectValue(content)
-    ? renderPublicCmsPageContent(content, preview.id)
-    : null;
-
-  const renderedBlocks = renderPublicBlocks(preview.layout, {
-    keyPrefix: preview.id,
-    surface: previewSurface,
-  });
-
-  const renderedLayout = renderedBlocks.length ? (
-    <div className="space-y-4">{renderedBlocks}</div>
-  ) : null;
-
   const label = getWebStudioPreviewCollectionLabel(collection);
   const parsedStatus = previewDocStatusSchema.safeParse(doc);
 
@@ -234,7 +218,11 @@ export default async function WebStudioAuthenticatedPreviewPage({
 
   return (
     <WebStudioPageScope scope={access.scope}>
-      <main className="min-h-dvh bg-background text-foreground">
+      <PreviewDocument
+        preview={preview}
+        surface={previewSurface}
+        renderBlocks={renderPublicBlocks}
+      >
         <header className="border-border border-b bg-card px-4 py-4 sm:px-6">
           <div className="mx-auto flex max-w-5xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1">
@@ -270,33 +258,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
             </AlertDescription>
           </Alert>
         </div>
-
-        <article className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6">
-          {preview.summary ? (
-            <p className="mb-8 max-w-3xl text-lg text-muted-foreground">
-              {preview.summary}
-            </p>
-          ) : null}
-
-          <div className="space-y-6">
-            {renderedLayout}
-
-            {renderedContent ? (
-              <section className="prose prose-zinc max-w-none rounded-lg border border-border bg-card p-6">
-                {renderedContent}
-              </section>
-            ) : null}
-
-            {!renderedLayout && !renderedContent ? (
-              <section className="rounded-lg border border-border bg-card p-6">
-                <p className="text-muted-foreground text-sm">
-                  This draft has no previewable rich-text or layout content yet.
-                </p>
-              </section>
-            ) : null}
-          </div>
-        </article>
-      </main>
+      </PreviewDocument>
     </WebStudioPageScope>
   );
 }

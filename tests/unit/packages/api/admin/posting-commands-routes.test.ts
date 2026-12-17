@@ -1,18 +1,8 @@
-import { z } from "zod";
-import {
-  postgrestRequestUrl,
-  parsePostgrestJsonBody,
-} from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { serviceClient, scopedClient } from "./staff-clients";
+import { staffRequests, staffRpc } from "./staff-requests";
+import type { Caller } from "./organization-funds-fixture";
 import { NextRequest } from "next/server";
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   approvePOST,
   autoPostingPATCH,
@@ -21,9 +11,7 @@ import {
 } from "../../../../../packages/api/src/admin/contributions/posting-commands";
 import { PATCH as taxIdPATCH } from "../../../../../packages/api/src/admin/payment-accounts/tax-id";
 
-import type * as AuthModule from "../../../../../packages/auth/context";
-import type { AuthContext } from "../../../../../packages/auth/context";
-
+const USER = "00000000-0000-4000-9000-000000000001";
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const OTHER_TENANT = "00000000-0000-4000-8000-0000000000b2";
 const ENTITY = "00000000-0000-4000-8000-00000000e001";
@@ -32,67 +20,45 @@ const DONOR = "00000000-0000-4000-8000-00000000d001";
 const FUND = "00000000-0000-4000-8000-00000000f001";
 const IDEM = "00000000-0000-4000-8000-00000000a999";
 
-const h = vi.hoisted(() => ({
-  auth: vi.fn(),
+const rpc =
+  vi.fn<
+    (name: string, args: unknown) => Promise<{ data: unknown; error: unknown }>
+  >();
 
-  serviceKeyUsed: vi.fn(),
-}));
+const staff = staffRequests(
+  "caller-token",
+  async (url, request) =>
+    await staffRpc(url, request, USER, TENANT, async (name, args) => {
+      if (
+        ![
+          "review_staged_gift_allocations",
+          "relink_staged_gift_donor",
+          "approve_and_post_staged_gift",
+          "set_auto_posting_enabled",
+          "set_legal_entity_tax_id",
+        ].includes(name)
+      ) {
+        throw new Error(`Unexpected posting RPC: ${name}`);
+      }
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
-
-vi.hoisted(() => {
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "posting-fixture");
-});
-
-afterAll(() => vi.unstubAllEnvs());
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Posting commands must use the caller token. The SDK trap records service-client property access even if a handler catches the refusal.
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () =>
-    new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-}));
+      return await rpc(name, args);
+    }),
+);
 
 function makeAuth(
   staffRole: "finance" | "development",
   isTenantAdmin = false,
-): AuthContext {
+): Caller {
   return {
-    userId: "00000000-0000-4000-9000-000000000001",
+    userId: USER,
     email: "staff@example.org",
     tenantId: TENANT,
-    role: isTenantAdmin ? "admin" : "staff",
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: "staff",
-        staffRole,
-        isActive: true,
-        isTenantAdmin,
-      },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-00000000a0a1",
-      userId: "00000000-0000-4000-9000-000000000001",
-      tenantId: TENANT,
-      revision: "1",
-      membershipRole: "staff",
-      staffRole,
-      isTenantAdmin,
-    },
-    assignmentDenial: null,
+    role: "staff",
+    staffRole,
+    isTenantAdmin,
+    assignmentId: "00000000-0000-4000-8000-00000000a0a1",
+    revision: "1",
     profileId: "00000000-0000-4000-8000-000000000001",
-    isAuthenticated: true,
   };
 }
 
@@ -101,110 +67,36 @@ function makeReq(method: "POST" | "PATCH", path: string, body: unknown) {
     method,
     headers: {
       "content-type": "application/json",
-      authorization: "Bearer caller-token",
-      "x-asym-tenant": OTHER_TENANT,
+      ...staff.headers(),
     },
     body: JSON.stringify(body),
   });
 }
 
+async function callPosting(handler: typeof reviewPOST, request: NextRequest) {
+  const forged = new NextRequest(request.clone());
+  forged.headers.set("x-asym-tenant", OTHER_TENANT);
+  const previousSessions = scopedClient.mock.calls.length;
+  const previousCalls = rpc.mock.calls.length;
+  const refused = await handler(forged);
+  assert.equal(refused.status, 401);
+  assert.equal(refused.headers.get("x-asym-scope-refused"), "no_assignment");
+  assert.lengthOf(scopedClient.mock.calls, previousSessions);
+  assert.lengthOf(rpc.mock.calls, previousCalls);
+
+  return await handler(request);
+}
+
 describe("WP8b PR 2a caller-token posting command routes", () => {
-  const rpc =
-    vi.fn<
-      (
-        name: string,
-        args: unknown,
-      ) => Promise<{ data: unknown; error: unknown }>
-    >();
-
-  const transportErrors: unknown[] = [];
-
   beforeEach(() => {
-    vi.stubGlobal(
-      "fetch",
-      async (input: RequestInfo | URL, init?: RequestInit) => {
-        try {
-          const url = postgrestRequestUrl(input);
-          const token = new Headers(init?.headers).get("authorization");
-
-          if (
-            url.origin !== "http://127.0.0.1:54321" ||
-            init?.method !== "POST" ||
-            !url.pathname.startsWith("/rest/v1/rpc/") ||
-            token !== "Bearer caller-token"
-          ) {
-            throw new Error("Unexpected external fetch in route unit test");
-          }
-
-          const name = url.pathname.slice("/rest/v1/rpc/".length);
-
-          const args = await parsePostgrestJsonBody(
-            init,
-            z.record(z.string(), z.json()),
-          );
-
-          if (name === "check_staff_session") {
-            if (args.p_tenant_id !== TENANT) {
-              throw new Error("Unexpected session tenant");
-            }
-
-            return Response.json({
-              state: "active",
-              user_id: "00000000-0000-4000-9000-000000000001",
-              session_id: "session",
-              proof: "password",
-            });
-          }
-
-          if (
-            ![
-              "review_staged_gift_allocations",
-              "relink_staged_gift_donor",
-              "approve_and_post_staged_gift",
-              "set_auto_posting_enabled",
-              "set_legal_entity_tax_id",
-            ].includes(name) ||
-            args.p_tenant_id !== TENANT
-          ) {
-            throw new Error(`Unexpected posting RPC or tenant: ${name}`);
-          }
-
-          const result = await rpc(name, args);
-
-          return result.error === null
-            ? Response.json(result.data)
-            : Response.json(result.error, { status: 400 });
-        } catch (error) {
-          transportErrors.push(error);
-          throw error;
-        }
-      },
-    );
     rpc.mockReset();
-    h.auth.mockReset();
-
-    h.serviceKeyUsed.mockReset();
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-
-    if (h.serviceKeyUsed.mock.calls.length > 0) {
-      throw new Error("Posting touched the service-key client");
-    }
-
-    if (transportErrors.length > 0) {
-      throw new AggregateError(
-        transportErrors.splice(0),
-        "Unexpected posting transport",
-      );
-    }
   });
 
   it("PATCH /api/admin/payment-accounts/tax-id enforces payments.manage_account, uses auth.tenantId, and calls set_legal_entity_tax_id on caller token", async () => {
-    h.auth.mockResolvedValue(makeAuth("development", false));
+    staff.select(makeAuth("development", false));
 
-    const denied = await taxIdPATCH(
+    const denied = await callPosting(
+      taxIdPATCH,
       makeReq("PATCH", "/api/admin/payment-accounts/tax-id", {
         legalEntityId: ENTITY,
         taxId: "12-3456789",
@@ -215,7 +107,7 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
     expect(denied.status).toBe(403);
     expect(rpc).not.toHaveBeenCalled();
 
-    h.auth.mockResolvedValue(makeAuth("finance", true));
+    staff.select(makeAuth("finance", true));
     rpc.mockResolvedValue({
       data: {
         tenant_id: TENANT,
@@ -227,7 +119,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       error: null,
     });
 
-    const ok = await taxIdPATCH(
+    const ok = await callPosting(
+      taxIdPATCH,
       makeReq("PATCH", "/api/admin/payment-accounts/tax-id", {
         legalEntityId: ENTITY,
         taxId: "12-3456789",
@@ -242,15 +135,16 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       p_tax_id: "12-3456789",
       p_reason: "Verified IRS determination letter",
     });
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("POST review, relink, approve and PATCH auto-posting enforce capabilities, bind auth.tenantId, and map SQLSTATEs without touching service_role", async () => {
-    h.auth.mockResolvedValue(makeAuth("development", false));
+    staff.select(makeAuth("development", false));
 
     for (const call of [
       () =>
-        reviewPOST(
+        callPosting(
+          reviewPOST,
           makeReq("POST", "/api/admin/contributions/review", {
             stagedGiftId: GIFT,
             allocations: [{ fund_id: FUND, amount: 5000 }],
@@ -259,7 +153,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
           }),
         ),
       () =>
-        relinkPOST(
+        callPosting(
+          relinkPOST,
           makeReq("POST", "/api/admin/contributions/relink", {
             stagedGiftId: GIFT,
             donorId: DONOR,
@@ -268,7 +163,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
           }),
         ),
       () =>
-        approvePOST(
+        callPosting(
+          approvePOST,
           makeReq("POST", "/api/admin/contributions/approve", {
             stagedGiftId: GIFT,
             expectedUpdatedAt: "2026-11-30T10:00:00.000Z",
@@ -277,7 +173,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
           }),
         ),
       () =>
-        autoPostingPATCH(
+        callPosting(
+          autoPostingPATCH,
           makeReq("PATCH", "/api/admin/contributions/auto-posting", {
             enabled: true,
             reason: "Turning on auto-posting",
@@ -290,10 +187,11 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
 
     expect(rpc).not.toHaveBeenCalled();
 
-    h.auth.mockResolvedValue(makeAuth("finance", true));
+    staff.select(makeAuth("finance", true));
     rpc.mockResolvedValueOnce({ data: { staged_gift_id: GIFT }, error: null });
 
-    const revOk = await reviewPOST(
+    const revOk = await callPosting(
+      reviewPOST,
       makeReq("POST", "/api/admin/contributions/review", {
         stagedGiftId: GIFT,
         allocations: [{ fund_id: FUND, amount: 5000 }],
@@ -313,7 +211,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
 
     rpc.mockResolvedValueOnce({ data: { staged_gift_id: GIFT }, error: null });
 
-    const relinkOk = await relinkPOST(
+    const relinkOk = await callPosting(
+      relinkPOST,
       makeReq("POST", "/api/admin/contributions/relink", {
         stagedGiftId: GIFT,
         donorId: DONOR,
@@ -336,7 +235,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       error: { code: "40001", message: "staged_gift_stale_revision" },
     });
 
-    const stale = await approvePOST(
+    const stale = await callPosting(
+      approvePOST,
       makeReq("POST", "/api/admin/contributions/approve", {
         stagedGiftId: GIFT,
         expectedUpdatedAt: "2026-11-30T10:00:00.000Z",
@@ -352,7 +252,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       error: null,
     });
 
-    const autoOk = await autoPostingPATCH(
+    const autoOk = await callPosting(
+      autoPostingPATCH,
       makeReq("PATCH", "/api/admin/contributions/auto-posting", {
         enabled: true,
         reason: "Turning on auto-posting",
@@ -365,16 +266,17 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       p_enabled: true,
       p_reason: "Turning on auto-posting",
     });
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("maps unparsable expectedUpdatedAt (SQLSTATE 22007) to 400 on review, relink and approve (R9b)", async () => {
-    h.auth.mockResolvedValue(makeAuth("finance", false));
+    staff.select(makeAuth("finance", false));
 
     for (const [call] of [
       [
         () =>
-          reviewPOST(
+          callPosting(
+            reviewPOST,
             makeReq("POST", "/api/admin/contributions/review", {
               stagedGiftId: GIFT,
               allocations: [{ fund_id: FUND, amount: 5000 }],
@@ -385,7 +287,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       ],
       [
         () =>
-          relinkPOST(
+          callPosting(
+            relinkPOST,
             makeReq("POST", "/api/admin/contributions/relink", {
               stagedGiftId: GIFT,
               donorId: DONOR,
@@ -396,7 +299,8 @@ describe("WP8b PR 2a caller-token posting command routes", () => {
       ],
       [
         () =>
-          approvePOST(
+          callPosting(
+            approvePOST,
             makeReq("POST", "/api/admin/contributions/approve", {
               stagedGiftId: GIFT,
               expectedUpdatedAt: "not-a-timestamp",

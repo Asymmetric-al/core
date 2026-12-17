@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import {
+  assert,
   afterAll,
   afterEach,
   beforeEach,
@@ -73,7 +74,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  expect(network.reached.splice(0)).toEqual([]);
+  assert.deepStrictEqual(network.reached.splice(0), []);
 });
 
 afterAll(() => {

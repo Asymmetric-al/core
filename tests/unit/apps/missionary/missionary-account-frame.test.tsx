@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "next/dist/server/node-environment-baseline";
 
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -26,7 +27,8 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
-import { LAYOUT_PREFIX, shellFromLayout } from "./layout-shell";
+import { workspaceShell } from "./workspace-request";
+import { LAYOUT_PREFIX } from "./layout-shell";
 import type { ReactElement, ReactNode } from "react";
 
 const navigation = vi.hoisted(() => ({
@@ -42,32 +44,6 @@ const navigation = vi.hoisted(() => ({
 
 // The shell as app/layout.tsx composes it, its workspace gate resolved once
 // for a workspace page (council round 1, A24; ./layout-shell.tsx).
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Resolving the missionary workspace gate needs the incoming tenant path, prefix and cookies outside a Next request.
-vi.mock("next/headers", () => ({
-  cookies: async () => ({ getAll: () => [] }),
-  headers: async () =>
-    new Headers({
-      "x-asym-address-prefix": "/00000000-0000-0000-0000-000000000001",
-      "x-asym-pathname": "/00000000-0000-0000-0000-000000000001/tasks",
-    }),
-}));
-
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: async () => ({
-    isAuthenticated: true,
-    userId: "00000000-0000-4000-8000-0000000e2e40",
-    tenantId: "00000000-0000-0000-0000-000000000001",
-    role: "missionary",
-    assignment: {
-      tenantId: "00000000-0000-0000-0000-000000000001",
-      assignmentId: "00000000-0000-4000-8000-0000000e2e41",
-      membershipRole: "missionary",
-      staffRole: null,
-    },
-  }),
-  hasAnyContextRole: () => true,
-}));
-
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The missionary shell reads the font variables during module evaluation. Vitest cannot run the local font build transform.
 vi.mock("next/font/local", () => ({
   default: ({ variable }: { variable: string }) => ({ variable }),
@@ -81,7 +57,7 @@ beforeAll(async () => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
 
   try {
-    layoutShell = await shellFromLayout();
+    layoutShell = await workspaceShell();
   } finally {
     vi.unstubAllEnvs();
   }

@@ -424,7 +424,10 @@ describe.skipIf(!ADMIN_URL)(
           (await db.query("select private.account_claim_token_lifetime() l"))
             .rows,
         ).toEqual([{ l: { hours: 1 } }]);
-        await expect(issue(claim.id, token())).resolves.toMatchObject({
+        await expect(
+          issue(claim.id, token()),
+          "one token per claim",
+        ).resolves.toMatchObject({
           issued: false,
         });
       } finally {
@@ -714,7 +717,10 @@ describe.skipIf(!ADMIN_URL)(
         expect((await start(inTenant("USU"))).rows).toEqual([
           { r: { status: "received" } },
         ]);
-        await expect(claimOf(id.USU)).resolves.toHaveLength(1);
+        await expect(
+          claimOf(id.USU),
+          "the same start, active",
+        ).resolves.toHaveLength(1);
         await db.query("rollback to savepoint active_again");
         await expect(claimOf(id.USU)).resolves.toEqual([]);
         const planted = await plantedClaim("USU", "dSU");
@@ -873,7 +879,7 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           expect((await status(who, tenant)).rows, label).toEqual([]);
-          await expect(directRead(who)).resolves.toEqual([]);
+          await expect(directRead(who), label).resolves.toEqual([]);
           expect((await redeem(who, token(), tenant)).rows, label).toEqual([
             { r: { status: "refused" } },
           ]);
@@ -887,11 +893,19 @@ describe.skipIf(!ADMIN_URL)(
           (await claimOf(id.UQ6)).map((c) => c.status).sort(),
           "claim already open: the older claim is closed, the newer one open",
         ).toEqual(["expired", "pending"]);
-        await expect(claimOf(id.UQ5, id.TS)).resolves.toEqual([]);
-        await expect(claimOf(id.UQ1)).resolves.toHaveLength(1);
+        await expect(
+          claimOf(id.UQ5, id.TS),
+          "inactive organization: no claim",
+        ).resolves.toEqual([]);
+        await expect(
+          claimOf(id.UQ1),
+          "matched: one claim",
+        ).resolves.toHaveLength(1);
 
         for (const user of ["UQ2", "ULK", "UQ4", "UUN"] as const) {
-          await expect(claimOf(id[user])).resolves.toEqual([]);
+          await expect(claimOf(id[user]), `${user}: no claim`).resolves.toEqual(
+            [],
+          );
         }
 
         const matched = readRequiredRow((await claimOf(id.UQ1))[0]);

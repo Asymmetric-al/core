@@ -12,28 +12,18 @@ import {
 } from "../../../scripts/archon-factory/pack/.shared/workitem.mjs";
 
 import type { Mock } from "vitest";
-import type * as RoundModule from "../../../scripts/archon-factory/pack/.shared/round.mjs";
 
 let StateConflict: typeof import("../../../scripts/archon-factory/pack/.shared/archon.mjs").StateConflict;
 let releaseInactiveReservations: typeof import("../../../scripts/archon-factory/pack/.shared/reservations.mjs").releaseInactiveReservations;
 let reserveAreas: typeof import("../../../scripts/archon-factory/pack/deliver/scripts/scope-logic.mjs").reserveAreas;
 let releaseStaleReservations: typeof import("../../../scripts/archon-factory/pack/select/scripts/intake-logic.mjs").releaseStaleReservations;
 
-const fixture = vi.hoisted(() => ({
-  round: null as Round | null,
-  emitted: [] as Emitted[],
-}));
+type ScopeFixture = { round: Round | null; emitted: Emitted[] };
 
-vi.mock(
-  "../../../scripts/archon-factory/pack/.shared/round.mjs",
-  async (importOriginal) => ({
-    ...(await importOriginal<typeof RoundModule>()),
-    openRound: () => fixture.round,
-    input: () => undefined,
-    emit: (value: Emitted) => fixture.emitted.push(value),
-    renderAssignment: () => "Acceptance assignment",
-  }),
-);
+const fixture: ScopeFixture = {
+  round: null,
+  emitted: [],
+};
 
 const NOW = "2026-11-11T16:00:00.000Z";
 const POLICY = "c".repeat(64);
@@ -109,6 +99,22 @@ function present<T>(value: T | null | undefined): T {
   }
 
   return value;
+}
+
+async function runAfterScope() {
+  const { afterScope } =
+    await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope-operation.mjs");
+
+  const { workItem, writeWorkItem } =
+    await import("../../../scripts/archon-factory/pack/.shared/round.mjs");
+
+  await afterScope(present(fixture.round), {
+    input: () => undefined,
+    emit: (value: Emitted) => fixture.emitted.push(value),
+    workItem,
+    writeWorkItem,
+    assignment: () => "Acceptance assignment",
+  });
 }
 
 function assignment(issue = 12) {
@@ -351,9 +357,9 @@ describe("reservation ownership across lifecycle and after-scope", () => {
         throw new Error("Reservation persistence unavailable");
       });
 
-      await expect(
-        import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts"),
-      ).rejects.toThrow("Reservation persistence unavailable");
+      await expect(runAfterScope()).rejects.toThrow(
+        "Reservation persistence unavailable",
+      );
       expect(fixture.round?.context.write).not.toHaveBeenCalled();
       expect(fixture.emitted).toEqual([]);
       expect(ledger.has("after-scope")).toBe(false);
@@ -366,13 +372,11 @@ describe("reservation ownership across lifecycle and after-scope", () => {
     async (resume) => {
       const { state, ledger, claimed } = await resumeFeedback(resume);
 
-      await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts").catch(
-        (error: unknown) => {
-          if (error !== EXIT) {
-            throw error;
-          }
-        },
-      );
+      await runAfterScope().catch((error: unknown) => {
+        if (error !== EXIT) {
+          throw error;
+        }
+      });
 
       expect(fixture.emitted.at(-1)).toMatchObject({
         proceed: "yes",
@@ -402,9 +406,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
     async (resume) => {
       const { state, ledger, claimed } = await resumeFeedback(resume, true);
 
-      await expect(
-        import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts"),
-      ).rejects.toBe(EXIT);
+      await expect(runAfterScope()).rejects.toBe(EXIT);
 
       expect(fixture.emitted.at(-1)).toMatchObject({
         proceed: "no",
@@ -476,7 +478,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
         },
       );
       prepareRound(state);
-      await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts");
+      await runAfterScope();
       expect(receipt).toBeDefined();
 
       return present(receipt);
@@ -523,7 +525,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
         migrations: 12,
       });
     });
-    await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts");
+    await runAfterScope();
 
     expect(fixture.emitted.at(-1)).toMatchObject({
       define: "no",
@@ -691,7 +693,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       let failure: unknown;
 
       try {
-        await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts");
+        await runAfterScope();
       } catch (error) {
         failure = error;
       }

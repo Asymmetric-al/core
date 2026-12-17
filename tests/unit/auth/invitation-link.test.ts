@@ -12,7 +12,7 @@ import {
 } from "vitest";
 import {
   deliveryOf,
-  mailInvitationLink,
+  dispatchInvitationLink,
   readyToInvite,
 } from "../../../packages/api/src/auth/invitation-link";
 import {
@@ -20,12 +20,8 @@ import {
   verifierDigest,
 } from "../../../packages/api/src/auth/link-seal";
 
-import type { AuthMail } from "../../../packages/api/src/auth/auth-mail";
-import type {
-  AuthMailRequest,
-  AuthMailAnchor,
-} from "../../../packages/api/src/identity/auth-mail-store";
-import type { issueInvitationLink } from "../../../packages/api/src/identity/protected-links";
+import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
+import { issueInvitationLink } from "../../../packages/api/src/identity/protected-links";
 
 const unexpected: string[] = [];
 
@@ -34,52 +30,36 @@ vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://sender.example.test");
 });
 
-const h = vi.hoisted(() => ({
+type Dispatch = Parameters<typeof dispatchInvitationLink>[1];
+
+type SentMail = Awaited<ReturnType<Dispatch["deliverAuthMail"]>> & {
+  called: boolean;
+};
+
+const h = {
   deliver:
     vi.fn<
-      (
-        request: AuthMailRequest,
-        mail: AuthMail,
-        anchor: AuthMailAnchor,
-      ) => Promise<{ status: string; called: boolean }>
+      (...args: Parameters<Dispatch["deliverAuthMail"]>) => Promise<SentMail>
     >(),
-  refuse:
-    vi.fn<
-      (
-        request: AuthMailRequest,
-        anchor: AuthMailAnchor,
-      ) => Promise<ReturnType<typeof refusal> | null>
-    >(),
+  refuse: vi.fn<Dispatch["refuseAuthMail"]>(),
   token:
     vi.fn<
       typeof import("../../../packages/api/src/auth/auth-links").generateProviderToken
     >(),
-  home: vi.fn(),
-  admit: vi.fn(),
+  admit: vi.fn<Dispatch["admitLinkRecipient"]>(),
   issue: vi.fn<typeof issueInvitationLink>(),
-  lease: vi.fn(),
-  extend: vi.fn(),
-  release: vi.fn(),
+  lease: vi.fn<(account: string) => Promise<string | null>>(),
+  extend:
+    vi.fn<
+      (account: string, token: string, seconds: number) => Promise<boolean>
+    >(),
+  release: vi.fn<(account: string, token: string) => Promise<void>>(),
   sender:
     vi.fn<
       typeof import("../../../packages/api/src/auth/auth-mail").readAuthSender
     >(),
-  end: vi.fn(),
-}));
-
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  admitLinkRecipient: h.admit,
-  issueInvitationLink: h.issue,
-  takeLinkIssuanceLease: h.lease,
-  extendLinkIssuanceLease: h.extend,
-  releaseLinkIssuanceLease: h.release,
-  endUnsentProtectedLink: h.end,
-}));
-
-vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
-  refuseAuthMail: h.refuse,
-  deliverAuthMail: h.deliver,
-}));
+  end: vi.fn<(selector: string, digest: Buffer) => Promise<boolean>>(),
+};
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
@@ -105,22 +85,32 @@ const DAY = 24 * 60 * 60;
 const inDays = (days: number) =>
   new Date(Date.now() + days * DAY * 1000).toISOString();
 
+const submitInvitation = vi.fn(issueInvitationLink);
+
 const deliver = (
-  overrides: Partial<Parameters<typeof mailInvitationLink>[0]> = {},
+  overrides: Partial<Parameters<typeof dispatchInvitationLink>[0]> = {},
 ) =>
-  mailInvitationLink({
-    tenantId: TENANT,
-    inviterId: STAFF,
-    email: ADDRESS,
-    role: "staff",
-    invitation: { ...INVITATION, expiresAt: inDays(3) },
-    visitor: "198.51.100.23",
-    sender: SENDER,
-    ...overrides,
-  });
+  dispatchInvitationLink(
+    {
+      tenantId: TENANT,
+      inviterId: STAFF,
+      email: ADDRESS,
+      role: "staff",
+      invitation: { ...INVITATION, expiresAt: inDays(3) },
+      visitor: "198.51.100.23",
+      sender: SENDER,
+      ...overrides,
+    },
+    {
+      refuseAuthMail: h.refuse,
+      deliverAuthMail: h.deliver,
+      admitLinkRecipient: h.admit,
+      issueInvitationLink: submitInvitation,
+    },
+  );
 
 const refusal = (reason: "suppressed" | "do_not_contact") => ({
-  status: "suppressed",
+  status: "suppressed" as const,
   called: false,
   errorCode: reason,
   consent: { allowed: false, reason },
@@ -128,26 +118,136 @@ const refusal = (reason: "suppressed" | "do_not_contact") => ({
 
 const logs: string[] = [];
 
+const bytes = z
+  .string()
+  .regex(/^\\x(?:[a-f0-9]{2})+$/u)
+  .transform((value) => Buffer.from(value.slice(2), "hex"));
+
+const account = z.strictObject({ p_account: z.string() });
+const lease = account.extend({ p_token: z.string() });
+
+async function rpcResponse(result: Promise<unknown>) {
+  let value: unknown;
+
+  try {
+    value = await result;
+  } catch {
+    return Response.json({ message: "Store unavailable" }, { status: 400 });
+  }
+
+  return Response.json(value);
+}
+
+async function protectedLink(request: Request) {
+  const body: unknown = await request.json();
+
+  switch (request.url) {
+    case "https://sender.example.test/rest/v1/rpc/take_link_issuance_lease": {
+      return await rpcResponse(h.lease(account.parse(body).p_account));
+    }
+
+    case "https://sender.example.test/rest/v1/rpc/extend_link_issuance_lease": {
+      const args = lease.extend({ p_seconds: z.literal(300) }).parse(body);
+
+      return await rpcResponse(
+        h.extend(args.p_account, args.p_token, args.p_seconds),
+      );
+    }
+
+    case "https://sender.example.test/rest/v1/rpc/release_link_issuance_lease": {
+      const args = lease.parse(body);
+      await h.release(args.p_account, args.p_token);
+
+      return new Response(null, { status: 204 });
+    }
+
+    case "https://sender.example.test/rest/v1/rpc/end_unsent_protected_link": {
+      const args = z
+        .strictObject({ p_selector: z.string(), p_verifier_digest: bytes })
+        .parse(body);
+
+      return await rpcResponse(
+        h
+          .end(args.p_selector, args.p_verifier_digest)
+          .then((ended) => ({ ended })),
+      );
+    }
+
+    case "https://sender.example.test/rest/v1/rpc/issue_invitation_link": {
+      const args = z
+        .strictObject({
+          p_surface: z.enum(["missionary", "staff"]),
+          p_recipient_user_id: z.string().nullable(),
+          p_recipient_email: z.string(),
+          p_invitation_selector: z.string(),
+          p_selector: z.string(),
+          p_verifier_digest: bytes,
+          p_sealed_credential: bytes,
+          p_lifetime_seconds: z.number().int(),
+        })
+        .parse(body);
+
+      const issued = h.issue({
+        surface: args.p_surface,
+        recipientUserId: args.p_recipient_user_id,
+        recipientEmail: args.p_recipient_email,
+        invitationSelector: args.p_invitation_selector,
+        selector: args.p_selector,
+        verifierDigest: args.p_verifier_digest,
+        sealedCredential: args.p_sealed_credential,
+        lifetimeSeconds: args.p_lifetime_seconds,
+      });
+
+      return await rpcResponse(
+        issued.then((value) =>
+          value
+            ? { issued: true, host: value.host, expires_at: value.expiresAt }
+            : { issued: false },
+        ),
+      );
+    }
+
+    default: {
+      throw new Error("Unexpected protected link request");
+    }
+  }
+}
+
 beforeEach(() => {
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
   vi.stubEnv("SUPABASE_SECRET_KEY", "fixture-provider-key");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://issuer.example.test");
   vi.stubGlobal(
     "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
+    vi.fn<typeof fetch>(async (input, init) => {
       const request = new Request(input, init);
 
       if (
         request.method === "POST" &&
-        request.url ===
-          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender" &&
-        request.headers.get("apikey") === "fixture-sender-key"
+        request.headers.get("apikey") === "fixture-sender-key" &&
+        request.headers.get("authorization") === "Bearer fixture-sender-key"
       ) {
+        if (
+          request.url !==
+          "https://sender.example.test/rest/v1/rpc/mail_read_tenant_sender"
+        ) {
+          return await protectedLink(request);
+        }
+
         const { p_tenant_id: tenantId } = z
           .strictObject({ p_tenant_id: z.string() })
           .parse(await request.json());
 
-        const sender = await h.sender(tenantId);
+        const sender = await h
+          .sender(tenantId)
+          .catch(() => "unavailable" as const);
+
+        if (sender === "unavailable") {
+          return Response.json(
+            { message: "Sender unavailable" },
+            { status: 400 },
+          );
+        }
 
         if (!sender) {
           return Response.json(null);
@@ -167,6 +267,9 @@ beforeEach(() => {
 
       if (
         request.method !== "POST" ||
+        request.headers.get("apikey") !== "fixture-provider-key" ||
+        request.headers.get("authorization") !==
+          "Bearer fixture-provider-key" ||
         request.url !==
           "https://issuer.example.test/auth/v1/admin/generate_link"
       ) {
@@ -197,7 +300,7 @@ beforeEach(() => {
         email: result.email,
         hashed_token: result.tokenHash,
       });
-    },
+    }),
   );
   logs.length = 0;
 
@@ -215,8 +318,12 @@ beforeEach(() => {
     email: ADDRESS,
     tokenHash: HASH,
   });
-  h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
-  h.deliver.mockResolvedValue({ status: "sent", called: true });
+  h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: inDays(3) });
+  h.deliver.mockResolvedValue({
+    status: "sent",
+    called: true,
+    consent: { reason: null },
+  });
   h.end.mockResolvedValue(true);
 
   for (const level of ["log", "info", "warn", "error"] as const) {
@@ -227,10 +334,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  const results = vi.mocked(fetch).mock.settledResults;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   assert.deepEqual(unexpected.splice(0), []);
+  assert.deepEqual(
+    results.filter((result) => result.type !== "fulfilled"),
+    [],
+  );
 });
 
 test("uses the dispatch identity and frozen Core invite address for queued Members mail", async () => {
@@ -305,6 +417,9 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     assert.isDefined(firstCall1);
     const issued = firstCall1[0];
     expect(issued).not.toHaveProperty("nameGeneration");
+    const [submission] = submitInvitation.mock.calls;
+    assert.isDefined(submission);
+    expect(submission[0]).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       surface: "staff",
       recipientUserId: USER,
@@ -452,8 +567,17 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     await expect(deliver()).resolves.toBe("unavailable");
     expect(h.issue).not.toHaveBeenCalled();
 
-    for (const status of ["failed", "unknown", "submitting", "not_sent"]) {
-      h.deliver.mockResolvedValueOnce({ status, called: true });
+    for (const status of [
+      "failed",
+      "unknown",
+      "submitting",
+      "not_sent",
+    ] as const) {
+      h.deliver.mockResolvedValueOnce({
+        status,
+        called: true,
+        consent: { reason: null },
+      });
       await expect(deliver()).resolves.toBe("unavailable");
     }
 
@@ -491,8 +615,16 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
         refusal("do_not_contact"),
         "do_not_contact",
       ],
-      ["not_sent", { status: "not_sent", called: false }, "unavailable"],
-      ["failed", { status: "failed", called: true }, "unavailable"],
+      [
+        "not_sent",
+        { status: "not_sent", called: false, consent: { reason: null } },
+        "unavailable",
+      ],
+      [
+        "failed",
+        { status: "failed", called: true, consent: { reason: null } },
+        "unavailable",
+      ],
     ] as const)(
       "%s: the link record is ended after the answer, and staff are told what they were told before",
       async (_label, mailed, told) => {
@@ -508,10 +640,14 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
       },
     );
 
-    it.each(["submitting", "unknown", "pending", "sent"])(
+    it.each<MailRecordStatus>(["submitting", "unknown", "pending", "sent"])(
       "keeps the link when the mail may have gone (%s)",
       async (status) => {
-        h.deliver.mockResolvedValueOnce({ status, called: true });
+        h.deliver.mockResolvedValueOnce({
+          status,
+          called: true,
+          consent: { reason: null },
+        });
         await deliver();
         expect(h.end).not.toHaveBeenCalled();
       },

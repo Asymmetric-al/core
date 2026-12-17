@@ -43,11 +43,6 @@ function readDocs(value: unknown) {
   return readRows(value);
 }
 
-vi.mock(
-  "@payload-config",
-  () => import("../../../../apps/admin/payload.config"),
-);
-
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -1079,6 +1074,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it.each([
+        // oxlint-disable-next-line eslint/no-script-url -- AL-2728: Prove CMS navigation refuses a javascript: address when saving a link.
         "javascript:alert(1)",
         "data:text/html,x",
         "//x.test",

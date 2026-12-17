@@ -35,11 +35,7 @@ import {
 } from "./operator-path";
 import { anonymousRequest } from "./organization-name";
 import { PAGE_SCOPE_HEADERS, PATHNAME_HEADER } from "./request-headers";
-import {
-  parseSubRoleAddress,
-  parseTenantAddress,
-  subRoleStartsAnotherAuthority,
-} from "./tenant-address";
+import * as tenantAddress from "./tenant-address";
 
 export { isOperationsAddress } from "./operations-address";
 
@@ -91,8 +87,11 @@ export function isOperatorApiPath(pathname: string): boolean {
   return operatorPathReach(pathname).api;
 }
 
-function isOperatorPath(pathname: string): boolean {
-  const reach = operatorPathReach(pathname);
+function isOperatorPath(
+  pathname: string,
+  address: typeof tenantAddress,
+): boolean {
+  const reach = operatorPathReach(pathname, address.addressPrefixEnds);
 
   return reach.area || reach.api;
 }
@@ -113,11 +112,14 @@ export function operationsNamesFromEnv(
   return names;
 }
 
-export function refuseEveOffOperations(
+function refuseEve(
   request: NextRequest,
   env: Record<string, string | undefined>,
+  parser: typeof tenantAddress,
 ): NextResponse | null {
-  if (!isEvePath(request.nextUrl.pathname)) {
+  if (
+    !operatorPathReach(request.nextUrl.pathname, parser.addressPrefixEnds).eve
+  ) {
     return null;
   }
 
@@ -305,32 +307,38 @@ function admitted(request: NextRequest, refresh: Refresh): NextResponse {
   return withoutSharedCaching(response);
 }
 
-export async function admitOperatorArea(
+async function admitArea(
   request: NextRequest,
   env: Record<string, string | undefined>,
+  parser: typeof tenantAddress,
 ): Promise<NextResponse | null> {
   const pathname = request.nextUrl.pathname;
-  const address = parseTenantAddress(pathname);
+  const address = parser.parseTenantAddress(pathname);
 
   if (address) {
-    return isOperatorPath(address.innerPathname) ? frontNotFound() : null;
+    return isOperatorPath(address.innerPathname, parser)
+      ? frontNotFound()
+      : null;
   }
 
-  const facts = operatorPathFacts(pathname);
+  const facts = operatorPathFacts(pathname, parser.addressPrefixEnds);
 
   if (facts.behindTenant) {
     return frontNotFound();
   }
 
-  if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
+  if (
+    isServeUnderPathsEnabled() &&
+    parser.subRoleStartsAnotherAuthority(pathname)
+  ) {
     return frontNotFound();
   }
 
   const named = isServeUnderPathsEnabled()
-    ? parseSubRoleAddress(pathname)
+    ? parser.parseSubRoleAddress(pathname)
     : null;
 
-  if (named && isOperatorPath(named.innerPathname)) {
+  if (named && isOperatorPath(named.innerPathname, parser)) {
     return frontNotFound();
   }
 
@@ -546,3 +554,19 @@ export async function admitOperationsSignIn(
     },
   });
 }
+
+export function createOperatorGate(parser: typeof tenantAddress) {
+  return {
+    admitOperatorArea: (
+      request: NextRequest,
+      env: Record<string, string | undefined>,
+    ) => admitArea(request, env, parser),
+    refuseEveOffOperations: (
+      request: NextRequest,
+      env: Record<string, string | undefined>,
+    ) => refuseEve(request, env, parser),
+  };
+}
+
+export const { admitOperatorArea, refuseEveOffOperations } =
+  createOperatorGate(tenantAddress);

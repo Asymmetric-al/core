@@ -1,3 +1,10 @@
+import { sendEmail } from "@asym/email";
+import {
+  mailAdministrator,
+  mailRequests,
+  resendDelivery,
+} from "./mail-requests";
+import type { TestSendProvider } from "../../../../../packages/api/src/email/sender-secrets";
 import { encryptResendApiKey } from "../../../../../packages/api/src/email/crypto";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,10 +14,7 @@ import {
   DEFAULT_MERGE_TAG_REGISTRY,
   getMergeTagSamples,
 } from "../../../../../packages/email/merge-tags";
-import {
-  POST,
-  POST_STORED_TEMPLATE,
-} from "../../../../../packages/api/src/email/template-test-send";
+import { createTemplateTestSendHandlers } from "../../../../../packages/api/src/email/template-test-send";
 import { strictReadFetch } from "../admin/organization-funds-fixture";
 
 import {
@@ -32,50 +36,30 @@ type TableRow = Record<string, string | boolean | null>;
 
 const sentContent = z.object({ html: z.string(), text: z.string() });
 
-const {
-  getAuthContextMock,
-  requireRoleMock,
-  testSenderMock,
-  validateResendApiKeyMock,
-  sendEmailMock,
-  insertMock,
-  consentState,
-  websiteHostState,
-} = vi.hoisted(() => {
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-mail");
-  const state: ConsentState = { donor: null, suppressions: [] };
+const transport = mailRequests();
 
-  const hostState: WebsiteHostState = { host: null };
+const delivery = resendDelivery();
+const sendEmailMock = vi.fn<TestSendProvider["sendEmail"]>(sendEmail);
 
-  const insert = vi.fn().mockResolvedValue({ data: null, error: null });
+const validateResendApiKeyMock =
+  vi.fn<TestSendProvider["validateResendApiKey"]>();
 
-  return {
-    getAuthContextMock: vi.fn(),
-    requireRoleMock: vi.fn(),
-    testSenderMock: vi.fn(),
-    validateResendApiKeyMock: vi.fn(),
-    sendEmailMock: vi.fn(),
-    insertMock: insert,
-    consentState: state,
-    websiteHostState: hostState,
-  };
+const { POST, POST_STORED_TEMPLATE } = createTemplateTestSendHandlers({
+  readAuth: async () => mailAdministrator(),
+  provider: {
+    sendEmail: sendEmailMock,
+    validateResendApiKey: validateResendApiKeyMock,
+  },
 });
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: getAuthContextMock,
-  requireRole: requireRoleMock,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-  requireAuth: () => undefined,
-  requestScopeOf: (ctx: { tenantId?: string }) =>
-    ctx.tenantId
-      ? { tenantId: ctx.tenantId, assignmentId: "assignment_1" }
-      : null,
-}));
+const consentState: ConsentState = { donor: null, suppressions: [] };
+const websiteHostState: WebsiteHostState = { host: null };
+const insertMock = vi.fn().mockResolvedValue({ data: null, error: null });
+const testSenderMock = vi.fn();
 
-const transport = vi.fn<typeof fetch>();
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-mail");
+});
 
 const template = {
   id: "template_1",
@@ -118,16 +102,6 @@ const templateVersion = {
   created_at: template.created_at,
   created_by: null,
 };
-
-vi.mock("@asym/email", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@asym/email")>();
-
-  return {
-    ...actual,
-    sendEmail: sendEmailMock,
-    validateResendApiKey: validateResendApiKeyMock,
-  };
-});
 
 const RECIPIENT_KEY = "recipient@example.com";
 
@@ -187,20 +161,17 @@ describe("api/email/templates/test-send", () => {
     vi.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(
       "00000000-0000-4000-8000-000000001234",
     );
-    getAuthContextMock.mockResolvedValue({
-      tenantId: "tenant_1",
-      profileId: "profile_1",
-      userId: "user_1",
-      role: "admin",
-      assignment: { assignmentId: "assignment_1" },
-    });
-    requireRoleMock.mockReturnValue(undefined);
+
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-mail");
     vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-template-encryption");
     transport.mockImplementation(async (input, init) => {
       const call = new Request(input, init);
       const url = new URL(call.url);
       const { pathname, searchParams } = url;
+
+      if (url.origin === "https://api.resend.com") {
+        return await delivery.submit(call);
+      }
 
       if (
         url.origin === "http://127.0.0.1:54321" &&
@@ -300,7 +271,7 @@ describe("api/email/templates/test-send", () => {
 
       throw new Error(`Unexpected template request ${call.method} ${url}`);
     });
-    vi.stubGlobal("fetch", transport);
+
     testSenderMock.mockResolvedValue({
       id: "saved-settings",
       is_connected: true,
@@ -314,11 +285,7 @@ describe("api/email/templates/test-send", () => {
       valid: true,
       warnings: [],
     });
-    sendEmailMock.mockResolvedValue({
-      success: true,
-      messageId: "msg_1",
-      correlationId: "corr_1",
-    });
+    delivery.answer.mockReturnValueOnce(Response.json({ id: "msg_1" }));
     logs = [];
     const world = { logs, gift: () => undefined };
     rpc.mockImplementation(async (name, args) =>

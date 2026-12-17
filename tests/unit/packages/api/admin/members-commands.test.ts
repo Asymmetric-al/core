@@ -1,3 +1,8 @@
+import { serviceClient } from "./staff-clients";
+import { staffRpc } from "./staff-requests";
+import { createAuthRequests } from "../../../auth/next-auth-request";
+import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
+import type { handOffMemberInvitation } from "../../../../../packages/api/src/identity/auth-mail-store";
 import { getCurrentScope } from "@sentry/nextjs";
 
 import { isObjectValue } from "../../../../../packages/auth/guards";
@@ -19,13 +24,13 @@ import {
 } from "../../../../../packages/api/src/admin/members/invitation-answer";
 import {
   GET as invitationsGET,
-  POST as invitationsPOST,
+  createMemberInvitationPost,
 } from "../../../../../packages/api/src/admin/members/invitations";
 import { POST as revokeMembershipPOST } from "../../../../../packages/api/src/admin/members/revoke";
 import { POST as revokeInvitationPOST } from "../../../../../packages/api/src/admin/members/revoke-invitation";
 import { POST as changeRolePOST } from "../../../../../packages/api/src/admin/members/role";
 import { GET as usersGET } from "../../../../../packages/api/src/admin/users";
-import type * as SessionModule from "../../../../../packages/api/src/shared/request-session-client";
+
 import { callerFetch, callerHeaders } from "./organization-funds-fixture";
 import type { AuthContext } from "../../../../../packages/auth/context";
 
@@ -42,90 +47,43 @@ const queuedAnswer = z.object({
 
 const handoffAnswer = z.object({ handoffUrl: z.string() });
 
-type MemberReply =
-  | Promise<{ data: unknown; error: unknown }>
-  | {
-      range: (
-        start: number,
-        end: number,
-      ) => Promise<{ data: unknown; error: unknown }>;
-    };
+type MemberReply = Promise<{ data: unknown; error?: unknown }>;
 
-const h = vi.hoisted(() => ({
+const h = {
   session:
     vi.fn<
       () => Promise<{ rpc: (name: string, args: unknown) => MemberReply }>
     >(),
-  serviceKeyUsed: vi.fn(),
-
   auditLog: vi.fn(),
-  dispatch: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          h.serviceKeyUsed(String(key));
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
-
-vi.mock("@asym/lib/audit/logger", () => ({
-  createAuditLogger: vi.fn(() => ({
-    log: h.auditLog,
-  })),
-}));
+  dispatch: vi.fn<typeof handOffMemberInvitation>(),
+};
 
 const captured = vi.spyOn(getCurrentScope(), "captureException");
 
 afterAll(() => captured.mockRestore());
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Next after requires a request lifecycle. Execute the queued callback here so the test checks the invitation dispatch IDs and forbids a handoff dispatch.
-vi.mock("next/server", async (original) => ({
-  ...(await original<typeof import("next/server")>()),
-  after: (work: () => void) => {
-    work();
-  },
-}));
+const requests = createAuthRequests();
 
-vi.mock("../../../../../packages/api/src/identity/auth-mail-store", () => ({
-  handOffMemberInvitation: h.dispatch,
-}));
+async function invitationsPOST(
+  request: NextRequest,
+  issue?: Parameters<typeof createMemberInvitationPost>[1],
+) {
+  const post = createMemberInvitationPost(h.dispatch, issue);
 
-vi.mock(
-  "../../../../../packages/api/src/shared/request-session-client",
-  async (original) => ({
-    ...(await original<typeof SessionModule>()),
-    createRequestSessionClient: async () => {
-      const session = await h.session();
+  const response = await requests.inRequest(request, () =>
+    runWithOperationResources(
+      {
+        getAdminClient: serviceClient,
+        createAuditLogger: () => ({ logExport: h.auditLog, log: h.auditLog }),
+      },
+      () => post(request),
+    ),
+  );
 
-      return {
-        rpc(name: string, args: unknown) {
-          if (name === "check_staff_session") {
-            return Promise.resolve({
-              data: {
-                state: "active",
-                user_id: "00000000-0000-4000-9000-000000000001",
-                session_id: "session",
-                proof: "password",
-              },
-              error: null,
-            });
-          }
+  await requests.settle();
 
-          return session.rpc(name, args);
-        },
-      };
-    },
-  }),
-);
+  return response;
+}
 
 function makeAuth(
   membershipRole: "staff" | "missionary" | "donor",
@@ -184,8 +142,55 @@ function selectMember(member: ReturnType<typeof makeAuth>) {
         email: member.email,
         role: assignment.membershipRole,
       },
-      async (url) => {
-        throw new Error(`Unexpected caller request ${url.pathname}`);
+      async (url, request) => {
+        if (url.origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
+          throw new Error("Unexpected member destination");
+        }
+
+        if (
+          url.pathname === "/rest/v1/rpc/tenant_member_directory" &&
+          request.method === "POST" &&
+          url.searchParams.get("limit") === "50" &&
+          url.searchParams.get("offset") === "0" &&
+          url.searchParams.get("order") ===
+            "display_name.asc.nullslast,membership_id.asc"
+        ) {
+          const args = z
+            .object({ p_tenant_id: z.literal(TENANT) })
+            .strict()
+            .parse(await request.json());
+
+          const { rpc } = await h.session();
+          const result = await rpc("tenant_member_directory", args);
+
+          return Response.json(result.data);
+        }
+
+        return await staffRpc(
+          url,
+          request,
+          member.userId,
+          TENANT,
+          async (name, args) => {
+            if (
+              ![
+                "tenant_membership_invitations_list",
+                "tenant_membership_invitations",
+                "create_member_invitation",
+                "revoke_membership_invitation",
+                "change_membership_role",
+                "revoke_membership",
+              ].includes(name)
+            ) {
+              throw new Error(`Unexpected member RPC ${name}`);
+            }
+
+            const { rpc } = await h.session();
+            const result = await rpc(name, args);
+
+            return { data: result.data, error: result.error ?? null };
+          },
+        );
       },
       "member-command-fixture",
     ),
@@ -214,7 +219,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 
   for (const result of transport.mock.settledResults) {
-    if (result.type === "rejected") {
+    if (result.type !== "fulfilled") {
       throw new Error("Unexpected member transport", { cause: result.value });
     }
   }
@@ -238,7 +243,7 @@ function jsonRequest(path: string, body: unknown) {
 describe("AL-2676 WP3c item 7: member directory access and member management command routes", () => {
   beforeEach(() => {
     h.session.mockReset();
-    h.serviceKeyUsed.mockReset();
+
     captured.mockClear();
     h.auditLog.mockReset();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
@@ -249,13 +254,8 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
   });
 
   it("R3: opens GET /api/admin/users to all live staff assignments and refuses missionary and donor sessions", async () => {
-    const query = {
-      eq: vi.fn().mockReturnThis(),
-      order: vi.fn().mockReturnThis(),
-      range: vi.fn().mockResolvedValue({ data: [], error: null }),
-    };
-
-    h.session.mockResolvedValue({ rpc: vi.fn().mockReturnValue(query) });
+    const directory = vi.fn().mockResolvedValue({ data: [], error: null });
+    h.session.mockResolvedValue({ rpc: directory });
 
     selectMember(makeAuth("staff", { isTenantAdmin: false }));
 
@@ -266,6 +266,10 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     );
 
     expect(staffRes.status).toBe(200);
+    expect(directory).toHaveBeenCalledExactlyOnceWith(
+      "tenant_member_directory",
+      { p_tenant_id: TENANT },
+    );
 
     for (const deniedRole of ["missionary", "donor"] as const) {
       selectMember(makeAuth(deniedRole));
@@ -279,7 +283,8 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       expect(deniedRes.status, deniedRole).toBe(403);
     }
 
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(directory).toHaveBeenCalledOnce();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("refuses a non-admin staff member on every member-management route", async () => {
@@ -351,7 +356,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
     ).toBe(403);
 
     expect(rpc).not.toHaveBeenCalled();
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("executes invite, list invitations, revoke invitation, change role (with p_expected_updated_at), and revoke membership on sessionClient for admins", async () => {
@@ -441,7 +446,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
         };
       }
 
-      return { data: null, error: { message: `unexpected rpc ${fn}` } };
+      throw new Error(`unexpected rpc ${fn}`);
     });
 
     h.session.mockResolvedValue({ rpc });
@@ -525,7 +530,7 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       p_membership_id: TARGET_ROW,
       p_reason: "Departed",
     });
-    expect(h.serviceKeyUsed).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("maps optimistic concurrency conflict (40001) to HTTP 409 and rejects missing expectedUpdatedAt with 400", async () => {
@@ -628,14 +633,10 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       expect(okPayload.delivery).toBe("queued");
       expect(JSON.stringify(okPayloadBody)).not.toContain(sentinelVerifier);
 
-      h.session.mockResolvedValue({
-        rpc: vi
-          .fn()
-          .mockRejectedValue(
-            new Error(
-              `unexpected rpc crash with ${sentinelVerifier} and ${sentinelLink}`,
-            ),
-          ),
+      const crash = vi.fn(async () => {
+        throw new Error(
+          `unexpected rpc crash with ${sentinelVerifier} and ${sentinelLink}`,
+        );
       });
 
       const thrownRes = await invitationsPOST(
@@ -646,7 +647,10 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
           isTenantAdmin: false,
           reason: "R13 thrown crash proof",
         }),
+        crash,
       );
+
+      expect(crash).toHaveBeenCalledOnce();
 
       expect(thrownRes.status).toBe(500);
       const thrownText = await thrownRes.text();
@@ -887,7 +891,7 @@ describe("membershipInvitationSummarySchema mail_delivery bounds", () => {
 describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rolling-deploy fallback", () => {
   beforeEach(() => {
     h.session.mockReset();
-    h.serviceKeyUsed.mockReset();
+
     selectMember(makeAuth("staff", { isTenantAdmin: true }));
   });
 

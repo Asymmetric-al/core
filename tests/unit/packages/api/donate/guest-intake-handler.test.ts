@@ -597,7 +597,7 @@ describe("AL-2681 PR 2a: the guest intake handler (tested directly; not mounted 
 
       const res = await s.handler(request(body()));
       expect(res.status, state).toBe(409);
-      await expect(res.json()).resolves.toEqual({ error });
+      await expect(res.json(), state).resolves.toEqual({ error });
       expect(s.sendFirst).not.toHaveBeenCalled();
       expect(s.clientSecret).not.toHaveBeenCalled();
     }

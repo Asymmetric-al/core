@@ -216,8 +216,7 @@
     "lint:query": "turbo run lint:query --concurrency=1",
     "lint:fast": "node tooling/quality/lint.mts",
     "lint:residual": "node node_modules/eslint/bin/eslint.js --no-config-lookup --config tooling/quality/eslint-residual.config.mjs --no-inline-config --exit-on-fatal-error --max-warnings 0 .",
-    "fix": "node tooling/quality/fix.mts",
-    "verify:lint-pending": "node scripts/verify/lint-pending.mts"
+    "fix": "node tooling/quality/fix.mts"
   },
   "dependencies": {
     "@asym/api": "workspace:*",

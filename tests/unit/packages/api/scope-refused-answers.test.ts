@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import {
+  afterAll,
   afterEach,
   assert,
   beforeEach,
@@ -23,19 +24,30 @@ import type { AuthContext } from "../../../../packages/auth/context";
 
 const transport = vi.fn<typeof fetch>();
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => ({
-    client: new Proxy(
-      {},
-      {
-        get: (_target, key) => {
-          throw new Error(`service-key client used: ${String(key)}`);
-        },
-      },
-    ),
-    error: null,
-  }),
-}));
+const clientAccess = vi.hoisted(() => vi.fn());
+
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "refusal-forbidden");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Catch service-client construction on refusal. Fetch cannot detect access that stops before a query is sent.
+vi.mock("@supabase/supabase-js", async (importOriginal) => {
+  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
+
+  return {
+    ...sdk,
+    createClient: (...args: Parameters<typeof sdk.createClient>) => {
+      if (args[1] === "refusal-forbidden") {
+        clientAccess();
+        throw new Error("Unexpected service-role client");
+      }
+
+      return sdk.createClient(...args);
+    },
+  };
+});
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The refusal cases must reject even a property read on a session client before it sends any request. A transport alone cannot observe access that stops before I/O.
 vi.mock("@supabase/ssr", () => ({
@@ -44,6 +56,7 @@ vi.mock("@supabase/ssr", () => ({
       {},
       {
         get: (_target, key) => {
+          clientAccess(String(key));
           throw new Error(`session client used: ${String(key)}`);
         },
       },
@@ -130,9 +143,9 @@ const answers: [string, Answer][] = [
 
       try {
         requireCrmAccess(await getAuthContext(request("/api/crm")), {
-          action: "read",
-          resourceType: "contact",
-        } as Parameters<typeof requireCrmAccess>[1]);
+          action: "crm.record.read",
+          resourceType: "record",
+        });
       } catch (error) {
         return toErrorResponse(error);
       }
@@ -380,6 +393,10 @@ describe("a refused scope, answered by hand", () => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+
+  if (clientAccess.mock.calls.length) {
+    throw new Error("Unexpected client access during refusal");
+  }
 
   for (const result of transport.mock.settledResults) {
     if (result.type !== "fulfilled") {

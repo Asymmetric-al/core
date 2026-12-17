@@ -109,10 +109,12 @@ function guardedModule(
   return { ...wrapped, default: wrapped };
 }
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC7 must catch synchronous and callback file mutations even when the command catches the error. The injected proof store cannot observe direct node:fs writes.
 vi.mock("node:fs", async (importOriginal) =>
   guardedModule(await importOriginal<typeof import("node:fs")>(), "fs"),
 );
 
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: DC7 must catch direct promise-based file mutations before they touch disk. Guarding node:fs exports does not intercept imports from node:fs/promises.
 vi.mock("node:fs/promises", async (importOriginal) =>
   guardedModule(
     await importOriginal<typeof import("node:fs/promises")>(),

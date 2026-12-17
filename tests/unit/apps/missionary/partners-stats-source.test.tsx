@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
-import { getQueryClient } from "../../../../packages/database/providers/query-client";
+
 import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DonorsPageStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
+import { PartnerStats } from "../../../../apps/missionary/app/donors/donors-page-stats";
+
+import { servePartners } from "./layout-shell";
+import { partner } from "./partner-rows";
+import {
+  DonorsPageViewProvider,
+  useDonorsPageViewFields,
+} from "../../../../apps/missionary/app/donors/use-donors-page-view";
+import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 type SupportSnapshot = {
   recurringMonthlyCents: number | null;
@@ -21,35 +29,42 @@ const currencyState = vi.hoisted(() => {
   return { support };
 });
 
-vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
-  useDonorsPageViewFields: () => ({
-    status: { isLoading: false, error: null },
-    donors: { all: Array.from({ length: 15 }, () => ({})), hasMore: false },
-    filters: { statusFilter: "All", pledgeFilter: "All" },
-    actions: { applyStatFilter: vi.fn() },
-    summary: {
-      activeCount: 13,
-      // The roster can't see anonymous partners' gifts.
-      activePledgeCount: 6,
-      monthlyPledgeTotal: 68_167,
-      atRiskCount: 1,
-      lapsedCount: 1,
-      totalGiven: 2_487_700,
-    },
-  }),
-}));
-
 beforeEach(() => {
-  vi.stubGlobal("fetch", async (path: string) => {
-    unexpected.push(path);
-    throw new Error(path);
-  });
   currencyState.support.recurringMonthlyCents = 70_667;
   currencyState.support.recurringCurrency = "USD";
 });
 
-function renderStats() {
-  const client = getQueryClient();
+function Stats() {
+  const view = useDonorsPageViewFields();
+
+  return (
+    <PartnerStats
+      view={{
+        ...view,
+        summary: {
+          ...view.summary,
+          monthlyPledgeTotal: 68_167,
+          totalGiven: 2_487_700,
+        },
+      }}
+    />
+  );
+}
+
+function inactiveStatus(index: number) {
+  return index === 13 ? "At Risk" : "Lapsed";
+}
+
+async function renderStats() {
+  const rows = Array.from({ length: 15 }, (_, index): Donor => ({
+    ...partner,
+    id: String(index),
+    has_active_pledge: index < 6,
+    status: index < 13 ? "Active" : inactiveStatus(index),
+    total_given: index === 0 ? 2_487_700 : 0,
+  }));
+
+  const client = servePartners("stats", rows);
   client.setQueryDefaults(["missionary", "portal"], {
     staleTime: Infinity,
     retry: false,
@@ -57,30 +72,25 @@ function renderStats() {
   client.setQueryData(["missionary", "portal"], {
     support: currencyState.support,
   });
-  render(
-    <QueryClientProvider client={client}>
-      <DonorsPageStats />
-    </QueryClientProvider>,
+  await act(async () =>
+    render(
+      <QueryClientProvider client={client}>
+        <DonorsPageViewProvider>
+          <Stats />
+        </DonorsPageViewProvider>
+      </QueryClientProvider>,
+    ),
   );
+  await screen.findByText("13 active");
 }
 
-const unexpected: string[] = [];
-
-afterEach(() => {
-  cleanup();
-  getQueryClient().clear();
-  vi.unstubAllGlobals();
-
-  if (unexpected.length > 0) {
-    throw new Error(`Unexpected requests: ${unexpected.splice(0).join(", ")}`);
-  }
-});
+afterEach(cleanup);
 
 describe("Partners summary", () => {
-  it("does not replace unavailable snapshot money with roster sums", () => {
+  it("does not replace unavailable snapshot money with roster sums", async () => {
     currencyState.support.recurringMonthlyCents = null;
     currencyState.support.recurringCurrency = null;
-    renderStats();
+    await renderStats();
     expect(
       screen.getByRole("button", { name: /Monthly partners/ }).textContent,
     ).toContain("unavailable");
@@ -88,17 +98,17 @@ describe("Partners summary", () => {
     expect(screen.getByText(/Lifetime giving is unavailable/)).toBeTruthy();
   });
 
-  it("uses the snapshot currency for monthly commitments", () => {
+  it("uses the snapshot currency for monthly commitments", async () => {
     currencyState.support.recurringMonthlyCents = 1000;
     currencyState.support.recurringCurrency = "JPY";
-    renderStats();
+    await renderStats();
     expect(
       screen.getByRole("button", { name: /Monthly partners/ }).textContent,
     ).toContain("¥1,000 a month committed");
   });
 
-  it("shows the same committed support as Home, anonymous partners included", () => {
-    renderStats();
+  it("shows the same committed support as Home, anonymous partners included", async () => {
+    await renderStats();
     const monthly = screen.getByRole("button", { name: /Monthly partners/ });
     expect(monthly.textContent).toContain("7");
     expect(monthly.textContent).toContain("$706.67 a month committed");

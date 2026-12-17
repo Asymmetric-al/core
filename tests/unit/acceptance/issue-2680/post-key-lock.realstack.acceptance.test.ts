@@ -482,6 +482,7 @@ describe.skipIf(!ADMIN_URL)(
                   holderPid,
                 ),
               ),
+              fn,
             ).resolves.toBe("done");
           }
         } finally {

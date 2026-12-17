@@ -39,6 +39,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { afterEach, beforeEach, vi } from "vitest";
+
 import { isString } from "../../helpers/workflow-values";
 
 /** The only key the fake treats as service_role (never passed by these tests to the gate as a read credential). */
@@ -129,6 +131,36 @@ export const fakeDb: FakeDatabase = {
     this.reads = [];
   },
 };
+
+export function forbidSupabaseRequests() {
+  let requests = 0;
+  beforeEach(() => {
+    requests = 0;
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      requests += 1;
+      const request = new Request(input, init);
+      const route = new URL(request.url).pathname;
+
+      if (route.startsWith("/rest/v1/rpc/")) {
+        fakeDb.writes.push("client.rpc");
+      } else if (request.method === "GET" || request.method === "HEAD") {
+        const schema = request.headers.get("Accept-Profile");
+        fakeDb.reads.push(schema ? `${schema}.${route}` : route);
+      } else {
+        fakeDb.writes.push(request.method);
+      }
+
+      throw new Error("#2067 acceptance: unexpected network request");
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+
+    if (requests !== 0) {
+      throw new Error("#2067 acceptance: unexpected network request");
+    }
+  });
+}
 
 const WRITE_METHODS = new Set([
   "insert",
@@ -287,34 +319,30 @@ interface ReadQuery extends PromiseLike<ReturnType<typeof respond>> {
 
 function queryBuilder(ctx: QueryContext): ReadQuery {
   const single = () => queryBuilder({ ...ctx, single: true });
-  const pendingRead = () => Promise.withResolvers<ReturnType<typeof respond>>();
-  let next = pendingRead();
 
-  const query = Object.assign(next.promise, {
-    select: (_columns?: string, options?: { head?: boolean }) =>
-      queryBuilder({ ...ctx, head: options?.head === true }),
-    not: (column: string, operator: string, value: unknown) =>
-      queryBuilder(
-        operator === "is" && value === null
-          ? { ...ctx, notNull: [...ctx.notNull, column] }
-          : ctx,
-      ),
-    single,
-    maybeSingle: single,
-  });
+  const query = Object.assign(
+    Promise.withResolvers<ReturnType<typeof respond>>().promise,
+    {
+      select: (_columns?: string, options?: { head?: boolean }) =>
+        queryBuilder({ ...ctx, head: options?.head === true }),
+      not: (column: string, operator: string, value: unknown) =>
+        queryBuilder(
+          operator === "is" && value === null
+            ? { ...ctx, notNull: [...ctx.notNull, column] }
+            : ctx,
+        ),
+      single,
+      maybeSingle: single,
+    },
+  );
 
   const builder: ReadQuery = new Proxy(query, {
     get(target, prop) {
       if (prop === "then") {
-        const then: ReadQuery["then"] = (resolve, reject) => {
-          const current = next;
-          next = pendingRead();
-          current.resolve(respond(ctx));
+        const read: ReadQuery["then"] = (...handlers) =>
+          Promise.resolve(respond(ctx)).then(...handlers);
 
-          return current.promise.then(resolve, reject);
-        };
-
-        return then;
+        return read;
       }
 
       if (isString(prop) && WRITE_METHODS.has(prop)) {

@@ -692,7 +692,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
       });
       const lost = await POST(withdrawRequest({ revisionId: REVISION_ID }));
       expect(lost.status, code || "empty").toBe(503);
-      await expect(lost.json()).resolves.toMatchObject({
+      await expect(lost.json(), code || "empty").resolves.toMatchObject({
         code: "UNCONFIRMED",
       });
     }
@@ -708,7 +708,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
       const unchangedError: unknown =
         expect.stringMatching(/Nothing was changed/i);
 
-      await expect(failed.json()).resolves.toMatchObject({
+      await expect(failed.json(), code).resolves.toMatchObject({
         error: unchangedError,
       });
     }

@@ -15,6 +15,8 @@ import type {
   Tick,
 } from "@asym/database/types";
 
+import { isText } from "../../../../packages/api/src/shared/json-coerce";
+import { readRequiredRow } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   connectImportSuite,
@@ -48,7 +50,7 @@ export function ok<T>(result: RpcCallResult<T>): T {
 }
 
 export function fixtureId(id: unknown): string {
-  if (typeof id !== "string" || !id) {
+  if (!isText(id) || !id) {
     throw new Error("Expected a nonempty ID from the import fixture");
   }
 
@@ -284,7 +286,7 @@ export async function seedForeignDonorBatch(
   foreignDonor: string,
 ): Promise<SealedBatch> {
   const batchId = await beginGiftFile(db, side.admin, source);
-  const staged: { row_hash: string; body: string }[] = [];
+  const staged: ({ row_hash: string; body: string } | undefined)[] = [];
 
   const rows = [targets.donor, foreignDonor].map((donor, index) =>
     giftRow(source, `g-${index + 1}`, targets, { donor }),
@@ -307,7 +309,7 @@ export async function seedForeignDonorBatch(
       [side.tenant, batchId, index + 1, row.external_id, payload, row],
     );
 
-    staged.push(inserted.rows[0]!);
+    staged.push(inserted.rows[0]);
   }
 
   const expected: Summary = {
@@ -322,7 +324,12 @@ export async function seedForeignDonorBatch(
         SET state = 'ready', phase = NULL, cursor = 2, next_at = NULL,
             digest = $3, expected = $4::jsonb
       WHERE tenant_id = $1 AND id = $2 AND state = 'validating'`,
-    [side.tenant, batchId, chainImportDigest(staged), expected],
+    [
+      side.tenant,
+      batchId,
+      chainImportDigest(staged.map(readRequiredRow)),
+      expected,
+    ],
   );
 
   const status = ok(
@@ -343,7 +350,7 @@ export async function sealGiftFile(
   rowsPerChunk = 25,
 ): Promise<SealedBatch> {
   const batchId = await beginGiftFile(db, actor, source);
-  const lines = rows.map((row) => JSON.stringify(row));
+  const lines = rows.map((row) => ({ row, line: JSON.stringify(row) }));
   const stageMs: number[] = [];
 
   let offset = 0;
@@ -353,14 +360,14 @@ export async function sealGiftFile(
     const claim = await claimFor(db, "validate", batchId);
 
     const bytes = part.reduce(
-      (sum, line) => sum + Buffer.byteLength(`${line}\n`),
+      (sum, { line }) => sum + Buffer.byteLength(`${line}\n`),
       0,
     );
 
-    const parsed: Parsed[] = part.map((line, j) => ({
+    const parsed: Parsed[] = part.map(({ line, row }, j) => ({
       row_no: start + j + 1,
       raw_hash: sha256Hex(line),
-      row: rows[start + j]!,
+      row,
       code: null,
     }));
 
@@ -394,8 +401,8 @@ export function commitSealed(
 ): Promise<RpcCallResult<Status>> {
   return commitImportRpc(db, actor, {
     p_batch_id: sealed.batchId,
-    p_digest: sealed.status.digest!,
-    p_expected: sealed.status.expected!,
+    p_digest: sealed.status.digest,
+    p_expected: sealed.status.expected,
     p_reason: "Reviewed the dry run totals",
   });
 }
@@ -472,7 +479,7 @@ export async function donorViewer(
 }
 
 export function annualActivity(db: Client, viewer: ImportActor, year: number) {
-  return callAsActor<{ gifts: Record<string, unknown>[] }>(
+  return callAsActor<{ gifts: { id: unknown; source: unknown }[] }>(
     db,
     viewer,
     "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number",

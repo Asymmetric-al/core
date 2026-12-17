@@ -90,7 +90,14 @@ const OLD_NAMED_SIGNALS = {
   donor_is_restricted_party: false,
 };
 
-const WITHOUT_A_NAME: [string, Fields][] = [
+const WITHOUT_A_NAME: [
+  string,
+  {
+    donor_named_to_worker?: "true" | boolean | null;
+    donor_giving_preferences?: { defaultAnonymousToRecipient: boolean };
+    donor_is_restricted_party?: boolean;
+  },
+][] = [
   ["absent, with the old columns saying named", { ...OLD_NAMED_SIGNALS }],
   ["absent", {}],
   ["null", { donor_named_to_worker: null }],
@@ -357,21 +364,21 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
   it.each(WITHOUT_A_NAME)(
     "the task model names nobody when the donor's flag is %s",
     (_label, naming) => {
-      const donor: Fields = {
+      const donor = {
         id: donorId,
         name: "Donor Wren",
         email: "wren@example.test",
         avatar_url: null,
+        ...("donor_named_to_worker" in naming
+          ? { named_to_worker: naming.donor_named_to_worker }
+          : undefined),
+        ...("donor_giving_preferences" in naming
+          ? {
+              giving_preferences: naming.donor_giving_preferences,
+              donor_is_restricted_party: naming.donor_is_restricted_party,
+            }
+          : undefined),
       };
-
-      if ("donor_named_to_worker" in naming) {
-        donor.named_to_worker = naming.donor_named_to_worker;
-      }
-
-      if ("donor_giving_preferences" in naming) {
-        donor.giving_preferences = naming.donor_giving_preferences;
-        donor.donor_is_restricted_party = naming.donor_is_restricted_party;
-      }
 
       const task = mapMissionaryTask({
         id: "task-wren",
@@ -386,7 +393,8 @@ describe("AL-2671 lane A4b: a task names its donor only when the reader's flag i
         completed_at: null,
         created_at: "2026-12-04",
         updated_at: "2026-12-04",
-        donor: donor as never,
+        // @ts-expect-error -- AL-2728: The wire value "true" must not disclose the donor when the model requires a boolean.
+        donor,
       });
 
       expect(task.donor).toEqual({

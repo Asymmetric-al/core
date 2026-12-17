@@ -406,7 +406,9 @@ async function compare(mode: (typeof MODES)[number], path: string) {
       ),
     );
 
-    expect(boundedAnswer).toBe(unboundedAnswer);
+    expect(boundedAnswer, `${mode.name} ${variant.name} Eve ${path}`).toBe(
+      unboundedAnswer,
+    );
     answers.push(before);
     const seen = requestFor(mode.base, path, variant).nextUrl.pathname;
 

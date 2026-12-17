@@ -450,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
             await plant();
             const before = await unchangedState();
             const result = await runBody();
-            await expect(unchangedState()).resolves.toEqual(before);
+            await expect(unchangedState(), name).resolves.toEqual(before);
 
             return result;
           });
@@ -536,7 +536,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatch(service);
 
         for (const runtime of ["anon", "authenticated"]) {
-          await expect(as(runtime, insertGift(null))).resolves.toMatch(
+          await expect(as(runtime, insertGift(null)), runtime).resolves.toMatch(
             /^42501 /,
           );
         }
@@ -918,7 +918,9 @@ describe.skipIf(!ADMIN_URL)(
                         VALUES ('${w.A.tenant}', 'evt_${randomUUID().replaceAll("-", "")}', 'payment_intent.succeeded', false, repeat('a', 64))`;
 
         for (const runtime of ["service_role", "authenticated", "anon"]) {
-          await expect(as(runtime, insert)).resolves.toMatch(/^42501 /);
+          await expect(as(runtime, insert), runtime).resolves.toMatch(
+            /^42501 /,
+          );
         }
 
         await role(db, null);
@@ -1134,7 +1136,7 @@ describe.skipIf(!ADMIN_URL)(
           ["DELETE FROM public.donation_saga_outbox WHERE id = $1", [row]],
           ["TRUNCATE public.donation_saga_outbox CASCADE", []],
         ] as [string, unknown[]][]) {
-          await expect(as("service_role", sql, params)).resolves.toMatch(
+          await expect(as("service_role", sql, params), sql).resolves.toMatch(
             /^23514 donation_saga_outbox_legacy_frozen/,
           );
         }
@@ -1414,7 +1416,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const row of of("table_acl")) {
           const actualTableAcl = await tableAcl(row.name);
           const expectedTableAcl = await savedAcl(row.acl, row.owner, "r");
-          expect(actualTableAcl).toEqual(expectedTableAcl);
+          expect(actualTableAcl, row.name).toEqual(expectedTableAcl);
         }
 
         const actualColumnAcls = await columnAcls();
@@ -1430,7 +1432,9 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const row of of("constraint")) {
           const [table, name] = row.name.split(" ");
-          await expect(keyDef(table, name)).resolves.toBe(row.definition);
+          await expect(keyDef(table, name), row.name).resolves.toBe(
+            row.definition,
+          );
         }
 
         await expect(added()).resolves.toEqual({

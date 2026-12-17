@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -70,41 +71,48 @@ export const GET = withOperation(
   { tenantAdministrator: true, platformOperator: true },
 );
 
-export const PATCH = withOperation(
-  async ({ auth, request, requestId, sessionClient }) => {
-    const parsed = mutationSchema.safeParse(await readJsonBodyOrNull(request));
-
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Invalid Eve notification request.", requestId },
-        { status: 400 },
+export function createEveNotificationPatch(readAuth: typeof getAuthContext) {
+  return withOperation(
+    async ({ auth, request, requestId, sessionClient }) => {
+      const parsed = mutationSchema.safeParse(
+        await readJsonBodyOrNull(request),
       );
-    }
 
-    try {
-      await (parsed.data.kind === "channel"
-        ? updateEveNotificationChannel({
-            ...parsed.data,
-            requestId,
-            sessionClient,
-          })
-        : setEveNotificationRecipient({
-            ...parsed.data,
-            requestId,
-            sessionClient,
-          }));
+      if (!parsed.success) {
+        return NextResponse.json(
+          { error: "Invalid Eve notification request.", requestId },
+          { status: 400 },
+        );
+      }
 
-      return NextResponse.json({
-        ...(await adminView({ sessionClient, tenantId: auth.tenantId })),
-        requestId,
-      } satisfies EveNotificationsAnswer);
-    } catch (error) {
-      return toErrorResponse(
-        error,
-        "Failed to update Eve notifications.",
-        requestId,
-      );
-    }
-  },
-  { tenantAdministrator: true, platformOperator: true },
-);
+      try {
+        await (parsed.data.kind === "channel"
+          ? updateEveNotificationChannel({
+              ...parsed.data,
+              requestId,
+              sessionClient,
+            })
+          : setEveNotificationRecipient({
+              ...parsed.data,
+              requestId,
+              sessionClient,
+            }));
+
+        return NextResponse.json({
+          ...(await adminView({ sessionClient, tenantId: auth.tenantId })),
+          requestId,
+        } satisfies EveNotificationsAnswer);
+      } catch (error) {
+        return toErrorResponse(
+          error,
+          "Failed to update Eve notifications.",
+          requestId,
+        );
+      }
+    },
+    { tenantAdministrator: true, platformOperator: true },
+    { readAuth },
+  );
+}
+
+export const PATCH = createEveNotificationPatch(getAuthContext);

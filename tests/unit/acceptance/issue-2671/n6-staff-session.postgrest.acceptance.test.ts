@@ -459,7 +459,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
         hint: null,
         message: "Member care writes require an active tenant assignment.",
       });
-      await expect(state()).resolves.toEqual(before);
+      await expect(state(), name).resolves.toEqual(before);
     }
   });
 

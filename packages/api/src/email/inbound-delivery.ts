@@ -171,10 +171,7 @@ async function readInboundLink(
     throw new Error(`inbound_dispatch_link_failed: ${error.message}`);
   }
 
-  return (
-    (data as { initial_dispatch_request_id?: string | null } | null)
-      ?.initial_dispatch_request_id ?? null
-  );
+  return data?.initial_dispatch_request_id ?? null;
 }
 
 async function dispatchLinkedRequest(
@@ -225,6 +222,7 @@ export async function dispatchInboundMessage(
   rowId: string,
   emailId: string,
   dispatcher?: Dispatcher,
+  requestDispatch: typeof requestWorkflowDispatch = requestWorkflowDispatch,
 ): Promise<InboundDispatchResult> {
   if (!(await isInboundTenantActive(client, tenantId))) {
     return { outcome: "held" };
@@ -257,13 +255,7 @@ export async function dispatchInboundMessage(
     );
   }
 
-  const history = (earlier.data ?? []) as {
-    id: string;
-    idempotency_key: string;
-    status: string;
-    dispatch_attempts: number;
-  }[];
-
+  const history = earlier.data ?? [];
   const [latest] = history;
 
   if (!latest) {
@@ -274,7 +266,7 @@ export async function dispatchInboundMessage(
         ? providerKey
         : `inbound-email-row/${rowId}`;
 
-    return await requestWorkflowDispatch(
+    return await requestDispatch(
       { client, dispatcher },
       {
         tenantId,

@@ -1,6 +1,7 @@
-import { getAdminClient } from "@asym/database/supabase/admin";
+import type { JsonObject } from "@asym/database/types";
+import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createStripeClient } from "../../../../../packages/api/src/stripe/client";
@@ -17,33 +18,57 @@ import {
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
-vi.mock("@asym/database/supabase/admin", async (original) => ({
-  ...(await original<typeof import("@asym/database/supabase/admin")>()),
-  getAdminClient: vi.fn(),
-}));
+const { SECRET, adminKey, databaseUrl } = vi.hoisted(() => {
+  const secret = "whsec_wp12_recurring_events_secret";
+  const key = "offline-recurring-admin";
+  const url = "https://recurring.example.test";
+  vi.stubEnv("STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET", secret);
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_dummy");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", key);
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
 
-vi.mock("@asym/env", async (original) => {
-  const actual = await original<typeof import("@asym/env")>();
-
-  return {
-    ...actual,
-    serverEnv: {
-      ...actual.serverEnv,
-      STRIPE_PAYMENT_EVENTS_WEBHOOK_SECRET:
-        "whsec_wp12_recurring_events_secret",
-      STRIPE_SECRET_KEY: "sk_test_dummy",
-    },
-  };
+  return { SECRET: secret, adminKey: key, databaseUrl: url };
 });
+
+function adminTransport(
+  database: typeof fetch,
+  provider?: () => Promise<Response>,
+) {
+  const transport: typeof fetch = async (input, init) => {
+    const url = postgrestRequestUrl(input);
+
+    if (
+      provider &&
+      url.origin === "https://api.stripe.com" &&
+      url.pathname === "/v1/invoices/in_alpha1" &&
+      init?.method === "POST"
+    ) {
+      return await provider();
+    }
+
+    if (
+      url.origin !== databaseUrl ||
+      new Headers(init?.headers).get("apikey") !== adminKey
+    ) {
+      throw new Error("Unexpected monthly webhook request");
+    }
+
+    return await database(input, init);
+  };
+
+  vi.stubGlobal("fetch", transport);
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  vi.mocked(getAdminClient).mockReset();
 });
 
-const SECRET = "whsec_wp12_recurring_events_secret";
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
 const TENANT = "00000000-0000-0000-0000-00000000000a";
 const OTHER = "00000000-0000-0000-0000-00000000000b";
 const OP = "99999999-9999-4999-8999-999999999999";
@@ -69,7 +94,7 @@ function invoiceObject(subscription: string | null = "sub_alpha1") {
   };
 }
 
-function eventBody(type: string, object: Record<string, unknown>) {
+function eventBody(type: string, object: JsonObject) {
   return JSON.stringify({
     id: `evt_${type.replaceAll(".", "_")}`,
     object: "event",
@@ -105,13 +130,13 @@ function fakeDatabase(
   answers: Record<
     string,
     {
-      data?: Record<string, unknown> | null;
+      data?: JsonObject | null;
       error?: { code?: string; message: string };
     }
   > = {},
 ) {
-  const calls: { fn: string; args: Record<string, unknown> }[] = [];
-  let stored: Record<string, unknown> | null = null;
+  const calls: { fn: string; args: JsonObject }[] = [];
+  let stored: JsonObject | null = null;
 
   const accounts = strictTableClient({
     payment_provider_accounts: [
@@ -125,7 +150,7 @@ function fakeDatabase(
     ],
   });
 
-  const client = createFakeSupabaseClient(async (input, init) => {
+  const database: typeof fetch = async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
 
     if (
@@ -187,9 +212,14 @@ function fakeDatabase(
     }
 
     return Response.json(answer?.data ?? { outcome: "applied" });
-  });
+  };
 
-  return { client, calls, stored: () => stored };
+  return {
+    client: createFakeSupabaseClient(database),
+    database,
+    calls,
+    stored: () => stored,
+  };
 }
 
 function handler(
@@ -253,7 +283,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
       outcome: "applied",
     });
     expect(h.reader).toHaveBeenCalledOnce();
-    expect(h.reader.mock.calls[0]![0]).toMatchObject({
+    expect(entryAt(h.reader.mock.calls, 0)[0]).toMatchObject({
       account: "acct_alpha1",
       invoiceId: "in_alpha1",
     });
@@ -261,7 +291,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
       "claim_provider_event",
       "apply_invoice",
     ]);
-    expect(db.calls[1]!.args).toEqual({
+    expect(entryAt(db.calls, 1).args).toEqual({
       p_event: "00000000-0000-0000-0000-000000000201",
       p_attempt: 3,
       p_payments: {
@@ -309,7 +339,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
       outcome: "not_recurring",
     });
     expect(h.reader).not.toHaveBeenCalled();
-    expect(db.calls[1]!.args.p_payments).toBeNull();
+    expect(entryAt(db.calls, 1).args.p_payments).toBeNull();
   });
 
   it("a failed renewal sends the queued collection stop after the apply commits", async () => {
@@ -342,10 +372,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
       apply_invoice: { data: { outcome: "applied", disable_op_id: OP } },
     });
 
-    vi.mocked(getAdminClient).mockReturnValue({
-      client: db.client,
-      error: null,
-    });
+    adminTransport(db.database);
 
     const send = vi
       .spyOn(recurringDispatch, "sendOperation")
@@ -374,10 +401,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
       { data: { outcome: "applied", disable_op_id: "invalid" } },
     ]) {
       const db = fakeDatabase({ apply_invoice: result });
-      vi.mocked(getAdminClient).mockReturnValue({
-        client: db.client,
-        error: null,
-      });
+      adminTransport(db.database);
 
       const res = await POST(
         request(eventBody("invoice.payment_failed", invoiceObject())),
@@ -433,7 +457,7 @@ describe("AL-2685 WP12: invoice and subscription events reach the monthly reduce
       "claim_provider_event",
       "record_provider_event_failure",
     ]);
-    expect(db.calls[1]!.args).toMatchObject({
+    expect(entryAt(db.calls, 1).args).toMatchObject({
       p_event_id: "00000000-0000-0000-0000-000000000201",
       p_attempt: 3,
       p_error_code: "invoice_fetch_failed",
@@ -559,7 +583,7 @@ describe("the inline monthly dispatch budget", () => {
         return Promise.resolve(Response.json(claim));
       });
 
-      const client = createFakeSupabaseClient(async (input, init) => {
+      const database: typeof fetch = async (input, init) => {
         const { pathname } = postgrestRequestUrl(input);
 
         if (!init?.signal || !pathname.startsWith("/rest/v1/rpc/")) {
@@ -570,9 +594,7 @@ describe("the inline monthly dispatch budget", () => {
         const args = await parsePostgrestJsonBody(init, requestArgs);
 
         return await rpc(pathname.slice("/rest/v1/rpc/".length), args);
-      });
-
-      vi.mocked(getAdminClient).mockReturnValue({ client, error: null });
+      };
 
       const disable = vi.fn(async () => {
         await new Promise<void>((resolve) => {
@@ -587,7 +609,7 @@ describe("the inline monthly dispatch budget", () => {
         });
       });
 
-      vi.stubGlobal("fetch", disable);
+      adminTransport(database, disable);
 
       const failed = vi.fn();
       const pending = recurringDispatch.sendOperation(OP).catch(failed);
@@ -602,18 +624,23 @@ describe("the inline monthly dispatch budget", () => {
       await pending;
       expect(vi.getTimerCount()).toBe(0);
 
-      if (stall === "claim_recurring_op") {
-        expect(rpc).toHaveBeenCalledOnce();
-        expect(disable).not.toHaveBeenCalled();
-      } else {
-        expect(disable).toHaveBeenCalledOnce();
-        expect(rpc).toHaveBeenCalledTimes(2);
-        expect(rpc).toHaveBeenLastCalledWith("record_recurring_op_result", {
-          p_op: OP,
-          p_attempt: 2,
-          p_res: { result: "succeeded", providerObjectId: "in_alpha1" },
-        });
-      }
+      const claiming = stall === "claim_recurring_op";
+      expect(rpc).toHaveBeenCalledTimes(claiming ? 1 : 2);
+      expect(disable).toHaveBeenCalledTimes(claiming ? 0 : 1);
+      expect(rpc.mock.calls.slice(1)).toEqual(
+        claiming
+          ? []
+          : [
+              [
+                "record_recurring_op_result",
+                {
+                  p_op: OP,
+                  p_attempt: 2,
+                  p_res: { result: "succeeded", providerObjectId: "in_alpha1" },
+                },
+              ],
+            ],
+      );
     },
   );
 });

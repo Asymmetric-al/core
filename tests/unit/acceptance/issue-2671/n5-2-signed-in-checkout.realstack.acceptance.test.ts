@@ -289,7 +289,7 @@ describe.skipIf(!ADMIN_URL)(
             "elsewhere.example.test",
             null,
           ]) {
-            await expect(way(other)).resolves.toBe(w.siteA.host);
+            await expect(way(other), String(other)).resolves.toBe(w.siteA.host);
           }
 
           await expect(way(alias, second.siteId)).resolves.toBe(second.host);
@@ -1159,7 +1159,10 @@ describe.skipIf(!ADMIN_URL)(
 
             const staffLinked = await person(db, w.A, { confirmed: true });
             await linkDonorToLogin(db, w.A, named, staffLinked.user, linkedBy);
-            await expect(settledDonor(db, w.A, gift)).resolves.toMatchObject({
+            await expect(
+              settledDonor(db, w.A, gift),
+              linkedBy,
+            ).resolves.toMatchObject({
               outcome: "applied",
               donor: null,
             });

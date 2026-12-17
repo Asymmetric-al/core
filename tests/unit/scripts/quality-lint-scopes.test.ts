@@ -2,10 +2,8 @@ import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,10 +11,9 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { countFindings } from "../../../scripts/verify/lint-pending.mts";
+import { diagnosticRule } from "../../fixtures/quality/diagnostic.ts";
 import {
   invoke,
-  policyFiles,
   policyFixture,
   removeFixture,
   root,
@@ -274,7 +271,7 @@ const cases: Case[] = [
     clean: "apps/admin/features/preview-state.tsx",
   },
   {
-    scope: "a negated condition in a package with no pending entry for it",
+    scope: "a negated condition in a package",
     rule: "unicorn/no-negated-condition",
     fail: "packages/config/negated.ts",
     count: 1,
@@ -380,22 +377,16 @@ function source(tree: Tree, file: string) {
   return readFileSync(path.join(fixtures, tree, `${file}.txt`), "utf-8");
 }
 
-// The rule name comes from the pending verifier's classifier; the file and first label line from the report.
 function readFinding(diagnostic: unknown): Finding {
-  const [row] = countFindings({
-    number_of_files: 1,
-    diagnostics: [diagnostic],
-  });
-
   const label = isDiagnostic(diagnostic) ? diagnostic.labels[0] : undefined;
 
-  if (!row || !label || !isDiagnostic(diagnostic)) {
+  if (!label || !isDiagnostic(diagnostic)) {
     throw new Error(`Unexpected diagnostic: ${JSON.stringify(diagnostic)}`);
   }
 
   return {
     file: diagnostic.filename.replaceAll("\\", "/"),
-    rule: row.rule,
+    rule: diagnosticRule(diagnostic),
     line: label.span.line,
   };
 }
@@ -512,25 +503,9 @@ function seedMisses(seeds: readonly Seed[]): string[] {
   return misses;
 }
 
-// The real root config, launcher and backend in an isolated copy. No pending list is copied, so the whole policy
-// applies and a clean twin is clean under every rule, not just the one its case names.
 function lint(tree: Tree): Run {
-  const directory = mkdtempSync(
-    path.join(tmpdir(), `quality-lint-scopes-${tree}-`),
-  );
-
+  const directory = policyFixture();
   directories.push(directory);
-
-  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
-    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
-    copyFileSync(path.join(root, file), path.join(directory, file));
-  }
-
-  symlinkSync(
-    path.join(root, "node_modules"),
-    path.join(directory, "node_modules"),
-    "junction",
-  );
 
   const targets = treeFiles(tree);
 
@@ -750,7 +725,7 @@ describe("lint scopes through the real root config", () => {
   });
 
   it(
-    "enforces all 46 rules newly cleared from pending.json in M2 (VR-4)",
+    "enforces all 46 rules enabled in M2 (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1063,7 +1038,7 @@ describe("lint scopes through the real root config", () => {
           file: "tests/unit/m2-prefer-todo.test.ts",
           fail: 'import { test } from "vitest";\n\ntest("pending case");\n',
           clean:
-            'import { test } from "vitest";\n\ntest.todo("pending case");\n',
+            'import { expect, test } from "vitest";\n\ntest("checks a result", () => {\n  expect(Math.max(1, 2)).toBe(2);\n});\n',
         },
       ];
 
@@ -1073,7 +1048,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces all 6 rules RS-scripts cleared from pending.json, in a script (VR-4)",
+    "enforces all 6 rules RS-scripts enabled, in a script (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1126,7 +1101,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces rules newly cleared from pending.json in RS-* Wave 3 Batch 1 (VR-4)",
+    "enforces rules enabled in RS-* Wave 3 Batch 1 (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1196,7 +1171,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 2 rules RS-factory-console cleared from pending.json (VR-4)",
+    "enforces the 2 rules RS-factory-console enabled (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1255,7 +1230,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 4 rules RS-ui cleared from pending.json (VR-4)",
+    "enforces the 4 rules RS-ui enabled (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1328,7 +1303,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 10 rules RS-react, RS-accessibility and RS-tanstack-query cleared from pending.json (VR-4)",
+    "enforces the 10 rules RS-react, RS-accessibility and RS-tanstack-query enabled (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1409,7 +1384,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 5 rules RS-apps-admin CMS/core cleared from pending.json (VR-4)",
+    "enforces the 5 rules RS-apps-admin CMS/core enabled (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1480,7 +1455,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces query/no-unstable-deps, which RS-packages-database cleared from pending.json (VR-4)",
+    "enforces query/no-unstable-deps, which RS-packages-database enabled (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1498,7 +1473,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 3 rules RS-packages-api platform/CMS cleared from pending.json (VR-4)",
+    "enforces the 3 rules RS-packages-api platform/CMS enabled (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1531,7 +1506,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 2 rules RS-packages-auth cleared from pending.json across the repository (VR-4)",
+    "enforces the 2 rules RS-packages-auth enabled across the repository (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1556,7 +1531,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests with the real pending list applied, once RS-tests deletes both PS-1 entries (VR-4)",
+    "enforces typescript/no-explicit-any and eslint/no-unused-vars in root tests (VR-4)",
     () => {
       const directory = policyFixture();
 
@@ -1621,7 +1596,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the six Vitest rules cleared from pending.json and the narrowed vitest/prefer-called-with scope in RS-vitest Wave 3 Batch 2 (VR-4)",
+    "enforces the six Vitest rules enabled and the narrowed vitest/prefer-called-with scope in RS-vitest Wave 3 Batch 2 (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1681,7 +1656,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces all 13 playwright rules and 4 additional rules RS-playwright cleared from pending.json (VR-4)",
+    "enforces all 13 playwright rules and 4 additional rules RS-playwright enabled (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1943,7 +1918,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces jsx-a11y/no-redundant-roles, which RS-apps-admin cleared from pending.json (VR-4)",
+    "enforces jsx-a11y/no-redundant-roles, which RS-apps-admin enabled (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1961,7 +1936,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 2 rules RS-api-admin-ops cleared from pending.json (VR-4)",
+    "enforces the 2 rules RS-api-admin-ops enabled (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -1986,7 +1961,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces oxc/no-accumulating-spread newly cleared from pending.json by RS-packages-api eve (VR-4)",
+    "enforces oxc/no-accumulating-spread enabled by RS-packages-api eve (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -2004,7 +1979,7 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "runs the released admin rules in the Admin workspace with pending applied (VR-4)",
+    "runs the released admin rules in the Admin workspace (VR-4)",
     () => {
       const seeds: readonly Seed[] = [
         {
@@ -2307,9 +2282,9 @@ describe("lint scopes through the real root config", () => {
   );
 
   it(
-    "enforces the 123 rules restored in root tests (VR-4)",
+    "enforces the 158 rules restored in root tests (VR-4)",
     () => {
-      expect(new Set(testRules.map(({ rule }) => rule)).size).toBe(123);
+      expect(new Set(testRules.map(({ rule }) => rule)).size).toBe(158);
       expect(seedMisses(testRules)).toEqual([]);
     },
     2 * timeout,

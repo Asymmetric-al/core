@@ -439,7 +439,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       try {
         await removeTenantsAndLogins(db, made);
-        await expect(leftovers(db, made)).resolves.toEqual({});
+        assert.deepEqual(await leftovers(db, made), {});
       } finally {
         await db.end();
       }

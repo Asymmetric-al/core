@@ -2,7 +2,7 @@
 
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useId } from "react";
+import { createContext, useContext, useId } from "react";
 
 import {
   DeleteNamedViewDialog,
@@ -13,12 +13,15 @@ import {
 import { GiftHistoryRows } from "./gift-history-rows";
 import { GiftHistoryViewSettingsMenu } from "./gift-history-view-settings-menu";
 import { GiftHistoryViewSwitcher } from "./gift-history-view-switcher";
-import { useGiftHistoryViewController } from "./use-gift-history-view-controller";
+import {
+  useGiftHistoryViewController,
+  useGiftHistorySettings,
+} from "./use-gift-history-view-controller";
 import { ContributionOperationShell } from "../contributions/operation-shell";
 
 import type { CrmDonorDetailResponse } from "@asym/database/types";
 
-interface GiftHistorySectionProps {
+export interface GiftHistorySectionProps {
   detail: CrmDonorDetailResponse | undefined;
   isLoading: boolean;
   onOpenGift: (donationId: string) => void;
@@ -37,13 +40,16 @@ function GiftHistoryLoading() {
   );
 }
 
-export function GiftHistorySection({
+export function GiftHistoryView({
+  settings,
   detail,
   isLoading,
   onOpenGift,
   onRefresh,
-}: GiftHistorySectionProps) {
-  const giftHistory = useGiftHistoryViewController({ detail });
+}: GiftHistorySectionProps & {
+  settings: ReturnType<typeof useGiftHistorySettings>;
+}) {
+  const giftHistory = useGiftHistoryViewController({ detail, settings });
   const headingId = useId();
 
   const handleGiftHistoryApplyNamedView = giftHistory.applyNamedView;
@@ -224,4 +230,20 @@ export function GiftHistorySection({
       />
     </>
   );
+}
+
+function ConnectedGiftHistory(props: GiftHistorySectionProps) {
+  const settings = useGiftHistorySettings();
+
+  return <GiftHistoryView {...props} settings={settings} />;
+}
+
+export const GiftHistorySource = createContext(
+  (props: GiftHistorySectionProps) => <ConnectedGiftHistory {...props} />,
+);
+
+export function GiftHistorySection(props: GiftHistorySectionProps) {
+  const renderHistory = useContext(GiftHistorySource);
+
+  return renderHistory(props);
 }

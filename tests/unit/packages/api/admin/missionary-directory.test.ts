@@ -1,3 +1,4 @@
+import { serviceClient as getAdminClientMock } from "./staff-clients";
 import { NextRequest } from "next/server";
 import {
   administrator,
@@ -7,16 +8,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { GET } from "../../../../../packages/api/src/admin/missionary-directory";
-
-const { getAdminClientMock } = vi.hoisted(() => ({
-  getAdminClientMock: vi.fn(() => {
-    throw new Error("getAdminClient must not be called");
-  }),
-}));
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: getAdminClientMock,
-}));
 
 const staff = {
   ...administrator,

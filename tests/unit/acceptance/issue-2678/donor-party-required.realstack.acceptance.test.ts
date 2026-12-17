@@ -110,6 +110,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.donors (tenant_id, name, email) values ($1, 'Missing Party', $2)",
             [id.TA, `r5b-omit-${randomUUID()}@example.test`],
           ),
+          "postgres insert omitting party_id",
         ).resolves.toBe("23502");
 
         await expect(
@@ -118,6 +119,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.donors (tenant_id, party_id, name, email) values ($1, null, 'Null Party', $2)",
             [id.TA, `r5b-null-${randomUUID()}@example.test`],
           ),
+          "postgres insert with explicit NULL party_id",
         ).resolves.toBe("23502");
 
         await expect(
@@ -126,6 +128,7 @@ describe.skipIf(!ADMIN_URL)(
             "insert into public.donors (name, email) values ('No Tenant', $1)",
             [`r5b-notenant-${randomUUID()}@example.test`],
           ),
+          "postgres insert with NULL tenant_id and NULL party_id",
         ).resolves.toBe("23502");
 
         await expect(
@@ -134,6 +137,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.donors set party_id = null where id = $1",
             [id.dA],
           ),
+          "postgres update clearing party_id",
         ).resolves.toBe("23502");
 
         await expect(
@@ -142,6 +146,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.donors set tenant_id = null where id = $1",
             [id.dA],
           ),
+          "postgres update clearing tenant_id while party_id is NOT NULL",
         ).resolves.toBe("23514");
 
         await db.query("savepoint replica_probe");
@@ -154,6 +159,7 @@ describe.skipIf(!ADMIN_URL)(
               "insert into public.donors (tenant_id, name, email) values ($1, 'Replica Missing Party', $2)",
               [id.TA, `r5b-replica-${randomUUID()}@example.test`],
             ),
+            "replica-mode insert bypassing triggers still hits NOT NULL",
           ).resolves.toBe("23502");
         } finally {
           await db.query("rollback to savepoint replica_probe");
@@ -172,6 +178,7 @@ describe.skipIf(!ADMIN_URL)(
               "insert into public.donors (tenant_id, name, email) values ($1, 'Service Missing Party', $2)",
               [id.TA, `r5b-svc-${randomUUID()}@example.test`],
             ),
+            "service_role insert omitting party_id",
           ).resolves.toBe("23502");
           await expect(
             failure(
@@ -179,6 +186,7 @@ describe.skipIf(!ADMIN_URL)(
               "insert into public.donors (tenant_id, party_id, name, email) values ($1, null, 'Service Null Party', $2)",
               [id.TA, `r5b-svc-null-${randomUUID()}@example.test`],
             ),
+            "service_role insert with NULL party_id",
           ).resolves.toBe("23502");
           await expect(
             failure(
@@ -186,6 +194,7 @@ describe.skipIf(!ADMIN_URL)(
               "update public.donors set party_id = null where id = $1",
               [id.dA],
             ),
+            "service_role update clearing party_id",
           ).resolves.toBe("23502");
         } finally {
           await db.query("rollback to savepoint service_probe");
@@ -205,6 +214,7 @@ describe.skipIf(!ADMIN_URL)(
               "insert into public.donors (tenant_id, name) values ($1, 'Guard Missing Party')",
               [id.TA],
             ),
+            "tenant_guard insert omitting party_id",
           ).resolves.toBe("23502");
           await expect(
             failure(
@@ -212,6 +222,7 @@ describe.skipIf(!ADMIN_URL)(
               "insert into public.donors (tenant_id, party_id, name) values ($1, null, 'Guard Null Party')",
               [id.TA],
             ),
+            "tenant_guard insert with NULL party_id",
           ).resolves.toBe("23502");
         } finally {
           await db.query("rollback to savepoint guard_probe");
@@ -383,7 +394,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query(fixtureSql(id));
 
-        const verifyDonor = async (donorId: string, expectedParty?: string) => {
+        const verifyDonor = async (donorId: string, expectedParty: string) => {
           const r = await db.query(
             `select d.tenant_id, d.party_id, p.tenant_id as party_tenant
                from public.donors d
@@ -397,9 +408,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(readColumn(r.rows[0], "party_tenant")).toBe(id.TA);
           expect(readColumn(r.rows[0], "party_id")).toBeTypeOf("string");
 
-          if (expectedParty) {
-            expect(readColumn(r.rows[0], "party_id")).toBe(expectedParty);
-          }
+          expect(readColumn(r.rows[0], "party_id")).toBe(expectedParty);
         };
 
         const partner = await keep(

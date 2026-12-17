@@ -1,5 +1,8 @@
+import { expectUnusedAdminClient } from "../../../fixtures/expect-unused-admin-client";
 import { viewerProjectedContributionDetailSchema } from "../../../../packages/api/src/admin/contribution-operations/answers";
 import { z } from "zod";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
 import type { Database } from "@asym/database/types";
 import { randomUUID } from "node:crypto";
 
@@ -29,9 +32,8 @@ import { parseAdminContributionsParams } from "../../../../packages/api/src/admi
 import { listAdminContributions } from "../../../../packages/api/src/admin/contributions/service";
 import { GET as summaryGET } from "../../../../packages/api/src/admin/contributions/summary";
 
-import type * as RequestSessionModule from "../../../../packages/api/src/shared/request-session-client";
+import { withGiftReadSession } from "./gift-read-session";
 import type { AuthContext } from "../../../../packages/auth/context";
-import type * as AuthModule from "../../../../packages/auth/context";
 import {
   readBoolean,
   readRow,
@@ -40,43 +42,20 @@ import {
   readText,
 } from "./postgres-result";
 
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "unused-admin-client-fixture");
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;
 const service = process.env.WP8A_REST_IT_SERVICE_KEY;
 const anon = process.env.WP8A_REST_IT_ANON_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
 const ready = [url, database, service, anon].every(Boolean);
-
-const s = vi.hoisted<{
-  auth: AuthContext | null;
-  session: ReturnType<typeof createClient<Database>> | null;
-  adminClients: number;
-}>(() => ({
-  auth: null,
-  session: null,
-  adminClients: 0,
-}));
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => s.auth,
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (orig) => ({
-    ...(await orig<typeof RequestSessionModule>()),
-    createRequestSessionClient: async () => s.session,
-  }),
-);
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    s.adminClients += 1;
-
-    return { client: null, error: "the reads on the session use no admin" };
-  },
-}));
 
 test.runIf(required && !ready)(
   "local-supabase supplies the stack's URL, database, service key and anon key (fails, never skips)",
@@ -258,6 +237,9 @@ describe.skipIf(!ready)(
     }
 
     beforeAll(async () => {
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", requiredFixture(url));
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", requiredFixture(anon));
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
       await db.connect();
       fx = await commit(() => seedTwoTenants(db));
 
@@ -442,6 +424,8 @@ describe.skipIf(!ready)(
     }, 300_000);
 
     afterAll(async () => {
+      vi.unstubAllEnvs();
+
       try {
         if (fx !== undefined) {
           await removeTwoTenants(db, fx);
@@ -465,6 +449,8 @@ describe.skipIf(!ready)(
       } finally {
         await db.end();
       }
+
+      expectUnusedAdminClient();
     });
 
     const sessionOf = (caller: Caller, tenant = caller.tenant) =>
@@ -511,10 +497,27 @@ describe.skipIf(!ready)(
       run: () => Promise<T>,
       sessionTenant = caller.tenant,
     ) {
-      s.auth = authOf(caller);
-      s.session = sessionOf(caller, sessionTenant);
-      s.adminClients = 0;
-      const value = await run();
+      const s = { adminClients: 0 };
+
+      const resources = {
+        createAuditLogger,
+        getAdminClient: () => {
+          s.adminClients += 1;
+
+          return {
+            client: null,
+            error: "the reads on the session use no admin",
+          };
+        },
+      };
+
+      const value = await withGiftReadSession(
+        authOf(caller),
+        caller.login.token,
+        () => runWithOperationResources(resources, run),
+        sessionTenant,
+      );
+
       expect(s.adminClients).toBe(0);
 
       return value;
@@ -523,6 +526,7 @@ describe.skipIf(!ready)(
     const bearer = (caller: Caller) => ({
       authorization: `Bearer ${caller.login.token}`,
       "x-asym-tenant": caller.tenant,
+      "x-asym-role-class": caller.membershipRole,
     });
 
     async function list(caller: Caller, query = "limit=100") {

@@ -45,7 +45,20 @@ type AssignmentInput = {
   reason?: string;
 };
 
-type FinishInput = Record<string, unknown>;
+type FinishInput = {
+  outcome: string;
+  route?: string | null;
+} & Record<
+  string,
+  | string
+  | null
+  | undefined
+  | { maxRounds: number }
+  | { code: string; detail?: string; recovery?: string }
+  | { pr: { number: number } }
+  | { control: string }
+  | { goal: string }
+>;
 
 const ASSIGNED_AT = "2026-11-11T09:00:00.000Z";
 const LATER = "2026-11-11T10:00:00.000Z";

@@ -103,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
           `${f.siteNameA}.`,
           `${f.siteNameA}:443`,
         ]) {
-          await expect(homeAsAnon(db, spelling)).resolves.toEqual(
+          await expect(homeAsAnon(db, spelling), spelling).resolves.toEqual(
             home(f.homeA),
           );
         }
@@ -139,7 +139,9 @@ describe.skipIf(!ADMIN_URL)(
           long,
           null,
         ]) {
-          await expect(homeAsAnon(db, asked)).resolves.toEqual([]);
+          await expect(homeAsAnon(db, asked), String(asked)).resolves.toEqual(
+            [],
+          );
         }
       }));
 
@@ -161,7 +163,10 @@ describe.skipIf(!ADMIN_URL)(
           "bücher.example.org",
           ascii.replace("xn--bcher-kva", "bücher"),
         ]) {
-          await expect(homeAsAnon(db, asked)).resolves.toEqual([]);
+          await expect(
+            homeAsAnon(db, asked),
+            JSON.stringify(asked),
+          ).resolves.toEqual([]);
         }
       }));
 

@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 
 import { Client, DatabaseError } from "pg";
 import type { QueryResultRow } from "pg";
-import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
 
 import type {
   FileRow,
@@ -13,7 +21,9 @@ import type {
   Summary,
 } from "@asym/database/types";
 
+import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import { parseImportChunk } from "../../../../packages/api/src/admin/crm/imports/parse";
+import { readRequiredRow, readRowId } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -142,7 +152,7 @@ describe.skipIf(!ADMIN_URL)(
         [batchId],
       );
 
-      return Number(res.rows[0]!.attempt);
+      return Number(readRequiredRow(res.rows[0]).attempt);
     }
 
     async function applyAll(batchId: string) {
@@ -196,7 +206,7 @@ describe.skipIf(!ADMIN_URL)(
       throw new Error("reverse did not finish");
     }
 
-    async function one<T extends QueryResultRow = Record<string, unknown>>(
+    async function one<T extends QueryResultRow = UnvalidatedFields>(
       sql: string,
       params: unknown[],
     ): Promise<T | undefined> {
@@ -211,16 +221,16 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<{ ok: boolean; code?: string; hint?: string }> {
       await resetRole(db);
 
-      return await db.query(sql, params).then(
-        () => ({ ok: true }),
-        (error: unknown) => {
+      return await db
+        .query(sql, params)
+        .then(() => ({ ok: true }))
+        .catch((error: unknown) => {
           if (!(error instanceof DatabaseError)) {
             throw error;
           }
 
           return { ok: false, code: error.code, hint: error.hint };
-        },
-      );
+        });
     }
 
     function worker(
@@ -316,8 +326,8 @@ describe.skipIf(!ADMIN_URL)(
       ok(
         await commitImportRpc(db, t.admin, {
           p_batch_id: status.batch_id,
-          p_digest: status.digest!,
-          p_expected: status.expected!,
+          p_digest: status.digest,
+          p_expected: status.expected,
           p_reason: "Reviewed the dry run totals",
         }),
       );
@@ -477,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
         problem: null,
       });
       expect((await db.query(outcomes, [A.tenant, repeat])).rows).toEqual([
-        { result: "unchanged", target_id: closed!.id },
+        { result: "unchanged", target_id: readRequiredRow(closed).id },
       ]);
     });
 
@@ -538,8 +548,8 @@ describe.skipIf(!ADMIN_URL)(
       ok(
         await commitImportRpc(db, A.admin, {
           p_batch_id: batch,
-          p_digest: status.digest!,
-          p_expected: status.expected!,
+          p_digest: status.digest,
+          p_expected: status.expected,
           p_reason: "Reviewed names and totals",
         }),
       );
@@ -672,13 +682,10 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT missionary_id FROM public.unreviewed_worker_security_levels()",
       );
 
-      expect(signal.ok).toBe(true);
-
-      if (signal.ok) {
-        const ids = signal.rows.map((r) => r.missionary_id);
-        expect(ids).toContain(plain.id);
-        expect(ids).not.toContain(restricted.id);
-      }
+      assert.isTrue(signal.ok);
+      const ids = signal.rows.map((r) => r.missionary_id);
+      expect(ids).toContain(plain.id);
+      expect(ids).not.toContain(restricted.id);
 
       const release = await attempt(
         "SELECT private.check_publish_worker_safety($1, ARRAY[$2]::uuid[], NULL, 'unlisted')",
@@ -1089,13 +1096,15 @@ describe.skipIf(!ADMIN_URL)(
         editedDonor.id,
       ]);
 
-      const note = (
-        await db.query<{ id: string }>(
-          `INSERT INTO public.donor_activities (tenant_id, donor_id, type, title)
+      const note = readRowId(
+        (
+          await db.query<{ id: string }>(
+            `INSERT INTO public.donor_activities (tenant_id, donor_id, type, title)
            VALUES ($1, $2, 'note', 'Called') RETURNING id`,
-          [w.A.tenant, notedDonor.id],
-        )
-      ).rows[0]!.id;
+            [w.A.tenant, notedDonor.id],
+          )
+        ).rows[0],
+      );
 
       await db.query("DELETE FROM public.donor_activities WHERE id = $1", [
         note,
@@ -1173,18 +1182,17 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT missionary_id FROM public.unreviewed_worker_security_levels()",
       );
 
-      expect(signal.ok).toBe(true);
+      assert.isTrue(signal.ok);
+      const ids = signal.rows.map((r) => r.missionary_id);
+      expect(ids).toContain(busyWorker.id);
+      expect(ids).not.toContain(quietWorker.id);
 
-      if (signal.ok) {
-        const ids = signal.rows.map((r) => r.missionary_id);
-        expect(ids).toContain(busyWorker.id);
-        expect(ids).not.toContain(quietWorker.id);
-      }
-
-      const quietParty = (await one<{ party_id: string }>(
-        "SELECT party_id FROM public.donors WHERE id = $1",
-        [quietDonor.id],
-      ))!.party_id;
+      const quietParty = readRequiredRow(
+        await one<{ party_id: string }>(
+          "SELECT party_id FROM public.donors WHERE id = $1",
+          [quietDonor.id],
+        ),
+      ).party_id;
 
       await expect(
         attempt(

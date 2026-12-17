@@ -460,9 +460,17 @@ describe.skipIf(!ready)(
 
     it("a profile that says super_admin, with a staff row in A only, reads no row without a header, none under B's, and A's rows only under A's", async () => {
       for (const [table, own] of Object.entries(OWN_A)) {
-        await expect(reads("Z", {}, table)).resolves.toEqual(read([]));
-        await expect(reads("Z", only("TB"), table)).resolves.toEqual(read([]));
-        await expect(reads("Z", only("TA"), table)).resolves.toEqual(read(own));
+        await expect(reads("Z", {}, table), `${table}, none`).resolves.toEqual(
+          read([]),
+        );
+        await expect(
+          reads("Z", only("TB"), table),
+          `${table}, B`,
+        ).resolves.toEqual(read([]));
+        await expect(
+          reads("Z", only("TA"), table),
+          `${table}, A`,
+        ).resolves.toEqual(read(own));
       }
     });
 
@@ -474,9 +482,15 @@ describe.skipIf(!ready)(
         "support_saved_views",
         "crm_notes",
       ]) {
-        await expect(reads("O", only("TB"), table)).resolves.toEqual(read([]));
+        await expect(
+          reads("O", only("TB"), table),
+          `${table}, B`,
+        ).resolves.toEqual(read([]));
         const staff = await reads("DEV", under("DEV"), table);
-        await expect(reads("O", under("O"), table)).resolves.toEqual(
+        await expect(
+          reads("O", under("O"), table),
+          `${table}, A`,
+        ).resolves.toEqual(
           table === "support_saved_views"
             ? read(staff.keys.filter((k) => k !== "vDev"))
             : staff,
@@ -528,12 +542,16 @@ describe.skipIf(!ready)(
         for (const [name, keys] of Object.entries(byPerson)) {
           const who = PEOPLE.find((person) => person === name);
           assert.isDefined(who, name);
-          await expect(reads(who, under(who), table)).resolves.toEqual(
-            read(keys),
-          );
+          await expect(
+            reads(who, under(who), table),
+            `${table}, ${who}`,
+          ).resolves.toEqual(read(keys));
         }
 
-        await expect(reads("DON", {}, table)).resolves.toEqual(read([]));
+        await expect(
+          reads("DON", {}, table),
+          `${table}, no header`,
+        ).resolves.toEqual(read([]));
       }
     });
 

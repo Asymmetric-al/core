@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, assert, beforeAll, expect, test } from "vitest";
 
 import { createTenantFixture, removeTenantFixture } from "./fixtures";
 import type { TenantFixture } from "./fixtures";
@@ -42,7 +42,7 @@ describeLive("the Data API row cap", (stack) => {
     if (db !== undefined) {
       const problems = b === undefined ? [] : await removeTenantFixture(db, b);
       await db.end();
-      expect(problems, "fixture cleanup").toEqual([]);
+      assert.deepEqual(problems, [], "fixture cleanup");
     }
   });
 

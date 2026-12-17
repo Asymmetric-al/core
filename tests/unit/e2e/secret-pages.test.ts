@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { closePagesAfterFailure } from "../../e2e/helpers/secret-pages";
 
-import type { BrowserContext, TestInfo } from "@playwright/test";
+import type { TestInfo } from "@playwright/test";
 
 function contextWith(count: number, refuse: number[] = []) {
   const pages = Array.from({ length: count }, (_page, index) => ({
@@ -14,13 +14,15 @@ function contextWith(count: number, refuse: number[] = []) {
   }));
 
   return {
-    context: { pages: () => pages } as unknown as BrowserContext,
+    context: { pages: () => pages },
     pages,
   };
 }
 
-function outcome(status: TestInfo["status"]): TestInfo {
-  return { status, expectedStatus: "passed" } as TestInfo;
+function outcome(
+  status: TestInfo["status"],
+): Pick<TestInfo, "status" | "expectedStatus"> {
+  return { status, expectedStatus: "passed" };
 }
 
 describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey after a failure", () => {

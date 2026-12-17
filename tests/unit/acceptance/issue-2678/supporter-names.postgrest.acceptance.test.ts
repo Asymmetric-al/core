@@ -16,10 +16,8 @@ import {
 import * as partners from "../../../../packages/api/src/missionary-portal/donors";
 import * as task from "../../../../packages/api/src/missionary-portal/task";
 import * as tasks from "../../../../packages/api/src/missionary-portal/tasks";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
-import type * as AuthModule from "../../../../packages/auth/context";
 import { readRows, readBoolean } from "../../../fixtures/pg-results";
 import {
   fixtureSetting,
@@ -33,13 +31,6 @@ const database = process.env.WP5_IDENTITY_IT_DATABASE_URL;
 const anon = process.env.WP5_IDENTITY_IT_ANON_KEY;
 const service = process.env.WP5_IDENTITY_IT_SERVICE_KEY;
 const required = process.env.GITHUB_JOB === "local-supabase";
-
-let currentAuth: AuthModule.AuthContext | null = null;
-
-vi.mock("@asym/auth/context", async (orig) => ({
-  ...(await orig<typeof AuthModule>()),
-  getAuthContext: async () => currentAuth,
-}));
 
 vi.hoisted(() => {
   vi.stubEnv(
@@ -180,37 +171,26 @@ async function api(
   });
 }
 
+type CallerRole = "missionary" | "staff" | "donor";
+
 let currentWho: Person = "C";
+let currentRole: CallerRole = "missionary";
 
-const as = (who: Person, role: "missionary" | "staff" | "donor") => {
+const as = (who: Person, role: CallerRole) => {
+  readResponseText(user, who);
   currentWho = who;
-  const userId = readResponseText(user, who);
-
-  currentAuth = {
-    userId,
-    profileId: userId,
-    email: null,
-    tenantId: TA,
-    isAuthenticated: true,
-    role,
-    memberships: membershipsForRole(role, TA),
-    assignment: {
-      userId,
-      tenantId: TA,
-      membershipRole: role,
-      assignmentId: assignment[who],
-      revision: "1",
-      staffRole: role === "staff" ? "development" : null,
-      isTenantAdmin: false,
-    },
-  };
+  currentRole = role;
 };
 
 function request(method: string, path: string, body?: unknown) {
-  const headers: Record<string, string> = {};
+  const headers = new Headers({
+    "x-asym-role-class": currentRole,
+    "x-asym-tenant": TA,
+    "x-asym-assignment": assignment[currentWho],
+  });
 
   if (token[currentWho]) {
-    headers.authorization = `Bearer ${token[currentWho]}`;
+    headers.set("authorization", `Bearer ${token[currentWho]}`);
   }
 
   const hasBody = Boolean(body);
@@ -220,7 +200,7 @@ function request(method: string, path: string, body?: unknown) {
     : { method, headers };
 
   if (hasBody) {
-    headers["content-type"] = "application/json";
+    headers.set("content-type", "application/json");
   }
 
   return new NextRequest(`http://localhost${path}`, init);

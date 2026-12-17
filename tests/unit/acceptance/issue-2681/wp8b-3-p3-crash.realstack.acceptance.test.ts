@@ -15,6 +15,9 @@ import {
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
+  receiptClient,
+  registerMailGuard,
+  guardMailFetch,
   SENDER,
   accepted,
   giftReceipt,
@@ -52,6 +55,8 @@ afterEach(() => {
   }
 });
 
+registerMailGuard();
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -75,14 +80,16 @@ describe.skipIf(!ADMIN_URL)(
       deps: ReturnType<typeof mailDeps>,
     ) =>
       sendStagedGiftReceipt({
-        supabaseAdmin: (deps.now
-          ? {
-              ...receiptClockClient(replay.url, async () =>
-                must(deps.now)().toISOString(),
-              ),
-              storage: files.storage,
-            }
-          : fileClient()) as never,
+        supabaseAdmin: receiptClient(
+          deps.now
+            ? {
+                ...receiptClockClient(replay.url, async () =>
+                  must(deps.now)().toISOString(),
+                ),
+                storage: files.storage,
+              }
+            : fileClient(),
+        ),
         tenantId: s.tenant,
         stagedGiftId: s.gift,
         mail: deps,
@@ -192,14 +199,15 @@ describe.skipIf(!ADMIN_URL)(
         const keys: (string | null)[] = [];
         const from: unknown[] = [];
 
-        const fetcher = vi
-          .spyOn(globalThis, "fetch")
-          .mockImplementation(async (input, init) => {
+        const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
+          guardMailFetch(async (input, init) => {
             const url = input instanceof Request ? input.url : String(input);
 
             if (
               url !== "https://api.resend.com/emails" ||
-              init?.method !== "POST"
+              init?.method !== "POST" ||
+              new Headers(init.headers).get("authorization") !==
+                `Bearer ${sender.apiKey}`
             ) {
               const error = new Error("Expected a Resend email submission");
               transportFailures.push(error);
@@ -220,7 +228,8 @@ describe.skipIf(!ADMIN_URL)(
                   },
                   { status: 409 },
                 );
-          });
+          }),
+        );
 
         try {
           const result = await send(

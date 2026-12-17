@@ -11,7 +11,15 @@ const params = {
   items: [{ line_id: tenant, amount_cents: 2500 }],
 };
 
-function worker(overrides: Record<string, unknown> = {}) {
+function worker(
+  overrides: {
+    lease_at?: string;
+    livemode?: boolean;
+    op_id?: string;
+    provider_account_id?: string;
+    outcome?: string;
+  } = {},
+) {
   const claimed = {
     outcome: "claimed",
     op_id: opId,

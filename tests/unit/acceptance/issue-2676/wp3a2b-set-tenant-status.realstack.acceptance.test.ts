@@ -952,12 +952,13 @@ describe.skipIf(!ADMIN_URL)(
             ).rowCount,
           ).toBe(1);
 
-          if (status !== "queued") {
-            await expect(claim(db, intake.operationId)).resolves.toMatchObject({
-              outcome: "claimed",
-            });
-            await expect(
-              replica(
+          const queued = status === "queued";
+          const claims = queued ? [] : [await claim(db, intake.operationId)];
+          expect(claims).toMatchObject(queued ? [] : [{ outcome: "claimed" }]);
+
+          const transitions = queued
+            ? []
+            : await replica(
                 db,
                 `update public.donation_saga_outbox set status=$2,
               lease_expires_at=case when $2='sending' then lease_expires_at end,
@@ -967,9 +968,9 @@ describe.skipIf(!ADMIN_URL)(
               provider_object_id=case when $2='adopted' then 'pi_adopted' end
               where id=$1 returning status`,
                 [intake.operationId, status],
-              ),
-            ).resolves.toEqual([{ status }]);
-          }
+              );
+
+          expect(transitions).toEqual(queued ? [] : [{ status }]);
 
           await expectClosure(id.TA, true);
           await expectClosure(

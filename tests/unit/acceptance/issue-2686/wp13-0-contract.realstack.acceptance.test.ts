@@ -13,6 +13,7 @@ import {
 
 import type { Parsed, Summary } from "@asym/database/types";
 
+import { readColumn } from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -273,22 +274,16 @@ describe.skipIf(!ADMIN_URL)(
         p_request_id: reqId,
       });
 
-      expect(financeDenied.ok).toBe(false);
-
-      if (!financeDenied.ok) {
-        expect(financeDenied.code).toBe("42501");
-      }
+      assert.isFalse(financeDenied.ok);
+      expect(financeDenied.code).toBe("42501");
 
       const donorDenied = await issueImportUploadRpc(db, w.A.donor, {
         p_source: "legacy-src",
         p_request_id: reqId,
       });
 
-      expect(donorDenied.ok).toBe(false);
-
-      if (!donorDenied.ok) {
-        expect(donorDenied.code).toBe("42501");
-      }
+      assert.isFalse(donorDenied.ok);
+      expect(donorDenied.code).toBe("42501");
 
       const missingAssignment = await issueImportUploadRpc(
         db,
@@ -297,11 +292,8 @@ describe.skipIf(!ADMIN_URL)(
         { "x-asym-tenant": w.A.tenant },
       );
 
-      expect(missingAssignment.ok).toBe(false);
-
-      if (!missingAssignment.ok) {
-        expect(missingAssignment.code).toBe("42501");
-      }
+      assert.isFalse(missingAssignment.ok);
+      expect(missingAssignment.code).toBe("42501");
 
       const issued = await issueImportUploadRpc(db, w.A.admin, {
         p_source: "legacy-src",
@@ -341,22 +333,16 @@ describe.skipIf(!ADMIN_URL)(
         p_request_id: reqId,
       });
 
-      expect(wrongSourceReplay.ok).toBe(false);
-
-      if (!wrongSourceReplay.ok) {
-        expect(wrongSourceReplay.code).toBe("23505");
-      }
+      assert.isFalse(wrongSourceReplay.ok);
+      expect(wrongSourceReplay.code).toBe("23505");
 
       const otherAdminReplay = await issueImportUploadRpc(db, w.A.secondAdmin, {
         p_source: "legacy-src",
         p_request_id: reqId,
       });
 
-      expect(otherAdminReplay.ok).toBe(false);
-
-      if (!otherAdminReplay.ok) {
-        expect(otherAdminReplay.code).toBe("23505");
-      }
+      assert.isFalse(otherAdminReplay.ok);
+      expect(otherAdminReplay.code).toBe("23505");
 
       const unknownId = randomUUID();
 
@@ -427,14 +413,11 @@ describe.skipIf(!ADMIN_URL)(
       ] as const;
 
       for (const [foreignRes, unknownRes] of crossTenantPairs) {
-        expect(foreignRes.ok).toBe(false);
-        expect(unknownRes.ok).toBe(false);
-
-        if (!foreignRes.ok && !unknownRes.ok) {
-          expect(foreignRes.code).toBe("P0002");
-          expect(foreignRes.code).toBe(unknownRes.code);
-          expect(foreignRes.message).toBe(unknownRes.message);
-        }
+        assert.isFalse(foreignRes.ok);
+        assert.isFalse(unknownRes.ok);
+        expect(foreignRes.code).toBe("P0002");
+        expect(foreignRes.code).toBe(unknownRes.code);
+        expect(foreignRes.message).toBe(unknownRes.message);
       }
 
       try {
@@ -456,11 +439,8 @@ describe.skipIf(!ADMIN_URL)(
           p_request_id: reqId,
         });
 
-        expect(replayAfterStart.ok).toBe(false);
-
-        if (!replayAfterStart.ok) {
-          expect(replayAfterStart.code).toBe("23505");
-        }
+        assert.isFalse(replayAfterStart.ok);
+        expect(replayAfterStart.code).toBe("23505");
       } finally {
         await deactivate(w);
       }
@@ -568,7 +548,7 @@ describe.skipIf(!ADMIN_URL)(
           [w.A.tenant, batchId],
         );
 
-        expect(rowCount.rows[0]!.n).toBe(1);
+        expect(readColumn(rowCount.rows[0], "n")).toBe(1);
 
         const wrongPhaseResume = await resumeImportRpc(db, w.A.secondAdmin, {
           p_batch_id: batchId,
@@ -576,11 +556,8 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Wrong phase",
         });
 
-        expect(wrongPhaseResume.ok).toBe(false);
-
-        if (!wrongPhaseResume.ok) {
-          expect(wrongPhaseResume.code).toBe("55000");
-        }
+        assert.isFalse(wrongPhaseResume.ok);
+        expect(wrongPhaseResume.code).toBe("55000");
 
         const resumed = await resumeImportRpc(db, w.A.secondAdmin, {
           p_batch_id: batchId,
@@ -614,11 +591,8 @@ describe.skipIf(!ADMIN_URL)(
           p_eof: true,
         });
 
-        expect(staleAttemptAfterResume.ok).toBe(false);
-
-        if (!staleAttemptAfterResume.ok) {
-          expect(staleAttemptAfterResume.code).toBe("40001");
-        }
+        assert.isFalse(staleAttemptAfterResume.ok);
+        expect(staleAttemptAfterResume.code).toBe("40001");
 
         const claim3 = await claimImportChunkRpc(db, { p_phase: "validate" });
 
@@ -788,11 +762,8 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Confirm",
         });
 
-        expect(wrongDigest.ok).toBe(false);
-
-        if (!wrongDigest.ok) {
-          expect(wrongDigest.code).toBe("40001");
-        }
+        assert.isFalse(wrongDigest.ok);
+        expect(wrongDigest.code).toBe("40001");
 
         const blankReason = await commitImportRpc(db, w.A.admin, {
           p_batch_id: batchId,
@@ -801,11 +772,8 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "   \t\n ",
         });
 
-        expect(blankReason.ok).toBe(false);
-
-        if (!blankReason.ok) {
-          expect(blankReason.code).toBe("22023");
-        }
+        assert.isFalse(blankReason.ok);
+        expect(blankReason.code).toBe("22023");
 
         const committedStart = await commitImportRpc(db, w.A.admin, {
           p_batch_id: batchId,
@@ -869,7 +837,7 @@ describe.skipIf(!ADMIN_URL)(
           [w.A.tenant, batchId],
         );
 
-        expect(outcomesBeforeResume.rows[0]!.n).toBe(1);
+        expect(readColumn(outcomesBeforeResume.rows[0], "n")).toBe(1);
 
         const disabled = await callAsActor(
           db,
@@ -964,13 +932,11 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, $2, 1, 'donor', 'd1', '{"id":"1"}'::jsonb, $3, NULL)`,
             [w.A.tenant, batchId, "a".repeat(64)],
           )
-          .then(() => ({ ok: true as const }), rejectedWrite);
+          .then(() => ({ ok: true as const }))
+          .catch(rejectedWrite);
 
-        expect(insertBeforeValidate.ok).toBe(false);
-
-        if (!insertBeforeValidate.ok) {
-          expect(insertBeforeValidate.code).toBe("23514");
-        }
+        assert.isFalse(insertBeforeValidate.ok);
+        expect(insertBeforeValidate.code).toBe("23514");
 
         await startImportDryRunRpc(db, w.A.admin, { p_batch_id: batchId });
 
@@ -1050,26 +1016,22 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE private.import_rows SET code = 'bad' WHERE tenant_id = $1 AND batch_id = $2 AND row_no = 1",
             [w.A.tenant, batchId],
           )
-          .then(() => ({ ok: true as const }), rejectedWrite);
+          .then(() => ({ ok: true as const }))
+          .catch(rejectedWrite);
 
-        expect(updateRow.ok).toBe(false);
-
-        if (!updateRow.ok) {
-          expect(updateRow.code).toBe("23514");
-        }
+        assert.isFalse(updateRow.ok);
+        expect(updateRow.code).toBe("23514");
 
         const deleteBeforeExpiry = await db
           .query(
             "DELETE FROM private.import_rows WHERE tenant_id = $1 AND batch_id = $2 AND row_no = 1",
             [w.A.tenant, batchId],
           )
-          .then(() => ({ ok: true as const }), rejectedWrite);
+          .then(() => ({ ok: true as const }))
+          .catch(rejectedWrite);
 
-        expect(deleteBeforeExpiry.ok).toBe(false);
-
-        if (!deleteBeforeExpiry.ok) {
-          expect(deleteBeforeExpiry.code).toBe("23514");
-        }
+        assert.isFalse(deleteBeforeExpiry.ok);
+        expect(deleteBeforeExpiry.code).toBe("23514");
 
         const ready = await readImportBatchRpc(db, w.A.admin, {
           p_batch_id: batchId,
@@ -1115,11 +1077,8 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        expect(secondCommitWhileFirstActive.ok).toBe(false);
-
-        if (!secondCommitWhileFirstActive.ok) {
-          expect(secondCommitWhileFirstActive.code).toBe("23505");
-        }
+        assert.isFalse(secondCommitWhileFirstActive.ok);
+        expect(secondCommitWhileFirstActive.code).toBe("23505");
 
         const applyClaim = await claimImportChunkRpc(db, { p_phase: "apply" });
 
@@ -1153,26 +1112,22 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, 'laws-src', 'd-missing', 'donor', $2, $3, 99, $4, $5)`,
             [w.A.tenant, "c".repeat(64), batchId, donorId, partyId],
           )
-          .then(() => ({ ok: true as const }), rejectedWrite);
+          .then(() => ({ ok: true as const }))
+          .catch(rejectedWrite);
 
-        expect(badBindingTarget.ok).toBe(false);
-
-        if (!badBindingTarget.ok) {
-          expect(badBindingTarget.code).toBe("23503");
-        }
+        assert.isFalse(badBindingTarget.ok);
+        expect(badBindingTarget.code).toBe("23503");
 
         const deleteBinding = await db
           .query(
             "DELETE FROM private.import_bindings WHERE tenant_id = $1 AND source = 'laws-src' AND external_id = 'd-ok'",
             [w.A.tenant],
           )
-          .then(() => ({ ok: true as const }), rejectedWrite);
+          .then(() => ({ ok: true as const }))
+          .catch(rejectedWrite);
 
-        expect(deleteBinding.ok).toBe(false);
-
-        if (!deleteBinding.ok) {
-          expect(deleteBinding.code).toBe("23514");
-        }
+        assert.isFalse(deleteBinding.ok);
+        expect(deleteBinding.code).toBe("23514");
 
         const reversedStart = await reverseImportRpc(db, w.A.admin, {
           p_batch_id: batchId,
@@ -1231,11 +1186,8 @@ describe.skipIf(!ADMIN_URL)(
           p_reason: "Second reverse attempt",
         });
 
-        expect(reverseTwice.ok).toBe(false);
-
-        if (!reverseTwice.ok) {
-          expect(reverseTwice.code).toBe("55000");
-        }
+        assert.isFalse(reverseTwice.ok);
+        expect(reverseTwice.code).toBe("55000");
       } finally {
         await deactivate(w);
       }
@@ -1432,7 +1384,9 @@ describe.skipIf(!ADMIN_URL)(
           row_no: 50,
           code: "malformed_json",
         });
-        expect("payload" in page1.value.errors[0]!).toBe(false);
+        const firstError = page1.value.errors[0];
+        assert.isDefined(firstError);
+        expect("payload" in firstError).toBe(false);
 
         const page2 = await readImportBatchRpc(db, w.A.admin, {
           p_batch_id: rejectBatchId,

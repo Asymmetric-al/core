@@ -79,7 +79,37 @@ function forbiddenMessage(error: EveRouteAuthError): string {
   return "The current admin does not own this Eve session.";
 }
 
-export const adminEveRouteAuth: AuthFn = async (request) => {
+async function authorizeAdminSession(sanitized: Request) {
+  const { identity, sessionClient } =
+    await authorizeEveAdminRouteRequestWithSession(sanitized);
+
+  const snapshot = toEveSessionAuthSnapshot(identity);
+
+  if (sessionClient) {
+    bindAdminSnapshotClient(snapshot, {
+      client: sessionClient,
+      tenantId: identity.tenantId,
+      userId: identity.actorId,
+    });
+    const routeSessionId = getEveSessionIdFromRoute(sanitized);
+
+    if (routeSessionId) {
+      bindAdminSessionClient({
+        client: sessionClient,
+        sessionId: routeSessionId,
+        tenantId: identity.tenantId,
+        userId: identity.actorId,
+      });
+    }
+  }
+
+  return snapshot;
+}
+
+export async function authenticateAdminEveRoute(
+  request: Request,
+  authorize: typeof authorizeAdminSession,
+) {
   const loopbackEval = isLoopbackVerificationRequest(request);
 
   if (
@@ -111,32 +141,7 @@ export const adminEveRouteAuth: AuthFn = async (request) => {
   }
 
   try {
-    const sanitized = sanitizeEveAuthRequest(request);
-
-    const { identity, sessionClient } =
-      await authorizeEveAdminRouteRequestWithSession(sanitized);
-
-    const snapshot = toEveSessionAuthSnapshot(identity);
-
-    if (sessionClient) {
-      bindAdminSnapshotClient(snapshot, {
-        client: sessionClient,
-        tenantId: identity.tenantId,
-        userId: identity.actorId,
-      });
-      const routeSessionId = getEveSessionIdFromRoute(sanitized);
-
-      if (routeSessionId) {
-        bindAdminSessionClient({
-          client: sessionClient,
-          sessionId: routeSessionId,
-          tenantId: identity.tenantId,
-          userId: identity.actorId,
-        });
-      }
-    }
-
-    return snapshot;
+    return await authorize(sanitizeEveAuthRequest(request));
   } catch (error) {
     if (!(error instanceof EveRouteAuthError)) {
       throw error;
@@ -151,7 +156,10 @@ export const adminEveRouteAuth: AuthFn = async (request) => {
 
     throw new ForbiddenError({ message: forbiddenMessage(error) });
   }
-};
+}
+
+export const adminEveRouteAuth: AuthFn = (request) =>
+  authenticateAdminEveRoute(request, authorizeAdminSession);
 
 export const adminEveSessionEvents: EveChannelEvents = {
   async "turn.started"(_data, _channel, context) {

@@ -157,7 +157,7 @@ async function expectSiteNotFound(response: Response, label: string) {
   );
   expect(response.headers.get("cache-control"), label).toBe("no-store");
   expect(response.headers.get("x-robots-tag"), label).toBe("noindex");
-  await expect(response.text()).resolves.toBe("");
+  await expect(response.text(), label).resolves.toBe("");
   expect(response.headers.get("set-cookie"), label).toBeNull();
   expect(response.headers.get("x-middleware-next"), label).toBeNull();
   expect(response.headers.get("location"), label).toBeNull();

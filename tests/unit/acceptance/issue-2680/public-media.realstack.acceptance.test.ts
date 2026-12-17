@@ -313,7 +313,9 @@ describe.skipIf(!ADMIN_URL)(
           `${id.hosts.a}.`,
           `${id.hosts.a}:443`,
         ]) {
-          await expect(admitted(host, assets.about)).resolves.toEqual([id.TA]);
+          await expect(admitted(host, assets.about), host).resolves.toEqual([
+            id.TA,
+          ]);
         }
       });
 
@@ -339,7 +341,7 @@ describe.skipIf(!ADMIN_URL)(
           id.hosts.ready,
           id.hosts.account,
         ]) {
-          await expect(admitted(host, assets.about)).resolves.toEqual([]);
+          await expect(admitted(host, assets.about), host).resolves.toEqual([]);
         }
 
         await expect(admit(null, assets.about)).resolves.toEqual([]);
@@ -397,7 +399,9 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             for (const asset of [assets.about, assets.photo, assets.update]) {
-              await expect(admitted(id.hosts.a, asset)).resolves.toEqual([]);
+              await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+                [],
+              );
             }
           });
         },
@@ -457,7 +461,9 @@ describe.skipIf(!ADMIN_URL)(
             ]);
 
             for (const asset of [assets.photo, assets.update]) {
-              await expect(admitted(id.hosts.a, asset)).resolves.toEqual([]);
+              await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+                [],
+              );
             }
           });
         },
@@ -483,7 +489,9 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toHaveLength(1);
 
           for (const asset of [assets.photo, assets.update]) {
-            await expect(admitted(id.hosts.a, asset)).resolves.toEqual([]);
+            await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+              [],
+            );
           }
         });
       });
@@ -493,7 +501,9 @@ describe.skipIf(!ADMIN_URL)(
           await withdrawHead(id.sites.a, "/w-ok");
 
           for (const asset of [assets.photo, assets.update]) {
-            await expect(admitted(id.hosts.a, asset)).resolves.toEqual([]);
+            await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+              [],
+            );
           }
 
           await expect(admitted(id.hosts.a, assets.about)).resolves.toEqual([
@@ -510,7 +520,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           for (const asset of [assets.about, assets.photo, assets.update]) {
-            await expect(admitted(id.hosts.a, asset)).resolves.toEqual([]);
+            await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+              [],
+            );
           }
 
           await expect(admitted(id.hosts.a3, assets.a3)).resolves.toEqual([
@@ -524,7 +536,9 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           for (const asset of [assets.about, assets.a3, assets.photo]) {
-            await expect(admitted(id.hosts.a, asset)).resolves.toEqual([]);
+            await expect(admitted(id.hosts.a, asset), asset).resolves.toEqual(
+              [],
+            );
           }
 
           await expect(admitted(id.hosts.a3, assets.a3)).resolves.toEqual([]);

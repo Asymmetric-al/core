@@ -1,3 +1,6 @@
+import { createServerClient } from "@supabase/ssr";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
+import { GET as mountedExport } from "../../../../apps/admin/app/api/admin/crm/reports/export/route";
 import { z } from "zod";
 import {
   afterEach,
@@ -9,20 +12,40 @@ import {
   vi,
 } from "vitest";
 import type { AuthenticatedContext } from "@asym/auth/context";
-import { createAuditLogger } from "@asym/lib/audit/logger";
-import { captureError } from "@asym/lib/monitoring/sentry";
-import { GET } from "../../../../packages/api/src/admin/crm/reports/export";
+import { NextRequest } from "next/server";
+import { readFileSync } from "node:fs";
+import { loadFieldPolicies } from "../../../../packages/api/src/field-policies/reader";
+import { getCurrentScope } from "@sentry/nextjs";
+import {
+  createAdminCrmReportExportHandler,
+  GET,
+} from "../../../../packages/api/src/admin/crm/reports/export";
+import type { buildAdminCrmExportGroups } from "../../../../packages/api/src/admin/crm/reports/service";
 import { reportGroupRevision } from "../../../../packages/api/src/admin/crm/reports/report-revision";
-import { policies } from "../../packages/api/projection/fixtures";
 
-const { auditRpc, read, session, policy } = vi.hoisted(() => ({
-  auditRpc: vi.fn(),
-  read: vi.fn(),
-  session: vi.fn(),
-  policy: vi.fn(),
-}));
+const auditRpc = vi.fn();
+const read = vi.fn<typeof buildAdminCrmExportGroups>();
+const policy = vi.fn<() => Promise<ReturnType<typeof policies>>>();
+const captureError = vi.spyOn(getCurrentScope(), "captureException");
+const readPolicy = vi.fn(loadFieldPolicies);
+const freshProof = vi.fn<(tenantId: string) => void>();
 
-vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+function policies(
+  surface: string,
+  recordType: string,
+  rows: { fieldKey: string }[],
+) {
+  return rows.map(({ fieldKey }) => ({
+    surface,
+    record_type: recordType,
+    field_key: fieldKey,
+    tenant_id: null,
+    visible: true,
+    editable: false,
+    exportable: true,
+    sensitivity_category: "public",
+  }));
+}
 
 const auditUrl = vi.hoisted(() => {
   const url = "https://crm-export.example.test";
@@ -32,16 +55,156 @@ const auditUrl = vi.hoisted(() => {
   return url;
 });
 
+stubSupabasePublicEnv(auditUrl, "test-anon-key");
+
+const session = createServerClient(auditUrl, "test-anon-key", {
+  cookies: { getAll: () => [] },
+});
+
+function hasSessionMethods(
+  value: unknown,
+): value is Pick<typeof session, "rpc" | "from"> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "rpc" in value &&
+    value.rpc === session.rpc &&
+    "from" in value &&
+    value.from === session.from
+  );
+}
+
+const prototype = Reflect.getPrototypeOf(session);
+
+if (!hasSessionMethods(prototype)) {
+  throw new Error("Session methods unavailable");
+}
+
+const rpc = vi.spyOn(prototype, "rpc");
+const from = vi.spyOn(prototype, "from");
+
+function verifiedSession() {
+  const index = rpc.mock.calls.findIndex(
+    ([name]) => name === "check_staff_session",
+  );
+
+  const caller = rpc.mock.contexts[index];
+
+  if (caller === undefined || caller === null) {
+    throw new Error("Missing staff session proof");
+  }
+
+  return caller;
+}
+
+const tenant = "11111111-1111-4111-8111-111111111111";
+const user = "22222222-2222-4222-8222-222222222222";
+const assignment = "33333333-3333-4333-8333-333333333333";
+
 const unexpected: unknown[] = [];
 let auditAvailable = false;
 
-beforeEach(() => {
-  auditAvailable = false;
+function installTransport(mounted = false) {
+  const sent: string[] = [];
+  const tenantId = mounted ? tenant : "tenant-1";
+  const assignmentId = mounted ? assignment : "assignment-1";
   vi.stubGlobal(
     "fetch",
     async (input: RequestInfo | URL, init?: RequestInit) => {
       try {
         const request = new Request(input, init);
+
+        const { origin, pathname, searchParams } = new URL(request.url);
+        sent.push(`${request.method} ${pathname}`);
+
+        if (
+          origin === auditUrl &&
+          request.headers.get("authorization") === "Bearer crm-session" &&
+          request.headers.get("apikey") === "test-anon-key"
+        ) {
+          if (mounted) {
+            if (request.method === "GET" && pathname === "/auth/v1/user") {
+              return Response.json({ id: user });
+            }
+
+            if (
+              request.method === "GET" &&
+              pathname === "/rest/v1/profiles" &&
+              searchParams.get("user_id") === `eq.${user}`
+            ) {
+              return Response.json({ id: user });
+            }
+
+            if (
+              request.method === "POST" &&
+              pathname === "/rest/v1/rpc/current_user_assignments"
+            ) {
+              return Response.json([
+                {
+                  id: assignment,
+                  user_id: user,
+                  tenant_id: tenant,
+                  role: "staff",
+                  staff_role: "finance",
+                  is_tenant_admin: false,
+                  updated_at: "1",
+                },
+              ]);
+            }
+          }
+
+          if (
+            request.headers.get("x-asym-tenant") !== tenantId ||
+            request.headers.get("x-asym-assignment") !== assignmentId
+          ) {
+            throw new Error("Wrong CRM export scope");
+          }
+
+          if (
+            mounted &&
+            request.method === "GET" &&
+            pathname === "/rest/v1/donations" &&
+            searchParams.get("tenant_id") === `eq.${tenant}`
+          ) {
+            return Response.json([]);
+          }
+
+          if (
+            mounted &&
+            request.method === "POST" &&
+            pathname === "/rest/v1/rpc/posted_gift_effective_lines_for_staff"
+          ) {
+            return Response.json([]);
+          }
+
+          if (
+            request.method === "POST" &&
+            pathname === "/rest/v1/rpc/check_staff_session"
+          ) {
+            freshProof(
+              z
+                .object({ p_tenant_id: z.literal(tenantId) })
+                .parse(await request.json()).p_tenant_id,
+            );
+
+            return Response.json({
+              state: "active",
+              user_id: mounted ? user : "user-1",
+              session_id: "session-1",
+              proof: "password",
+            });
+          }
+
+          if (
+            request.method === "GET" &&
+            pathname === "/rest/v1/field_policies" &&
+            searchParams.get("surface") === "eq.mission_control" &&
+            searchParams.get("record_type") === "eq.crm_report_groups" &&
+            searchParams.get("tenant_id") === "is.null"
+          ) {
+            return Response.json(await policy());
+          }
+        }
 
         if (
           !auditAvailable ||
@@ -70,6 +233,14 @@ beforeEach(() => {
       }
     },
   );
+
+  return sent;
+}
+
+beforeEach(() => {
+  auditRpc.mockReset();
+  auditAvailable = false;
+  installTransport();
 });
 
 afterEach(() => {
@@ -84,27 +255,9 @@ afterEach(() => {
 });
 
 afterAll(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
-
-vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation: (handler: unknown) => handler,
-}));
-
-vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
-  createRequestSessionClient: session,
-}));
-
-vi.mock("../../../../packages/api/src/field-policies/reader", () => ({
-  loadFieldPolicies: policy,
-}));
-
-vi.mock("../../../../packages/api/src/admin/crm/reports/service", () => ({
-  buildAdminCrmReport: read,
-  buildAdminCrmExportGroups: read,
-}));
-
-const caller = { kind: "caller" };
 
 function run(
   query: string,
@@ -138,19 +291,23 @@ function run(
     },
   };
 
-  const request = new Request(`http://localhost/api/crm/export?${query}`, {
-    headers: headers ?? { "sec-fetch-site": "same-origin" },
+  const request = new NextRequest(`http://localhost/api/crm/export?${query}`, {
+    headers: {
+      authorization: "Bearer crm-session",
+      ...(headers ?? { "sec-fetch-site": "same-origin" }),
+    },
   });
 
+  expect(
+    readFileSync("packages/api/src/admin/crm/reports/export.ts", "utf-8"),
+  ).not.toContain("request-session-client");
   auditAvailable = true;
 
-  return GET({
-    auth,
-    request,
-    audit: createAuditLogger(auth),
-    requestId: "request-1",
-    sessionClient: caller,
-  } as never);
+  return createAdminCrmReportExportHandler({
+    readGroups: read,
+    readPolicy,
+    readAuth: async () => auth,
+  })(request);
 }
 
 describe("governed CRM report export", () => {
@@ -158,7 +315,7 @@ describe("governed CRM report export", () => {
     vi.clearAllMocks();
     expect((await run("slice=sync-failures")).status).toBe(422);
 
-    for (const call of [session, policy, read, auditRpc]) {
+    for (const call of [readPolicy, policy, read, auditRpc]) {
       expect(call).not.toHaveBeenCalled();
     }
   });
@@ -174,14 +331,18 @@ describe("governed CRM report export", () => {
       const response = await run("", headers);
       expect(response.status).toBe(403);
 
-      for (const call of [read, session, policy, auditRpc]) {
+      for (const call of [read, readPolicy, policy, auditRpc]) {
         expect(call).not.toHaveBeenCalled();
       }
     },
   );
 
   it("audits only session identity and safe metadata; withholds the CSV if audit fails (D-18: AL-2677 WP4b Wave 3: export audit goes through record_export_audit)", async () => {
-    read.mockResolvedValue({ slice: "donors", rows: [], revision: "1" });
+    read.mockResolvedValue({
+      slice: "donors",
+      rows: [],
+      search: "sensitive-filter",
+    });
 
     policy.mockResolvedValue(
       policies("mission_control", "crm_report_groups", [{ fieldKey: "label" }]),
@@ -192,13 +353,22 @@ describe("governed CRM report export", () => {
     const query = "actorId=forged&q=sensitive-filter";
     const success = await run(query, { referer: "http://localhost/reports" });
     expect(success.status).toBe(200);
-    expect(policy).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionClient: caller }),
+    const caller = verifiedSession();
+    expect(readPolicy.mock.calls[0]?.[0].sessionClient).toBe(caller);
+
+    expect(policy).toHaveBeenCalledOnce();
+    expect(readPolicy).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionClient: caller,
+        surface: "mission_control",
+        recordType: "crm_report_groups",
+      }),
     );
     expect(read).toHaveBeenCalledWith(
       expect.objectContaining({ sessionClient: caller }),
     );
-    expect(session).not.toHaveBeenCalled();
+    expect(read.mock.calls[0]?.[0].sessionClient).toBe(caller);
+    expect(freshProof).toHaveBeenCalledExactlyOnceWith("tenant-1");
     await expect(success.text()).resolves.toContain('"label"');
     expect(auditRpc.mock.calls.at(-1)?.[0]).toBe("record_export_audit");
     expect(auditRpc.mock.calls.at(-1)?.[1]).toMatchObject({
@@ -212,11 +382,19 @@ describe("governed CRM report export", () => {
     );
     const refused = await run(query);
     expect(refused.status).toBe(500);
-    expect(captureError).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ requestId: "request-1" }),
-      { request_id: "request-1" },
-    );
+
+    const { requestId } = z
+      .object({ requestId: z.uuid() })
+      .parse(await refused.clone().json());
+
+    const extra: unknown = expect.objectContaining({ requestId });
+
+    expect(captureError).toHaveBeenCalledWith(expect.any(Error), {
+      captureContext: {
+        extra,
+        tags: { request_id: requestId },
+      },
+    });
     expect(refused.headers.get("content-type")).not.toContain("csv");
     await expect(refused.text()).resolves.not.toContain("private detail");
   });
@@ -353,11 +531,12 @@ describe("governed CRM report export", () => {
     expect(response.status).toBe(500);
     expect(response.headers.get("content-type")).not.toContain("csv");
     expect(auditRpc).not.toHaveBeenCalled();
-    expect(captureError).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({ status: 500 }),
-      expect.any(Object),
-    );
+    const extra: unknown = expect.objectContaining({ status: 500 });
+    const tags: unknown = expect.any(Object);
+
+    expect(captureError).toHaveBeenCalledWith(expect.any(Error), {
+      captureContext: { extra, tags },
+    });
   });
 
   it("does not audit or download without exportable policy rows", async () => {
@@ -365,9 +544,78 @@ describe("governed CRM report export", () => {
     policy.mockResolvedValue(
       policies("mission_control", "crm_report_groups", []),
     );
-    read.mockResolvedValue({ slice: "donors", rows: [] });
+    read.mockResolvedValue({ slice: "donors", rows: [], search: null });
     const response = await run("");
     expect(response.status).toBe(500);
     expect(auditRpc).not.toHaveBeenCalled();
+  });
+});
+
+async function mountedDownload(auditError: { message: string } | null) {
+  expect(mountedExport).toBe(GET);
+  const sent = installTransport(true);
+  auditAvailable = true;
+  policy.mockResolvedValue(
+    policies("mission_control", "crm_report_groups", [{ fieldKey: "label" }]),
+  );
+  auditRpc.mockResolvedValueOnce({ error: auditError });
+
+  const response = await mountedExport(
+    new NextRequest(
+      "http://localhost/api/admin/crm/reports/export?slice=donors",
+      {
+        headers: {
+          authorization: "Bearer crm-session",
+          "x-asym-role-class": "staff",
+          "x-asym-tenant": tenant,
+          "x-asym-assignment": assignment,
+          "sec-fetch-site": "same-origin",
+        },
+      },
+    ),
+  );
+
+  expect(sent).toContain("GET /auth/v1/user");
+  expect(sent).toContain("GET /rest/v1/donations");
+  expect(freshProof).toHaveBeenCalledExactlyOnceWith(tenant);
+  const caller = verifiedSession();
+
+  for (const table of ["field_policies", "donations"]) {
+    const index = from.mock.calls.findIndex(([name]) => name === table);
+    expect(from.mock.contexts[index], table).toBe(caller);
+  }
+
+  const lines = rpc.mock.calls.findIndex(
+    ([name]) => name === "posted_gift_effective_lines_for_staff",
+  );
+
+  expect(rpc.mock.contexts[lines]).toBe(caller);
+  expect(policy).toHaveBeenCalledOnce();
+  expect(auditRpc).toHaveBeenCalledOnce();
+  expect(auditRpc.mock.calls[0]?.[0]).toBe("record_export_audit");
+  expect(auditRpc.mock.calls[0]?.[1]).toMatchObject({
+    p_actor_user_id: user,
+    p_membership_id: assignment,
+    p_action: "crm_export_created",
+    p_details: { rowCount: 0 },
+  });
+
+  return response;
+}
+
+describe("mounted CRM report export", () => {
+  it("reads policy and gifts with the verified caller and audits the CSV", async () => {
+    const response = await mountedDownload(null);
+    expect(response.status).toBe(200);
+    await expect(response.text()).resolves.toContain('"label"');
+  });
+
+  it("withholds the CSV when the mounted audit fails", async () => {
+    const response = await mountedDownload({ message: "audit unavailable" });
+    expect(response.status).toBe(500);
+    expect(response.headers.get("content-type")).not.toContain("csv");
+    await expect(response.text()).resolves.not.toMatch(
+      /private detail|audit unavailable/,
+    );
   });
 });

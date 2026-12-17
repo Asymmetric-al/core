@@ -16,8 +16,6 @@ import net from "node:net";
 
 import { assert, afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@payload-config", () => import("../../../apps/admin/payload.config"));
-
 type Listener = { port: number; connections: () => number; close: () => void };
 
 async function listen(): Promise<Listener> {

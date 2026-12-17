@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { getAuthContext } from "@asym/auth/context";
+import type { AuthContext } from "@asym/auth/context";
 import {
   isOrganizationNameRequest,
   organizationNameRefusalResponse,
@@ -18,7 +19,7 @@ import {
   addressChangeNewMail,
   readAuthSender,
 } from "./auth-mail";
-import type { AuthSender } from "./auth-mail";
+import type { AuthSender, AuthMail } from "./auth-mail";
 import { surfaceOfRequest } from "./doorway-page";
 import { linkOrigin } from "./link-request";
 import {
@@ -38,8 +39,12 @@ import {
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { typedMailbox } from "../email/address";
+import type { MailOutcome } from "../email/gateway";
 import { deliverAuthMail, refuseAuthMail } from "../identity/auth-mail-store";
-import type { AuthMailRequest } from "../identity/auth-mail-store";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../identity/auth-mail-store";
 import {
   admitLinkRecipient,
   extendLinkIssuanceLease,
@@ -121,7 +126,31 @@ export const emailChangeBody = z.object({
   newEmail: z.string(),
 });
 
+interface AddressChangeMail {
+  issueAddressChange?: typeof issueAddressChange;
+  refuseAuthMail: (
+    request: AuthMailRequest,
+    anchor: AuthMailAnchor,
+  ) => Promise<Pick<MailOutcome, "status" | "recordId"> | null>;
+  deliverAuthMail: (
+    request: AuthMailRequest,
+    mail: AuthMail,
+    anchor: AuthMailAnchor,
+  ) => Promise<Pick<MailOutcome, "status">>;
+}
+
+interface ChangeIdentity {
+  getAuthContext: (request: Request) => Promise<{
+    assignment?: Pick<
+      NonNullable<AuthContext["assignment"]>,
+      "userId" | "membershipRole" | "assignmentId" | "tenantId"
+    > | null;
+  }>;
+  checkCurrentPassword: typeof checkCurrentPassword;
+}
+
 interface AddressChangeIssue {
+  mail: AddressChangeMail;
   tenantId: string;
   membershipId: string;
   surface: ProtectedSurface;
@@ -180,11 +209,11 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
     recipient: { kind: "typed", id: issue.userId, email: issue.newEmail },
   };
 
-  if (await refuseAuthMail(toCurrent, membership)) {
+  if (await issue.mail.refuseAuthMail(toCurrent, membership)) {
     return "suppressed";
   }
 
-  const deliverNew = !(await refuseAuthMail(toNew, membership));
+  const deliverNew = !(await issue.mail.refuseAuthMail(toNew, membership));
   const lease = await takeLinkIssuanceLease(issue.currentEmail);
 
   if (!lease) {
@@ -195,7 +224,9 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
     const current = sealedLink(issue, "address_change_current");
     const fresh = sealedLink(issue, "address_change_new");
 
-    const issued = await issueAddressChange({
+    const issueLink = issue.mail.issueAddressChange ?? issueAddressChange;
+
+    const issued = await issueLink({
       membershipId: issue.membershipId,
       surface: issue.surface,
       userId: issue.userId,
@@ -232,7 +263,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
 
       askedCurrent = true;
 
-      const toCurrentMail = await deliverAuthMail(
+      const toCurrentMail = await issue.mail.deliverAuthMail(
         toCurrent,
         addressChangeCurrentMail(issue.sender.fromName, urlOf(current)),
         { selector: current.link.selector },
@@ -249,7 +280,7 @@ async function issueAndSend(issue: AddressChangeIssue): Promise<string> {
       if (mailsNew && !currentUnsent) {
         askedNew = true;
 
-        const toNewMail = await deliverAuthMail(
+        const toNewMail = await issue.mail.deliverAuthMail(
           toNew,
           addressChangeNewMail(issue.sender.fromName, urlOf(fresh)),
           { selector: fresh.link.selector },
@@ -331,7 +362,13 @@ async function readChange(
   return { current, newEmail };
 }
 
-export async function POST(request: Request): Promise<Response> {
+const changeIdentity: ChangeIdentity = { getAuthContext, checkCurrentPassword };
+
+export async function requestEmailChange(
+  request: Request,
+  mail: AddressChangeMail,
+  identity: ChangeIdentity = changeIdentity,
+): Promise<Response> {
   if (isOrganizationNameRequest(request)) {
     return organizationNameRefusalResponse();
   }
@@ -372,7 +409,7 @@ export async function POST(request: Request): Promise<Response> {
   let assignment: { assignmentId: string; tenantId: string } | null;
 
   try {
-    const context = await getAuthContext(request);
+    const context = await identity.getAuthContext(request);
     const held = context.assignment;
     assignment =
       held &&
@@ -432,7 +469,7 @@ export async function POST(request: Request): Promise<Response> {
     return refuse(ANSWERS.unavailable);
   }
 
-  const refusal = await checkCurrentPassword(
+  const refusal = await identity.checkCurrentPassword(
     request,
     person.id,
     person.email,
@@ -448,6 +485,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const issue: AddressChangeIssue = {
+    mail,
     tenantId: assignment.tenantId,
     membershipId: assignment.assignmentId,
     surface,
@@ -463,4 +501,8 @@ export async function POST(request: Request): Promise<Response> {
   after(() => issueQuietly(issue));
 
   return noStoreJson(EMAIL_CHANGE_SENT);
+}
+
+export async function POST(request: Request): Promise<Response> {
+  return await requestEmailChange(request, { refuseAuthMail, deliverAuthMail });
 }

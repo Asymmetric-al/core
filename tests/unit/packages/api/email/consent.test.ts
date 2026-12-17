@@ -1,3 +1,4 @@
+import { mailRequests } from "./mail-requests";
 import { defined } from "../../../../../packages/api/tests/fixtures/defined";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -12,6 +13,8 @@ type TableResult = {
   data?: unknown;
   error?: { message: string } | null;
 };
+
+mailRequests();
 
 const unexpected: unknown[] = [];
 
@@ -55,7 +58,7 @@ function buildClient(handlers: Record<string, () => TableResult>) {
       if (
         request.method !== "GET" ||
         !pathname.startsWith("/rest/v1/") ||
-        !handler ||
+        handler === undefined ||
         (table !== "donors" && table !== "email_suppressions")
       ) {
         throw new Error(`Unexpected consent request ${pathname}`);
@@ -223,9 +226,8 @@ describe("evaluateEmailConsent", () => {
       tenantId: "tenant-1",
       email: "ada@example.com",
       donorId: "donor-1",
-      messageType: "unclassified" as Parameters<
-        typeof evaluateEmailConsent
-      >[0]["messageType"],
+      // @ts-expect-error AL-2728: unclassified mail is outside EmailMessageType and must still honor unsubscribes at runtime.
+      messageType: "unclassified",
     });
 
     expect(decision, "an unsubscribe must block unclassified mail").toEqual({

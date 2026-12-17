@@ -42,10 +42,9 @@ import {
   readProofFile,
   runCommand,
 } from "./command-harness";
+import { forbidSupabaseRequests } from "./fake-supabase";
 
-vi.mock("@supabase/supabase-js", async (importOriginal) =>
-  (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
-);
+forbidSupabaseRequests();
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Collision and digest checks require two clean runs against identical census data. No stable external reader is available.
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());

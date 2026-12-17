@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect } from "@playwright/test";
-import type { Page, Response } from "@playwright/test";
+import type { Page, Request, Response } from "@playwright/test";
 import { Client } from "pg";
 import { z } from "zod";
 
@@ -439,9 +439,20 @@ export interface PageRead {
   assignment: string | undefined;
 }
 
+export type ObservedResponse = Pick<Response, "url" | "status" | "json"> & {
+  request: () => Pick<Request, "method" | "headers">;
+};
+
+interface ResponseSource {
+  on: (
+    event: "response",
+    listener: (response: ObservedResponse) => Promise<void>,
+  ) => void;
+}
+
 /** Status-only reads are recorded when headers arrive, even if the body never finishes. */
 export function collectReads(
-  page: Page,
+  page: ResponseSource,
   path: RegExp,
   capture: "json" | "status" = "json",
 ): PageRead[] {

@@ -1,4 +1,7 @@
-import { ADDRESS_HEAD_LENGTH, addressPrefixEnds } from "./tenant-address";
+import {
+  ADDRESS_HEAD_LENGTH,
+  addressPrefixEnds as defaultPrefixEnds,
+} from "./tenant-address";
 import type { AddressPrefixEnds } from "./tenant-address";
 
 export const OPERATOR_AREA_ROOT = "/operator";
@@ -109,7 +112,9 @@ function isLineBreak(unit: string): boolean {
   );
 }
 
-function indexPath(text: string): IndexedPath {
+type PrefixReader = typeof defaultPrefixEnds;
+
+function indexPath(text: string, addressPrefixEnds: PrefixReader): IndexedPath {
   const dataPage = text.startsWith(DATA_PREFIX);
   const slash = dataPage ? text.indexOf("/", DATA_PREFIX.length) : -1;
   const data = slash > DATA_PREFIX.length ? slash : -1;
@@ -249,8 +254,10 @@ function reachAt(path: IndexedPath, end: number): number {
   return reach;
 }
 
-function levelOnePaths(pathname: string): IndexedPath[] {
-  return [...new Set(decodedForms(pathname).map(canonicalPath))].map(indexPath);
+function levelOnePaths(pathname: string, prefix: PrefixReader): IndexedPath[] {
+  return [...new Set(decodedForms(pathname).map(canonicalPath))].map((text) =>
+    indexPath(text, prefix),
+  );
 }
 
 function reachOf(paths: readonly IndexedPath[]): OperatorPathReach {
@@ -371,9 +378,10 @@ function reachesOperator(
   branch: Branch,
   round: number,
   parses: (cut: number) => boolean,
+  prefix: PrefixReader,
 ): boolean {
   const { text, images } = canonicalImages(branch.pieces, branch.last);
-  const path = indexPath(text);
+  const path = indexPath(text, prefix);
 
   for (let cut = branch.first; cut <= branch.last; cut += 1) {
     const image = images[cut];
@@ -390,7 +398,7 @@ function reachesOperator(
   return (
     round < NORMALIZE_ROUNDS &&
     childrenOf(branch).some((child) =>
-      reachesOperator(child, round + 1, parses),
+      reachesOperator(child, round + 1, parses, prefix),
     )
   );
 }
@@ -446,7 +454,7 @@ function addressParses(pieces: readonly string[]): (cut: number) => boolean {
   };
 }
 
-function operatorBehind(source: Source): boolean {
+function operatorBehind(source: Source, prefix: PrefixReader): boolean {
   const { text, start, cuts } = source;
 
   const pieces = cuts.map((cut, index) =>
@@ -457,6 +465,7 @@ function operatorBehind(source: Source): boolean {
     { pieces, first: 1, last: pieces.length },
     0,
     addressParses(pieces),
+    prefix,
   );
 }
 
@@ -532,16 +541,22 @@ function sourcesOf(path: IndexedPath): Source[] {
   return sources.filter((source) => source !== null);
 }
 
-export function operatorPathReach(pathname: string): OperatorPathReach {
-  return reachOf(levelOnePaths(pathname));
+export function operatorPathReach(
+  pathname: string,
+  prefix: PrefixReader = defaultPrefixEnds,
+): OperatorPathReach {
+  return reachOf(levelOnePaths(pathname, prefix));
 }
 
-export function operatorPathFacts(pathname: string): OperatorPathFacts {
-  const paths = levelOnePaths(pathname);
+export function operatorPathFacts(
+  pathname: string,
+  prefix: PrefixReader = defaultPrefixEnds,
+): OperatorPathFacts {
+  const paths = levelOnePaths(pathname, prefix);
   const behind = { tenant: false, subRole: false };
 
   for (const source of paths.flatMap(sourcesOf)) {
-    if (!behind[source.kind] && operatorBehind(source)) {
+    if (!behind[source.kind] && operatorBehind(source, prefix)) {
       behind[source.kind] = true;
     }
   }

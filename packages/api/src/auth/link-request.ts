@@ -31,7 +31,12 @@ import {
 } from "./sign-in-answers";
 import { endUnsentLink, mailNotSent } from "./unsent-link";
 import { readEntrySite } from "./website-hand-off";
+import type { MailOutcome } from "../email/gateway";
 import { authMailConsent, deliverAuthMail } from "../identity/auth-mail-store";
+import type {
+  AuthMailRequest,
+  AuthMailAnchor,
+} from "../identity/auth-mail-store";
 import {
   extendLinkIssuanceLease,
   issueProtectedLink,
@@ -83,6 +88,22 @@ interface Refusal {
   error: string;
 }
 
+export interface LinkMail {
+  issueProtectedLink?: typeof issueProtectedLink;
+  authMailConsent: (
+    input: Parameters<typeof authMailConsent>[0],
+  ) => Promise<{ allowed: boolean }>;
+  deliverAuthMail: (
+    request: AuthMailRequest,
+    mail: AuthMail,
+    anchor: AuthMailAnchor,
+  ) => Promise<Pick<MailOutcome, "status">>;
+}
+
+function defaultLinkMail(): LinkMail {
+  return { authMailConsent, deliverAuthMail };
+}
+
 export interface MailedLink {
   kind: "recovery" | "registration";
   tokenKind: ProviderTokenKind;
@@ -104,6 +125,7 @@ const purposeOf = (link: MailedLink) =>
 async function issueAndSend(
   request: LinkRequest,
   link: MailedLink,
+  dispatch: LinkMail,
   holdForSend: () => Promise<boolean>,
 ): Promise<string> {
   const token = await generateProviderToken(
@@ -127,7 +149,9 @@ async function issueAndSend(
     verifierDigest: verifierDigest(selector, verifier),
   };
 
-  const issued = await issueProtectedLink({
+  const issueLink = dispatch.issueProtectedLink ?? issueProtectedLink;
+
+  const issued = await issueLink({
     anchor: request.anchor,
     surface: request.surface,
     kind: link.kind,
@@ -159,7 +183,7 @@ async function issueAndSend(
 
     asked = true;
 
-    const mailed = await deliverAuthMail(
+    const mailed = await dispatch.deliverAuthMail(
       {
         tenantId: request.tenantId,
         purpose: purposeOf(link),
@@ -189,6 +213,7 @@ async function issueAndSend(
 export async function issueMailedLink(
   request: LinkRequest,
   link: MailedLink,
+  dispatch: LinkMail = defaultLinkMail(),
 ): Promise<string> {
   if (!request.address) {
     return "no-address";
@@ -200,7 +225,7 @@ export async function issueMailedLink(
     return "limited";
   }
 
-  const consent = await authMailConsent({
+  const consent = await dispatch.authMailConsent({
     tenantId: request.tenantId,
     purpose: purposeOf(link),
     email: request.email,
@@ -221,7 +246,7 @@ export async function issueMailedLink(
   }
 
   try {
-    return await issueAndSend(request, link, () =>
+    return await issueAndSend(request, link, dispatch, () =>
       extendLinkIssuanceLease(request.email, lease, SEND_LEASE_SECONDS),
     );
   } finally {
@@ -263,7 +288,11 @@ async function chooseOrganization(
     : null;
 }
 
-async function issueQuietly(asked: AskedLink, link: MailedLink): Promise<void> {
+async function issueQuietly(
+  asked: AskedLink,
+  link: MailedLink,
+  dispatch: LinkMail,
+): Promise<void> {
   try {
     const chosen = await chooseOrganization(asked, link);
 
@@ -289,6 +318,7 @@ async function issueQuietly(asked: AskedLink, link: MailedLink): Promise<void> {
         sender,
       },
       link,
+      dispatch,
     );
 
     if (outcome === "unavailable" || outcome === "send-failed") {
@@ -299,7 +329,10 @@ async function issueQuietly(asked: AskedLink, link: MailedLink): Promise<void> {
   }
 }
 
-export function mailedLinkRoute(link: MailedLink) {
+export function mailedLinkRoute(
+  link: MailedLink,
+  dispatch: LinkMail = defaultLinkMail(),
+) {
   return async function POST(request: Request): Promise<Response> {
     if (isOrganizationNameRequest(request)) {
       return organizationNameRefusalResponse();
@@ -348,7 +381,7 @@ export function mailedLinkRoute(link: MailedLink) {
       visitor: visitorAddress(request),
     };
 
-    after(() => issueQuietly(asked, link));
+    after(() => issueQuietly(asked, link, dispatch));
 
     return noStoreJson(link.answers.sent);
   };

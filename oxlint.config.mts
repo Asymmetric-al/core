@@ -7,7 +7,6 @@ import next from "ultracite/oxlint/next";
 import react from "ultracite/oxlint/react";
 import vitest from "ultracite/oxlint/vitest";
 
-import { overlapsParity, readPending } from "./scripts/verify/lint-pending.mts";
 import fixtureProgram from "./tests/fixtures/base-ui-compliance/tsconfig.json" with { type: "json" };
 import { ownApiWorkspaces } from "./tooling/eslint-config/own-api.mjs";
 import {
@@ -720,39 +719,6 @@ for (const rule of [
   jsRules[`anti-slop/${rule}`] = "off";
 }
 
-const pendingGroups = new Map<string, OxlintOverride>();
-
-for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
-  ? []
-  : readPending()) {
-  if (
-    !policyRules.has(rule) ||
-    (parityRules.has(rule) &&
-      overlapsParity(workspace, parityPaths.get(rule) ?? []))
-  ) {
-    throw new Error(
-      `Refusing to disable non-policy rule or parity rule on its parity paths: ${rule}`,
-    );
-  }
-
-  const key = workspace ?? "*";
-
-  let group = pendingGroups.get(key);
-
-  if (!group) {
-    group = {
-      files: [workspace && workspace !== "(root)" ? `${workspace}/**` : source],
-    };
-
-    if (workspace === "(root)") {
-      group.excludeFiles = ["*/**"];
-    }
-  }
-
-  group.rules = { ...group.rules, [configName(rule)]: "off" };
-  pendingGroups.set(key, group);
-}
-
 const { ignorePatterns: presetIgnores, ...corePolicy } = core;
 
 const generatedNames = new Set([
@@ -1054,10 +1020,6 @@ const scoped: Reasoned[] = [
       rules: off(typedRules),
     },
   },
-  ...each(
-    "Design L5: a policy rule not yet enforced in a workspace, owned by the task its pending entry names.",
-    pendingGroups.values(),
-  ),
 ];
 
 export const reasons = {

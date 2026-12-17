@@ -276,7 +276,8 @@ describe("the one header list", () => {
   });
 
   it("refuses an app it does not know and a page an app does not have", () => {
-    expect(() => securityHeaderRules("front" as App)).toThrow(/Unknown app/);
+    // @ts-expect-error AL-2728: Exercise runtime rejection of an unknown app outside the supported keys.
+    expect(() => securityHeaderRules("front")).toThrow(/Unknown app/);
     expect(() => contentPolicy("missionary", { page: "/pdf" })).toThrow(
       /No policy page/,
     );

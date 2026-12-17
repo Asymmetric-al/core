@@ -2,32 +2,18 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../../../../../../packages/api/src/admin/contributions/reconcile";
 
-const { rpc, gate } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  gate: [] as unknown[],
-}));
+import { administrator, callerHeaders } from "../organization-funds-fixture";
+import { stubCommands } from "../contribution-route-fixture";
 
-vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
-  withOperation(
-    handler: (context: {
-      request: Request;
-      requestId: string;
-      sessionClient: { rpc: typeof rpc };
-    }) => Promise<Response>,
-    options: unknown,
-  ) {
-    gate.push(options);
+const finance = { ...administrator, isTenantAdmin: false };
+const requestId = "00000000-0000-4000-8000-000000000009";
+const rpc = vi.fn<Parameters<typeof stubCommands>[2]>();
 
-    return (request: Request) =>
-      handler({ request, requestId: "review", sessionClient: { rpc } });
-  },
-}));
-
-function run(query = "") {
+function run(query = "", caller = finance) {
   return POST(
     new NextRequest(
       `http://localhost/api/admin/contributions/reconcile${query}`,
-      { method: "POST" },
+      { method: "POST", headers: callerHeaders(caller) },
     ),
   );
 }
@@ -35,10 +21,26 @@ function run(query = "") {
 describe("staff reconciliation POST", () => {
   beforeEach(() => {
     rpc.mockReset();
+    vi.spyOn(crypto, "randomUUID").mockReturnValue(requestId);
+    stubCommands(finance, ["run_local_giving_reconciliation"], rpc);
   });
 
   it("requires gift management and passes only the continuation cursor to the session RPC", async () => {
-    expect(gate).toEqual([{ capability: "admin.gifts.manage" }]);
+    const donor = {
+      ...administrator,
+      role: "donor" as const,
+      staffRole: null,
+      isTenantAdmin: false,
+    };
+
+    stubCommands(donor, [], rpc);
+    const denied = await run("", donor);
+    expect(denied.status).toBe(403);
+    await expect(denied.json()).resolves.toMatchObject({
+      error: "Forbidden: requires admin.gifts.manage",
+    });
+    expect(rpc).not.toHaveBeenCalled();
+    stubCommands(finance, ["run_local_giving_reconciliation"], rpc);
 
     const page = {
       runId: "20000000-0000-4000-8000-000000000002",
@@ -57,7 +59,7 @@ describe("staff reconciliation POST", () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({
         reconciliation: page,
-        requestId: "review",
+        requestId,
       });
       expect(rpc).toHaveBeenLastCalledWith("run_local_giving_reconciliation", {
         p_after: cursor,
@@ -102,6 +104,7 @@ describe("staff reconciliation POST", () => {
     const response = await run();
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({
+      requestId,
       code: "SESSION_EXPIRED",
       error: "Sign in again.",
     });

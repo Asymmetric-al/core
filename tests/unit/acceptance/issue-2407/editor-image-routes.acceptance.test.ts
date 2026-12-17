@@ -17,6 +17,9 @@
  * Fix round 1, R2: a request carries what a browser now sends, the
  * session cookie alone; a bearer is sent only where a case names one.
  */
+import sharp from "sharp";
+import { createAuthRequests } from "../../auth/next-auth-request";
+import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { existsSync } from "node:fs";
 
@@ -29,48 +32,26 @@ import { requestScopeOf } from "@asym/auth/context";
 
 import type * as AuthModule from "@asym/auth/context";
 
-const h = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  auth: vi.fn<(req: Request) => Promise<AuthModule.AuthContext>>(),
-  client: vi.fn(),
-  from: vi.fn(),
-  upload:
-    vi.fn<
-      (
-        path: string,
-        token: string,
-        file: File,
-        options: { contentType: string; upsert?: boolean },
-      ) => Promise<
-        | { data: { path: string }; error: null }
-        | { data: null; error: { message: string } }
-      >
-    >(),
-  publicUrl: vi.fn(),
-}));
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  adminPOST,
+  uploadEditorImage,
+} from "../../../../packages/api/src/upload/editor-image";
 
-vi.mock("../../../../packages/api/src/storage/media-store", () => ({
-  issueSignedUpload: async () => ({
-    stagingPath: "server-staging",
-    token: "signed",
-  }),
-  finalizeMediaUpload: async () => ({ id: ASSET }),
-}));
+const adminKey = vi.hoisted(() => {
+  const key = "offline-editor-audit";
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", key);
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthModule>()),
-  getAuthContext: h.auth,
-}));
+  return key;
+});
 
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: h.client,
-  }),
-);
+const failures: unknown[] = [];
+let storageFailure = false;
+
+let h: ReturnType<typeof editorSession>;
 
 const MOUNTS = ["admin"] as const;
 
@@ -91,7 +72,8 @@ if (projectUrl === undefined) {
   throw new TypeError("Missing projectUrl");
 }
 
-const BROWSER_SESSION = `sb-${new URL(projectUrl).hostname.split(".")[0]}-auth-token=base64-e30`;
+const cookieName = `sb-${new URL(projectUrl).hostname.split(".")[0]}-auth-token`;
+const BROWSER_SESSION = `${cookieName}=base64-e30`;
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const ASSET = "44444444-4444-4444-8444-444444444444";
@@ -141,6 +123,23 @@ function ctxFor(actor: Actor): AuthModule.AuthContext {
   const staff = actor === "staff";
   const tenantId = actor === "super_admin (no tenant)" ? DEMO : TENANT;
 
+  const memberships: AuthModule.AuthContext["memberships"] = staff
+    ? [
+        {
+          tenantId: TENANT,
+          role: "staff",
+          staffRole: "member_care",
+          isActive: true,
+        },
+      ]
+    : membershipsForRole(role, tenantId);
+
+  const membership = memberships[0];
+
+  if (!membership) {
+    throw new Error("Missing editor membership");
+  }
+
   return {
     userId: USER,
     tenantId,
@@ -150,16 +149,16 @@ function ctxFor(actor: Actor): AuthModule.AuthContext {
     // AL-2675: authority is the membership the request acts under. A
     // super_admin acts under the flagged staff row the backfill gives it in its
     // tenant (the demo tenant when its profile had none).
-    memberships: staff
-      ? [
-          {
-            tenantId: TENANT,
-            role: "staff",
-            staffRole: "member_care",
-            isActive: true,
-          },
-        ]
-      : membershipsForRole(role, tenantId),
+    memberships,
+    assignment: {
+      userId: USER,
+      tenantId,
+      assignmentId: "55555555-5555-4555-8555-555555555555",
+      revision: "1",
+      membershipRole: membership.role,
+      staffRole: membership.staffRole,
+      isTenantAdmin: membership.isTenantAdmin ?? false,
+    },
     isAuthenticated: true,
   };
 }
@@ -223,7 +222,20 @@ async function post(mount: Mount, req: Request) {
 
   const mod = await routeModules[mount]();
 
-  return await mod.POST(req);
+  expect(mod.POST).toBe(adminPOST);
+
+  return await uploadEditorImage(req, {
+    readAuth: async (input) => {
+      if (!input) {
+        throw new Error("Expected the upload request");
+      }
+
+      return await h.auth(input);
+    },
+    openSession: h.client,
+    issue: async () => ({ stagingPath: "server-staging", token: "signed" }),
+    finalize: async () => ({ id: ASSET }),
+  });
 }
 
 async function rejected(mount: Mount, req: Request, status: number) {
@@ -249,6 +261,10 @@ async function stored(mount: Mount, req: Request, ext = "webp") {
   const path = `/api/media/${ASSET}`;
   await expect(response.json()).resolves.toEqual({ path, url: path });
   const ctx = await firstActor();
+  expect(requestScopeOf(ctx)).toEqual({
+    tenantId: TENANT,
+    assignmentId: "55555555-5555-4555-8555-555555555555",
+  });
   expect(h.client).toHaveBeenCalledWith(req, requestScopeOf(ctx));
   expect(h.rpc).toHaveBeenCalledWith(
     "start_care_media_upload",
@@ -266,25 +282,97 @@ async function stored(mount: Mount, req: Request, ext = "webp") {
   );
 }
 
-beforeEach(() => {
-  vi.resetAllMocks();
-  h.auth.mockImplementation(async () => ctxFor("staff"));
-  h.rpc.mockImplementation(async () => {
-    const actor = await firstActor();
+function editorSession() {
+  const auth = vi.fn(
+    async (_request: Request): Promise<AuthModule.AuthContext> =>
+      ctxFor("staff"),
+  );
 
-    return actor.role === "staff"
-      ? { data: ASSET, error: null }
-      : { data: null, error: { code: "42501" } };
+  const session = createFakeSupabaseClient(async (input, init) => {
+    try {
+      const req = new Request(input, init);
+      const { origin, pathname, searchParams } = new URL(req.url);
+
+      if (
+        origin !== FAKE_SUPABASE_URL ||
+        req.headers.get("authorization") !== "Bearer anon-key"
+      ) {
+        throw new Error("Unexpected media caller");
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname === "/rest/v1/rpc/start_care_media_upload"
+      ) {
+        const actor = await firstActor();
+
+        return actor.role === "staff"
+          ? Response.json(ASSET)
+          : Response.json({ code: "42501" }, { status: 403 });
+      }
+
+      if (
+        req.method === "PUT" &&
+        pathname ===
+          "/storage/v1/object/upload/sign/cms-media/server-staging" &&
+        searchParams.get("token") === "signed" &&
+        req.headers.get("x-upsert") === "false"
+      ) {
+        const staged = (await req.formData()).get("");
+        const original = h.upload.mock.calls.at(-1)?.[2];
+
+        if (
+          !(staged instanceof File) ||
+          !(original instanceof File) ||
+          staged.type !== original.type ||
+          !Buffer.from(await staged.arrayBuffer()).equals(
+            Buffer.from(await original.arrayBuffer()),
+          )
+        ) {
+          throw new Error("Unexpected signed upload body");
+        }
+
+        if (storageFailure) {
+          return Response.json({ message: "private detail" }, { status: 400 });
+        }
+
+        return Response.json({ Key: "cms-media/server-staging" });
+      }
+
+      throw new Error("Unexpected media request");
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
   });
-  h.client.mockResolvedValue({ rpc: h.rpc, storage: { from: h.from } });
-  h.from.mockReturnValue({
-    uploadToSignedUrl: h.upload,
-    getPublicUrl: h.publicUrl,
+
+  const rpc = vi.spyOn(session, "rpc");
+  const bucket = session.storage.from("cms-media");
+
+  const from = vi.spyOn(session.storage, "from").mockImplementation((name) => {
+    if (name !== "cms-media") {
+      const error = new Error("Unexpected editor bucket");
+      failures.push(error);
+      throw error;
+    }
+
+    return bucket;
   });
-  h.upload.mockImplementation(async (path: string) => ({
-    data: { path },
-    error: null,
-  }));
+
+  const upload = vi.spyOn(bucket, "uploadToSignedUrl");
+  const publicUrl = vi.spyOn(bucket, "getPublicUrl");
+
+  const client = vi.fn(
+    async (_request: Request, _scope: ReturnType<typeof requestScopeOf>) =>
+      session,
+  );
+
+  return { auth, rpc, client, from, upload, publicUrl };
+}
+
+beforeEach(() => {
+  storageFailure = false;
+  h = editorSession();
   vi.spyOn(globalThis, "fetch").mockRejectedValue(
     new Error("No live services"),
   );
@@ -295,6 +383,10 @@ afterEach(() => {
   const requests = vi.mocked(globalThis.fetch).mock.calls;
   vi.restoreAllMocks();
 
+  if (failures.length > 0) {
+    throw new AggregateError(failures.splice(0), "Unexpected upload request");
+  }
+
   if (requests.length > 0) {
     throw new Error("Editor uploads must not contact live services");
   }
@@ -302,6 +394,10 @@ afterEach(() => {
 
 describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
   it("#2407a criterion 12: a request with no session, neither a bearer nor the session cookie, returns 401 before auth or client lookup", async () => {
+    const mod = await routeModules[mount]();
+    expect((await mod.POST(request({ token: null, cookie: "" }))).status).toBe(
+      401,
+    );
     await rejected(mount, request({ token: null, cookie: "" }), 401);
     expect(h.upload).not.toHaveBeenCalled();
     expect(h.auth).not.toHaveBeenCalled();
@@ -323,8 +419,11 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "");
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
-    h.client.mockResolvedValue(null);
+    h.client.mockRejectedValue(new Error("Missing public config"));
+    const mod = await routeModules[mount]();
+    expect((await mod.POST(request())).status).toBe(503);
     await rejected(mount, request(), 503);
+    expect(h.client).not.toHaveBeenCalled();
     expect(h.upload).not.toHaveBeenCalled();
   });
 
@@ -446,6 +545,11 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
       }
 
       const uploaded = call[2];
+
+      if (!(uploaded instanceof File)) {
+        throw new TypeError("Expected the verified file");
+      }
+
       await expect(new Response(uploaded).arrayBuffer()).resolves.toEqual(
         await file.arrayBuffer(),
       );
@@ -458,10 +562,7 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
   });
 
   it("#2407a criterion 12: storage failure returns a generic 502 that never echoes storage detail", async () => {
-    h.upload.mockResolvedValue({
-      data: null,
-      error: { message: "private detail" },
-    });
+    storageFailure = true;
     const response = await post(mount, request());
     expect(response.status).toBe(502);
     const body: unknown = await response.json();
@@ -522,4 +623,284 @@ describe("#2407a criterion 23 [A], since WP7 2a: the missionary app has no edito
       ).toBe(false);
     },
   );
+});
+
+const membership = "55555555-5555-4555-8555-555555555555";
+const stagingKey = `cms-media/tmp/${TENANT}/${ASSET}`;
+const signedPath = `/storage/v1/object/upload/sign/${stagingKey}`;
+
+function mediaAsset(size: number, staged: boolean) {
+  const now = "2026-12-17T00:00:00Z";
+
+  return {
+    id: ASSET,
+    tenant_id: TENANT,
+    status: staged ? "ready" : "uploading",
+    declared_byte_size: size,
+    declared_mime_type: "image/png",
+    mime_type: staged ? "image/png" : null,
+    content_hash: null,
+    master_key: null,
+    variants: {},
+    byte_size: staged ? size : null,
+    width: staged ? 3 : null,
+    height: staged ? 3 : null,
+    created_by: USER,
+    created_at: now,
+    updated_at: now,
+    deleted_at: null,
+    purge_after: null,
+    care_purpose: "care-thread",
+  };
+}
+
+async function mediaAdmin(req: Request, size: number, staged: boolean) {
+  const { pathname, searchParams } = new URL(req.url);
+  expect(req.headers.get("authorization")).toBe(`Bearer ${adminKey}`);
+
+  switch (`${req.method} ${pathname}`) {
+    case "GET /rest/v1/media_assets":
+    case "PATCH /rest/v1/media_assets": {
+      expect(searchParams.get("tenant_id")).toBe(`eq.${TENANT}`);
+      expect(searchParams.get("id")).toBe(`eq.${ASSET}`);
+
+      if (req.method === "GET") {
+        return Response.json([mediaAsset(size, staged)]);
+      }
+
+      expect(searchParams.get("created_by")).toBe(`eq.${USER}`);
+      expect(searchParams.get("status")).toBe("eq.uploading");
+
+      return Response.json([{ id: ASSET }]);
+    }
+
+    case "POST /rest/v1/rpc/prepare_media_upload_token": {
+      await expect(req.json()).resolves.toEqual({
+        p_tenant_id: TENANT,
+        p_asset_id: ASSET,
+      });
+
+      return Response.json({ outcome: "prepared" });
+    }
+
+    case `POST ${signedPath}`: {
+      return Response.json({
+        url: `/object/upload/sign/${stagingKey}?token=signed`,
+      });
+    }
+
+    default: {
+      throw new Error(`Unexpected media admin request: ${pathname}`);
+    }
+  }
+}
+
+type MountedCase =
+  | "cookie"
+  | "bearer"
+  | "wrong role"
+  | "wrong tenant"
+  | "storage failure";
+
+function editorTransport(bytes: Buffer, scenario: MountedCase) {
+  const sent: string[] = [];
+  let staged = false;
+
+  const transport: typeof fetch = async (input, init) => {
+    try {
+      const req = new Request(input, init);
+      const { origin, pathname, searchParams } = new URL(req.url);
+      const operation = `${req.method} ${pathname}`;
+      sent.push(operation);
+      expect(origin).toBe(projectUrl);
+
+      if (req.headers.get("apikey") === adminKey) {
+        return await mediaAdmin(req, bytes.length, staged);
+      }
+
+      expect(req.headers.get("apikey")).toBe("test-anon-key");
+      expect(req.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+
+      switch (operation) {
+        case "GET /auth/v1/user": {
+          return Response.json({ id: USER });
+        }
+
+        case "GET /rest/v1/profiles": {
+          expect(searchParams.get("user_id")).toBe(`eq.${USER}`);
+
+          return Response.json({ id: USER });
+        }
+
+        case "POST /rest/v1/rpc/current_user_assignments": {
+          return Response.json([
+            {
+              id: membership,
+              user_id: USER,
+              tenant_id: scenario === "wrong tenant" ? USER : TENANT,
+              role: "staff",
+              staff_role: scenario === "wrong role" ? "finance" : "member_care",
+              is_tenant_admin: false,
+              updated_at: "1",
+            },
+          ]);
+        }
+
+        default: {
+          expect(req.headers.get("x-asym-tenant")).toBe(TENANT);
+          expect(req.headers.get("x-asym-assignment")).toBe(membership);
+          break;
+        }
+      }
+
+      switch (operation) {
+        case "POST /rest/v1/rpc/start_care_media_upload": {
+          await expect(req.json()).resolves.toEqual({
+            p_purpose: "care-thread",
+            p_tenant_id: TENANT,
+            p_mime_type: "image/png",
+            p_byte_size: bytes.length,
+          });
+
+          return Response.json(ASSET);
+        }
+
+        case `PUT ${signedPath}`: {
+          expect(searchParams.get("token")).toBe("signed");
+          expect(req.headers.get("x-upsert")).toBe("false");
+          const file = (await req.formData()).get("");
+
+          if (!(file instanceof File)) {
+            throw new TypeError("Missing staged file");
+          }
+
+          expect(file.type).toBe("image/png");
+          expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
+
+          if (scenario === "storage failure") {
+            return Response.json(
+              { message: "private detail" },
+              { status: 400 },
+            );
+          }
+
+          staged = true;
+
+          return Response.json({ Key: stagingKey });
+        }
+
+        case "POST /rest/v1/rpc/admit_care_media_finalize": {
+          expect(staged).toBe(true);
+          await expect(req.json()).resolves.toEqual({ p_asset_id: ASSET });
+
+          return Response.json(true);
+        }
+
+        default: {
+          throw new Error(`Unexpected mounted editor request: ${operation}`);
+        }
+      }
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  };
+
+  return { sent, transport };
+}
+
+async function mountedUpload(scenario: MountedCase) {
+  const mod = await routeModules.admin();
+  expect(mod.POST).toBe(adminPOST);
+
+  const bytes = await sharp({
+    create: { width: 3, height: 3, channels: 3, background: "#123456" },
+  })
+    .png()
+    .toBuffer();
+
+  const cookieSession = Buffer.from(
+    JSON.stringify({
+      access_token: TOKEN,
+      refresh_token: "offline-refresh",
+      expires_at: 4_102_444_800,
+      user: { id: USER },
+    }),
+  ).toString("base64url");
+
+  const req = request({
+    file: new File([new Uint8Array(bytes)], "client-name.html", {
+      type: "image/png",
+    }),
+    ...(scenario === "cookie"
+      ? { cookie: `${cookieName}=base64-${cookieSession}` }
+      : { cookie: "", token: TOKEN }),
+  });
+
+  expect(req.headers.has("authorization")).toBe(scenario !== "cookie");
+  expect(req.headers.has("cookie")).toBe(scenario === "cookie");
+  req.headers.set("host", "localhost:4000");
+  req.headers.set("x-asym-role-class", "staff");
+  req.headers.set("x-asym-tenant", TENANT);
+  req.headers.set("x-asym-assignment", membership);
+  req.headers.set("sec-fetch-site", "same-origin");
+  const requests = createAuthRequests();
+  const { sent, transport } = editorTransport(bytes, scenario);
+  stubSupabasePublicEnv(projectUrl, "test-anon-key");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", adminKey);
+  vi.stubGlobal("fetch", transport);
+
+  try {
+    const response = await requests.inRequest(req, mod.POST);
+    expect(sent).toContain("GET /auth/v1/user");
+
+    return { response, sent };
+  } finally {
+    try {
+      await requests.settle();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+}
+
+describe("#2407a criterion 12 [A] mounted editor upload", () => {
+  it.each<MountedCase>(["cookie", "bearer"])(
+    "signs, stages and admits a PNG with only the %s",
+    async (scenario) => {
+      const { response, sent } = await mountedUpload(scenario);
+      expect(response.status).toBe(201);
+      const path = `/api/media/${ASSET}`;
+      await expect(response.json()).resolves.toEqual({ url: path, path });
+      expect(sent).toContain("POST /rest/v1/rpc/start_care_media_upload");
+      expect(sent).toContain("POST /rest/v1/rpc/prepare_media_upload_token");
+      expect(sent).toContain(`POST ${signedPath}`);
+      expect(sent).toContain(`PUT ${signedPath}`);
+      expect(sent).toContain("POST /rest/v1/rpc/admit_care_media_finalize");
+    },
+  );
+
+  it.each<[MountedCase, number]>([
+    ["wrong role", 403],
+    ["wrong tenant", 401],
+  ])("refuses the %s before staging", async (scenario, status) => {
+    const { response, sent } = await mountedUpload(scenario);
+    expect(response.status).toBe(status);
+    await expect(response.text()).resolves.not.toMatch(
+      /private detail|audit unavailable/,
+    );
+    expect(sent).not.toContain("POST /rest/v1/rpc/start_care_media_upload");
+    expect(sent).not.toContain(`PUT ${signedPath}`);
+    expect(sent).not.toContain("POST /rest/v1/rpc/admit_care_media_finalize");
+  });
+
+  it("returns a generic 502 without admitting a failed storage write", async () => {
+    const { response, sent } = await mountedUpload("storage failure");
+    expect(response.status).toBe(502);
+    await expect(response.text()).resolves.not.toMatch(
+      /private detail|audit unavailable/,
+    );
+    expect(sent).toContain(`PUT ${signedPath}`);
+    expect(sent).not.toContain("POST /rest/v1/rpc/admit_care_media_finalize");
+  });
 });

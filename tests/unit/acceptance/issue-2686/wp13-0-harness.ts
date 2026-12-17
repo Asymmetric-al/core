@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import type pg from "pg";
 
+import { rpcArgs } from "@asym/database/types";
 import type {
   ApplyImportChunkArgs,
   Claim,
@@ -20,12 +21,19 @@ import type {
 } from "@asym/database/types";
 
 import {
+  isRecord,
+  isText,
+} from "../../../../packages/api/src/shared/json-coerce";
+import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
+import {
   importClaimSchema,
   importStatusSchema,
   importTickSchema,
   importUploadSchema,
 } from "../../../../packages/api/src/admin/crm/imports/contract";
 import { importArgs } from "../../../../packages/api/src/admin/crm/imports/rpc";
+import { jsonObjectSchema } from "../../../../packages/database/types/json";
+import { readRowId } from "../../../fixtures/pg-results";
 import { fixtureSessionId } from "../shared/provider-session";
 
 export { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
@@ -39,7 +47,7 @@ export async function connectImportSuite(db: pg.Client): Promise<void> {
   );
 }
 
-export type SqlResult<T = Record<string, unknown>> =
+export type SqlResult<T = UnvalidatedFields> =
   | { ok: true; rows: T[] }
   | {
       ok: false;
@@ -100,7 +108,7 @@ export async function resetRole(db: pg.Client): Promise<void> {
   await db.query("RESET ROLE");
 }
 
-async function runGuardedQuery<T = Record<string, unknown>>(
+async function runGuardedQuery<T extends pg.QueryResultRow>(
   db: pg.Client,
   sql: string,
   params: unknown[],
@@ -109,20 +117,29 @@ async function runGuardedQuery<T = Record<string, unknown>>(
   await db.query(`SAVEPOINT ${sp}`);
 
   try {
-    const res = await db.query(sql, params);
+    const res = await db.query<T>(sql, params);
     await db.query(`RELEASE SAVEPOINT ${sp}`);
 
-    return { ok: true, rows: res.rows as T[] };
+    return { ok: true, rows: res.rows };
   } catch (error) {
     await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
     await db.query(`RELEASE SAVEPOINT ${sp}`);
-    const err = error as { code?: string; message?: string; hint?: string };
+
+    const err = isRecord(error) ? error : undefined;
+    const message = isText(err?.message) ? err.message : String(error);
+
+    if (error === null || error === undefined) {
+      throw new TypeError(
+        `Cannot read properties of ${error} (reading 'code')`,
+        { cause: error },
+      );
+    }
 
     return {
       ok: false,
-      code: err.code,
-      message: err.message ?? String(error),
-      hint: err.hint,
+      code: isText(err?.code) ? err.code : undefined,
+      message,
+      hint: isText(err?.hint) ? err.hint : undefined,
     };
   }
 }
@@ -148,13 +165,15 @@ async function createMember(
     [user, email],
   );
 
-  const assignment = (
-    await db.query(
-      `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+  const assignment = readRowId(
+    (
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
        VALUES ($1, $2, $3, $4, true, $5) RETURNING id`,
-      [user, tenant, role, staffRole, isTenantAdmin],
-    )
-  ).rows[0]!.id as string;
+        [user, tenant, role, staffRole, isTenantAdmin],
+      )
+    ).rows[0],
+  );
 
   return { user, assignment, tenant, email };
 }
@@ -166,13 +185,15 @@ export async function addSecondAdminAssignment(
 ): Promise<ImportActor> {
   await resetRole(db);
 
-  const assignment = (
-    await db.query(
-      `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
+  const assignment = readRowId(
+    (
+      await db.query(
+        `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, is_tenant_admin)
        VALUES ($1, $2, 'staff', $3, true, true) RETURNING id`,
-      [actor.user, actor.tenant, staffRole],
-    )
-  ).rows[0]!.id as string;
+        [actor.user, actor.tenant, staffRole],
+      )
+    ).rows[0],
+  );
 
   return { ...actor, assignment };
 }
@@ -189,13 +210,15 @@ async function seedTenant(
     [tenant, `WP13 Org ${label}`, slug],
   );
 
-  const entity = (
-    await db.query(
-      `INSERT INTO public.legal_entities (tenant_id, name, legal_name, country_code, currency)
+  const entity = readRowId(
+    (
+      await db.query(
+        `INSERT INTO public.legal_entities (tenant_id, name, legal_name, country_code, currency)
        VALUES ($1, $2, $2, 'US', 'usd') RETURNING id`,
-      [tenant, `WP13 Entity ${label}`],
-    )
-  ).rows[0]!.id as string;
+        [tenant, `WP13 Entity ${label}`],
+      )
+    ).rows[0],
+  );
 
   const admin = await createMember(
     db,
@@ -266,7 +289,9 @@ export async function demoteAssignment(
   );
 }
 
-export async function callAsActor<T = Record<string, unknown>>(
+export async function callAsActor<
+  T extends pg.QueryResultRow = UnvalidatedFields,
+>(
   db: pg.Client,
   actor: ImportActor,
   sql: string,
@@ -320,11 +345,9 @@ export async function callAsActor<T = Record<string, unknown>>(
   }
 }
 
-export async function callAsService<T = Record<string, unknown>>(
-  db: pg.Client,
-  sql: string,
-  params: unknown[] = [],
-): Promise<SqlResult<T>> {
+export async function callAsService<
+  T extends pg.QueryResultRow = UnvalidatedFields,
+>(db: pg.Client, sql: string, params: unknown[] = []): Promise<SqlResult<T>> {
   await resetRole(db);
   await db.query("BEGIN");
 
@@ -346,11 +369,9 @@ export async function callAsService<T = Record<string, unknown>>(
   }
 }
 
-export async function callAsAnon<T = Record<string, unknown>>(
-  db: pg.Client,
-  sql: string,
-  params: unknown[] = [],
-): Promise<SqlResult<T>> {
+export async function callAsAnon<
+  T extends pg.QueryResultRow = UnvalidatedFields,
+>(db: pg.Client, sql: string, params: unknown[] = []): Promise<SqlResult<T>> {
   await resetRole(db);
   await db.query("BEGIN");
 
@@ -475,10 +496,21 @@ export async function readImportBatchRpc(
 export async function commitImportRpc(
   db: pg.Client,
   actor: ImportActor,
-  args: CommitImportArgs,
+  args: Omit<CommitImportArgs, "p_digest" | "p_expected"> & {
+    p_digest: Status["digest"];
+    p_expected: Status["expected"];
+  },
   headers?: Record<string, string> | null,
 ): Promise<RpcCallResult<Status>> {
-  const built = importArgs.commit_import(args);
+  const { p_digest, p_expected } = args;
+
+  const built =
+    p_digest === null || p_expected === null
+      ? rpcArgs("commit_import", {
+          ...args,
+          p_expected: jsonObjectSchema.parse(p_expected),
+        })
+      : importArgs.commit_import({ ...args, p_digest, p_expected });
 
   const res = await callAsActor<{ r: unknown }>(
     db,

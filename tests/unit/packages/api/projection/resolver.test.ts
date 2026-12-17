@@ -62,9 +62,8 @@ describe("static ceiling and immutable floors", () => {
         policies: {
           ...x.policies,
           get: (key) =>
-            key === "amount"
-              ? ({ ...baseline, ...patch } as typeof baseline)
-              : x.policies.get(key),
+            // @ts-expect-error Runtime policies may supply invalid sensitivity, visibility or exportability.
+            key === "amount" ? { ...baseline, ...patch } : x.policies.get(key),
         },
       }),
     ).toEqual({ kind: "allowed", projection: { display_name: "Ada" } });

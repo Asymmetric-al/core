@@ -1,3 +1,4 @@
+import type { RequestSessionClient } from "../../shared/request-session-client";
 import { isCoreName } from "@asym/auth/core-names";
 import { isOrganizationNameRequest } from "@asym/auth/organization-name";
 import { crossAppHref } from "@asym/database/app-base-path";
@@ -179,130 +180,149 @@ export const GET = withOperation(
   { capability: "people.manage_members" },
 );
 
-export const POST = withOperation(
-  async ({ auth: ctx, request, sessionClient }) => {
-    let rawBody: unknown;
+type CreateInvitationArgs =
+  Database["public"]["Functions"]["create_member_invitation"]["Args"];
 
-    try {
-      rawBody = await ensureJsonBody(request);
-    } catch (error) {
-      if (error instanceof ApiHttpError) {
+async function issueInvitation(
+  client: RequestSessionClient,
+  args: CreateInvitationArgs,
+) {
+  return await client.rpc("create_member_invitation", args);
+}
+
+export function createMemberInvitationPost(
+  dispatch: typeof handOffMemberInvitation,
+  issue = issueInvitation,
+) {
+  return withOperation(
+    async ({ auth: ctx, request, sessionClient }) => {
+      let rawBody: unknown;
+
+      try {
+        rawBody = await ensureJsonBody(request);
+      } catch (error) {
+        if (error instanceof ApiHttpError) {
+          return NextResponse.json(
+            { error: error.message },
+            { status: error.status, headers: INVITATION_RESPONSE_HEADERS },
+          );
+        }
+
         return NextResponse.json(
-          { error: error.message },
-          { status: error.status, headers: INVITATION_RESPONSE_HEADERS },
+          { error: "Invalid JSON body" },
+          { status: 400, headers: INVITATION_RESPONSE_HEADERS },
         );
       }
 
-      return NextResponse.json(
-        { error: "Invalid JSON body" },
-        { status: 400, headers: INVITATION_RESPONSE_HEADERS },
-      );
-    }
+      const parsed = inviteMemberBodySchema.safeParse(rawBody);
 
-    const parsed = inviteMemberBodySchema.safeParse(rawBody);
-
-    if (!parsed.success) {
-      return NextResponse.json(
-        {
-          error:
-            parsed.error.issues[0]?.message ?? "Invalid invitation details",
-        },
-        { status: 400, headers: INVITATION_RESPONSE_HEADERS },
-      );
-    }
-
-    if (isOrganizationNameRequest(request)) {
-      return NextResponse.json(
-        { error: "Open Members on Core to issue an invitation." },
-        { status: 404, headers: INVITATION_RESPONSE_HEADERS },
-      );
-    }
-
-    const { data, error } = await sessionClient.rpc(
-      "create_member_invitation",
-      rpcArgs("create_member_invitation", {
-        p_tenant_id: ctx.tenantId,
-        p_issuance_key: parsed.data.issuanceKey,
-        p_email: parsed.data.email,
-        p_role: parsed.data.role,
-        p_staff_role:
-          parsed.data.role === "staff" ? (parsed.data.staffRole ?? null) : null,
-        p_is_tenant_admin:
-          parsed.data.role === "staff" ? parsed.data.isTenantAdmin : false,
-        p_reason: parsed.data.reason,
-      }),
-    );
-
-    if (error || data === null) {
-      const staffRefusal = databaseStaffRefusal(error);
-
-      if (staffRefusal) {
-        return staffRefusal;
+      if (!parsed.success) {
+        return NextResponse.json(
+          {
+            error:
+              parsed.error.issues[0]?.message ?? "Invalid invitation details",
+          },
+          { status: 400, headers: INVITATION_RESPONSE_HEADERS },
+        );
       }
 
-      const status = createInvitationErrorStatus(error?.code);
+      if (isOrganizationNameRequest(request)) {
+        return NextResponse.json(
+          { error: "Open Members on Core to issue an invitation." },
+          { status: 404, headers: INVITATION_RESPONSE_HEADERS },
+        );
+      }
 
-      return NextResponse.json(
-        {
-          error:
-            "Could not create the invitation. Check pending invitations before trying again.",
-        },
-        { status, headers: INVITATION_RESPONSE_HEADERS },
+      const { data, error } = await issue(
+        sessionClient,
+        rpcArgs("create_member_invitation", {
+          p_tenant_id: ctx.tenantId,
+          p_issuance_key: parsed.data.issuanceKey,
+          p_email: parsed.data.email,
+          p_role: parsed.data.role,
+          p_staff_role:
+            parsed.data.role === "staff"
+              ? (parsed.data.staffRole ?? null)
+              : null,
+          p_is_tenant_admin:
+            parsed.data.role === "staff" ? parsed.data.isTenantAdmin : false,
+          p_reason: parsed.data.reason,
+        }),
       );
-    }
 
-    const result = preparedInvitation.safeParse(data);
+      if (error || data === null) {
+        const staffRefusal = databaseStaffRefusal(error);
 
-    if (
-      !result.success ||
-      result.data.tenant_id !== ctx.tenantId ||
-      result.data.role !== parsed.data.role
-    ) {
-      return NextResponse.json(
-        { error: "Invitation outcome unavailable." },
-        { status: 503, headers: INVITATION_RESPONSE_HEADERS },
-      );
-    }
+        if (staffRefusal) {
+          return staffRefusal;
+        }
 
-    const entry = result.data;
+        const status = createInvitationErrorStatus(error?.code);
 
-    const invitation = {
-      invitation_id: entry.invitation_id,
-      tenant_id: entry.tenant_id,
-      expires_at: entry.expires_at,
-      role: entry.role,
-      staff_role: entry.staff_role,
-      is_tenant_admin: entry.is_tenant_admin,
-    };
+        return NextResponse.json(
+          {
+            error:
+              "Could not create the invitation. Check pending invitations before trying again.",
+          },
+          { status, headers: INVITATION_RESPONSE_HEADERS },
+        );
+      }
 
-    if (entry.outcome === "queued") {
-      const ref = {
-        id: entry.dispatch_id,
-        tenantId: entry.tenant_id,
-        invitationId: entry.invitation_id,
+      const result = preparedInvitation.safeParse(data);
+
+      if (
+        !result.success ||
+        result.data.tenant_id !== ctx.tenantId ||
+        result.data.role !== parsed.data.role
+      ) {
+        return NextResponse.json(
+          { error: "Invitation outcome unavailable." },
+          { status: 503, headers: INVITATION_RESPONSE_HEADERS },
+        );
+      }
+
+      const entry = result.data;
+
+      const invitation = {
+        invitation_id: entry.invitation_id,
+        tenant_id: entry.tenant_id,
+        expires_at: entry.expires_at,
+        role: entry.role,
+        staff_role: entry.staff_role,
+        is_tenant_admin: entry.is_tenant_admin,
       };
 
-      after(() => handOffMemberInvitation(ref));
-    }
+      if (entry.outcome === "queued") {
+        const ref = {
+          id: entry.dispatch_id,
+          tenantId: entry.tenant_id,
+          invitationId: entry.invitation_id,
+        };
 
-    const answer =
-      entry.outcome === "handoff"
-        ? {
-            invitation,
-            delivery: entry.outcome,
-            handoffUrl:
-              linkOrigin(entry.host) +
-              crossAppHref(
-                entry.role === "staff" ? "admin" : "missionary",
-                `/invite/${entry.selector}#${entry.verifier}`,
-              ),
-          }
-        : { invitation, delivery: entry.outcome };
+        after(() => dispatch(ref));
+      }
 
-    return NextResponse.json(answer, {
-      status: 201,
-      headers: INVITATION_RESPONSE_HEADERS,
-    });
-  },
-  { freshProof: true, capability: "people.manage_members" },
-);
+      const answer =
+        entry.outcome === "handoff"
+          ? {
+              invitation,
+              delivery: entry.outcome,
+              handoffUrl:
+                linkOrigin(entry.host) +
+                crossAppHref(
+                  entry.role === "staff" ? "admin" : "missionary",
+                  `/invite/${entry.selector}#${entry.verifier}`,
+                ),
+            }
+          : { invitation, delivery: entry.outcome };
+
+      return NextResponse.json(answer, {
+        status: 201,
+        headers: INVITATION_RESPONSE_HEADERS,
+      });
+    },
+    { freshProof: true, capability: "people.manage_members" },
+  );
+}
+
+export const POST = createMemberInvitationPost(handOffMemberInvitation);

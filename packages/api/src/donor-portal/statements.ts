@@ -23,12 +23,13 @@ function field(value: string) {
   return value.replaceAll(/[\t\r\n]+/g, " ");
 }
 
-export async function GET(
+async function downloadActivity(
   request: NextRequest,
-  { params }: { params: Promise<{ year: string }> },
+  params: Promise<{ year: string }>,
+  readAuth: typeof getAuthContext,
 ) {
   try {
-    const auth = await getAuthContext(request);
+    const auth = await readAuth(request);
 
     if (auth.scopeRefused) {
       throw new ScopeRefusedError(auth.assignmentDenial);
@@ -123,3 +124,12 @@ export async function GET(
     return toErrorResponse(error, "Unable to download giving activity.");
   }
 }
+
+export function createStatementGetHandler(readAuth = getAuthContext) {
+  return (
+    request: NextRequest,
+    { params }: { params: Promise<{ year: string }> },
+  ) => downloadActivity(request, params, readAuth);
+}
+
+export const GET = createStatementGetHandler();

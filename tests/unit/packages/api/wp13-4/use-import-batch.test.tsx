@@ -11,6 +11,7 @@ import {
   it,
   vi,
 } from "vitest";
+import { z } from "zod";
 
 import {
   ImportRequestError,
@@ -141,7 +142,7 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       "/api/admin/crm/imports",
     );
     expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({
+    expect(JSON.parse(z.string().parse(init.body))).toEqual({
       method: "commit_import",
       args,
     });
@@ -227,6 +228,7 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
       putImportFile("https://elsewhere.example/upload", file),
     ).rejects.toBeInstanceOf(ImportRequestError);
     await expect(
+      // oxlint-disable-next-line eslint/no-script-url -- AL-2728 The upload must reject this literal script URL before fetch.
       putImportFile("javascript:alert(1)", file),
     ).rejects.toBeInstanceOf(ImportRequestError);
     expect(fetchMock).not.toHaveBeenCalled();

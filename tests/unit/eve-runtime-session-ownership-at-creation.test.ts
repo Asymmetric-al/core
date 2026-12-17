@@ -154,6 +154,14 @@ const USERS_BY_ID = new Map(
   [...USERS_BY_TOKEN.values()].map((entry) => [entry.userId, entry]),
 );
 
+const adminKey = vi.hoisted(() => {
+  const marker = "offline-admin-construction";
+
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", marker);
+
+  return marker;
+});
+
 const storeState = vi.hoisted(() => ({
   rows: new Map<string, OwnershipRow>(),
   adminClientAvailable: true,
@@ -222,12 +230,22 @@ function createFakeAdminClient() {
 
 function createFakeSupabaseClient(
   _url: string,
-  _key: string,
+  key: string,
   options?: {
     global?: { headers?: Record<string, string> };
     accessToken?: () => Promise<string>;
   },
 ) {
+  if (key === adminKey) {
+    storeState.getAdminClientCalls += 1;
+
+    if (!storeState.adminClientAvailable) {
+      throw new Error("admin client unavailable");
+    }
+
+    return createFakeAdminClient();
+  }
+
   if (
     !storeState.adminClientAvailable &&
     options?.global?.headers?.["x-asym-tenant"]
@@ -421,16 +439,6 @@ function createFakeSupabaseClient(
     },
   };
 }
-
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: () => {
-    storeState.getAdminClientCalls += 1;
-
-    return {
-      client: storeState.adminClientAvailable ? createFakeAdminClient() : null,
-    };
-  },
-}));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Keep the caller bearer and tenant headers on the in-memory ownership client so the same-session and cross-tenant cases need no Supabase Auth or PostgREST server.
 vi.mock("@supabase/ssr", () => ({
@@ -757,6 +765,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   process.argv = originalArgv;
   vi.clearAllMocks();
+  assert.strictEqual(storeState.getAdminClientCalls, 0);
 });
 
 describe("Eve session ownership at creation (AL-2796)", () => {

@@ -445,16 +445,22 @@ describe.skipIf(!ADMIN_URL)(
         for (const table of BRANCH_TABLES) {
           const own = OWN_A[table];
           assert.isDefined(own, table);
-          await expect(reads("UZ", {}, table)).resolves.toEqual(read([]));
-          await expect(reads("UZ", only("TB"), table)).resolves.toEqual(
-            read([]),
-          );
-          await expect(reads("UZ", only("TA"), table)).resolves.toEqual(
-            read(own),
-          );
-          await expect(reads("UZ", under("mZ"), table)).resolves.toEqual(
-            read(own),
-          );
+          await expect(
+            reads("UZ", {}, table),
+            `${table}, no header`,
+          ).resolves.toEqual(read([]));
+          await expect(
+            reads("UZ", only("TB"), table),
+            `${table}, B`,
+          ).resolves.toEqual(read([]));
+          await expect(
+            reads("UZ", only("TA"), table),
+            `${table}, A`,
+          ).resolves.toEqual(read(own));
+          await expect(
+            reads("UZ", under("mZ"), table),
+            `${table}, mZ`,
+          ).resolves.toEqual(read(own));
         }
       });
 
@@ -480,9 +486,10 @@ describe.skipIf(!ADMIN_URL)(
           "support_saved_views",
           "crm_notes",
         ]) {
-          await expect(reads("UO", only("TB"), table, "aal2")).resolves.toEqual(
-            read([]),
-          );
+          await expect(
+            reads("UO", only("TB"), table, "aal2"),
+            `${table}, B`,
+          ).resolves.toEqual(read([]));
           const staff = await reads("UDEV", under("mDev"), table);
           const operator = await reads("UO", under("mO"), table, "aal2");
           expect(
@@ -571,13 +578,17 @@ describe.skipIf(!ADMIN_URL)(
           assert.isDefined(expectedFor, table);
 
           for (const [m] of PEOPLE_ROWS) {
-            await expect(reads(userOf(m), under(m), table)).resolves.toEqual(
-              read(expectedFor(m)),
-            );
+            await expect(
+              reads(userOf(m), under(m), table),
+              `${table} under ${m}`,
+            ).resolves.toEqual(read(expectedFor(m)));
           }
 
           for (const who of ["UX", "UDON", "UADM"] as const) {
-            await expect(reads(who, {}, table)).resolves.toEqual(read([]));
+            await expect(
+              reads(who, {}, table),
+              `${table}, ${who} with no header`,
+            ).resolves.toEqual(read([]));
           }
         },
       );

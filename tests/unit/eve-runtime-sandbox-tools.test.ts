@@ -1,10 +1,18 @@
 import { isCallable } from "../../packages/ui/lib/guards";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  assert,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-import type {
-  EveSandboxNetworkDecision,
-  EveSandboxWriteDecision,
-} from "@asym/api/eve/sandbox";
+import { createFakeSupabaseClient } from "../../packages/api/tests/fixtures/fake-supabase-client";
+import { registerGithubWorkerAdminClientProvider } from "../../packages/eve-runtime/src/session-client-registry";
+import { z } from "zod";
+
 import sandboxDefinition from "../../packages/eve-runtime/agent/sandbox";
 import bashTool, {
   createEveBashTool,
@@ -13,43 +21,87 @@ import writeFileTool, {
   createEveWriteFileTool,
 } from "../../packages/eve-runtime/agent/tools/write_file";
 
-const mocks = vi.hoisted(() => ({
+const mocks = {
   bashExecute: vi.fn(async () => ({
     exitCode: 0,
     stderr: "",
     stdout: "",
     truncated: false,
   })),
-  decision: {
-    allowed: true,
-    governanceStateVersion: 1,
-    networkPolicy: "allow-all",
-    reason: "governance_allowed",
-  } as EveSandboxNetworkDecision,
-  writeDecision: {
-    allowed: true,
-    governanceStateVersion: 1,
-    reason: "governance_allowed",
-  } as EveSandboxWriteDecision,
-  recordAction: vi.fn(async () => true),
+  recordAction: vi.fn(),
   writeFileExecute: vi.fn(async () => ({ ok: true })),
-}));
+};
 
-// Only the governance lookup is replaced; the real guardrail scanners stay in
-// place so the approval assertions below still exercise production logic.
-vi.mock("@asym/api/eve/sandbox", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/api/eve/sandbox")>()),
-  recordEveSandboxAction: mocks.recordAction,
-  resolveEveSandboxNetworkDecision: async () => mocks.decision,
-  resolveEveSandboxWriteDecision: async () => mocks.writeDecision,
-}));
+const tenantId = "11111111-1111-4111-8111-111111111111";
+const failures: unknown[] = [];
+let paused = false;
+
+beforeEach(() => {
+  paused = false;
+  vi.stubEnv("EVE_GITHUB_TENANT_ID", tenantId);
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    try {
+      const request = new Request(input, init);
+      assert.strictEqual(request.method, "POST");
+
+      const body: unknown = await request.json();
+
+      if (
+        request.url ===
+        "https://example.supabase.co/rest/v1/rpc/read_eve_governance_for_worker"
+      ) {
+        assert.deepStrictEqual(body, {});
+
+        return Response.json({
+          release_enabled: true,
+          emergency_off: false,
+          kill_switch_state: {
+            all_automation: paused,
+            active_runs: false,
+            github_actions: false,
+            production_writes: false,
+            sandbox_networking: false,
+            dynamic_workflows: false,
+            model_policy_changes: false,
+            force_approval: false,
+          },
+          policy_status: "ready",
+          policy_summary: null,
+          state_version: paused ? 2 : 1,
+          updated_at: "2026-07-18T09:30:00.000Z",
+        });
+      }
+
+      assert.strictEqual(
+        request.url,
+        "https://example.supabase.co/rest/v1/eve_audit_events",
+      );
+
+      const row = z
+        .looseObject({
+          action: z.enum(["sandbox.command", "sandbox.write_file"]),
+          tenant_id: z.literal(tenantId),
+          result: z.string(),
+        })
+        .parse(body);
+
+      mocks.recordAction(row);
+
+      return new Response(null, { status: 201 });
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  });
+
+  registerGithubWorkerAdminClientProvider(async () => client);
+});
 
 afterEach(() => {
-  mocks.writeDecision = {
-    allowed: true,
-    governanceStateVersion: 1,
-    reason: "governance_allowed",
-  };
+  registerGithubWorkerAdminClientProvider(null);
+  vi.unstubAllEnvs();
+  assert.deepStrictEqual(failures.splice(0), []);
 });
 
 type ToolContext = Parameters<NonNullable<typeof bashTool.execute>>[1];
@@ -105,7 +157,15 @@ function toolContext(
     abortSignal: new AbortController().signal,
     session: {
       id: "session-one",
-      auth: { current: null, initiator: null },
+      auth: {
+        current: {
+          authenticator: "github-webhook",
+          principalId: "github:42",
+          principalType: "service",
+          attributes: {},
+        },
+        initiator: null,
+      },
       turn: { id: "turn-one", sequence: 1 },
     },
     getSandbox: sandbox ? async () => sandbox : unexpectedCapability,
@@ -157,11 +217,7 @@ describe("Eve sandbox authored controls", () => {
   });
 
   it("refuses to provision or egress when governance denies the sandbox", async () => {
-    mocks.decision = {
-      allowed: false,
-      networkPolicy: "deny-all",
-      reason: "kill_switch_active",
-    };
+    paused = true;
     const commands: string[] = [];
     const policies: NetworkPolicy[] = [];
     const sandbox = bootstrapSandbox(commands, policies);
@@ -179,12 +235,7 @@ describe("Eve sandbox authored controls", () => {
     expect(commands).toEqual([]);
     expect(policies).not.toContain("allow-all");
 
-    mocks.decision = {
-      allowed: true,
-      governanceStateVersion: 1,
-      networkPolicy: "allow-all",
-      reason: "governance_allowed",
-    };
+    paused = false;
   });
 
   it("durably pauses protected commands for user approval", async () => {
@@ -288,7 +339,7 @@ describe("Eve sandbox authored controls", () => {
 
     expect(mocks.recordAction).toHaveBeenCalledTimes(2);
     expect(mocks.recordAction).toHaveBeenLastCalledWith(
-      expect.objectContaining({ action: "command", result }),
+      expect.objectContaining({ action: "sandbox.command", result }),
     );
   });
 
@@ -314,11 +365,7 @@ describe("Eve sandbox authored controls", () => {
   });
 
   it("fails closed before delegating a file write when governance denies it", async () => {
-    mocks.writeDecision = {
-      allowed: false,
-      governanceStateVersion: 2,
-      reason: "kill_switch_active",
-    };
+    paused = true;
     mocks.writeFileExecute.mockClear();
     const testTool = createEveWriteFileTool(mocks.writeFileExecute);
 

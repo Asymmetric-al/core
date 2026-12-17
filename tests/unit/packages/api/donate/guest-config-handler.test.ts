@@ -112,7 +112,7 @@ describe("AL-2681 PR 2a: the anonymous config read's route (W8-R18) (D-18, AL-26
     for (const [label, s, payload] of cases) {
       const res = await s.handler(request(payload));
       expect(res.status, label).toBe(503);
-      await expect(res.json()).resolves.toEqual(UNAVAILABLE);
+      await expect(res.json(), label).resolves.toEqual(UNAVAILABLE);
     }
   });
 

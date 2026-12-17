@@ -19,8 +19,6 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createCleanupReconciler } from "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs";
 import { confirmedCleanup } from "../../../scripts/archon-factory/pack/.shared/cleanup-state.mjs";
 
-import type { spawn as nodeSpawn } from "node:child_process";
-
 const roots: string[] = [];
 const runId = "run-cleanup-12345678";
 const assignment = "assignment-12";
@@ -155,7 +153,18 @@ function dockerTransport(steps: DockerStep[]) {
     },
   );
 
-  return { spawn: spawn as unknown as typeof nodeSpawn, calls };
+  function reconciler(
+    trusted: Omit<ReturnType<typeof fixture>["trusted"], "artifactsDir"> & {
+      artifactsDir?: string;
+    },
+  ) {
+    return createCleanupReconciler(trusted, {
+      // @ts-expect-error -- AL-2728: Test the executor's argv and output pipes with incomplete, interrupted or missing child evidence outside the full Node spawn contract.
+      spawn,
+    });
+  }
+
+  return { reconciler, calls };
 }
 
 test("confirms exact inline ownership only after the executor proves an empty workload", async () => {
@@ -163,9 +172,7 @@ test("confirms exact inline ownership only after the executor proves an empty wo
   const original = structuredClone(request.cleanup);
   const docker = dockerTransport([{ operation: "ps" }]);
 
-  const evidence = await createCleanupReconciler(trusted, {
-    spawn: docker.spawn,
-  })(request);
+  const evidence = await docker.reconciler(trusted)(request);
 
   expect(evidence).toEqual({
     ok: true,
@@ -205,9 +212,7 @@ test("confirms a byte-exact referenced receipt under the trusted artifacts root 
   const original = structuredClone(request.cleanup);
   const docker = dockerTransport([{ operation: "ps" }]);
 
-  const evidence = await createCleanupReconciler(trusted, {
-    spawn: docker.spawn,
-  })(request);
+  const evidence = await docker.reconciler(trusted)(request);
 
   expect(evidence).toEqual({
     ok: true,
@@ -243,9 +248,7 @@ test.each([
       { operation: "ps" },
     ]);
 
-    const evidence = await createCleanupReconciler(trusted, {
-      spawn: docker.spawn,
-    })(request);
+    const evidence = await docker.reconciler(trusted)(request);
 
     expect(evidence).toMatchObject({
       ok: false,
@@ -268,9 +271,7 @@ test("confirms successful removal only after the exact-label executor relists no
     { operation: "ps" },
   ]);
 
-  const evidence = await createCleanupReconciler(trusted, {
-    spawn: docker.spawn,
-  })(request);
+  const evidence = await docker.reconciler(trusted)(request);
 
   expect(evidence).toMatchObject({
     ok: true,
@@ -325,9 +326,7 @@ test.each(
     const { trusted, request } = fixture();
     const docker = dockerTransport([...steps]);
 
-    const evidence = await createCleanupReconciler(trusted, {
-      spawn: docker.spawn,
-    })(request);
+    const evidence = await docker.reconciler(trusted)(request);
 
     expect(evidence).toMatchObject({
       ok: false,
@@ -350,7 +349,7 @@ test.each([
   async (changed) => {
     const { trusted, request } = fixture();
     const docker = dockerTransport([{ operation: "ps" }]);
-    const reconcile = createCleanupReconciler(trusted, { spawn: docker.spawn });
+    const reconcile = docker.reconciler(trusted);
 
     for (const invalid of [
       { ...request, ...changed },
@@ -384,9 +383,7 @@ test.each([
     const { trusted, request } = fixture();
     const docker = dockerTransport([{ operation: "ps" }]);
 
-    const evidence = await createCleanupReconciler(trusted, {
-      spawn: docker.spawn,
-    })({
+    const evidence = await docker.reconciler(trusted)({
       ...request,
       labels: invalidLabels,
       cleanup: {
@@ -408,9 +405,7 @@ test("does not substitute independently supplied labels for the receipt labels",
   const { trusted, request } = fixture();
   const docker = dockerTransport([{ operation: "ps" }]);
 
-  const evidence = await createCleanupReconciler(trusted, {
-    spawn: docker.spawn,
-  })({
+  const evidence = await docker.reconciler(trusted)({
     ...request,
     labels: {
       ...labels,
@@ -435,9 +430,7 @@ test.each([
     const { trusted, request, content, file } = artifactFixture();
     const docker = dockerTransport([{ operation: "ps" }]);
 
-    const evidence = await createCleanupReconciler(trusted, {
-      spawn: docker.spawn,
-    })({
+    const evidence = await docker.reconciler(trusted)({
       ...request,
       cleanup: {
         ...request.cleanup,
@@ -492,9 +485,7 @@ test.each<"outside" | "sibling-prefix" | "other-run" | "other-file">([
     writeFileSync(file, content);
     const docker = dockerTransport([{ operation: "ps" }]);
 
-    const evidence = await createCleanupReconciler(trusted, {
-      spawn: docker.spawn,
-    })({
+    const evidence = await docker.reconciler(trusted)({
       ...request,
       cleanup: {
         ...request.cleanup,
@@ -536,9 +527,7 @@ test.each(["missing", "directory", "symlink", "round-symlink", "root-symlink"])(
 
     const docker = dockerTransport([{ operation: "ps" }]);
 
-    const evidence = await createCleanupReconciler(trusted, {
-      spawn: docker.spawn,
-    })(request);
+    const evidence = await docker.reconciler(trusted)(request);
 
     expect(evidence).toMatchObject({
       ok: false,
@@ -570,9 +559,7 @@ test.each([
 
     const docker = dockerTransport([{ operation: "ps" }]);
 
-    const evidence = await createCleanupReconciler(trusted, {
-      spawn: docker.spawn,
-    })({
+    const evidence = await docker.reconciler(trusted)({
       ...request,
       cleanup: { ...request.cleanup, receiptReference: reference },
     });
@@ -587,9 +574,10 @@ test("refuses ambiguous inline and referenced evidence", async () => {
   const { trusted, request } = artifactFixture();
   const docker = dockerTransport([{ operation: "ps" }]);
 
-  const evidence = await createCleanupReconciler(trusted, {
-    spawn: docker.spawn,
-  })({ ...request, cleanup: { ...request.cleanup, receipt: { labels } } });
+  const evidence = await docker.reconciler(trusted)({
+    ...request,
+    cleanup: { ...request.cleanup, receipt: { labels } },
+  });
 
   expect(evidence.ok).toBe(false);
   expect(docker.calls).toHaveLength(0);
@@ -601,10 +589,9 @@ test.each([undefined, "relative/artifacts"])(
     const { trusted, request } = artifactFixture();
     const docker = dockerTransport([{ operation: "ps" }]);
 
-    const evidence = await createCleanupReconciler(
-      { ...trusted, artifactsDir },
-      { spawn: docker.spawn },
-    )(request);
+    const evidence = await docker.reconciler({ ...trusted, artifactsDir })(
+      request,
+    );
 
     expect(evidence.ok).toBe(false);
     expect(docker.calls).toHaveLength(0);
@@ -624,9 +611,10 @@ test("rejects hash-correct malformed JSON without losing the original artifact",
 
   const docker = dockerTransport([{ operation: "ps" }]);
 
-  const evidence = await createCleanupReconciler(trusted, {
-    spawn: docker.spawn,
-  })({ ...request, cleanup: { ...request.cleanup, receiptReference } });
+  const evidence = await docker.reconciler(trusted)({
+    ...request,
+    cleanup: { ...request.cleanup, receiptReference },
+  });
 
   expect(evidence.ok).toBe(false);
   expect(readFileSync(file)).toEqual(content);
@@ -637,7 +625,7 @@ test("does not accept request-controlled executable or artifact roots in place o
   const { trusted, request } = artifactFixture();
   const docker = dockerTransport([{ operation: "ps" }]);
   const originalExecutable = trusted.dockerExecutable;
-  const reconcile = createCleanupReconciler(trusted, { spawn: docker.spawn });
+  const reconcile = docker.reconciler(trusted);
   trusted.dockerExecutable = path.join(
     trusted.artifactsDir,
     "candidate-docker",

@@ -20,16 +20,13 @@ const h = vi.hoisted(() => ({
   >(),
 }));
 
-vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
-  generateProviderToken: h.generate,
-}));
-
 const tenantId = crypto.randomUUID();
 const targetId = crypto.randomUUID();
 const operatorId = crypto.randomUUID();
 const email = "alex@missions.org";
 
 function call(kind: string, admitted = true, valid = true, newLogin = false) {
+  vi.stubEnv("SUPABASE_SECRET_KEY", "handoff-provider");
   vi.stubEnv("OPERATIONS_NAMES", "ops.asymmetric.al");
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
 
@@ -85,6 +82,40 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
         }
 
         if (
+          token === "Bearer handoff-provider" &&
+          request.headers.get("apikey") === "handoff-provider" &&
+          request.method === "POST" &&
+          url.pathname === "/auth/v1/admin/generate_link" &&
+          !url.search
+        ) {
+          const body = z
+            .discriminatedUnion("type", [
+              z.strictObject({
+                type: z.literal("signup"),
+                email: z.literal(email),
+                password: z.string().min(1),
+              }),
+              z.strictObject({
+                type: z.literal("recovery"),
+                email: z.literal(email),
+              }),
+            ])
+            .parse(await request.json());
+
+          h.generate(
+            body.type,
+            body.email,
+            request.headers.get("sb-forwarded-for"),
+          );
+
+          return Response.json({
+            id: targetId,
+            email,
+            hashed_token: "provider-only",
+          });
+        }
+
+        if (
           request.method !== "POST" ||
           !url.pathname.startsWith("/rest/v1/rpc/")
         ) {
@@ -135,12 +166,6 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
     },
   );
 
-  h.generate.mockResolvedValue({
-    userId: targetId,
-    email,
-    tokenHash: "provider-only",
-  });
-
   return POST(
     new NextRequest("https://internal-proxy.local/api/operator/core-handoff", {
       method: "POST",
@@ -178,6 +203,7 @@ test.each(["invitation", "recovery"])(
   async (kind) => {
     const response = await call(kind);
     expect(response.status).toBe(201);
+    expect(h.generate).toHaveBeenCalledTimes(kind === "invitation" ? 0 : 1);
     expect(response.headers.get("cache-control")).toContain("no-store");
 
     const handoffUrl: unknown = expect.stringMatching(

@@ -46,6 +46,7 @@ import path from "node:path";
 
 import {
   afterAll,
+  assert,
   beforeAll,
   describe,
   expect,
@@ -255,7 +256,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
       }
 
       await db.end();
-      expect(problems, "fixture cleanup").toEqual([]);
+      assert.deepEqual(problems, [], "fixture cleanup");
     }
   });
 

@@ -29,6 +29,7 @@ describe("rich text helpers", () => {
     expect(getUrlFromString("example.com/path")).toBe(
       "https://example.com/path",
     );
+    // oxlint-disable-next-line no-script-url -- AL-2728: The post editor must refuse a literal script URL.
     expect(isAllowedPostLinkHref("javascript:alert(1)")).toBe(false);
     expect(isAllowedPostLinkHref("data:text/html;base64,abc")).toBe(false);
     expect(isAllowedPostLinkHref("http://")).toBe(false);

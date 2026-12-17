@@ -156,6 +156,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
         ]) {
           await expect(
             eslint.isPathIgnored(path.join(workspaceRoot, filename)),
+            `${cwd}: ${filename}`,
           ).resolves.toBe(true);
         }
 

@@ -1,7 +1,9 @@
+import { domainWorker } from "./worker-transport";
 import { createHash, randomBytes } from "node:crypto";
 
 import { NextRequest } from "next/server";
 import {
+  afterAll,
   afterEach,
   assert,
   beforeEach,
@@ -18,7 +20,6 @@ import {
   DOMAIN_PROBE_PATH,
   verifyDomainProbe,
 } from "../../../../../packages/auth/domain-probe";
-import type { recordDomainCheck } from "../../../../../packages/api/src/identity/domains";
 import type { AuthContext } from "../../../../../packages/auth/context";
 import type { DomainOnboardingPorts } from "../../../../../packages/api/src/domains/ports";
 
@@ -34,20 +35,15 @@ function futureIso(daysFromNow: number): string {
   return new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
 }
 
-const h = vi.hoisted(() => ({
-  session: vi.fn(),
-  workerClaim: vi.fn(),
-  workerRecordCheck: vi.fn<typeof recordDomainCheck>(),
-  workerIssueStart: vi.fn(),
-}));
+vi.hoisted(() => {
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-domain-worker");
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+const h = { session: vi.fn(), ...domainWorker() };
 
 const ISSUED_START = "2026-12-02T00:00:00.654321+00:00";
-
-vi.mock("../../../../../packages/api/src/identity/domains", () => ({
-  claimVerifiedDomain: h.workerClaim,
-  recordDomainCheck: h.workerRecordCheck,
-  issueDomainCheckStart: h.workerIssueStart,
-}));
 
 function makeAuth(isTenantAdmin = true): AuthContext {
   return {
@@ -91,6 +87,10 @@ beforeEach(() => {
         const request = new Request(input, init);
         const url = new URL(request.url);
         const token = request.headers.get("authorization");
+
+        if (token === "Bearer offline-domain-worker") {
+          return await h.respond(request);
+        }
 
         const auth = actor;
         const assignment = auth?.assignment;

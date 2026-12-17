@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -10,82 +11,59 @@ import {
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
-
+import { useTasks } from "@asym/lib/hooks";
+import { TasksPageView } from "../../../../../../apps/missionary/app/tasks/page-client";
+import { TaskKanbanBoard } from "../../../../../../packages/missionary/components/task-kanban-board";
+import { serveTasks, taskList } from "./task-requests";
 import type { Task } from "@asym/lib/hooks/use-tasks";
-import type { TaskKanbanBoard } from "../../../../../../packages/missionary/components/task-kanban-board";
 
-// jsdom has no matchMedia; the page picks its first view from screen width.
-const media = vi.hoisted(() => ({ phone: false }));
-
-vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: media.phone && query.includes("max-width"),
-  media: query,
-  onchange: null,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-  dispatchEvent: () => false,
-}));
-
-const hooks = vi.hoisted(() => ({
-  tasks: [] as Task[],
-  moveTask: vi.fn(),
-}));
+const hooks = {
+  tasks: new Array<Task>(),
+  moveTask: vi.fn<ReturnType<typeof useTasks>["moveTask"]>(),
+};
 
 const moves: Promise<void>[] = [];
+const renderedRows: Task[][] = [];
+const sourceRows = React.createRef<Task[]>();
 const board = vi.hoisted(() => ({ result: null as boolean | null }));
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: null }),
-  useTasks: () => ({
-    tasks: hooks.tasks,
-    filteredTasks: hooks.tasks,
-    moveTask: hooks.moveTask,
-    loading: false,
-    error: null,
-    stats: {
-      total: hooks.tasks.length,
-      notStarted: hooks.tasks.length,
-      inProgress: 0,
-      completed: 0,
-      overdue: 0,
-      dueToday: 0,
-    },
-    completeTask: vi.fn(),
-    reopenTask: vi.fn(),
-    deleteTask: vi.fn(),
-    refresh: vi.fn(),
-  }),
-}));
+function MoveBoard(props: React.ComponentProps<typeof TaskKanbanBoard>) {
+  const { tasks, onMoveTask } = props;
 
-vi.mock("@asym/missionary/components/task-kanban-board", () => ({
-  TaskKanbanBoard: ({
-    tasks,
-    onMoveTask,
-  }: React.ComponentProps<typeof TaskKanbanBoard>) => {
-    async function move() {
-      board.result = await onMoveTask("a", "not_started", 1);
-    }
+  async function move() {
+    renderedRows.push(tasks);
+    board.result = await onMoveTask("a", "not_started", 1);
+  }
 
-    return (
-      <div>
-        <output aria-label="Shown task IDs">
-          {tasks.map((task) => task.id).join(",")}
-        </output>
-        <button
-          type="button"
-          onClick={() => {
-            moves.push(move());
-          }}
-        >
-          Move A after C
-        </button>
-      </div>
-    );
-  },
-}));
+  return (
+    <div>
+      <TaskKanbanBoard {...props} />
+      <output aria-label="Shown task IDs">
+        {tasks.map((task) => task.id).join(",")}
+      </output>
+      <button
+        type="button"
+        onClick={() => {
+          moves.push(move());
+        }}
+      >
+        Move A after C
+      </button>
+    </div>
+  );
+}
+
+function TasksPage() {
+  const source = useTasks();
+  React.useImperativeHandle(sourceRows, () => source.tasks, [source.tasks]);
+
+  return (
+    <TasksPageView
+      source={{ ...source, moveTask: hooks.moveTask }}
+      board={MoveBoard}
+    />
+  );
+}
 
 beforeEach(() => {
   const base: Task = {
@@ -112,6 +90,8 @@ beforeEach(() => {
     },
     { ...base, id: "c", title: "Shown Gamma", sort_key: 300 },
   ];
+  serveTasks(() => taskList(hooks.tasks));
+  renderedRows.length = 0;
   hooks.moveTask.mockReset();
   board.result = null;
 });
@@ -129,7 +109,9 @@ test.each([
   "maps the actual page's %s-filtered board index before persistence and preserves result %s",
   async (filter, success) => {
     hooks.moveTask.mockResolvedValue(success);
-    render(<TasksPage />);
+    await act(async () => {
+      render(<TasksPage />);
+    });
     expect(
       screen.getByRole("status", { name: "Shown task IDs" }).textContent,
     ).toBe("a,b,c");
@@ -154,12 +136,22 @@ test.each([
       ).toBe("a,c"),
     );
 
+    if (filter !== "search") {
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    }
+
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    const allTasks = sourceRows.current;
     fireEvent.click(screen.getByRole("button", { name: "Move A after C" }));
 
     await Promise.all(moves.splice(0));
     await waitFor(() => expect(board.result).toBe(success));
     expect(hooks.moveTask.mock.calls).toEqual([["a", "not_started", 2]]);
-    expect(hooks.tasks.map((task) => [task.id, task.sort_key])).toEqual([
+    expect(renderedRows.flat().map((row) => [row.id, row.sort_key])).toEqual([
+      ["a", 100],
+      ["c", 300],
+    ]);
+    expect(allTasks?.map((task) => [task.id, task.sort_key])).toEqual([
       ["a", 100],
       ["b", 200],
       ["c", 300],

@@ -740,10 +740,12 @@ describe("#2258 pins (criteria 12, 13)", () => {
     expect(doc.slice(keyFiles)).toMatch(/principal/);
   });
 
+  // oxlint-disable-next-line vitest/warn-todo -- AL-2728: Only the pull request on the host can demonstrate the two issue references and the base branch required by criterion 14.
   it.todo(
     "14: PR body has `Closes #2258` and `Refs #669`, base develop (review check; not visible in the tree)",
   );
 
+  // oxlint-disable-next-line vitest/warn-todo -- AL-2728: Criterion 12 records the completed CI run. Running the suite from inside itself cannot verify that outcome.
   it.todo(
     "12: `bun run typecheck`, `test:unit` and `test:acceptance` pass (CI result, not assertable from inside a test)",
   );

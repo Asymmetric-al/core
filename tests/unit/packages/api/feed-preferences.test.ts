@@ -1,42 +1,10 @@
-import { assert, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Mock } from "vitest";
+import { AuthClient } from "@supabase/supabase-js";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "../../../../packages/api/src/feed-preferences";
-
-/**
- * AL-2675 (WP2a sweep; plan 5.4 NX-03, WP2 exit "no route reads the token
- * claim"): the route takes its tenant from the request's resolved donor
- * assignment, not from the token's tenant claim. The old claim cases (no
- * claim, no tenant key, a malformed or retired tenant) are one case now: no
- * assignment resolved for a signed-in person, which still refuses with 403
- * before any preferences query.
- */
-const { createClientMock, getAuthContextMock } = vi.hoisted(() => ({
-  createClientMock: vi.fn(),
-  getAuthContextMock: vi.fn(),
-}));
-
-vi.mock("@asym/database/supabase/server", () => ({
-  createClient: createClientMock,
-}));
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-}));
 
 interface QueryResult<T> {
   data: T | null;
   error: { message: string } | null;
-}
-
-interface SupabaseQueryMock {
-  eq: ReturnType<typeof vi.fn>;
-  in: ReturnType<typeof vi.fn>;
-  limit: ReturnType<typeof vi.fn>;
-  maybeSingle: ReturnType<typeof vi.fn>;
-  select: ReturnType<typeof vi.fn>;
-  single: ReturnType<typeof vi.fn>;
-  upsert: Mock<(values: unknown, options: unknown) => SupabaseQueryMock>;
 }
 
 interface FeedPreferenceRow {
@@ -47,186 +15,290 @@ interface FeedPreferenceRow {
   email_missionary_posts: boolean;
 }
 
-/** A chainable query; `terminal` is the method the route awaits. */
-function createQuery<T>(
-  result: QueryResult<T>,
-  terminal?: "eq" | "limit",
-): SupabaseQueryMock {
-  const query: SupabaseQueryMock = {
-    eq:
-      terminal === "eq"
-        ? vi.fn().mockResolvedValue(result)
-        : vi.fn(() => query),
-    in: vi.fn(() => query),
-    limit:
-      terminal === "limit"
-        ? vi.fn().mockResolvedValue(result)
-        : vi.fn(() => query),
-    maybeSingle: vi.fn().mockResolvedValue(result),
-    select: vi.fn(() => query),
-    single: vi.fn().mockResolvedValue(result),
-    upsert: vi.fn<(values: unknown, options: unknown) => SupabaseQueryMock>(
-      () => query,
-    ),
-  };
-
-  return query;
-}
-
+const USER_ID = "22222222-2222-4222-8222-222222222222";
 const TENANT_ID = "3f6c1d2e-8a4b-4c5d-9e6f-7a8b9c0d1e2f";
 const DONOR_ASSIGNMENT_ID = "3f6c1d2e-8a4b-4c5d-9e6f-7a8b9c0d1e30";
 const SECOND_TENANT_ID = "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
 const SECOND_DONOR_ASSIGNMENT_ID = "7a1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5e";
 
+const authHeaders = {
+  authorization: "Bearer feed-get",
+  "x-asym-role-class": "donor",
+};
+
+const postHeaders = {
+  ...authHeaders,
+  authorization: "Bearer feed-post",
+  "content-type": "application/json",
+};
+
 function createGetRequest() {
-  return new Request("http://localhost/api/donor/feed-preferences");
+  return new Request("http://localhost/api/donor/feed-preferences", {
+    headers: authHeaders,
+  });
 }
 
 function createJsonRequest(body: unknown) {
   return new Request("http://localhost/api/donor/feed-preferences", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: postHeaders,
     body: JSON.stringify(body),
   });
 }
 
+const transport = vi.fn<typeof fetch>();
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+
+  for (const result of transport.mock.settledResults) {
+    if (result.type !== "fulfilled") {
+      throw new Error("Unexpected feed preferences request", {
+        cause: result.value,
+      });
+    }
+  }
+});
+
 function mockFeedPreferencesRoute(options?: {
   assignmentId?: string;
   donors?: QueryResult<{ id: string }[]>;
-  memberships?: {
-    tenantId: string;
-    role: "donor";
-    staffRole: null;
-    isActive: true;
-  }[];
+  memberships?: { tenantId: string; assignmentId: string }[];
   preferences?: QueryResult<FeedPreferenceRow>;
   link?: QueryResult<{ party_id: string }>;
-  /** The resolved request: signed out, signed in with no assignment, or the donor's. */
   session?: "signed-out" | "no-assignment" | "donor";
   tenantId?: string;
+  onAssignmentRead?: (authorization: string) => void;
 }) {
   const session = options?.session ?? "donor";
-  const resolvedTenantId = options?.tenantId ?? TENANT_ID;
-  const resolvedAssignmentId = options?.assignmentId ?? DONOR_ASSIGNMENT_ID;
-  getAuthContextMock.mockResolvedValue({
-    userId: session === "signed-out" ? null : "user-1",
-    email: null,
-    tenantId: session === "donor" ? resolvedTenantId : null,
-    role: session === "donor" ? "donor" : null,
-    memberships:
-      session === "donor"
-        ? (options?.memberships ?? [
-            {
-              tenantId: resolvedTenantId,
-              role: "donor",
-              staffRole: null,
-              isActive: true,
-            },
-          ])
-        : [],
-    // The donor row the resolver selected (WP2b, AL-2675).
-    assignment:
-      session === "donor"
-        ? {
-            assignmentId: resolvedAssignmentId,
-            userId: "user-1",
-            tenantId: resolvedTenantId,
-            revision: "1",
-            membershipRole: "donor",
-            staffRole: null,
-            isTenantAdmin: false,
-          }
-        : null,
-    profileId: session === "signed-out" ? null : "profile-1",
-    isAuthenticated: session === "donor",
-  });
-  const user = session === "signed-out" ? null : { id: "user-1" };
+  const tenantId = options?.tenantId ?? TENANT_ID;
+  const assignmentId = options?.assignmentId ?? DONOR_ASSIGNMENT_ID;
+  const memberships = options?.memberships ?? [{ tenantId, assignmentId }];
+  const authentications: string[] = [];
+  const assignmentReads: string[] = [];
 
-  const linkQuery = createQuery(
-    options?.link ?? { data: { party_id: "party-1" }, error: null },
-  );
+  const next = new Map<
+    string,
+    "profile" | "assignments" | "context" | "preferences"
+  >();
 
-  const donorQuery = createQuery(
-    options?.donors ?? { data: [{ id: "donor-1" }], error: null },
-    "limit",
-  );
+  const scopes: { tenantId: string | null; assignmentId: string | null }[] = [];
+  const from = vi.fn<(table: string) => void>();
+  const rpc = vi.fn<(name: string) => void>();
 
-  const preferencesQuery = createQuery(
-    options?.preferences ?? {
-      data: {
-        show_org_posts: false,
-        show_missionary_posts: true,
-        follow_org: true,
-        email_org_posts: false,
-        email_missionary_posts: true,
-      },
-      error: null,
+  const preferencesQuery = {
+    eq: vi.fn<(column: string, value: string) => void>(),
+    upsert:
+      vi.fn<
+        (values: unknown, options: { onConflict: string | null }) => void
+      >(),
+  };
+
+  const preferences = options?.preferences ?? {
+    data: {
+      show_org_posts: false,
+      show_missionary_posts: true,
+      follow_org: true,
+      email_org_posts: false,
+      email_missionary_posts: true,
     },
-  );
+    error: null,
+  };
 
-  const getUser = vi.fn().mockResolvedValue({
-    data: { user },
+  function donorContext() {
+    const error = options?.link?.error ?? options?.donors?.error;
+
+    if (error) {
+      return Response.json(error, { status: 400 });
+    }
+
+    const donors = options?.donors?.data ?? [{ id: "donor-1" }];
+
+    if (options?.link?.data === null || donors.length === 0) {
+      return Response.json([]);
+    }
+
+    if (donors.length > 1) {
+      return Response.json(
+        { code: "21000", message: "multiple donor records" },
+        { status: 400 },
+      );
+    }
+
+    const [donor] = donors;
+    assert.isDefined(donor);
+
+    return Response.json([{ donor_id: donor.id }]);
+  }
+
+  transport.mockImplementation(async (input, init) => {
+    const request = new Request(input, init);
+    const { origin, pathname, searchParams } = new URL(request.url);
+    const authorization = request.headers.get("authorization");
+
+    if (
+      origin !== process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      (authorization !== authHeaders.authorization &&
+        authorization !== postHeaders.authorization)
+    ) {
+      throw new Error("Unexpected feed caller or destination");
+    }
+
+    const endpoint = `${request.method} ${pathname}`;
+
+    if (endpoint === "GET /auth/v1/user") {
+      authentications.push(authorization);
+      next.set(authorization, "profile");
+
+      return session === "signed-out"
+        ? Response.json({ message: "Unauthorized" }, { status: 401 })
+        : Response.json({ id: USER_ID, email: null });
+    }
+
+    if (session === "signed-out") {
+      throw new Error("Signed-out caller reached the database");
+    }
+
+    if (
+      endpoint === "GET /rest/v1/profiles" &&
+      searchParams.get("select") === "id" &&
+      searchParams.get("user_id") === `eq.${USER_ID}` &&
+      !request.headers.has("x-asym-assignment") &&
+      next.get(authorization) === "profile"
+    ) {
+      next.set(authorization, "assignments");
+
+      return Response.json({ id: "profile-1" });
+    }
+
+    if (
+      endpoint === "POST /rest/v1/rpc/current_user_assignments" &&
+      next.get(authorization) === "assignments"
+    ) {
+      next.set(authorization, "context");
+      assignmentReads.push(authorization);
+      options?.onAssignmentRead?.(authorization);
+
+      return Response.json(
+        session === "no-assignment"
+          ? []
+          : memberships.map((entry) => ({
+              id: entry.assignmentId,
+              user_id: USER_ID,
+              tenant_id: entry.tenantId,
+              role: "donor",
+              staff_role: null,
+              is_tenant_admin: false,
+              updated_at: "1",
+            })),
+      );
+    }
+
+    const scope = {
+      assignmentId: request.headers.get("x-asym-assignment"),
+      tenantId: request.headers.get("x-asym-tenant"),
+    };
+
+    if (
+      session !== "donor" ||
+      scope.tenantId !== tenantId ||
+      scope.assignmentId !== assignmentId
+    ) {
+      throw new Error("Unexpected donor session scope");
+    }
+
+    if (
+      endpoint === "POST /rest/v1/rpc/donor_own_feed_context" &&
+      next.get(authorization) === "context"
+    ) {
+      next.delete(authorization);
+      scopes.push(scope);
+      rpc(pathname.slice("/rest/v1/rpc/".length));
+
+      const answer = donorContext();
+
+      if (
+        answer.ok &&
+        options?.link?.data !== null &&
+        options?.donors?.data?.length !== 0
+      ) {
+        next.set(authorization, "preferences");
+      }
+
+      return answer;
+    }
+
+    from(pathname.slice("/rest/v1/".length));
+
+    if (
+      pathname !== "/rest/v1/donor_feed_preferences" ||
+      searchParams.get("select") !== "*" ||
+      next.get(authorization) !== "preferences"
+    ) {
+      throw new Error(`Unexpected preferences request: ${endpoint}`);
+    }
+
+    next.delete(authorization);
+
+    if (
+      request.method === "GET" &&
+      authorization === authHeaders.authorization
+    ) {
+      if (
+        searchParams.get("tenant_id") !== `eq.${tenantId}` ||
+        searchParams.get("donor_id") !==
+          `eq.${options?.donors?.data?.[0]?.id ?? "donor-1"}`
+      ) {
+        throw new Error("Missing or incorrect donor preference filters");
+      }
+
+      for (const [column, filter] of searchParams) {
+        if (column === "select") {
+          continue;
+        }
+
+        if (
+          !["donor_id", "tenant_id"].includes(column) ||
+          !filter.startsWith("eq.")
+        ) {
+          throw new Error("Unexpected preferences filter");
+        }
+
+        preferencesQuery.eq(column, filter.slice(3));
+      }
+    } else if (
+      request.method === "POST" &&
+      authorization === postHeaders.authorization
+    ) {
+      preferencesQuery.upsert(await request.json(), {
+        onConflict: searchParams.get("on_conflict"),
+      });
+    } else {
+      throw new Error("Unexpected preferences method");
+    }
+
+    if (preferences.error) {
+      return Response.json(preferences.error, { status: 400 });
+    }
+
+    if (request.method === "POST") {
+      return Response.json(preferences.data);
+    }
+
+    return Response.json(preferences.data === null ? [] : [preferences.data]);
   });
+  vi.stubGlobal("fetch", transport);
 
-  const from = vi.fn((table: string) => {
-    if (table === "account_links") {
-      return linkQuery;
-    }
-
-    if (table === "donors") {
-      return donorQuery;
-    }
-
-    if (table === "donor_feed_preferences") {
-      return preferencesQuery;
-    }
-
-    throw new Error(`Unexpected table: ${table}`);
-  });
-
-  const rpc = vi.fn(async (fn: string) => {
-    if (fn !== "donor_own_feed_context") {
-      throw new Error(`Unexpected rpc: ${fn}`);
-    }
-
-    if (options?.link?.error) {
-      return { data: null, error: options.link.error };
-    }
-
-    if (options?.donors?.error) {
-      return { data: null, error: options.donors.error };
-    }
-
-    if (options?.link && !options.link.data) {
-      return { data: [], error: null };
-    }
-
-    const donorList = options?.donors?.data ?? [{ id: "donor-1" }];
-
-    if (donorList.length === 0) {
-      return { data: [], error: null };
-    }
-
-    if (donorList.length > 1) {
-      return {
-        data: null,
-        error: { code: "21000", message: "multiple donor records" },
-      };
-    }
-
-    const donorList1 = donorList[0];
-    assert.isDefined(donorList1);
-
-    return { data: [{ donor_id: donorList1.id }], error: null };
-  });
-
-  createClientMock.mockResolvedValue({
-    auth: { getUser },
+  return {
+    assignmentReads,
+    authentications,
     from,
+    preferencesQuery,
     rpc,
-  });
-
-  return { donorQuery, from, getUser, linkQuery, preferencesQuery, rpc };
+    scopes,
+  };
 }
 
 const DEFAULT_RESPONSE = {
@@ -238,12 +310,10 @@ const DEFAULT_RESPONSE = {
 };
 
 describe("feed preferences route", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
   it("returns 401 on GET and POST when the caller is not authenticated", async () => {
-    const { from } = mockFeedPreferencesRoute({ session: "signed-out" });
+    const { authentications, from } = mockFeedPreferencesRoute({
+      session: "signed-out",
+    });
 
     const getResponse = await GET(createGetRequest());
     const postResponse = await POST(createJsonRequest({ followOrg: true }));
@@ -258,6 +328,10 @@ describe("feed preferences route", () => {
     await expect(postResponse.json()).resolves.toEqual({
       error: "Unauthorized",
     });
+    expect(authentications).toEqual([
+      authHeaders.authorization,
+      postHeaders.authorization,
+    ]);
     expect(from).not.toHaveBeenCalled();
   });
 
@@ -266,10 +340,16 @@ describe("feed preferences route", () => {
   // session is opened (it was a 403 "Tenant context required"); a refused
   // scope carries its mark (scope-refused-answers.test.ts).
   it("returns 401 on GET and POST when no assignment resolved, before any session or preferences query", async () => {
-    const { from } = mockFeedPreferencesRoute({ session: "no-assignment" });
+    const { assignmentReads, from, scopes, rpc } = mockFeedPreferencesRoute({
+      session: "no-assignment",
+    });
 
-    const getResponse = await GET(createGetRequest());
-    const postResponse = await POST(createJsonRequest({ followOrg: true }));
+    const getRequest = createGetRequest();
+    const postRequest = createJsonRequest({ followOrg: true });
+    const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+
+    const getResponse = await GET(getRequest);
+    const postResponse = await POST(postRequest);
 
     for (const response of [getResponse, postResponse]) {
       assert.isDefined(response);
@@ -277,19 +357,36 @@ describe("feed preferences route", () => {
       await expect(response.json()).resolves.toEqual({ error: "Unauthorized" });
     }
 
-    expect(createClientMock).not.toHaveBeenCalled();
+    expect(
+      new Set(registrations.mock.contexts).size,
+      "Only the two authentication clients may open",
+    ).toBe(2);
+    expect(assignmentReads).toEqual([
+      authHeaders.authorization,
+      postHeaders.authorization,
+    ]);
+    expect(scopes).toHaveLength(0);
+    expect(rpc).not.toHaveBeenCalled();
     expect(from).not.toHaveBeenCalledWith("donor_feed_preferences");
   });
 
   it("reads and writes on a session client that sends the resolved donor assignment (WP2b, AL-2675)", async () => {
-    mockFeedPreferencesRoute();
+    const { scopes } = mockFeedPreferencesRoute();
+    const getRequest = createGetRequest();
+    const postRequest = createJsonRequest({ followOrg: true });
+    const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
 
-    await GET(createGetRequest());
-    await POST(createJsonRequest({ followOrg: true }));
+    await GET(getRequest);
+    await POST(postRequest);
 
-    expect(createClientMock).toHaveBeenCalledTimes(2);
+    expect(
+      new Set(registrations.mock.contexts).size,
+      "GET and POST each open an authentication client and a scoped session",
+    ).toBe(4);
 
-    for (const [scope] of createClientMock.mock.calls) {
+    expect(scopes).toHaveLength(2);
+
+    for (const scope of scopes) {
       expect(scope).toEqual({
         tenantId: TENANT_ID,
         assignmentId: DONOR_ASSIGNMENT_ID,
@@ -316,42 +413,61 @@ describe("feed preferences route", () => {
   });
 
   it("enforces tenant scoping to the resolved donor assignment's tenant, not the first membership or the caller's x-asym-tenant header, when the caller belongs to two tenants", async () => {
-    const { preferencesQuery, rpc } = mockFeedPreferencesRoute({
-      tenantId: SECOND_TENANT_ID,
-      assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
-      memberships: [
-        {
-          tenantId: TENANT_ID,
-          role: "donor",
-          staffRole: null,
-          isActive: true,
-        },
-        {
-          tenantId: SECOND_TENANT_ID,
-          role: "donor",
-          staffRole: null,
-          isActive: true,
-        },
-      ],
-      donors: { data: [{ id: "donor-second-tenant" }], error: null },
-    });
+    const getRequest = createGetRequest();
+    const postRequest = createJsonRequest({ followOrg: true });
+    vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
 
-    const getRequest = new Request(
-      "http://localhost/api/donor/feed-preferences",
-      { headers: { "x-asym-tenant": TENANT_ID } },
-    );
+    for (const request of [getRequest, postRequest]) {
+      request.headers.set("x-asym-name-tenant", SECOND_TENANT_ID);
+      request.headers.set("x-asym-name-generation", "1");
+      request.headers.set("x-asym-scope-generation", "1");
+      request.headers.set("x-asym-assignment", SECOND_DONOR_ASSIGNMENT_ID);
+    }
 
-    const postRequest = new Request(
-      "http://localhost/api/donor/feed-preferences",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-asym-tenant": TENANT_ID,
+    const { assignmentReads, authentications, preferencesQuery, rpc, scopes } =
+      mockFeedPreferencesRoute({
+        tenantId: SECOND_TENANT_ID,
+        assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
+        memberships: [
+          { tenantId: TENANT_ID, assignmentId: DONOR_ASSIGNMENT_ID },
+          {
+            tenantId: SECOND_TENANT_ID,
+            assignmentId: SECOND_DONOR_ASSIGNMENT_ID,
+          },
+        ],
+        donors: { data: [{ id: "donor-second-tenant" }], error: null },
+        onAssignmentRead(authorization) {
+          const request =
+            authorization === authHeaders.authorization
+              ? getRequest
+              : postRequest;
+
+          request.headers.set("x-asym-tenant", TENANT_ID);
         },
-        body: JSON.stringify({ followOrg: true }),
-      },
-    );
+      });
+
+    const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+
+    for (const request of [getRequest.clone(), postRequest.clone()]) {
+      request.headers.set("x-asym-tenant", TENANT_ID);
+
+      const refused = await (request.method === "GET"
+        ? GET(request)
+        : POST(request));
+
+      assert.isDefined(refused);
+      expect(refused.status).toBe(401);
+      expect(refused.headers.get("x-asym-scope-refused")).toBe(
+        "tenant_mismatch",
+      );
+    }
+
+    expect(scopes).toHaveLength(0);
+    expect(rpc).not.toHaveBeenCalled();
+    expect(new Set(registrations.mock.contexts).size).toBe(2);
+    expect(assignmentReads).toHaveLength(0);
+    expect(getRequest.headers.has("x-asym-tenant")).toBe(false);
+    expect(postRequest.headers.has("x-asym-tenant")).toBe(false);
 
     const getResponse = await GET(getRequest);
     const postResponse = await POST(postRequest);
@@ -361,12 +477,24 @@ describe("feed preferences route", () => {
     assert.isDefined(postResponse);
     expect(postResponse.status).toBe(200);
     expect(
-      getAuthContextMock.mock.calls.map(([request]: unknown[]) => request),
+      authentications,
       "tenant scoping must come from each request's own resolved auth context",
-    ).toEqual([getRequest, postRequest]);
-    expect(createClientMock).toHaveBeenCalledTimes(2);
+    ).toEqual([
+      authHeaders.authorization,
+      postHeaders.authorization,
+      authHeaders.authorization,
+      postHeaders.authorization,
+    ]);
+    expect(new Set(registrations.mock.contexts).size).toBe(6);
+    expect(assignmentReads).toEqual([
+      authHeaders.authorization,
+      postHeaders.authorization,
+    ]);
+    expect(getRequest.headers.get("x-asym-tenant")).toBe(TENANT_ID);
+    expect(postRequest.headers.get("x-asym-tenant")).toBe(TENANT_ID);
+    expect(scopes).toHaveLength(2);
 
-    for (const [scope] of createClientMock.mock.calls) {
+    for (const scope of scopes) {
       expect(
         scope,
         "session client tenant scoping must match the second resolved assignment",

@@ -8,10 +8,8 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { QueryClientProvider } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
   supportHubQueryKeys,
   getAdminSurfaceQueryKey,
@@ -32,8 +30,7 @@ import type {
   SupportSignature,
   SupportSlaPolicy,
 } from "../../../../apps/admin/features/support-hub/types";
-import type * as SearchableModule from "@asym/ui/components/shadcn/searchable-select";
-import type { ComponentProps } from "react";
+import type { Combobox } from "../../../../packages/ui/node_modules/@base-ui/react/combobox/index.mjs";
 
 const { emitNull, saves } = vi.hoisted(() => ({
   emitNull: new Map<string, () => void>(),
@@ -46,31 +43,34 @@ const { emitNull, saves } = vi.hoisted(() => ({
   },
 }));
 
-// Keep real controls and inject only the documented nullable callback. A
-// callback-boundary regression does not claim searching or loading emits null.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Base UI Combobox cannot emit implicit null on demand for a required selection. Exercise the callback separately from explicit empty choices.
 vi.mock(
-  "@asym/ui/components/shadcn/searchable-select",
+  "../../../../packages/ui/node_modules/@base-ui/react/combobox/index.mjs",
   async (importOriginal) => {
-    const actual = await importOriginal<typeof SearchableModule>();
+    const actual =
+      await importOriginal<
+        typeof import("../../../../packages/ui/node_modules/@base-ui/react/combobox/index.mjs")
+      >();
 
     return {
       ...actual,
-      SearchableSelect: (
-        props: ComponentProps<typeof SearchableModule.SearchableSelect>,
-      ) => {
-        emitNull.set(props["aria-label"] ?? "", () =>
-          props.onValueChange?.(null, {
-            reason: "none",
-            event: new Event("change"),
-            cancel() {},
-            allowPropagation() {},
-            isCanceled: false,
-            isPropagationAllowed: false,
-            trigger: undefined,
-          }),
-        );
+      Combobox: {
+        ...actual.Combobox,
+        Root: (props: Combobox.Root.Props<string>) => {
+          emitNull.set(String(props.value), () =>
+            props.onValueChange?.(null, {
+              reason: "none",
+              event: new Event("change"),
+              cancel() {},
+              allowPropagation() {},
+              isCanceled: false,
+              isPropagationAllowed: false,
+              trigger: undefined,
+            }),
+          );
 
-        return <actual.SearchableSelect {...props} />;
+          return <actual.Combobox.Root {...props} />;
+        },
       },
     };
   },
@@ -139,7 +139,8 @@ const policy: SupportSlaPolicy = {
 
 const hours = [{ id: "hours-1", name: "Weekdays" }];
 
-let client: QueryClient;
+const client = getQueryClient();
+const defaults = client.getDefaultOptions();
 const unexpected: string[] = [];
 
 function render(element: React.ReactElement) {
@@ -168,9 +169,7 @@ function render(element: React.ReactElement) {
 }
 
 beforeEach(() => {
-  client = new QueryClient({
-    defaultOptions: { queries: { enabled: false, retry: false } },
-  });
+  client.setDefaultOptions({ queries: { enabled: false, retry: false } });
   client.setQueryData(supportHubQueryKeys.agents, agents);
   client.setQueryData(supportHubQueryKeys.notificationPreferences, {
     preferences,
@@ -271,6 +270,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   client.clear();
+  client.setDefaultOptions(defaults);
 
   if (unexpected.length > 0) {
     throw new Error(
@@ -279,17 +279,16 @@ afterEach(() => {
   }
 });
 
-function emitImplicitNull(label: string) {
-  const emit = emitNull.get(label);
+function emitImplicitNull(label: string, value: string) {
+  expect(screen.getByRole("combobox", { name: label })).toBeTruthy();
+  const emit = emitNull.get(value);
   expect(emit).toBeDefined();
   act(() => emit?.());
 }
 
 async function choose(label: string, option: string) {
-  fireEvent.click(screen.getByRole("combobox", { name: label, exact: true }));
-  fireEvent.click(
-    await screen.findByRole("option", { name: option, exact: true }),
-  );
+  fireEvent.click(screen.getByRole("combobox", { name: label }));
+  fireEvent.click(await screen.findByRole("option", { name: option }));
 }
 
 function saveChanges() {
@@ -302,7 +301,7 @@ describe("SearchableSelect consumer null policies", () => {
     fireEvent.click(screen.getByRole("switch", { name: "SLA warnings" }));
     client.setQueryData(supportHubQueryKeys.agents, []);
     view.rerender(<NotificationPreferencesForm />);
-    emitImplicitNull("Agent");
+    emitImplicitNull("Agent", "agent-2");
     expect(
       screen
         .getByRole("switch", { name: "SLA warnings" })
@@ -311,7 +310,7 @@ describe("SearchableSelect consumer null policies", () => {
     client.setQueryData(supportHubQueryKeys.agents, agents);
     view.rerender(<NotificationPreferencesForm />);
     expect(
-      screen.getByRole("combobox", { name: "Agent", exact: true }).textContent,
+      screen.getByRole("combobox", { name: "Agent" }).textContent,
     ).toContain("Grace");
     expect(
       screen
@@ -329,7 +328,7 @@ describe("SearchableSelect consumer null policies", () => {
     );
     await choose("Agent", "Ada");
     expect(
-      screen.getByRole("combobox", { name: "Agent", exact: true }).textContent,
+      screen.getByRole("combobox", { name: "Agent" }).textContent,
     ).toContain("Ada");
     expect(
       screen
@@ -363,7 +362,7 @@ describe("SearchableSelect consumer null policies", () => {
       render(<InboxSettingsForm />);
       // Any real edit makes the form savable; round-robin is read-only.
       fireEvent.click(screen.getByRole("switch", { name: "Donor panel" }));
-      emitImplicitNull(label);
+      emitImplicitNull(label, value);
       saveChanges();
       await waitFor(() =>
         expect(saves.inbox).toHaveBeenCalledWith(
@@ -392,7 +391,7 @@ describe("SearchableSelect consumer null policies", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Edited signature" },
     });
-    emitImplicitNull("Owner");
+    emitImplicitNull("Owner", "agent-2");
     saveChanges();
     await waitFor(() =>
       expect(saves.signature).toHaveBeenCalledWith(
@@ -423,7 +422,7 @@ describe("SearchableSelect consumer null policies", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
       target: { value: "Edited SLA" },
     });
-    emitImplicitNull("Business hours");
+    emitImplicitNull("Business hours", "hours-1");
     saveChanges();
     await waitFor(() =>
       expect(saves.sla).toHaveBeenCalledWith(
@@ -460,7 +459,7 @@ describe("SearchableSelect consumer null policies", () => {
         onOpenChange={vi.fn<() => void>()}
       />,
     );
-    emitImplicitNull("Link to missionary");
+    emitImplicitNull("Link to missionary", "missionary-1");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() =>
       expect(saves.location).toHaveBeenCalledWith(

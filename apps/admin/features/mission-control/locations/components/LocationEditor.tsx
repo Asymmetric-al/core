@@ -97,7 +97,7 @@ function toFieldErrors(
   return issues.flatMap((issue) => (issue ? [{ message: issue.message }] : []));
 }
 
-interface LocationEditorProps {
+export interface LocationEditorProps {
   location: Partial<Location> | null;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -310,7 +310,7 @@ function LocationLinkedEntityField({
 
 function useLocationEditorForm(
   location: LocationEditorProps["location"],
-  upsertLocation: ReturnType<typeof useUpsertLocation>["mutateAsync"],
+  upsertLocation: SaveLocation,
   onOpenChange: LocationEditorProps["onOpenChange"],
   setSubmitError: (message: string | null) => void,
 ) {
@@ -356,20 +356,24 @@ function useLocationEditorForm(
   return form;
 }
 
-export function LocationEditor({
+type SaveLocation = ReturnType<typeof useUpsertLocation>["mutateAsync"];
+
+export function LocationForm({
   location,
   isOpen,
   onOpenChange,
   onDelete,
-}: LocationEditorProps) {
+  upsertLocation,
+  isSaving,
+  linkedEntities,
+}: LocationEditorProps & {
+  upsertLocation: SaveLocation;
+  isSaving: boolean;
+  linkedEntities: ReturnType<typeof useLinkedEntities>["data"];
+}) {
   const publishedId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
-
-  const { mutateAsync: upsertLocation, isPending: isSaving } =
-    useUpsertLocation();
-
-  const { data: linkedEntities } = useLinkedEntities();
 
   const form = useLocationEditorForm(
     location,
@@ -530,5 +534,19 @@ export function LocationEditor({
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+export function LocationEditor(props: LocationEditorProps) {
+  const { mutateAsync, isPending } = useUpsertLocation();
+  const { data } = useLinkedEntities();
+
+  return (
+    <LocationForm
+      {...props}
+      upsertLocation={mutateAsync}
+      isSaving={isPending}
+      linkedEntities={data}
+    />
   );
 }

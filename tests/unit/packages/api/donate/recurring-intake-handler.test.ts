@@ -1,3 +1,5 @@
+import type { JsonObject } from "@asym/database/types";
+import { entryAt } from "../../../../../packages/api/tests/fixtures/defined";
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 
@@ -95,7 +97,7 @@ function testCheckout() {
   });
 
   const submit = (
-    changes: Record<string, unknown> = {},
+    changes: JsonObject = {},
     host = "give.example.org",
     websiteRoute = false,
   ) =>
@@ -168,7 +170,7 @@ test("anchors signed-in intake and throttling to the same worker and verified se
   );
 
   expect(response.status).toBe(200);
-  const anchor = lines[0]!.missionaryId;
+  const anchor = entryAt(lines, 0).missionaryId;
   expect(t.rpc.mock.calls[0]).toMatchObject([
     "signed_in_gift_for_worker",
     { p_missionary_id: anchor, p_step: "limit", p_request: { actor: t.actor } },
@@ -201,7 +203,7 @@ test.each(["fund", "worker"])(
       {
         mode: "signed_in",
         surface: "donor_account",
-        lines: [t.body.lines[destination === "fund" ? 0 : 1]],
+        lines: [entryAt(t.body.lines, destination === "fund" ? 0 : 1)],
       },
       "give.asymmetric.al",
     );

@@ -851,7 +851,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(raised.status, `${label}: ${JSON.stringify(raised.body)}`).toBe(
           200,
         );
-        await expect(partyRow(id.pS)).resolves.toEqual({
+        await expect(partyRow(id.pS), label).resolves.toEqual({
           security_level: "sensitive",
           public_alias: "Ash",
           do_not_publish: false,
@@ -873,7 +873,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
           label,
         ).toEqual({ status: 400, code: "22023", message: "Nothing to change" });
-        await expect(partyRow(id.pN)).resolves.toEqual({
+        await expect(partyRow(id.pN), label).resolves.toEqual({
           security_level: "standard",
           public_alias: "Ash",
           do_not_publish: false,
@@ -886,7 +886,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const label = codePoints(alias);
         const kept = await restrictRpc(id.pX, null, alias, true);
         expect(kept.status, `${label}: ${JSON.stringify(kept.body)}`).toBe(200);
-        await expect(partyRow(id.pX)).resolves.toEqual({
+        await expect(partyRow(id.pX), label).resolves.toEqual({
           security_level: "restricted",
           public_alias: "Elm",
           do_not_publish: true,

@@ -1,4 +1,10 @@
+import {
+  stubIdentityRequests,
+  ExpectedOutageError,
+} from "./identity-transport";
+import type { MailRecordStatus } from "../../../packages/api/src/email/gateway";
 import { createAuthRequests } from "./next-auth-request";
+import { deliverAuthMail } from "../../../packages/api/src/identity/auth-mail-store";
 import { z } from "zod";
 import { encryptResendApiKey } from "../../../packages/api/src/email/crypto";
 import { createClient } from "@supabase/supabase-js";
@@ -19,7 +25,7 @@ import {
   verifierDigest,
 } from "../../../packages/api/src/auth/link-seal";
 import {
-  POST,
+  recoveryRoute,
   RECOVERY_SENT,
 } from "../../../packages/api/src/auth/recovery-request";
 
@@ -29,7 +35,7 @@ import type {
   authMailConsent,
   deliverAuthMail as DeliverAuthMail,
 } from "../../../packages/api/src/identity/auth-mail-store";
-import type { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
+import { issueProtectedLink } from "../../../packages/api/src/identity/protected-links";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-sender-key");
@@ -63,7 +69,7 @@ const h = vi.hoisted(() => ({
     vi.fn<
       (
         ...args: Parameters<typeof DeliverAuthMail>
-      ) => Promise<{ status: string }>
+      ) => Promise<{ status: MailRecordStatus }>
     >(),
   admit: vi.fn(),
   lease: vi.fn(),
@@ -73,21 +79,13 @@ const h = vi.hoisted(() => ({
   end: vi.fn(),
 }));
 
-vi.mock("../../../packages/api/src/identity/protected-links", () => ({
-  issueProtectedLink: h.issue,
-  takeLinkIssuance: h.take,
-  admitLinkRecipient: h.admit,
-  takeLinkIssuanceLease: h.lease,
-  releaseLinkIssuanceLease: h.release,
-  extendLinkIssuanceLease: h.extend,
-  readSoleRecoveryAssignment: h.sole,
-  endUnsentProtectedLink: h.end,
-}));
+const submitLink = vi.fn(issueProtectedLink);
 
-vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
+const POST = recoveryRoute({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
-}));
+  issueProtectedLink: submitLink,
+});
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
@@ -159,8 +157,17 @@ beforeEach(() => {
   vi.stubEnv("SUPABASE_SECRET_KEY", "recovery-provider-fixture");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://recovery.example.test");
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "fixture-encryption-key");
-  vi.stubGlobal(
-    "fetch",
+  stubIdentityRequests(
+    {
+      issueProtectedLink: h.issue,
+      takeLinkIssuance: h.take,
+      admitLinkRecipient: h.admit,
+      takeLinkIssuanceLease: h.lease,
+      releaseLinkIssuanceLease: h.release,
+      extendLinkIssuanceLease: h.extend,
+      readSoleRecoveryAssignment: h.sole,
+      endUnsentProtectedLink: h.end,
+    },
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const senderRequest = new Request(input, init);
 
@@ -286,7 +293,6 @@ afterEach(async () => {
   try {
     await settle();
   } finally {
-    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     assert.deepEqual(unexpected.splice(0), []);
@@ -354,6 +360,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     assert.isDefined(firstCall);
     const issued = firstCall[0];
     expect(issued).not.toHaveProperty("nameGeneration");
+    const [submission] = submitLink.mock.calls;
+    assert.isDefined(submission);
+    expect(submission[0]).not.toHaveProperty("nameGeneration");
     expect(issued).toMatchObject({
       anchor: { membership: MEMBERSHIP },
       surface: "staff",
@@ -540,7 +549,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     expect(h.release).not.toHaveBeenCalled();
 
     h.lease.mockResolvedValue(LEASE);
-    h.token.mockRejectedValue(new Error("provider down"));
+    h.token.mockRejectedValue(new ExpectedOutageError("provider down"));
     await ask("known@example.test");
     await settle();
     expect(h.release).toHaveBeenCalledWith("known@example.test", LEASE);
@@ -628,10 +637,6 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     };
 
     it("ends the issued link when its pre-delivery selector lookup fails", async () => {
-      const { deliverAuthMail } = await vi.importActual<
-        typeof import("../../../packages/api/src/identity/auth-mail-store")
-      >("../../../packages/api/src/identity/auth-mail-store");
-
       const lookup = vi.fn(async (name: string) => {
         expect(name).toBe("mail_link_source_id");
 
@@ -656,10 +661,6 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     });
 
     it("rethrows 42501 mail_anchor_not_found from deliverAuthMail while returning mail_source_unavailable on transient lookup errors", async () => {
-      const { deliverAuthMail } = await vi.importActual<
-        typeof import("../../../packages/api/src/identity/auth-mail-store")
-      >("../../../packages/api/src/identity/auth-mail-store");
-
       const lookup = vi
         .fn()
         .mockResolvedValueOnce({ data: null, error: null })
@@ -711,7 +712,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       });
     });
 
-    it.each(["suppressed", "not_sent", "failed"])(
+    it.each(["suppressed", "not_sent", "failed"] as const)(
       "ends the record after a %s answer, and the person is told what they were told before",
       async (status) => {
         h.deliver.mockResolvedValueOnce({ status });
@@ -727,7 +728,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       },
     );
 
-    it.each(["submitting", "unknown", "pending", "sent"])(
+    it.each(["submitting", "unknown", "pending", "sent"] as const)(
       "keeps the record when the mail may have gone (%s)",
       async (status) => {
         h.deliver.mockResolvedValueOnce({ status });
@@ -748,7 +749,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       await settle();
       expect(h.end.mock.calls).toEqual([issuedLink()]);
 
-      h.extend.mockRejectedValueOnce(new Error("store down"));
+      h.extend.mockRejectedValueOnce(new ExpectedOutageError("store down"));
       await ask("known@example.test");
       await settle();
       expect(h.end).toHaveBeenCalledTimes(2);
@@ -756,7 +757,7 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     });
 
     it("reports an ending that fails with a countable code and no address", async () => {
-      h.end.mockRejectedValueOnce(new Error("down"));
+      h.end.mockRejectedValueOnce(new ExpectedOutageError("down"));
       h.deliver.mockResolvedValueOnce({ status: "suppressed" });
       await ask("known@example.test");
       await settle();

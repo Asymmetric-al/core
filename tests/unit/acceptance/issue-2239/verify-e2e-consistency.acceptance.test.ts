@@ -367,7 +367,7 @@ describe("#2239 item 2: impossible values are rejected", () => {
 });
 
 describe("#2239 item 3: a non-array nested specs/suites/tests/results fails cleanly", () => {
-  const cases: [string, string, (rep: JSONReport) => void][] = [
+  const cases: [string, string, (rep: Pick<JSONReport, "suites">) => void][] = [
     [
       "nested describe specs: {}",
       "specs",

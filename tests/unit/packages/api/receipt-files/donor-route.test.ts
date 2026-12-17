@@ -3,6 +3,9 @@ import {
   callerHeaders,
 } from "../admin/organization-funds-fixture";
 import type { Caller } from "../admin/organization-funds-fixture";
+import { z } from "zod";
+import { AuthClient } from "@supabase/supabase-js";
+import { receiptRequests } from "./receipt-requests";
 import type { JsonObject } from "@asym/database/types";
 import { receiptTransport } from "../donor-portal/portal-admin-fake";
 import type { ReceiptReply as RpcReply } from "../donor-portal/portal-admin-fake";
@@ -28,6 +31,12 @@ const SHA_V2 = "b".repeat(64);
 const PDF_V1 = new TextEncoder().encode("%PDF-1.7 donor receipt v1");
 const PDF_V2 = new TextEncoder().encode("%PDF-1.7 donor receipt v2");
 const EMPTY_DIGEST = createHash("sha256").update("[]").digest("hex");
+
+const adminAuth = z.object({
+  headers: z.object({ apikey: z.literal("receipt-fixture") }),
+});
+
+receiptRequests();
 
 beforeEach(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "receipt-fixture");
@@ -78,6 +87,7 @@ async function runDownload(input: {
   metadata?: Record<string, JsonObject>;
   hasSession?: boolean;
   adminClientNull?: boolean;
+  missingOnDownload?: boolean;
   url?: string;
 }) {
   const auth = input.auth ?? donorAuth();
@@ -90,6 +100,8 @@ async function runDownload(input: {
     vi.resetModules();
   }
 
+  const clients = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+  const firstClient = clients.mock.calls.length;
   const { GET_DONOR_RECEIPT_FILE } = await route();
 
   const { storage, sessionCalls, verify } = receiptTransport({
@@ -101,6 +113,24 @@ async function runDownload(input: {
     objects: input.objects ?? { [keyOf(FILE_V1)]: PDF_V1 },
     metadata: input.metadata,
   });
+
+  if (input.missingOnDownload === true) {
+    const send = globalThis.fetch;
+
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+      const previousDownloads = storage.downloads.length;
+      const response = await send(...args);
+
+      if (storage.downloads.length > previousDownloads) {
+        return Response.json(
+          { statusCode: "404", message: "Not found" },
+          { status: 404 },
+        );
+      }
+
+      return response;
+    });
+  }
 
   const headers = new Headers(
     anonymous ? {} : callerHeaders(caller, "caller-jwt"),
@@ -140,7 +170,11 @@ async function runDownload(input: {
 
   verify();
 
-  return { response, storage, sessionCalls };
+  const adminCreated = clients.mock.contexts
+    .slice(firstClient)
+    .some((client) => adminAuth.safeParse(client).success);
+
+  return { response, storage, sessionCalls, adminCreated };
 }
 
 describe("AL-2681 RC1-7 donor receipt-file route", () => {
@@ -152,8 +186,56 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
     vi.clearAllMocks();
   });
 
+  it("refuses the former owner and never falls back to version one while the new owner's file is pending", async () => {
+    const formerOwner = await runDownload({
+      auth: {
+        ...donorAuth(),
+        userId: "30000000-0000-4000-8000-000000000002",
+        profileId: "40000000-0000-4000-8000-000000000002",
+        assignmentId: "20000000-0000-4000-8000-000000000002",
+      },
+      sessionReplies: [{ data: [], error: null }],
+    });
+
+    expect(formerOwner.response.status).toBe(404);
+    await expect(formerOwner.response.json()).resolves.toEqual({
+      error: "Receipt file not found.",
+    });
+    expect(formerOwner.sessionCalls).toHaveLength(1);
+    expect(formerOwner.storage.inspections).toEqual([]);
+    expect(formerOwner.storage.downloads).toEqual([]);
+    expect(formerOwner.adminCreated).toBe(false);
+
+    const pending = await runDownload({
+      sessionReplies: [
+        {
+          data: [
+            readyRow({
+              facts_id: FACTS_V2,
+              facts_version: 2,
+              file_state: "pending",
+              storage_key: null,
+              sha256: null,
+              byte_size: null,
+            }),
+          ],
+          error: null,
+        },
+      ],
+    });
+
+    expect(pending.response.status).toBe(409);
+    await expect(pending.response.json()).resolves.toMatchObject({
+      code: "receipt_file_not_ready",
+    });
+    expect(pending.sessionCalls).toHaveLength(1);
+    expect(pending.storage.inspections).toEqual([]);
+    expect(pending.storage.downloads).toEqual([]);
+    expect(pending.adminCreated).toBe(false);
+  });
+
   it("downloads the donor's ready PDF via caller-session RPC and reproves currentness before streaming, with zero service-role DB access", async () => {
-    const { response, storage, sessionCalls } = await runDownload({
+    const ready = await runDownload({
       sessionReplies: [
         {
           data: [
@@ -171,6 +253,8 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
       objects: { [keyOf(FILE_V2)]: PDF_V2 },
     });
 
+    const { response, storage, sessionCalls } = ready;
+
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(response.headers.get("content-disposition")).toBe(
@@ -184,6 +268,8 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(PDF_V2);
+    expect(ready.adminCreated).toBe(true);
+    expect(storage.inspections).toEqual([keyOf(FILE_V2)]);
     expect(storage.downloads).toEqual([keyOf(FILE_V2)]);
     expect(storage.adminDbCalls).toEqual([]);
     expect(sessionCalls).toEqual([
@@ -228,10 +314,13 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
   });
 
   it("answers uniform 404 for malformed IDs, non-donor sessions, unowned/withdrawn gifts, and 21000/42501 RPC refusals", async () => {
-    const cases = [
+    const beforeRpc = [
       await runDownload({ giftId: "not-a-uuid" }),
       await runDownload({ auth: donorAuth("staff") }),
       await runDownload({ auth: donorAuth("missionary") }),
+    ];
+
+    const afterRpc = [
       await runDownload({ sessionReplies: [{ data: [], error: null }] }),
       await runDownload({
         sessionReplies: [
@@ -245,9 +334,18 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
       }),
     ];
 
+    for (const entry of beforeRpc) {
+      expect(entry.sessionCalls).toEqual([]);
+    }
+
+    for (const entry of afterRpc) {
+      expect(entry.sessionCalls).toHaveLength(1);
+    }
+
     const bodies = new Set<string>();
 
-    for (const c of cases) {
+    for (const c of [...beforeRpc, ...afterRpc]) {
+      expect(c.adminCreated).toBe(false);
       expect(c.response.status).toBe(404);
       bodies.add(JSON.stringify(await c.response.json()));
       expect(c.storage.inspections).toEqual([]);
@@ -261,11 +359,13 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
   });
 
   it("refuses a staff assignment even when the login also has a donor assignment", async () => {
-    const { response, storage, sessionCalls } = await runDownload({
+    const refusal = await runDownload({
       auth: donorAuth("staff"),
       additionalDonor: true,
     });
 
+    const { response, storage, sessionCalls } = refusal;
+    expect(refusal.adminCreated).toBe(false);
     expect(response.status).toBe(404);
     await expect(response.json()).resolves.toEqual({
       error: "Receipt file not found.",
@@ -277,12 +377,14 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
 
   it("never calls RPC or storage for a malformed ID or unauthenticated request", async () => {
     const badId = await runDownload({ giftId: "1 or 1=1" });
+    expect(badId.adminCreated).toBe(false);
     expect(badId.response.status).toBe(404);
     expect(badId.sessionCalls).toEqual([]);
     expect(badId.storage.inspections).toEqual([]);
     expect(badId.storage.downloads).toEqual([]);
 
     const anon = await runDownload({ auth: { isAuthenticated: false } });
+    expect(anon.adminCreated).toBe(false);
     expect(anon.response.status).toBe(401);
     expect(anon.sessionCalls).toEqual([]);
     expect(anon.storage.inspections).toEqual([]);
@@ -296,6 +398,7 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
     expect(noSession.sessionCalls).toEqual([]);
     expect(noSession.storage.inspections).toEqual([]);
     expect(noSession.storage.downloads).toEqual([]);
+    expect(noSession.adminCreated).toBe(false);
   });
 
   it("maps pending, reissuing, and unavailable states to distinct 409 codes before touching storage", async () => {
@@ -315,6 +418,8 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
       ],
     });
 
+    expect(pending.adminCreated).toBe(false);
+    expect(pending.sessionCalls).toHaveLength(1);
     expect(pending.response.status).toBe(409);
     await expect(pending.response.json()).resolves.toEqual({
       error: "The receipt file is not ready yet.",
@@ -339,6 +444,8 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
       ],
     });
 
+    expect(reissuing.adminCreated).toBe(false);
+    expect(reissuing.sessionCalls).toHaveLength(1);
     expect(reissuing.response.status).toBe(409);
     await expect(reissuing.response.json()).resolves.toMatchObject({
       code: "receipt_awaiting_safe_reissue",
@@ -363,6 +470,8 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
       ],
     });
 
+    expect(unavailable.adminCreated).toBe(false);
+    expect(unavailable.sessionCalls).toHaveLength(1);
     expect(unavailable.response.status).toBe(409);
     await expect(unavailable.response.json()).resolves.toMatchObject({
       code: "receipt_file_unavailable",
@@ -443,11 +552,48 @@ describe("AL-2681 RC1-7 donor receipt-file route", () => {
     expect(superseded.storage.cancelled).toEqual([keyOf(FILE_V1)]);
   });
 
+  it("reports an unexpected RPC failure before storage or during reproof and cancels any open stream", async () => {
+    const failure = {
+      data: null,
+      error: { code: "XX000", message: "internal" },
+    };
+
+    const initial = await runDownload({ sessionReplies: [failure] });
+    expect(initial.response.status).toBe(500);
+    await expect(initial.response.json()).resolves.toEqual({
+      error: "Internal error",
+    });
+    expect(initial.sessionCalls).toHaveLength(1);
+    expect(initial.adminCreated).toBe(false);
+    expect(initial.storage.inspections).toEqual([]);
+    expect(initial.storage.downloads).toEqual([]);
+
+    const reproof = await runDownload({
+      sessionReplies: [{ data: [readyRow()], error: null }, failure],
+    });
+
+    expect(reproof.response.status).toBe(500);
+    await expect(reproof.response.json()).resolves.toEqual({
+      error: "Internal error",
+    });
+    expect(reproof.sessionCalls).toHaveLength(2);
+    expect(reproof.storage.cancelled).toEqual([keyOf(FILE_V1)]);
+  });
+
   it("answers 500 when the stored object is missing and 503 when the storage client is unavailable", async () => {
     const missing = await runDownload({ objects: {} });
     expect(missing.response.status).toBe(500);
     expect(missing.storage.inspections).toEqual([keyOf(FILE_V1)]);
     expect(missing.storage.downloads).toEqual([]);
+
+    const gone = await runDownload({ missingOnDownload: true });
+    expect(gone.response.status).toBe(500);
+    await expect(gone.response.json()).resolves.toEqual({
+      error: "Internal error",
+    });
+    expect(gone.sessionCalls).toHaveLength(1);
+    expect(gone.storage.inspections).toEqual([keyOf(FILE_V1)]);
+    expect(gone.storage.downloads).toEqual([keyOf(FILE_V1)]);
 
     const unavailable = await runDownload({ adminClientNull: true });
     expect(unavailable.response.status).toBe(503);

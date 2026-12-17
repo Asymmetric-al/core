@@ -1,35 +1,25 @@
 // @vitest-environment jsdom
 
 import {
+  act,
+  renderHook,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, assert, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, assert, expect, test, vi } from "vitest";
 
-import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
+import TasksPage, {
+  TasksPageView,
+} from "../../../../../../apps/missionary/app/tasks/page-client";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
-vi.stubGlobal("matchMedia", (query: string) => ({
-  matches: false,
-  media: query,
-  onchange: null,
-  addEventListener() {},
-  removeEventListener() {},
-  addListener() {},
-  removeListener() {},
-  dispatchEvent: () => false,
-}));
+import { useTasks } from "@asym/lib/hooks";
 
-const tasks = vi.hoisted(() => ({
-  data: [] as Task[],
-  notSetUp: false,
-  loading: false,
-  deleteTask: async (): Promise<boolean | "not_set_up"> => true,
-}));
+import { serveTasks, taskList } from "./task-requests";
 
 const task: Task = {
   id: "task-unset-fixture",
@@ -43,53 +33,67 @@ const task: Task = {
   updated_at: "2026-11-29T00:00:00Z",
 };
 
-vi.mock("@asym/lib/hooks", () => ({
-  useAuth: () => ({ profile: null }),
-  useTasks: () => ({
-    tasks: tasks.data,
-    notSetUp: tasks.notSetUp,
-    loading: tasks.loading,
-    error: null,
-    filteredTasks: tasks.data,
-    stats: {
-      notStarted: tasks.data.length,
-      inProgress: 0,
-      completed: 0,
-      overdue: 0,
-      dueToday: 0,
-    },
-    deleteTask: tasks.deleteTask,
-    refresh: vi.fn(),
-    completeTask: vi.fn(),
-    reopenTask: vi.fn(),
-    moveTask: vi.fn(),
-    markNotSetUp: vi.fn(),
-  }),
-}));
+function refusal() {
+  return Response.json(
+    { error: "Not set up", code: "WORKER_RECORD_NOT_SET_UP" },
+    { status: 409 },
+  );
+}
 
-vi.stubGlobal(
-  "ResizeObserver",
-  class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  },
-);
+async function openPage() {
+  const read = vi.fn(() => taskList([task]));
+  serveTasks(read, (path, init) => {
+    if (
+      path === `/api/missionary/tasks/${task.id}` &&
+      init.method === "DELETE"
+    ) {
+      return refusal();
+    }
 
-beforeEach(() => {
-  tasks.data = [task];
-  tasks.notSetUp = false;
-  tasks.loading = false;
-  tasks.deleteTask = async () => true;
-});
+    throw new Error(`Unexpected task write ${path}`);
+  });
+  await act(async () => {
+    render(<TasksPage />);
+  });
+  expect(read).toHaveBeenCalledOnce();
+
+  return async () => {
+    read.mockImplementationOnce(refusal);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Refresh tasks", hidden: true }),
+      );
+    });
+  };
+}
+
+async function recover() {
+  await act(async () => {
+    fireEvent.focus(window);
+  });
+}
+
+function startFirstRead() {
+  const first = Promise.withResolvers<Response>();
+
+  const read = vi
+    .fn<() => Promise<Response> | Response>(() => taskList([task]))
+    .mockReturnValueOnce(first.promise);
+
+  serveTasks(read);
+
+  return { first, read };
+}
 
 afterEach(cleanup);
 
 test("shows the notice in place of a Tasks page in use, gives it focus, and keeps the page mounted under it, so nothing typed there is lost (WP7 1d, issue 2835 items 2 and 4; red: the page unmounts and the notice takes no focus)", async () => {
-  const view = render(<TasksPage />);
+  serveTasks(() => taskList([task]));
+  const { result } = await act(async () => renderHook(() => useTasks()));
+  const page = render(<TasksPageView source={result.current} />);
   expect(screen.getAllByText("Call partner").length).toBeGreaterThan(0);
-  tasks.notSetUp = true;
-  view.rerender(<TasksPage />);
+  act(() => result.current.markNotSetUp());
+  page.rerender(<TasksPageView source={result.current} />);
   const notice = await screen.findByTestId("worker-record-not-set-up");
   await waitFor(() => expect(document.activeElement).toBe(notice));
   const kept = screen.getAllByText("Call partner");
@@ -104,50 +108,50 @@ const titleValue = () => {
 };
 
 test("2884 F5: the first read refused while Add task is open hides the dialog under the notice and keeps the typed title for when the page comes back (red: the page unmounted and the title was lost)", async () => {
-  tasks.data = [];
-  tasks.loading = true;
-  const view = render(<TasksPage />);
+  const { first, read } = startFirstRead();
+  await act(async () => {
+    render(<TasksPage />);
+  });
+  expect(read).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Add task" }));
   await screen.findByRole("dialog", { name: "Create Task" });
   fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
     target: { value: "Typed while loading" },
   });
-  tasks.loading = false;
-  tasks.notSetUp = true;
-  view.rerender(<TasksPage />);
+  await act(async () => first.resolve(refusal()));
   await screen.findByTestId("worker-record-not-set-up");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  tasks.notSetUp = false;
-  view.rerender(<TasksPage />);
+  await recover();
   await screen.findByRole("dialog", { name: "Create Task" });
   expect(titleValue()).toBe("Typed while loading");
 });
 
 test("2884 F5: under the notice the edit dialog is out of the accessibility tree, and when the page comes back it is the same task with what was typed (red: the edit dialog stayed open over the notice)", async () => {
-  const view = render(<TasksPage />);
+  const refuse = await openPage();
   fireEvent.click(screen.getByRole("button", { name: "Edit Call partner" }));
   await screen.findByRole("dialog", { name: "Edit Task" });
   fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
     target: { value: "Call the Lees" },
   });
-  tasks.notSetUp = true;
-  view.rerender(<TasksPage />);
+  await refuse();
   await screen.findByTestId("worker-record-not-set-up");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  tasks.notSetUp = false;
-  view.rerender(<TasksPage />);
+  await recover();
   await screen.findByRole("dialog", { name: "Edit Task" });
   expect(titleValue()).toBe("Call the Lees");
 });
 
 test("2884 F8: a refusal on the first load is carried by one status region that was on the page before its text changed (red: the region was replaced, already holding its text)", async () => {
-  tasks.loading = true;
-  const view = render(<TasksPage />);
+  const { first, read } = startFirstRead();
+  const { result } = await act(async () => renderHook(() => useTasks()));
+  expect(read).toHaveBeenCalledOnce();
+  expect(result.current.loading).toBe(true);
+  const page = render(<TasksPageView source={result.current} />);
+
   const region = screen.getByTestId("worker-record-status");
   expect(region.textContent).toBe("");
-  tasks.loading = false;
-  tasks.notSetUp = true;
-  view.rerender(<TasksPage />);
+  await act(async () => first.resolve(refusal()));
+  page.rerender(<TasksPageView source={result.current} />);
   await screen.findByTestId("worker-record-not-set-up");
   expect(screen.getByTestId("worker-record-status")).toBe(region);
   expect(region.textContent).not.toBe("");
@@ -155,10 +159,9 @@ test("2884 F8: a refusal on the first load is carried by one status region that 
 });
 
 test("2884 F8: when the notice replaces a page in use, the notice takes focus and the status region says nothing, so the sentence is said once", async () => {
-  const view = render(<TasksPage />);
+  const refuse = await openPage();
   const region = screen.getByTestId("worker-record-status");
-  tasks.notSetUp = true;
-  view.rerender(<TasksPage />);
+  await refuse();
   const notice = await screen.findByTestId("worker-record-not-set-up");
   await waitFor(() => expect(document.activeElement).toBe(notice));
   expect(screen.getByTestId("worker-record-status")).toBe(region);
@@ -166,8 +169,7 @@ test("2884 F8: when the notice replaces a page in use, the notice takes focus an
 });
 
 test("2884 F8: a delete refused as not set up leaves no stale delete error behind (red: the error came back with the page)", async () => {
-  tasks.deleteTask = async () => "not_set_up";
-  const view = render(<TasksPage />);
+  await openPage();
   fireEvent.click(screen.getByLabelText("List view"));
 
   const entry = screen.getAllByRole("button", {
@@ -179,15 +181,27 @@ test("2884 F8: a delete refused as not set up leaves no stale delete error behin
   fireEvent.click(await screen.findByRole("menuitem", { name: "Delete task" }));
   await screen.findByRole("alertdialog");
   fireEvent.click(screen.getByRole("button", { name: /^Delete/ }));
-  tasks.notSetUp = true;
-  view.rerender(<TasksPage />);
   await screen.findByTestId("worker-record-not-set-up");
-  tasks.notSetUp = false;
-  view.rerender(<TasksPage />);
+  await recover();
+  await screen.findByText("Call partner");
   await new Promise((resolve) => {
     setTimeout(resolve, 20);
   });
   expect(
     screen.queryByText("Could not delete this task. Please try again."),
   ).toBeNull();
+});
+
+test("the mounted Tasks page focuses the refusal after the session check has exposed the empty page", async () => {
+  const { first, read } = startFirstRead();
+  const page = render(<TasksPage />);
+  const region = screen.getByTestId("worker-record-status");
+  expect(region.textContent).toBe("");
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  await act(async () => first.resolve(refusal()));
+  const notice = await screen.findByTestId("worker-record-not-set-up");
+  await waitFor(() => expect(document.activeElement).toBe(notice));
+  expect(screen.getByTestId("worker-record-status")).toBe(region);
+  expect(region.textContent).toBe("");
+  expect(page.getAllByTestId("worker-record-status")).toHaveLength(1);
 });

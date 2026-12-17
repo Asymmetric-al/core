@@ -88,7 +88,6 @@ try {
     "oxlint.config.mts",
     "tooling/quality/lint.mts",
     "tooling/quality/parity-rules.json",
-    "tooling/quality/pending.json",
     "tooling/eslint-config/comment-baseline.json",
     "tooling/quality/tenant-navigation.mjs",
     "tooling/eslint-config/tenant-navigation.mjs",
@@ -99,7 +98,6 @@ try {
     "tooling/eslint-config/no-comments.mjs",
     "tooling/eslint-config/reui-data-grid-exceptions.mjs",
     "tooling/eslint-config/ui-workspaces.mjs",
-    "scripts/verify/lint-pending.mts",
     "tests/fixtures/base-ui-compliance/tsconfig.json",
   ]) {
     mkdirSync(path.dirname(path.join(lintDir, file)), { recursive: true });

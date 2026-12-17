@@ -1,7 +1,24 @@
-import type { CookieMethodsServer } from "@supabase/ssr";
-import type { SupabaseClientOptions } from "@supabase/supabase-js";
+import { scopedClient, serviceClient } from "./staff-clients";
+import { fundRequests } from "./staff-fund-requests";
+import { getAuthContext, requireCapability } from "@asym/auth/context";
+import type {
+  AuthContext,
+  AuthenticatedContext,
+  Capability,
+} from "@asym/auth/context";
+import { withOperation } from "../../../../../packages/api/src/shared/with-operation";
+import {
+  GET as mountedSummary,
+  FUND_SUMMARY_ACCESS,
+  readFundSummary,
+} from "../../../../../packages/api/src/admin/funds/summary";
+import {
+  GET as mountedGifts,
+  FUND_GIFTS_ACCESS,
+  readFundGifts,
+} from "../../../../../packages/api/src/admin/funds/gifts";
 import { NextRequest } from "next/server";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -29,142 +46,50 @@ import {
   givingTables,
 } from "./organization-funds-fixture";
 
-import type * as AuthModule from "@asym/auth/context";
-import type { AuthContext, Capability } from "@asym/auth/context";
-import type { AuthMembership } from "@asym/auth/permissions";
 import type { CrmReportRow } from "@asym/database/types";
 import { parseAdminCrmReportParams } from "../../../../../packages/api/src/admin/crm/reports/query";
 import { buildAdminCrmReport } from "../../../../../packages/api/src/admin/crm/reports/service";
 
-const mocks = vi.hoisted(() => ({
-  getAuthContext: vi.fn(),
-  createRequestSessionClient:
-    vi.fn<() => ReturnType<typeof createCallerClient>>(),
-  getAdminClient: vi.fn(() => ({ client: {}, error: null })),
-  withheld: new Set<string>(),
-}));
+const funds = fundRequests();
+const withheld = new Set<string>();
 
-vi.mock("@asym/auth/context", async (importOriginal) => {
-  const authModule: typeof AuthModule =
-    await importOriginal<typeof AuthModule>();
+function checkCapability(
+  auth: AuthContext,
+  capability: Capability,
+): asserts auth is AuthenticatedContext {
+  requireCapability(auth, capability);
 
-  return {
-    ...authModule,
-    getAuthContext: mocks.getAuthContext,
-    requireCapability: (context: AuthContext, capability: Capability) => {
-      if (mocks.withheld.has(capability)) {
-        throw new Error(`Forbidden: requires ${capability}`);
+  if (withheld.has(capability)) {
+    throw new Error(`Forbidden: requires ${capability}`);
+  }
+}
+
+const fundOperation: typeof withOperation = (handler, options) =>
+  withOperation(handler, options, {
+    readAuth: async (request, authOptions) => {
+      const auth = await getAuthContext(request, authOptions);
+
+      if (options?.capability && withheld.has(options.capability)) {
+        checkCapability(auth, options.capability);
       }
 
-      authModule.requireCapability(context, capability);
+      return auth;
     },
-  };
-});
+  });
 
-vi.hoisted(() => {
-  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
-});
+const getSummary = fundOperation(readFundSummary, FUND_SUMMARY_ACCESS);
 
-afterAll(() => {
-  vi.unstubAllEnvs();
-});
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Refused fund requests must never construct an admin client, even without a read.
-vi.mock("@supabase/supabase-js", async (importOriginal) => {
-  const sdk = await importOriginal<typeof import("@supabase/supabase-js")>();
-
-  return {
-    ...sdk,
-    createClient: (...args: Parameters<typeof sdk.createClient>) => {
-      if (args[1] === "forbidden-admin-fixture") {
-        mocks.getAdminClient();
-        throw new Error("Unexpected service-role client");
-      }
-
-      return sdk.createClient(...args);
-    },
-  };
-});
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Supply the staff cookie jar for the fund routes outside a Next request scope.
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => [{ name: "__Host-sb-127-auth-token", value: "test-session" }],
-  }),
-}));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Count session clients even on denied fund reads and use the tenant-filtered database fixture for accepted reads.
-vi.mock("@supabase/ssr", async (importOriginal) => {
-  const sdk = await importOriginal<typeof import("@supabase/ssr")>();
-
-  return {
-    ...sdk,
-    createServerClient: (
-      url: string,
-      key: string,
-      options: SupabaseClientOptions<"public"> & {
-        cookies: CookieMethodsServer;
-      },
-    ) =>
-      options.global?.fetch
-        ? sdk.createServerClient(url, key, options)
-        : mocks.createRequestSessionClient(),
-  };
-});
-
-async function getSummary(request: NextRequest): Promise<Response> {
-  const { GET } =
-    await import("../../../../../packages/api/src/admin/funds/summary");
-
-  return await GET(request);
-}
-
-async function getGifts(request: NextRequest): Promise<Response> {
-  const { GET } =
-    await import("../../../../../packages/api/src/admin/funds/gifts");
-
-  return await GET(request);
-}
-
-function makeAuthContext(
-  membership: Partial<AuthMembership>,
-  tenantId: string = TENANT,
-): AuthContext {
-  const full = {
-    tenantId,
-    role: "staff",
-    staffRole: "finance",
-    isActive: true,
-    isTenantAdmin: false,
-    ...membership,
-  } satisfies AuthMembership;
-
-  return {
-    userId: "00000000-0000-4000-8000-0000000000b1",
-    email: "staff@example.test",
-    tenantId,
-    role: full.isTenantAdmin ? "admin" : full.role,
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-000000000001",
-      tenantId,
-      userId: "00000000-0000-4000-8000-0000000000b1",
-      membershipRole: full.role,
-      staffRole: full.staffRole,
-      isTenantAdmin: full.isTenantAdmin,
-      revision: "1",
-    },
-    memberships: [full],
-    profileId: "00000000-0000-4000-8000-0000000000c1",
-    isAuthenticated: true,
-  };
-}
+const getGifts = fundOperation(
+  (context) => readFundGifts(context, checkCapability),
+  FUND_GIFTS_ACCESS,
+);
 
 function summaryRequest(query = "") {
   return new NextRequest(
     `https://admin.example.test/api/admin/organization-funds/summary${query}`,
     {
       method: "GET",
-      headers: { cookie: "__Host-sb-127-auth-token=test-session" },
+      headers: funds.headers(),
     },
   );
 }
@@ -272,15 +197,11 @@ describe("AL-2681 WP8d PR 2: the Reports organization-funds filter", () => {
 describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+K)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.withheld.clear();
+    withheld.clear();
   });
 
   it("reads every figure through the caller's own session, matching the Reports rows, with staged gifts kept apart", async () => {
-    const client = createCallerClient(givingTables());
-    mocks.getAuthContext.mockResolvedValue(
-      makeAuthContext({ staffRole: "finance" }),
-    );
-    mocks.createRequestSessionClient.mockReturnValue(client);
+    const client = funds.select("staff");
 
     const response = await getSummary(summaryRequest());
     expect(response.status).toBe(200);
@@ -288,7 +209,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     const body = summaryFunds.parse(await response.json());
 
     expect(client.rpcCalls).toContain("posted_gift_effective_lines_for_staff");
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
     expect(client.fromCalls).not.toContain("dashboard_stats");
 
     expect(body.funds.map((fund) => fund.id)).toEqual([
@@ -333,11 +254,7 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
   });
 
   it("gives another organization's staff only their own funds", async () => {
-    const client = createCallerClient(givingTables(), OTHER_TENANT);
-    mocks.getAuthContext.mockResolvedValue(
-      makeAuthContext({ staffRole: "finance" }, OTHER_TENANT),
-    );
-    mocks.createRequestSessionClient.mockReturnValue(client);
+    funds.select("staff", OTHER_TENANT);
 
     const response = await getSummary(summaryRequest());
     expect(response.status).toBe(200);
@@ -350,37 +267,24 @@ describe("AL-2681 WP8d PR 2: the organization-funds summary (Home strip and Mod+
     ["a missionary", { role: "missionary" as const, staffRole: undefined }],
     ["a donor", { role: "donor" as const, staffRole: undefined }],
   ])("refuses %s with 403 before any session read", async (_label, member) => {
-    mocks.getAuthContext.mockResolvedValue(makeAuthContext(member));
-    mocks.createRequestSessionClient.mockReturnValue(
-      createCallerClient(givingTables()),
-    );
+    funds.select(member.role);
 
-    const response = await getSummary(summaryRequest());
+    const response = await mountedSummary(summaryRequest());
     expect(response.status).toBe(403);
-    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(scopedClient).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it("refuses a staff member without admin.reports.view with 403: the server check is the only gate", async () => {
-    mocks.withheld.add("admin.reports.view");
-    mocks.getAuthContext.mockResolvedValue(
-      makeAuthContext({ staffRole: "finance" }),
-    );
-    mocks.createRequestSessionClient.mockReturnValue(
-      createCallerClient(givingTables()),
-    );
-
+    withheld.add("admin.reports.view");
+    funds.select("staff");
     const response = await getSummary(summaryRequest());
     expect(response.status).toBe(403);
-    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
+    expect(scopedClient).not.toHaveBeenCalled();
   });
 
   it("passes the period to the shared aggregation", async () => {
-    const client = createCallerClient(givingTables());
-    mocks.getAuthContext.mockResolvedValue(
-      makeAuthContext({ staffRole: "finance" }),
-    );
-    mocks.createRequestSessionClient.mockReturnValue(client);
+    funds.select("staff");
 
     const response = await getSummary(summaryRequest("?dateFrom=2026-05-02"));
 
@@ -410,7 +314,7 @@ function giftsRequest(query = "") {
     `https://admin.example.test/api/admin/organization-funds/gifts${query}`,
     {
       method: "GET",
-      headers: { cookie: "__Host-sb-127-auth-token=test-session" },
+      headers: funds.headers(),
     },
   );
 }
@@ -421,19 +325,11 @@ const donationOf = (postedGiftId: keyof typeof POSTED_DONATION_IDS) =>
 describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the Organization funds chip", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.withheld.clear();
+    withheld.clear();
   });
 
-  function asStaff(
-    client = createCallerClient(givingTables()),
-    tenantId: string = TENANT,
-  ) {
-    mocks.getAuthContext.mockResolvedValue(
-      makeAuthContext({ staffRole: "finance" }, tenantId),
-    );
-    mocks.createRequestSessionClient.mockReturnValue(client);
-
-    return client;
+  function asStaff(tables = givingTables(), tenantId = TENANT) {
+    return funds.select("staff", tenantId, tables);
   }
 
   it("lists one fund's gifts as the hub's donation rows, matching its Reports row, through the caller's session", async () => {
@@ -469,7 +365,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
 
     expect(client.rpcCalls).toContain("posted_gift_effective_lines_for_staff");
     expect(client.fromCalls).toContain("posted_gifts");
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
     expect(JSON.stringify(body)).not.toContain("donor-");
     expect(JSON.stringify(body)).not.toContain("Internal care notes");
   });
@@ -554,7 +450,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
   });
 
   it("gives another organization's staff only their own fund's gifts", async () => {
-    asStaff(createCallerClient(givingTables(), OTHER_TENANT), OTHER_TENANT);
+    asStaff(givingTables(), OTHER_TENANT);
     const response = await getGifts(giftsRequest(`?fundId=${OTHER_ORG_FUND}`));
     expect(response.status).toBe(200);
     const body = fundGifts.parse(await response.json());
@@ -575,7 +471,7 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     tables.posted_gifts = POSTED_GIFTS.filter(
       (gift) => gift.id !== POSTED_ORG_GIFT,
     );
-    asStaff(createCallerClient(tables));
+    asStaff(tables);
 
     const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
     const body = fundGifts.parse(await response.json());
@@ -588,21 +484,18 @@ describe("AL-2681 WP8d PR 2: the gift set behind /contributions?fundId= and the 
     ["a missionary", { role: "missionary" as const, staffRole: undefined }],
     ["a donor", { role: "donor" as const, staffRole: undefined }],
   ])("refuses %s with 403 before any session read", async (_label, member) => {
-    mocks.getAuthContext.mockResolvedValue(makeAuthContext(member));
-    mocks.createRequestSessionClient.mockReturnValue(
-      createCallerClient(givingTables()),
-    );
+    funds.select(member.role);
 
-    const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
+    const response = await mountedGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
     expect(response.status).toBe(403);
-    expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(scopedClient).not.toHaveBeenCalled();
+    expect(serviceClient).not.toHaveBeenCalled();
   });
 
   it.each(["admin.reports.view", "admin.gifts.manage"])(
     "refuses staff without %s with 403",
     async (capability) => {
-      mocks.withheld.add(capability);
+      withheld.add(capability);
       const client = asStaff();
       const response = await getGifts(giftsRequest(`?fundId=${ORG_GENERAL}`));
       expect(response.status).toBe(403);

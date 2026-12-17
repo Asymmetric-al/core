@@ -29,10 +29,26 @@ function requireSweepSwitch(): void {
   }
 }
 
-export async function runEveNotificationSweep() {
-  requireSweepSwitch();
+async function notificationAdmin() {
   const { getAdminClient } = await import("@asym/database/supabase/admin");
-  const admin = getAdminClient();
+
+  return getAdminClient();
+}
+
+const notificationOperations = {
+  notificationAdmin,
+  claimDueEveNotificationRecords,
+  loadEveNotificationWorkerContext,
+  deliverEveNotificationRecord,
+  resolveEveNotificationAttemptState,
+  completeEveNotificationAttempt,
+};
+
+export async function runEveNotificationSweep(
+  operations = notificationOperations,
+) {
+  requireSweepSwitch();
+  const admin = await operations.notificationAdmin();
 
   if (!admin.client) {
     throw new Error("Eve notification store is unavailable.");
@@ -42,7 +58,7 @@ export async function runEveNotificationSweep() {
     failed: claimFailures,
     records,
     refusal,
-  } = await claimDueEveNotificationRecords({
+  } = await operations.claimDueEveNotificationRecords({
     limit: 50,
     supabaseAdmin: admin.client,
   });
@@ -82,7 +98,7 @@ export async function runEveNotificationSweep() {
           supabaseAdmin: admin.client,
           workerMode: true,
         }),
-        loadEveNotificationWorkerContext({
+        operations.loadEveNotificationWorkerContext({
           supabaseAdmin: admin.client,
           notificationId: record.id,
         }),
@@ -98,7 +114,7 @@ export async function runEveNotificationSweep() {
         throw new Error("Eve notification channel is unavailable.");
       }
 
-      await deliverEveNotificationRecord({
+      await operations.deliverEveNotificationRecord({
         config,
         consultPolicy: (targetKey) =>
           executeEveRuntimePolicyConsult({
@@ -131,16 +147,18 @@ export async function runEveNotificationSweep() {
       }
 
       if (!config) {
-        const workerCtx = await loadEveNotificationWorkerContext({
-          supabaseAdmin: admin.client,
-          notificationId: record.id,
-        }).catch(() => null);
+        const workerCtx = await operations
+          .loadEveNotificationWorkerContext({
+            supabaseAdmin: admin.client,
+            notificationId: record.id,
+          })
+          .catch(() => null);
 
         config = workerCtx?.channelConfig ?? undefined;
       }
 
       const attempt = config
-        ? resolveEveNotificationAttemptState({
+        ? operations.resolveEveNotificationAttemptState({
             attemptCount: record.attemptCount,
             maxAttempts: config.maxAttempts,
             outcome: { retryable: true, success: false },
@@ -148,14 +166,16 @@ export async function runEveNotificationSweep() {
           })
         : { retryDelaySeconds: undefined, status: "terminal_failed" as const };
 
-      await completeEveNotificationAttempt({
-        errorCode: "notification_runtime_error",
-        providerResponseClass: "runtime_error",
-        record,
-        retryDelaySeconds: attempt.retryDelaySeconds,
-        status: attempt.status,
-        supabaseAdmin: admin.client,
-      }).catch(() => undefined);
+      await operations
+        .completeEveNotificationAttempt({
+          errorCode: "notification_runtime_error",
+          providerResponseClass: "runtime_error",
+          record,
+          retryDelaySeconds: attempt.retryDelaySeconds,
+          status: attempt.status,
+          supabaseAdmin: admin.client,
+        })
+        .catch(() => undefined);
     }
   }
 

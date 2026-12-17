@@ -1,3 +1,4 @@
+import { getAuthContext } from "@asym/auth/context";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -42,6 +43,7 @@ const createTaskSchema = z
 
 export function createMissionaryTasksGetHandler(deps?: {
   mapTask?: typeof mapMissionaryTask<string>;
+  readAuth?: typeof getAuthContext;
 }) {
   return withOperation(
     async ({ sessionClient, auth, request }) => {
@@ -58,30 +60,36 @@ export function createMissionaryTasksGetHandler(deps?: {
       return NextResponse.json({ tasks });
     },
     { roleClasses: ["missionary"] },
+    { readAuth: deps?.readAuth ?? getAuthContext },
   );
 }
 
 export const GET = createMissionaryTasksGetHandler();
 
-export const POST = withOperation(
-  async ({ sessionClient, auth, request }) => {
-    const ctx = auth;
-    const scope = missionaryScope(ctx);
-    const input = createTaskSchema.parse(await ensureJsonBody(request));
+export function createTaskPost(readAuth = getAuthContext) {
+  return withOperation(
+    async ({ sessionClient, auth, request }) => {
+      const ctx = auth;
+      const scope = missionaryScope(ctx);
+      const input = createTaskSchema.parse(await ensureJsonBody(request));
 
-    const task = await writeMissionaryTask(
-      { sessionClient, ...scope },
-      "create",
-      null,
-      {
-        ...input,
-        sort_key: input.sort_key ?? Math.floor(Date.now() / 1000),
-        completed_at:
-          input.status === "completed" ? new Date().toISOString() : null,
-      },
-    );
+      const task = await writeMissionaryTask(
+        { sessionClient, ...scope },
+        "create",
+        null,
+        {
+          ...input,
+          sort_key: input.sort_key ?? Math.floor(Date.now() / 1000),
+          completed_at:
+            input.status === "completed" ? new Date().toISOString() : null,
+        },
+      );
 
-    return NextResponse.json({ task }, { status: 201 });
-  },
-  { roleClasses: ["missionary"] },
-);
+      return NextResponse.json({ task }, { status: 201 });
+    },
+    { roleClasses: ["missionary"] },
+    { readAuth },
+  );
+}
+
+export const POST = createTaskPost();

@@ -396,6 +396,7 @@ describe.skipIf(!ADMIN_URL)(
       for (const ahead of [1, 30]) {
         await expect(
           codeOf(w.recordShifted(s1, org, [PASS_REFUSALS], ahead)),
+          `${ahead} s ahead of the database's clock in the same statement`,
         ).resolves.toBe("23514");
       }
 

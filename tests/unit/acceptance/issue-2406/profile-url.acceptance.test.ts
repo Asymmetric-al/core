@@ -6,7 +6,11 @@
  * 14 (writes before validating), M11 "another user's folder", M12 "another
  * tenant's folder", M13 purpose swaps, M17 "super_admin with tenant T".
  */
-import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
+import { z } from "zod";
+import {
+  createFakeSupabaseClient,
+  FAKE_SUPABASE_URL,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { isRecord } from "../../../../packages/api/src/shared/json-coerce";
 import { isObject, isString } from "../../helpers/workflow-values";
 import { existsSync } from "node:fs";
@@ -18,7 +22,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO } from "./harness";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
-import type * as AuthContext from "@asym/auth/context";
+import { requireRoleClass } from "@asym/auth/context";
+import type { AuthenticatedContext } from "@asym/auth/context";
 import type { Json } from "@asym/database/types";
 
 type Row = Record<string, Json | undefined>;
@@ -35,47 +40,16 @@ function avatarState(
   return { state, asset_id: assetId };
 }
 
-const m = vi.hoisted(() => {
-  const auth: Partial<
-    Pick<
-      AuthContext.AuthContext,
-      | "profileId"
-      | "tenantId"
-      | "isAuthenticated"
-      | "email"
-      | "memberships"
-      | "userId"
-      | "role"
-    >
-  > & {
-    assignment?: {
-      assignmentId: string;
-      userId: string;
-      tenantId: string;
-      membershipRole: string;
-      staffRole: string | null;
-      isTenantAdmin?: boolean;
-      revision: string;
-    };
-  } = {};
-
+const m = (() => {
   const tables: Partial<Record<string, Row[]>> = {};
   const writes: Write[] = [];
 
   return {
-    auth,
     tables,
     writes,
-    sessionRpc:
-      vi.fn<
-        (
-          name: string,
-          args: Row,
-        ) => Promise<{ data: unknown; error: Error | null }>
-      >(),
     donorAvatarState: avatarState("none", null),
   };
-});
+})();
 
 function profileId(actor: string) {
   const id = profileIds[actor];
@@ -91,291 +65,343 @@ function tableRows(table: string) {
   const rows = m.tables[table];
 
   if (!rows) {
-    throw new TypeError("Missing fixture table");
+    throw new TypeError(`Missing fixture table ${table}`);
   }
 
   return rows;
 }
 
-/** Supabase-shaped query builder over m.tables; every write is recorded. */
-function fakeAdmin() {
-  return {
-    from(table: string) {
-      const filters: ((r: Row) => boolean)[] = [];
-      let write: Omit<Write, "table"> | null = null;
-      let mode: "many" | "single" | "maybe" = "many";
+function sessionRpc(name: string, args: Row) {
+  if (name === "resolve_signed_in_media_access") {
+    return { data: true, error: null };
+  }
 
-      const hit = () =>
-        (m.tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
+  if (args.p_tenant_id !== A.D.tenantId) {
+    return { data: null, error: new Error("Unexpected avatar tenant") };
+  }
 
-      const run = () => {
-        if (write) {
-          m.writes.push({ table, ...write });
-          const rows = write.op === "update" ? hit() : [];
+  if (name === "admit_donor_avatar_finalize") {
+    return { data: null, error: null };
+  }
 
-          for (const r of rows) {
-            Object.assign(r, write.values);
-          }
+  if (name !== "set_donor_avatar") {
+    throw new Error("Unexpected avatar command");
+  }
 
-          return { data: rows.map((r) => ({ ...r })), error: null };
-        }
+  const assetId = args.p_asset_id;
 
-        const rows = hit().map((r) => ({ ...r }));
+  if (assetId !== undefined && assetId !== null && !isString(assetId)) {
+    throw new TypeError("Invalid avatar asset ID");
+  }
 
-        if (mode === "many") {
-          return { data: rows, error: null };
-        }
+  m.donorAvatarState = assetId
+    ? avatarState("current", assetId)
+    : avatarState("cleared", null);
+  const nextUrl = assetId ? `/api/media/${assetId}` : null;
 
-        if (rows.length === 1 || (mode === "maybe" && rows.length === 0)) {
-          return { data: rows[0] ?? null, error: null };
-        }
+  const profileRow = tableRows("profiles").find((r) => r.id === profileId("D"));
 
-        return { data: null, error: { code: "PGRST116", message: "no row" } };
-      };
+  const donorRow = tableRows("donors").find(
+    (r) => r.profile_id === profileId("D"),
+  );
 
-      class ProfileQuery extends SupabaseQuery<ReturnType<typeof run>> {
-        protected result() {
-          return Promise.resolve().then(run);
-        }
-      }
+  if (profileRow) {
+    profileRow.avatar_url = nextUrl;
+  }
 
-      const q = new ProfileQuery();
+  if (donorRow) {
+    donorRow.avatar_url = nextUrl;
+  }
 
-      const chain =
-        <Args extends unknown[]>(fn?: (...args: Args) => void) =>
-        (...args: Args) => {
-          fn?.(...args);
+  m.writes.push({
+    table: "set_donor_avatar",
+    op: "rpc",
+    values: { avatar_url: nextUrl },
+  });
 
-          return q;
-        };
-
-      const where = <Value = unknown>(
-        test: (a: unknown, b: Value) => boolean,
-      ) =>
-        chain((k: string, v: Value) => {
-          filters.push((r) => test(r[k] ?? null, v));
-        });
-
-      const op = (name: string) =>
-        chain((values: unknown) => {
-          write = { op: name, values };
-        });
-
-      return Object.assign(q, {
-        select: chain(),
-        order: chain(),
-        limit: chain(),
-        range: chain(),
-        gte: chain(),
-        gt: chain(),
-        lt: chain(),
-        lte: chain(),
-        not: chain(),
-        or: chain(),
-        filter: chain(),
-        eq: where((a, b) => a === b),
-        neq: where((a, b) => a !== b),
-        is: where((a, b) => a === b),
-        in: where<unknown[]>((a, b) => b.includes(a)),
-        match: chain((o: Row) =>
-          Object.entries(o).forEach(([k, v]) => {
-            filters.push((r) => r[k] === v);
-          }),
-        ),
-        update: op("update"),
-        insert: op("insert"),
-        upsert: op("upsert"),
-        delete: op("delete"),
-        single: chain(() => {
-          mode = "single";
-        }),
-        maybeSingle: chain(() => {
-          mode = "maybe";
-        }),
-      });
-    },
-    rpc(
-      name: string,
-      args: {
-        p_tenant_id?: string;
-        p_profile_patch?: Row | null;
-        p_donor_patch?: Row | null;
-        p_missionary_patch?: Row | null;
-      } = {},
-    ) {
-      if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
-        return Promise.resolve({ data: [], error: null });
-      }
-
-      if (
-        name === "donor_own_lifetime" ||
-        name === "donor_portal_lifetime" ||
-        name === "donor_portal_login_lifetime"
-      ) {
-        return Promise.resolve({
-          data: [{ given_cents: 0, gift_count: 0 }],
-          error: null,
-        });
-      }
-
-      if (name === "donor_own_refund_entry_count") {
-        return Promise.resolve({ data: 0, error: null });
-      }
-
-      if (name === "donor_own_pledges") {
-        return Promise.resolve({ data: [], error: null });
-      }
-
-      if (
-        name === "donor_own_receipt_file_states" ||
-        name === "donor_own_receipt_file_projections"
-      ) {
-        return Promise.resolve({ data: [], error: null });
-      }
-
-      if (name === "donor_own_avatar_state") {
-        return Promise.resolve({
-          data: [{ ...m.donorAvatarState }],
-          error: null,
-        });
-      }
-
-      if (
-        name === "admit_donor_avatar_finalize" ||
-        name === "resolve_signed_in_media_access" ||
-        name === "set_donor_avatar"
-      ) {
-        return m.sessionRpc(name, args);
-      }
-
-      if (name === "update_donor_portal_profile") {
-        const pPatch = args.p_profile_patch ?? {};
-        const dPatch = args.p_donor_patch ?? {};
-
-        const profileRow = tableRows("profiles").find(
-          (r) => r.id === m.auth.profileId,
-        );
-
-        const donorRow = tableRows("donors").find(
-          (r) => r.profile_id === m.auth.profileId,
-        );
-
-        if (Object.keys(pPatch).length > 0 && profileRow) {
-          m.writes.push({ table: "profiles", op: "update", values: pPatch });
-          Object.assign(profileRow, pPatch);
-        }
-
-        const { avatar_asset_id: avatarAssetId, ...donorFields } = dPatch;
-
-        if (Object.keys(donorFields).length > 0 && donorRow) {
-          m.writes.push({ table: "donors", op: "update", values: donorFields });
-          Object.assign(donorRow, donorFields);
-        }
-
-        const saved = {
-          data: {
-            tenant_id: args.p_tenant_id,
-            donor_id: donorRow?.id ?? null,
-            profile_id: profileRow?.id ?? null,
-          },
-          error: null,
-        };
-
-        if (!("avatar_asset_id" in dPatch)) {
-          return Promise.resolve(saved);
-        }
-
-        return Promise.resolve(
-          m.sessionRpc("set_donor_avatar", {
-            p_tenant_id: args.p_tenant_id,
-            p_asset_id: avatarAssetId ?? null,
-          }),
-        ).then((avatar: { error: Error | null } | undefined) =>
-          avatar?.error ? { data: null, error: avatar.error } : saved,
-        );
-      }
-
-      if (name === "update_own_profile") {
-        const pPatch = args.p_profile_patch ?? {};
-        const mPatch = args.p_missionary_patch ?? {};
-
-        const profileRow = tableRows("profiles").find(
-          (r) => r.id === m.auth.profileId,
-        );
-
-        const missionaryRow = tableRows("missionaries").find(
-          (r) =>
-            r.profile_id === m.auth.profileId &&
-            r.tenant_id === args.p_tenant_id,
-        );
-
-        if (Object.keys(mPatch).length > 0 && missionaryRow) {
-          m.writes.push({
-            table: "missionaries",
-            op: "update",
-            values: mPatch,
-          });
-          Object.assign(missionaryRow, mPatch);
-        }
-
-        if (Object.keys(pPatch).length > 0 && profileRow) {
-          m.writes.push({ table: "profiles", op: "update", values: pPatch });
-          Object.assign(profileRow, pPatch);
-        }
-
-        return Promise.resolve({
-          data: {
-            profile: profileRow ? { ...profileRow } : null,
-            missionary: missionaryRow ? { ...missionaryRow } : null,
-          },
-          error: null,
-        });
-      }
-
-      if (name === "missionary_own_workspace_record") {
-        const assignment = m.auth.assignment;
-
-        return {
-          select: () => ({
-            maybeSingle: async () => {
-              const record = tableRows("missionaries").find(
-                (candidate) =>
-                  assignment?.assignmentId === A.M.assignmentId &&
-                  candidate.profile_id === profileId("M") &&
-                  candidate.tenant_id === m.auth.tenantId,
-              );
-
-              return { data: record ? { ...record } : null, error: null };
-            },
-          }),
-        };
-      }
-
-      if (name === "posted_gift_effective_lines_for_tenant") {
-        return {
-          range: () => Promise.resolve({ data: [], error: null }),
-        };
-      }
-
-      throw new Error(`Unexpected profile RPC: ${name}`);
-    },
-  };
+  return { data: { avatar_url: nextUrl }, error: null };
 }
 
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: async () => fakeAdmin(),
-  }),
-);
+const rpcInput = z.looseObject({
+  p_tenant_id: z.string().optional(),
+  p_profile_patch: z.record(z.string(), z.json()).nullish(),
+  p_donor_patch: z.record(z.string(), z.json()).nullish(),
+  p_missionary_patch: z.record(z.string(), z.json()).nullish(),
+});
 
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContext>()),
-  getAuthContext: async () => m.auth,
-}));
+function profileRpc(
+  auth: AuthenticatedContext,
+  name: string,
+  args: z.infer<typeof rpcInput>,
+) {
+  if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
+    return { data: [], error: null };
+  }
+
+  if (
+    name === "donor_own_lifetime" ||
+    name === "donor_portal_lifetime" ||
+    name === "donor_portal_login_lifetime"
+  ) {
+    return {
+      data: [{ given_cents: 0, gift_count: 0 }],
+      error: null,
+    };
+  }
+
+  if (name === "donor_own_refund_entry_count") {
+    return { data: 0, error: null };
+  }
+
+  if (name === "donor_own_pledges" || name === "donor_own_giving_years") {
+    return { data: [], error: null };
+  }
+
+  if (
+    name === "donor_own_receipt_file_states" ||
+    name === "donor_own_receipt_file_projections"
+  ) {
+    return { data: [], error: null };
+  }
+
+  if (name === "donor_own_avatar_state") {
+    return {
+      data: [{ ...m.donorAvatarState }],
+      error: null,
+    };
+  }
+
+  if (
+    name === "admit_donor_avatar_finalize" ||
+    name === "resolve_signed_in_media_access" ||
+    name === "set_donor_avatar"
+  ) {
+    return sessionRpc(name, z.record(z.string(), z.json()).parse(args));
+  }
+
+  if (name === "update_donor_portal_profile") {
+    const pPatch = args.p_profile_patch ?? {};
+    const dPatch = args.p_donor_patch ?? {};
+
+    const profileRow = tableRows("profiles").find(
+      (r) => r.id === auth.profileId,
+    );
+
+    const donorRow = tableRows("donors").find(
+      (r) => r.profile_id === auth.profileId,
+    );
+
+    if (Object.keys(pPatch).length > 0 && profileRow) {
+      m.writes.push({ table: "profiles", op: "update", values: pPatch });
+      Object.assign(profileRow, pPatch);
+    }
+
+    const { avatar_asset_id: avatarAssetId, ...donorFields } = dPatch;
+
+    if (Object.keys(donorFields).length > 0 && donorRow) {
+      m.writes.push({ table: "donors", op: "update", values: donorFields });
+      Object.assign(donorRow, donorFields);
+    }
+
+    const saved = {
+      data: {
+        tenant_id: args.p_tenant_id,
+        donor_id: donorRow?.id ?? null,
+        profile_id: profileRow?.id ?? null,
+      },
+      error: null,
+    };
+
+    if (!("avatar_asset_id" in dPatch)) {
+      return saved;
+    }
+
+    const avatar = sessionRpc("set_donor_avatar", {
+      p_tenant_id: args.p_tenant_id,
+      p_asset_id: avatarAssetId ?? null,
+    });
+
+    return avatar.error ? { data: null, error: avatar.error } : saved;
+  }
+
+  if (name === "update_own_profile") {
+    const pPatch = args.p_profile_patch ?? {};
+    const mPatch = args.p_missionary_patch ?? {};
+
+    const profileRow = tableRows("profiles").find(
+      (r) => r.id === auth.profileId,
+    );
+
+    const missionaryRow = tableRows("missionaries").find(
+      (r) =>
+        r.profile_id === auth.profileId && r.tenant_id === args.p_tenant_id,
+    );
+
+    if (Object.keys(mPatch).length > 0 && missionaryRow) {
+      m.writes.push({
+        table: "missionaries",
+        op: "update",
+        values: mPatch,
+      });
+      Object.assign(missionaryRow, mPatch);
+    }
+
+    if (Object.keys(pPatch).length > 0 && profileRow) {
+      m.writes.push({ table: "profiles", op: "update", values: pPatch });
+      Object.assign(profileRow, pPatch);
+    }
+
+    return {
+      data: {
+        profile: profileRow ? { ...profileRow } : null,
+        missionary: missionaryRow ? { ...missionaryRow } : null,
+      },
+      error: null,
+    };
+  }
+
+  if (name === "missionary_own_workspace_record") {
+    const record = tableRows("missionaries").find(
+      (candidate) =>
+        auth.assignment?.assignmentId === A.M.assignmentId &&
+        candidate.profile_id === profileId("M") &&
+        candidate.tenant_id === auth.tenantId,
+    );
+
+    return { data: record ? [{ ...record }] : [], error: null };
+  }
+
+  if (name === "posted_gift_effective_lines_for_tenant") {
+    return { data: [], error: null };
+  }
+
+  throw new Error(`Unexpected profile RPC: ${name}`);
+}
+
+const failures: unknown[] = [];
+
+function profileTransport(
+  auth: AuthenticatedContext,
+  configured: boolean,
+): typeof fetch {
+  return async (input, init) => {
+    try {
+      const req = new Request(input, init);
+      const { origin, pathname, searchParams } = new URL(req.url);
+      const assignment = auth.assignment;
+
+      if (
+        !assignment ||
+        origin !== (configured ? ORIGIN : FAKE_SUPABASE_URL) ||
+        req.headers.get("authorization") !==
+          (configured ? "Bearer acc2406-session" : "Bearer anon-key")
+      ) {
+        throw new Error("Unexpected profile origin or caller");
+      }
+
+      if (configured) {
+        if (req.method === "GET" && pathname === "/auth/v1/user") {
+          return Response.json({ id: auth.userId, email: auth.email });
+        }
+
+        if (
+          req.method === "GET" &&
+          pathname === "/rest/v1/profiles" &&
+          searchParams.get("user_id") === `eq.${auth.userId}`
+        ) {
+          return Response.json({ id: auth.profileId });
+        }
+
+        if (
+          req.method === "POST" &&
+          pathname === "/rest/v1/rpc/current_user_assignments"
+        ) {
+          return Response.json([
+            {
+              id: assignment.assignmentId,
+              user_id: assignment.userId,
+              tenant_id: assignment.tenantId,
+              role: assignment.membershipRole,
+              staff_role: assignment.staffRole,
+              is_tenant_admin: assignment.isTenantAdmin,
+              updated_at: assignment.revision,
+            },
+          ]);
+        }
+
+        if (
+          req.headers.get("x-asym-tenant") !== auth.tenantId ||
+          req.headers.get("x-asym-assignment") !== assignment.assignmentId
+        ) {
+          throw new Error("Unexpected profile scope");
+        }
+      }
+
+      const rpc = "/rest/v1/rpc/";
+
+      if (req.method === "POST" && pathname.startsWith(rpc)) {
+        const args = rpcInput.parse(await req.json());
+
+        if (
+          args.p_tenant_id !== undefined &&
+          args.p_tenant_id !== auth.tenantId
+        ) {
+          throw new Error("Wrong profile tenant");
+        }
+
+        const { data, error } = profileRpc(
+          auth,
+          pathname.slice(rpc.length),
+          args,
+        );
+
+        if (error) {
+          failures.push(error);
+
+          return Response.json({ message: error.message }, { status: 400 });
+        }
+
+        return Response.json(data);
+      }
+
+      if (req.method === "GET" && pathname.startsWith("/rest/v1/")) {
+        const table = pathname.slice("/rest/v1/".length);
+
+        const rows = ["donor_feed_preferences", "field_policies"].includes(
+          table,
+        )
+          ? []
+          : tableRows(table);
+
+        const matches = rows.filter((record) =>
+          [...searchParams].every(
+            ([column, value]) =>
+              ["select", "order", "limit", "offset"].includes(column) ||
+              value === `eq.${z.string().parse(record[column])}`,
+          ),
+        );
+
+        if (req.headers.get("accept") === "application/vnd.pgrst.object+json") {
+          if (matches.length !== 1) {
+            return Response.json(
+              { code: "PGRST116", message: "no row" },
+              { status: 406 },
+            );
+          }
+
+          return Response.json(matches[0]);
+        }
+
+        return Response.json(matches);
+      }
+
+      throw new Error(`Unexpected profile request: ${req.method} ${pathname}`);
+    } catch (error) {
+      failures.push(error);
+      throw error;
+    }
+  };
+}
 
 const ORIGIN = "https://acc2406.supabase.co";
 const P = `${ORIGIN}/storage/v1/object/public/profiles`;
@@ -444,52 +470,6 @@ function avatarUrl(key: string) {
 function seed() {
   m.writes = [];
   m.donorAvatarState = avatarState("none", null);
-  m.sessionRpc
-    .mockReset()
-    .mockImplementation(async (name: string, args: Row) => {
-      if (name === "resolve_signed_in_media_access") {
-        return { data: true, error: null };
-      }
-
-      if (name !== "set_donor_avatar") {
-        return { data: null, error: null };
-      }
-
-      const assetId = args.p_asset_id;
-
-      if (assetId !== undefined && assetId !== null && !isString(assetId)) {
-        throw new TypeError("Invalid avatar asset ID");
-      }
-
-      m.donorAvatarState = assetId
-        ? avatarState("current", assetId)
-        : avatarState("cleared", null);
-      const nextUrl = assetId ? `/api/media/${assetId}` : null;
-
-      const profileRow = tableRows("profiles").find(
-        (r) => r.id === profileId("D"),
-      );
-
-      const donorRow = tableRows("donors").find(
-        (r) => r.profile_id === profileId("D"),
-      );
-
-      if (profileRow) {
-        profileRow.avatar_url = nextUrl;
-      }
-
-      if (donorRow) {
-        donorRow.avatar_url = nextUrl;
-      }
-
-      m.writes.push({
-        table: "set_donor_avatar",
-        op: "rpc",
-        values: { avatar_url: nextUrl },
-      });
-
-      return { data: { avatar_url: nextUrl }, error: null };
-    });
   m.tables = {
     profiles: Object.entries(A).map(([k, actor]) => ({
       id: profileId(k),
@@ -550,7 +530,7 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
     throw new TypeError("Missing membership");
   }
 
-  m.auth = {
+  const auth: AuthenticatedContext = {
     isAuthenticated: true,
     email: null,
     // AL-2675: the role is read from the membership the request acts under.
@@ -561,7 +541,7 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
       tenantId: membership.tenantId,
       membershipRole: membership.role,
       staffRole: membership.staffRole,
-      isTenantAdmin: membership.isTenantAdmin,
+      isTenantAdmin: membership.isTenantAdmin ?? false,
       revision: "2026-11-19T00:00:00Z",
     },
     userId: A[actor].userId,
@@ -570,23 +550,63 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
     role: A[actor].role,
   };
 
-  const mod =
-    route === "profile"
-      ? await import("../../../../packages/api/src/profile")
-      : await import("../../../../packages/api/src/donor-portal");
-
   const path = route === "profile" ? "/api/profile" : "/api/donor/portal";
 
-  const res = await mod.PATCH(
-    new NextRequest(`https://app.example.test${path}`, {
-      method: "PATCH",
-      body: JSON.stringify(body),
-      headers: {
-        "content-type": "application/json",
-        authorization: "Bearer acc2406-session",
-      },
-    }),
-  );
+  const request = new NextRequest(`https://app.example.test${path}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+    headers: {
+      "content-type": "application/json",
+      authorization: "Bearer acc2406-session",
+      "x-asym-role-class": membership.role,
+      "x-asym-tenant": auth.tenantId,
+      "x-asym-assignment": A[actor].assignmentId,
+    },
+  });
+
+  const configured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const transport = profileTransport(auth, configured);
+  vi.stubGlobal("fetch", transport);
+
+  async function patch() {
+    if (configured) {
+      const mod =
+        route === "profile"
+          ? await import("../../../../packages/api/src/profile")
+          : await import("../../../../packages/api/src/donor-portal");
+
+      return await mod.PATCH(request);
+    }
+
+    const sessionClient = createFakeSupabaseClient(transport);
+    const context = { sessionClient, request, auth };
+
+    const { toErrorResponse } =
+      await import("../../../../packages/api/src/shared/http-errors");
+
+    try {
+      if (route === "profile") {
+        const { patchProfile } =
+          await import("../../../../packages/api/src/profile");
+
+        const { checkProfileImageUrl } =
+          await import("../../../../packages/api/src/profile/image-url");
+
+        return await patchProfile(context, checkProfileImageUrl);
+      }
+
+      requireRoleClass(auth, ["donor"]);
+
+      const { donorPortalProfileWriter } =
+        await import("../../../../packages/api/src/donor-portal");
+
+      return await donorPortalProfileWriter()(context);
+    } catch (error) {
+      return toErrorResponse(error);
+    }
+  }
+
+  const res = await patch();
 
   const result: unknown = await res.json();
 
@@ -600,20 +620,20 @@ async function send(route: "profile" | "donor", actor: Actor, body: Row) {
 beforeEach(() => {
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", ORIGIN);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockRejectedValue(new Error("Unexpected profile request")),
-  );
+  vi.stubGlobal("fetch", async () => {
+    const error = new Error("Unexpected profile request");
+    failures.push(error);
+    throw error;
+  });
   seed();
 });
 
 afterEach(() => {
-  const requests = vi.mocked(globalThis.fetch).mock.calls;
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 
-  if (requests.length > 0) {
-    throw new Error("Profile fixtures must not contact live services");
+  if (failures.length > 0) {
+    throw new AggregateError(failures.splice(0), "Unexpected profile requests");
   }
 });
 
@@ -910,6 +930,7 @@ describe("#2406 PATCH /api/profile", () => {
     ["empty object path", "D", "avatarUrl", `${P}/`],
     ["no object path", "D", "avatarUrl", P],
     ["ftp: scheme", "D", "avatarUrl", host(ORIGIN.replace("https", "ftp"))],
+    // oxlint-disable-next-line no-script-url -- AL-2728: The literal javascript: avatar URL must return 400 and leave every row unchanged, even beside valid edits.
     ["javascript: scheme", "D", "avatarUrl", "javascript:alert(1)"],
     ["empty string", "D", "avatarUrl", ""],
     [

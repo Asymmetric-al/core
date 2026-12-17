@@ -50,11 +50,18 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { compileFunction } from "node:vm";
 
+import type { expect as playwrightExpect } from "@playwright/test";
 import ts from "typescript";
 import { afterAll, expect as vexpect } from "vitest";
 import { z } from "zod";
 import { isString, isObject } from "../../helpers/workflow-values";
 import { isCallable } from "../../../../packages/ui/lib/guards";
+
+import { FakeDataTransfer } from "./fake-data-transfer";
+import { FakeUnsupported } from "./fake-unsupported";
+import { SkipSignalError } from "./skip-signal-error";
+
+export { FakeUnsupported } from "./fake-unsupported";
 
 export const ROOT = process.cwd();
 export const SPEC_REL = "tests/e2e/upload-crop.spec.ts";
@@ -240,24 +247,6 @@ export const DEFAULT_WORLD: WorldConfig = {
   session: { status: 200 },
   upload: { missing: 401, invalid: 401, other: 501, errorBody: true },
 };
-
-export class FakeUnsupported extends Error {
-  constructor(member: string) {
-    super(
-      `FakeUnsupported: ${member} is not modelled by the #2224 acceptance ` +
-        "harness (tests/unit/acceptance/issue-2224/harness.ts lists the surface)",
-    );
-  }
-}
-
-class SkipSignalError extends Error {
-  override name = "SkipSignalError";
-  reason: string;
-  constructor(reason: string) {
-    super(`skipped: ${reason}`);
-    this.reason = reason;
-  }
-}
 
 type FileLike = { name: string; mimeType: string; buffer: Buffer };
 
@@ -774,6 +763,13 @@ const PASS_THROUGH = new Set([
   "inspect",
 ]);
 
+function hasMember<T extends object>(
+  target: T,
+  key: PropertyKey,
+): key is keyof T {
+  return key in target;
+}
+
 /** Wraps an object so unknown members throw FakeUnsupported, never undefined. */
 function strict<T extends object>(obj: T, label: string): T {
   return new Proxy(obj, {
@@ -782,6 +778,7 @@ function strict<T extends object>(obj: T, label: string): T {
         throw new FakeUnsupported(`${label}.${k}`);
       }
 
+      // oxlint-disable-next-line anti-slop/no-reflect-get -- AL-2728: The page proxy must pass the original receiver to getters so an unsupported read through this still throws.
       return Reflect.get(t, k, r);
     },
   });
@@ -817,6 +814,7 @@ function urlMatcher(u: UrlPattern): (url: string) => boolean {
     return (url) => url === new URL(u, BASE_URL).toString();
   }
 
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- AL-2728: This is the error text for a malformed matcher from the compiled spec. It preserves JavaScript type names without using them for admission.
   throw new FakeUnsupported(`url matcher of type ${typeof u}`);
 }
 
@@ -824,8 +822,10 @@ type Locator = { __steps: Step[]; __world: World };
 
 const isLocator = (v: unknown): v is Locator => isObject(v) && "__steps" in v;
 
-function isMethod(value: unknown): value is (...args: unknown[]) => unknown {
-  return isCallable(value);
+const methodSchema = z.function({ input: z.array(z.unknown()) });
+
+function isMethod(value: unknown): value is z.infer<typeof methodSchema> {
+  return methodSchema.safeParse(value).success;
 }
 
 const SUPPORTED_CSS = new Set([
@@ -973,31 +973,6 @@ function resolveElements(w: World, steps: Step[], scope?: El[]): El[] {
 
 const describeSteps = (steps: Step[]) =>
   steps.map((s) => JSON.stringify(s)).join(" >> ");
-
-class FakeDataTransfer {
-  files: File[] = [];
-  dropEffect = "none";
-  effectAllowed = "all";
-  types: string[] = [];
-  items = {
-    add: (f: unknown, type?: string) => {
-      if (f instanceof File) {
-        this.files.push(f);
-        this.types.push("Files");
-      } else if (isString(f) && type) {
-        this.types.push(type);
-      }
-    },
-    clear: () => {
-      this.files.length = 0;
-    },
-  };
-  setData = () => undefined;
-  getData() {
-    return "";
-  }
-  clearData = () => undefined;
-}
 
 async function inBrowser<T>(fn: (arg: unknown) => T, arg: unknown) {
   const g: {
@@ -1682,6 +1657,7 @@ function pwMatchers(
 function softProxy<T extends object>(v: T, cur: () => Current) {
   return new Proxy(v, {
     get(t, k) {
+      // oxlint-disable-next-line anti-slop/no-reflect-get -- AL-2728: The soft matcher must ask Chai for the original property, including symbols and its own invalid-matcher error.
       const val: unknown = Reflect.get(t, k);
 
       if (isMethod(val)) {
@@ -1741,7 +1717,7 @@ function makeExpect(cur: () => Current) {
 
   const e = (a: unknown, m?: Message) => wrap(a, m, false);
   e.soft = (a: unknown, m?: Message) => wrap(a, m, true);
-  e.poll = (fn: () => unknown, m?: string) => {
+  e.poll = (fn: Parameters<typeof playwrightExpect.poll>[0], m?: string) => {
     const run = (neg: boolean) =>
       new Proxy(
         {},
@@ -1752,6 +1728,7 @@ function makeExpect(cur: () => Current) {
               : async (...a: unknown[]) => {
                   const v = vexpect(await fn(), m);
                   const target = neg ? v.not : v;
+                  // oxlint-disable-next-line anti-slop/no-reflect-get -- AL-2728: A dynamic poll must let the selected positive or negated Chai proxy resolve the matcher and reject unknown names.
                   const matcher: unknown = Reflect.get(target, k);
                   assert.ok(isMethod(matcher));
                   const result = matcher.apply(target, a);
@@ -1979,12 +1956,6 @@ function transpile(src: string, file: string) {
   }).outputText;
 }
 
-function hasProcessMember(
-  target: NodeJS.Process,
-  key: PropertyKey,
-): key is keyof NodeJS.Process {
-  return key in target;
-}
 /**
  * Loads a spec source (default: the real tests/e2e/upload-crop.spec.ts) as if
  * it lived at tests/e2e/upload-crop.spec.ts, with `env` over a CI-free env.
@@ -2010,7 +1981,7 @@ export function loadSpec(
         return env;
       }
 
-      const v = hasProcessMember(t, k) ? t[k] : undefined;
+      const v = hasMember(t, k) ? t[k] : undefined;
 
       if (isMethod(v)) {
         const bound = v.bind(t);
@@ -2277,6 +2248,7 @@ export function loadSpec(
       { filename: file },
     );
 
+    // oxlint-disable-next-line typescript/no-unsafe-call -- AL-2728: Node types compileFunction as Function. The six values here match the ordered CommonJS bindings and isolated process supplied above.
     execute(req, mod, mod.exports, path.dirname(file), file, proc);
 
     return mod.exports;

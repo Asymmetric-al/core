@@ -36,6 +36,7 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { vi } from "vitest";
+import { z } from "zod";
 
 import { isObject, isString } from "../../helpers/workflow-values";
 
@@ -218,9 +219,9 @@ export async function loadCommand(): Promise<LoadedCommand> {
 
   let entry: Pick<LoadedCommand, "run" | "exportName">;
 
-  if (typeof adapter === "function") {
+  if (adapter !== undefined && z.function().safeParse(adapter).success) {
     entry = { run: adapter, exportName: "runDocumentCutoverCommand" };
-  } else if (typeof main === "function") {
+  } else if (main !== undefined && z.function().safeParse(main).success) {
     entry = { run: main, exportName: "main" };
   } else {
     throw new Error(

@@ -2,6 +2,15 @@ import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { isObject } from "../../helpers/workflow-values";
+import {
+  readColumn,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
 import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
 import {
@@ -30,6 +39,7 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
 
+import type { Json, JsonObject } from "@asym/database/types";
 import type { claim as recurringClaim } from "../../../../packages/api/src/donate/recurring-operations/contract";
 import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
 
@@ -53,7 +63,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     const { A, B } = await seedTwoTenants(db);
     const group = randomUUID();
     const cohort = randomUUID();
-    const lines = [randomUUID(), randomUUID()];
+    const lines: [string, string] = [randomUUID(), randomUUID()];
 
     await db.query(
       `INSERT INTO public.recurring_groups
@@ -91,11 +101,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       );
     }
 
-    async function queue(
-      seq: number,
-      kind: string,
-      params: Record<string, unknown> = {},
-    ) {
+    async function queue(seq: number, kind: string, params: JsonObject = {}) {
       const id = randomUUID();
       await role(db, null);
       await db.query(
@@ -191,7 +197,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
     await role(db, null);
 
-    return res.rows[0].answer;
+    return readColumn(res.rows[0], "answer");
   }
 
   async function makeDue(id: string) {
@@ -201,9 +207,19 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     );
   }
 
-  it.each(["first send", "not sent", "unknown", "lost lease", "disconnected"])(
+  type PriorSend = "not_performed" | "unknown" | "lost lease";
+
+  type DisconnectedReplay = "not_started" | "binding_unavailable";
+
+  it.each<[string, PriorSend[], ...DisconnectedReplay[]]>([
+    ["first send", [], "not_started"],
+    ["not sent", ["not_performed"], "not_started"],
+    ["unknown", ["unknown"], "binding_unavailable"],
+    ["lost lease", ["lost lease"], "binding_unavailable"],
+    ["disconnected", []],
+  ])(
     "only closes a refused subscription with no unresolved earlier send (%s)",
-    (prior) =>
+    (prior, earlierSends, ...disconnectedReplays) =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const site = await website(db, A, true);
@@ -235,16 +251,14 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             null,
           );
 
-          const args = Object.entries(command.args);
+          const args = Object.entries<Json | undefined>(command.args);
           await enterAs(db, "service_role", A.tenant);
 
           const result = await attempt(
             db,
             `SELECT public.${command.fn}(${args.map(([name], i) => `${name} => $${i + 1}`).join(",")}) AS gift`,
             args.map(([, value]) =>
-              value !== null && typeof value === "object"
-                ? JSON.stringify(value)
-                : value,
+              isObject(value) ? JSON.stringify(value) : value,
             ),
           );
 
@@ -262,12 +276,9 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
         expect(started, started.message).toMatchObject({ ok: true });
 
-        const gift = started.rows[0]!.gift as {
-          group_id: string;
-          op_id: string;
-        };
+        const gift = readRow(readColumn(started.rows[0], "gift"));
 
-        const op = gift.op_id;
+        const op = readText(gift.op_id);
         const first = requireClaim(await claim(op));
         let current = first;
 
@@ -278,15 +289,17 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
         if (prior === "disconnected") {
           await disconnect();
-        } else if (prior !== "first send") {
-          if (prior === "lost lease") {
+        }
+
+        for (const send of earlierSends) {
+          if (send === "lost lease") {
             await db.query(
               "UPDATE public.recurring_provider_ops SET lease_at=now()-interval '1 second' WHERE id=$1",
               [op],
             );
           } else {
             await report(op, first.attempt, {
-              result: prior === "unknown" ? "unknown" : "not_performed",
+              result: send,
               errorCode: "stripe_unconfirmed",
             });
             await makeDue(op);
@@ -353,14 +366,14 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           outcome: uncertain ? "claimed" : "not_due",
         });
 
-        if (prior !== "disconnected") {
+        for (const replay of disconnectedReplays) {
           await disconnect();
           await expect(checkout()).resolves.toMatchObject(
-            uncertain
-              ? { code: "55000", message: "binding_unavailable" }
+            replay === "binding_unavailable"
+              ? { code: "55000", message: replay }
               : {
                   ok: true,
-                  rows: [{ gift: { status: "not_started", op_id: op } }],
+                  rows: [{ gift: { status: replay, op_id: op } }],
                 },
           );
         }
@@ -426,7 +439,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       ok: true,
       rows: [{ result: { status: "stop_pending", revision: 2 } }],
     });
-    const stop = (response.rows[0]!.result as { op_id: string }).op_id;
+    const stop = readText(readColumn(response.rows[0], "result", "op_id"));
 
     async function state() {
       const result = await db.query(
@@ -441,7 +454,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         [A.tenant, group],
       );
 
-      return result.rows[0];
+      return readRows(result.rows)[0];
     }
 
     async function webhook(status: string, created: number) {
@@ -458,7 +471,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       });
 
       const claimed = await claimEvent(db, event.id);
-      const args = subscriptionApplyArgs(event.id, claimed.attempt as number);
+
+      const args = subscriptionApplyArgs(
+        event.id,
+        readInteger(claimed.attempt),
+      );
+
       await role(db, "service_role");
 
       const result = await db.query(
@@ -468,7 +486,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
       await role(db, null);
 
-      return result.rows[0].result;
+      return readColumn(result.rows[0], "result");
     }
 
     return { stop, caller, state, webhook };
@@ -493,11 +511,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           status: "linked",
         });
         const ended = await state();
+        const endedAt: unknown = expect.any(String);
         expect(ended).toEqual({
           commitment_status: "cancelled",
           commitment_revision: 3,
           ended_reason: `${actor}_cancelled`,
-          ended_at: expect.any(String),
+          ended_at: endedAt,
           cancel_kind: actor,
           cancel_user_id: caller.user,
           cancel_reason: actor === "staff" ? "Requested by phone" : null,
@@ -575,9 +594,10 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         "supabase/migrations/rollback_20270234010000_wp12_staff_msn.sql",
       );
 
+      const repairForward: unknown = expect.stringMatching(/repair forward/i);
       await expect(db.query(down)).rejects.toMatchObject({
         code: "55000",
-        message: expect.stringMatching(/repair forward/i),
+        message: repairForward,
       });
     }));
 
@@ -596,7 +616,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
         expect(response, response.message).toMatchObject({ ok: true });
 
-        return (response.rows[0]!.result as { op_id: string }).op_id;
+        return readText(readColumn(response.rows[0], "result", "op_id"));
       };
 
       const stop = await cancel();
@@ -681,9 +701,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       await expect(claim(stop)).resolves.toEqual(linked);
     }));
 
-  it.each([true, false])(
+  it.each<[boolean, string[]]>([
+    [true, ["in_renewal"]],
+    [false, []],
+  ])(
     "sends the changed price before its effective renewal but only after the preceding invoice is fixed (renewal day %s)",
-    (renewalDay) =>
+    (renewalDay, renewalInvoices) =>
       inTx(db, async () => {
         const { A, group, cohort, lines, donor } = await activeGift(renewalDay);
         const key = randomUUID();
@@ -698,14 +721,11 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
           expect(response, response.message).toMatchObject({ ok: true });
 
-          return response.rows[0]!.proposal as {
-            op_id: string;
-            effective_date: string;
-          };
+          return readRow(readColumn(response.rows[0], "proposal"));
         };
 
         const proposal = await change();
-        const update = proposal.op_id;
+        const update = readText(proposal.op_id);
 
         const invoice = (id: string, daysAgo: number) =>
           db.query(
@@ -719,7 +739,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
         await invoice("in_previous", 31);
 
-        if (renewalDay) {
+        for (const invoiceId of renewalInvoices) {
           await expect(claim(update)).resolves.toMatchObject({
             outcome: "blocked",
           });
@@ -740,7 +760,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             lease_at: null,
           });
           await expect(change()).resolves.toEqual(proposal);
-          await invoice("in_renewal", 0);
+          await invoice(invoiceId, 0);
           await makeDue(update);
         }
 
@@ -1156,7 +1176,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         report(update, 1, {
           result: "succeeded",
           providerObjectId: "sub_A",
-          items: [{ lineId: lines[0]!, itemId: "si_0", priceId: "price_2" }],
+          items: [{ lineId: lines[0], itemId: "si_0", priceId: "price_2" }],
         }),
       ).resolves.toMatchObject({ status: "linked" });
       expect(
@@ -1188,20 +1208,26 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         [A.tenant, A.binding],
       );
       expect(
-        (
-          await db.query(
-            "SELECT ctrl_state FROM public.recurring_cohorts WHERE tenant_id=$1",
-            [A.tenant],
-          )
-        ).rows[0].ctrl_state,
+        readColumn(
+          (
+            await db.query(
+              "SELECT ctrl_state FROM public.recurring_cohorts WHERE tenant_id=$1",
+              [A.tenant],
+            )
+          ).rows[0],
+          "ctrl_state",
+        ),
       ).toBe("control_lost");
       expect(
-        (
-          await db.query(
-            "SELECT count(*)::int AS n FROM public.recurring_provider_ops WHERE tenant_id=$1 AND status='parked' AND park_reason='binding_disconnected'",
-            [A.tenant],
-          )
-        ).rows[0].n,
+        readColumn(
+          (
+            await db.query(
+              "SELECT count(*)::int AS n FROM public.recurring_provider_ops WHERE tenant_id=$1 AND status='parked' AND park_reason='binding_disconnected'",
+              [A.tenant],
+            )
+          ).rows[0],
+          "n",
+        ),
       ).toBe(2);
       await expect(claim(stop)).resolves.not.toHaveProperty(
         "outcome",
@@ -1233,35 +1259,40 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       });
 
       await role(db, "service_role");
-      expect(
-        (
-          await db.query(
-            "SELECT * FROM public.recurring_due_work(100) WHERE tenant_id=$1",
-            [A.tenant],
-          )
-        ).rows,
-      ).toEqual(
+
+      const due = (
+        await db.query(
+          "SELECT * FROM public.recurring_due_work(100) WHERE tenant_id=$1",
+          [A.tenant],
+        )
+      ).rows;
+
+      const failedDetail: unknown = expect.objectContaining({
+        event_type: "invoice.payment_failed",
+        invoice_id: "in_A",
+        provider_account_id: A.account,
+        has_subscription: false,
+      });
+
+      const paidDetail: unknown = expect.objectContaining({
+        event_type: "invoice.paid",
+        invoice_id: "in_B",
+        provider_account_id: A.account,
+        has_subscription: true,
+      });
+
+      expect(due).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ kind: "recurring_op", id: op }),
           expect.objectContaining({
             kind: "invoice_event",
             id: event.id,
-            detail: expect.objectContaining({
-              event_type: "invoice.payment_failed",
-              invoice_id: "in_A",
-              provider_account_id: A.account,
-              has_subscription: false,
-            }),
+            detail: failedDetail,
           }),
           expect.objectContaining({
             kind: "invoice_event",
             id: paid.id,
-            detail: expect.objectContaining({
-              event_type: "invoice.paid",
-              invoice_id: "in_B",
-              provider_account_id: A.account,
-              has_subscription: true,
-            }),
+            detail: paidDetail,
           }),
         ]),
       );
@@ -1305,7 +1336,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             "SELECT id FROM public.money_due_work($1) WHERE kind='payment_event'",
             [limit],
           )
-        ).rows.map((row) => row.id);
+        ).rows.map(readRowId);
 
         await role(db, null);
 
@@ -1321,7 +1352,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             "SELECT id FROM public.recurring_due_work(1000) WHERE tenant_id=$1 AND kind='invoice_event'",
             [A.tenant],
           )
-        ).rows.map((row) => row.id),
+        ).rows.map(readRowId),
       ).toEqual([monthly.id]);
       await role(db, null);
     }));
@@ -1355,7 +1386,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           await db.query(
             "SELECT id FROM public.recurring_due_work(2) WHERE kind='recurring_op'",
           )
-        ).rows.map((row) => row.id);
+        ).rows.map(readRowId);
 
         await role(db, null);
 

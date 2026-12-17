@@ -262,10 +262,16 @@ describe.skipIf(!ADMIN_URL)(
       await holdSiteDomain(world);
       await beginCheckout();
       const gift = checkoutGift(world);
-      await expect(waitsOnLock(checkoutPid, gift)).resolves.toBe(true);
+      await expect(
+        waitsOnLock(checkoutPid, gift),
+        "the checkout pauses at the Site, after it has taken the organization",
+      ).resolves.toBe(true);
       await beginAsOperator("read committed");
       const close = settle(closer.query(CLOSE_SQL, [world.side.tenant]));
-      await expect(waitsOnLock(closerPid, close)).resolves.toBe(true);
+      await expect(
+        waitsOnLock(closerPid, close),
+        "the close must wait for the checkout's organization lock",
+      ).resolves.toBe(true);
       await blocker.query("rollback");
       const created = await gift;
       expect(created.code, created.message).toBeNull();
@@ -291,7 +297,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(closed.code, closed.message).toBeNull();
       await beginCheckout();
       const gift = checkoutGift(world);
-      await expect(waitsOnLock(checkoutPid, gift)).resolves.toBe(true);
+      await expect(
+        waitsOnLock(checkoutPid, gift),
+        "the checkout must wait for the closing organization",
+      ).resolves.toBe(true);
       await closer.query("commit");
       const refused = await gift;
       await checkout.query("rollback");

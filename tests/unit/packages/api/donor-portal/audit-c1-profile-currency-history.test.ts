@@ -1,3 +1,5 @@
+import { donorAssignment, profileTransport } from "./profile-transport";
+import type { getDonorPortalSnapshot as readSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 import { z } from "zod";
 import { NextRequest } from "next/server";
 import {
@@ -12,127 +14,96 @@ import {
 
 import { mergeHistoryYearOptions } from "../../../../../apps/donor/app/(dashboard)/donor-dashboard/history/history-year-options";
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
-import { getDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/service";
 import {
   buildDonorProfileSettingsPatch,
   buildProfileFormState,
 } from "../../../../../packages/api/src/donor-portal/settings-patch";
 
-import type * as ServiceModule from "../../../../../packages/api/src/donor-portal/service";
 import type { Json } from "@asym/database/types";
-import { PATCH } from "../../../../../packages/api/src/donor-portal";
+import { createDonorPortalPatchHandler } from "../../../../../packages/api/src/donor-portal";
 
-type DonorContext = {
-  userId: string;
-  tenantId: string;
-  profileId: string;
-  role: "donor";
+const getDonorPortalSnapshot = vi.fn<typeof readSnapshot>();
+
+const PATCH = createDonorPortalPatchHandler({
+  refresh: getDonorPortalSnapshot,
+});
+
+const seams = {
+  sessionRpc: vi.fn<
+    (
+      name: string,
+      args: { p_profile_patch?: object },
+    ) => Promise<{
+      data:
+        | boolean
+        | { tenant_id: string; donor_id: string; profile_id: string }
+        | null;
+      error: { code: string; hint: string; message: string } | null;
+    }>
+  >(),
+  profile: {
+    id: "profile-1",
+    first_name: "Mary Ann",
+    last_name: "Lee",
+    full_name: "Mary Ann Lee",
+    display_name: null,
+    email: "maryann@example.test",
+    phone: "+1-555-0100",
+    avatar_url: null,
+  },
+  donor: {
+    id: "donor-1",
+    tenant_id: "11111111-1111-4111-8111-111111111111",
+    name: "The Lee Household",
+    avatar_url: null,
+  },
 };
 
-const seams = vi.hoisted(() => {
-  const ctx: Partial<DonorContext> = {};
+const transport = vi.fn<typeof fetch>(
+  profileTransport({
+    userId: "dddddddd-0000-4000-8000-00000000000d",
+    tenantId: seams.donor.tenant_id,
+    profile: seams.profile,
+    donor: seams.donor,
+    command: async (input, init) => {
+      const request = new Request(input, init);
 
-  return {
-    ctx,
-    sessionRpc: vi.fn<
-      (
-        name: string,
-        args: { p_profile_patch?: object },
-      ) => Promise<{
-        data:
-          | boolean
-          | { tenant_id: string; donor_id: string; profile_id: string }
-          | null;
-        error: { code: string; hint: string; message: string } | null;
-      }>
-    >(),
-    profile: {
-      id: "profile-1",
-      first_name: "Mary Ann",
-      last_name: "Lee",
-      full_name: "Mary Ann Lee",
-      display_name: null,
-      email: "maryann@example.test",
-      phone: "+1-555-0100",
-      avatar_url: null,
-    },
-    donor: {
-      id: "donor-1",
-      tenant_id: "11111111-1111-4111-8111-111111111111",
-      name: "The Lee Household",
-      avatar_url: null,
-    },
-  };
-});
+      if (
+        new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL
+      ) {
+        throw new Error("Unexpected database destination");
+      }
 
-vi.mock("@asym/auth/context", () => ({
-  getAuthContext: async () => seams.ctx,
-  requestScopeOf: (ctx: DonorContext) => ({
-    tenantId: ctx.tenantId,
-    userId: ctx.userId,
-    assignmentId: "donor-assignment",
+      const { pathname } = new URL(request.url);
+      const name = pathname.slice("/rest/v1/rpc/".length);
+
+      if (
+        request.method !== "POST" ||
+        !pathname.startsWith("/rest/v1/rpc/") ||
+        ![
+          "resolve_signed_in_media_access",
+          "admit_donor_avatar_finalize",
+          "update_donor_portal_profile",
+        ].includes(name) ||
+        request.headers.get("authorization") !== "Bearer test-token" ||
+        request.headers.get("x-asym-tenant") !== TENANT ||
+        request.headers.get("x-asym-assignment") !== donorAssignment
+      ) {
+        throw new Error(`Unexpected profile request ${pathname}`);
+      }
+
+      const args = z
+        .looseObject({ p_profile_patch: z.looseObject({}).optional() })
+        .parse(await request.json());
+
+      const { data, error } = await seams.sessionRpc(name, args);
+
+      return Response.json(error ?? data, {
+        status: error === null ? 200 : 400,
+      });
+    },
   }),
-  requireAuth: () => undefined,
-  requireCapability: () => undefined,
-  requireTenantAdministrator: () => undefined,
-  requireRoleClass: () => undefined,
-  hasContextRoleClass: () => true,
-}));
-
-vi.mock(
-  "../../../../../packages/api/src/donor-portal/service",
-  async (importOriginal) => {
-    const actual = await importOriginal<typeof ServiceModule>();
-
-    return {
-      ...actual,
-      resolveDonorPortalContext: async () => ({
-        profile: seams.profile,
-        donor: seams.donor,
-        loginId: "user-1",
-      }),
-      readCurrentDonorAvatarState: async () => ({
-        state: "none" as const,
-        url: null,
-      }),
-      getDonorPortalSnapshot: vi.fn(actual.getDonorPortalSnapshot),
-    };
-  },
 );
-
-const transport = vi.fn<typeof fetch>(async (input, init) => {
-  const request = new Request(input, init);
-
-  if (new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL) {
-    throw new Error("Unexpected database destination");
-  }
-
-  const { pathname } = new URL(request.url);
-  const name = pathname.slice("/rest/v1/rpc/".length);
-
-  if (
-    request.method !== "POST" ||
-    !pathname.startsWith("/rest/v1/rpc/") ||
-    ![
-      "resolve_signed_in_media_access",
-      "admit_donor_avatar_finalize",
-      "update_donor_portal_profile",
-    ].includes(name) ||
-    request.headers.get("authorization") !== "Bearer test-token" ||
-    request.headers.get("x-asym-tenant") !== TENANT ||
-    request.headers.get("x-asym-assignment") !== "donor-assignment"
-  ) {
-    throw new Error(`Unexpected profile request ${pathname}`);
-  }
-
-  const args = z
-    .looseObject({ p_profile_patch: z.looseObject({}).optional() })
-    .parse(await request.json());
-
-  const { data, error } = await seams.sessionRpc(name, args);
-
-  return Response.json(error ?? data, { status: error === null ? 200 : 400 });
-});
 
 beforeEach(() => {
   vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
@@ -204,13 +175,7 @@ function savedPortalSnapshot() {
 
 describe("Audit 3 H3 + M5: donor structured name separation and atomic settings save", () => {
   beforeEach(() => {
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
-    seams.ctx = {
-      userId: "user-1",
-      tenantId: TENANT,
-      profileId: "profile-1",
-      role: "donor",
-    };
+    getDonorPortalSnapshot.mockResolvedValue(savedPortalSnapshot());
     seams.sessionRpc.mockReset();
     seams.sessionRpc.mockImplementation(async (fn: string) => {
       if (fn === "admit_donor_avatar_finalize") {
@@ -303,12 +268,15 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
   });
 
   it("commits combined profile, donor, and avatar changes in one atomic update_donor_portal_profile RPC and surfaces rollback errors cleanly", async () => {
+    expect(donorAssignment).not.toBe(TENANT);
+
     const res = await PATCH(
       new NextRequest("https://app.test/api/donor/portal", {
         method: "PATCH",
         headers: {
           "content-type": "application/json",
           authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
         },
         body: JSON.stringify({
           phone: "+1-555-0999",
@@ -364,6 +332,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
         headers: {
           "content-type": "application/json",
           authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
         },
         body: JSON.stringify({
           phone: "+1-555-0888",
@@ -406,6 +375,7 @@ describe("Audit 3 H3 + M5: donor structured name separation and atomic settings 
         headers: {
           "content-type": "application/json",
           authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
         },
         body: JSON.stringify({
           firstName: "Marianne",
@@ -455,13 +425,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
   };
 
   beforeEach(() => {
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
-    seams.ctx = {
-      userId: "user-1",
-      tenantId: TENANT,
-      profileId: "profile-1",
-      role: "donor",
-    };
+    getDonorPortalSnapshot.mockResolvedValue(savedPortalSnapshot());
     seams.sessionRpc.mockReset();
     seams.sessionRpc.mockResolvedValue({
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
@@ -531,6 +495,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
           headers: {
             "content-type": "application/json",
             authorization: "Bearer test-token",
+            "x-asym-role-class": "donor",
           },
           body: JSON.stringify({ lastName: "Smith" }),
         }),
@@ -553,13 +518,7 @@ describe("Audit C1 F8.2: a profile with a personal full name but no structured n
 
 describe("Audit C1 G3: a display label is never written to the personal full name", () => {
   beforeEach(() => {
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
-    seams.ctx = {
-      userId: "user-1",
-      tenantId: TENANT,
-      profileId: "profile-1",
-      role: "donor",
-    };
+    getDonorPortalSnapshot.mockResolvedValue(savedPortalSnapshot());
     seams.sessionRpc.mockReset();
     seams.sessionRpc.mockResolvedValue({
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
@@ -574,6 +533,7 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
         headers: {
           "content-type": "application/json",
           authorization: "Bearer test-token",
+          "x-asym-role-class": "donor",
         },
         body: JSON.stringify(body),
       }),
@@ -640,13 +600,7 @@ describe("Audit C1 G3: a display label is never written to the personal full nam
 
 describe("Audit C1 G4: the route sends only the name parts the donor changed", () => {
   beforeEach(() => {
-    vi.mocked(getDonorPortalSnapshot).mockResolvedValue(savedPortalSnapshot());
-    seams.ctx = {
-      userId: "user-1",
-      tenantId: TENANT,
-      profileId: "profile-1",
-      role: "donor",
-    };
+    getDonorPortalSnapshot.mockResolvedValue(savedPortalSnapshot());
     seams.sessionRpc.mockReset();
     seams.sessionRpc.mockResolvedValue({
       data: { tenant_id: TENANT, donor_id: "donor-1", profile_id: "profile-1" },
@@ -685,6 +639,7 @@ describe("Audit C1 G4: the route sends only the name parts the donor changed", (
               headers: {
                 "content-type": "application/json",
                 authorization: "Bearer test-token",
+                "x-asym-role-class": "donor",
               },
               body: JSON.stringify(body),
             }),

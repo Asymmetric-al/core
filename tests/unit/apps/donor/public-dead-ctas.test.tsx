@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "next/dist/server/node-environment-baseline";
 
 import {
   SiteChromeProvider,
@@ -18,9 +19,60 @@ import {
   FooterBrand,
 } from "../../../../packages/ui/components/public/footer";
 
-vi.mock("../../../../apps/donor/app/(public)/website-portal-link", () => ({
-  NotFoundPortalLink: () => null,
-}));
+import { createElement, isValidElement, Suspense } from "react";
+import type { ReactNode } from "react";
+import { resolveAsyncElement } from "../../helpers/resolve-async-element";
+import { createAuthRequests } from "../../auth/next-auth-request";
+
+async function resolveSlots(node: ReactNode): Promise<ReactNode> {
+  if (Array.isArray(node)) {
+    return await Promise.all(
+      node.map((child: ReactNode) => resolveSlots(child)),
+    );
+  }
+
+  if (!isValidElement<{ children?: ReactNode }>(node)) {
+    return await node;
+  }
+
+  if (node.type === Suspense) {
+    return await resolveAsyncElement(node);
+  }
+
+  if (!("children" in node.props)) {
+    return node;
+  }
+
+  return createElement(
+    node.type,
+    { ...node.props, key: node.key },
+    await resolveSlots(node.props.children),
+  );
+}
+
+async function notFound() {
+  const requests = createAuthRequests();
+  const root = PublicPageNotFound();
+
+  const fetchSite = vi.fn(() => {
+    throw new Error("Unexpected website lookup");
+  });
+
+  vi.stubGlobal("fetch", fetchSite);
+  const nodes: React.ReactNode[] = [];
+  await requests.inRequest(
+    new Request("http://localhost/unknown"),
+    async () => {
+      nodes.push(await resolveSlots(root));
+
+      return new Response(null);
+    },
+  );
+  await requests.settle();
+  expect(fetchSite).not.toHaveBeenCalled();
+
+  return await nodes[0];
+}
 
 afterEach(() => {
   cleanup();
@@ -74,8 +126,8 @@ describe("the donor not-found pages", () => {
     expect(hrefsOf(renderToStaticMarkup(<GlobalNotFound />))).toEqual(["/"]);
   });
 
-  it("the public not-found page carries no static link: its portal link streams in from the website's one helper", () => {
-    expect(hrefsOf(renderToStaticMarkup(<PublicPageNotFound />))).toEqual([]);
+  it("the public not-found page carries no static link: its portal link streams in from the website's one helper", async () => {
+    expect(hrefsOf(renderToStaticMarkup(await notFound()))).toEqual([]);
   });
 
   it("the public not-found page clears retained Site header, menu and footer chrome inside the mounted public layout", async () => {
@@ -93,9 +145,7 @@ describe("the donor not-found pages", () => {
     render(
       <SiteChromeProvider>
         <SiteNavbar site={retained} />
-        <main>
-          <PublicPageNotFound />
-        </main>
+        <main>{await notFound()}</main>
         <footer>
           <SiteFooterBrandSlot initialName={retained.name} />
         </footer>

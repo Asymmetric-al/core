@@ -88,7 +88,11 @@ async function settled(
 
 export function MediaUploadButton({
   onUploaded,
+  upload = uploadMediaFile,
+  register = registerUploadedMedia,
 }: {
+  upload?: typeof uploadMediaFile;
+  register?: typeof registerUploadedMedia;
   onUploaded: (id: string) => void;
 }) {
   const ids = {
@@ -182,7 +186,7 @@ export function MediaUploadButton({
     }
 
     setBusy(true);
-    finish(await settled(() => uploadMediaFile(file, details), null), details);
+    finish(await settled(() => upload(file, details), null), details);
   };
 
   const retry = async () => {
@@ -192,10 +196,7 @@ export function MediaUploadButton({
 
     setBusy(true);
     finish(
-      await settled(
-        () => registerUploadedMedia(pending.assetId, pending.details),
-        pending,
-      ),
+      await settled(() => register(pending.assetId, pending.details), pending),
       pending.details,
     );
   };
@@ -339,7 +340,9 @@ export function MediaDeleteButton({
   id,
   label,
   onDeleted,
+  remove = deleteMediaFile,
 }: {
+  remove?: typeof deleteMediaFile;
   id: string;
   label: string;
   onDeleted: () => void;
@@ -352,7 +355,7 @@ export function MediaDeleteButton({
     setBusy(true);
     setFailure(null);
 
-    const outcome = await deleteMediaFile(id).catch(() => ({
+    const outcome = await remove(id).catch(() => ({
       ok: false as const,
       message: "The delete stopped before it could be confirmed. Try again.",
     }));

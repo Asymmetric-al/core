@@ -10,12 +10,17 @@ export const REFUND_SWEEP_MAX_PAGES = 8;
 export const REFUND_SWEEP_BUDGET_MS = 20_000;
 const REFUND_SWEEP_PAGE_SIZE = 25;
 
-export async function sweepAgedPendingContributionRefunds(input: {
-  supabaseAdmin: AdminSupabaseClient;
-  maxPages?: number;
-  budgetMs?: number;
-  startAfter?: string | null;
-}) {
+const refundStore = { listLegacyRefundsForReview, adoptLegacyRefundForReview };
+
+export async function sweepAgedPendingContributionRefunds(
+  input: {
+    supabaseAdmin: AdminSupabaseClient;
+    maxPages?: number;
+    budgetMs?: number;
+    startAfter?: string | null;
+  },
+  store = refundStore,
+) {
   const started = Date.now();
   const maxPages = input.maxPages ?? REFUND_SWEEP_MAX_PAGES;
   const budgetMs = input.budgetMs ?? REFUND_SWEEP_BUDGET_MS;
@@ -40,7 +45,7 @@ export async function sweepAgedPendingContributionRefunds(input: {
     let page: Awaited<ReturnType<typeof listLegacyRefundsForReview>>;
 
     try {
-      page = await listLegacyRefundsForReview({
+      page = await store.listLegacyRefundsForReview({
         supabaseAdmin: input.supabaseAdmin,
         afterId,
         cutoff,
@@ -67,7 +72,7 @@ export async function sweepAgedPendingContributionRefunds(input: {
 
       try {
         if (
-          await adoptLegacyRefundForReview({
+          await store.adoptLegacyRefundForReview({
             supabaseAdmin: input.supabaseAdmin,
             attempt,
           })

@@ -1,6 +1,8 @@
-import { globSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { runWithOperationResources } from "../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as donationsGET } from "../../../../packages/api/src/donations";
@@ -18,87 +20,31 @@ import {
 } from "../../../../packages/api/src/posts/post";
 import { FEED_POST_SELECT } from "../../../../packages/api/src/posts/select";
 
-const h = vi.hoisted(() => {
-  const lookups: [string, string, unknown][] = [];
-
-  return {
-    getAuthContext: vi.fn(),
-    getAdminClient: vi.fn(),
-    resolveDonorPortalContext: vi.fn<
-      (
-        client: unknown,
-        profile: string,
-        tenant: string,
-      ) => Promise<{
-        profile: { id: string; display_name: string };
-        donor: { id: string; stripe_customer_id: string | null };
-      }>
-    >(),
-    lookups,
-    touched: [] as string[],
-    drafts: [] as [string, unknown][],
-  };
+const getAdminClient = vi.fn(() => {
+  throw new Error("Unexpected service-key client acquisition");
 });
 
-vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  getAuthContext: h.getAuthContext,
-}));
+const resources = { createAuditLogger, getAdminClient };
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: h.getAdminClient,
-}));
-
-vi.mock("../../../../packages/api/src/donor-portal/service", () => ({
-  resolveDonorPortalContext: h.resolveDonorPortalContext,
-}));
+const h = {
+  profileReads: new Array<[string | null, string | null]>(),
+  lookups: new Array<[string, string, unknown]>(),
+  touched: new Array<string>(),
+  drafts: new Array<[string, unknown]>(),
+};
 
 const TENANT = "6f1c2a4e-9b3d-4c5e-8f7a-0b1c2d3e4f5a";
 const PROFILE = "00000000-0000-4000-8000-0000000000aa";
 
 type RoleClass = "donor" | "missionary" | "staff";
 
-function context(roleClass: RoleClass) {
-  return {
-    isAuthenticated: true,
-    userId: `user-${roleClass}`,
-    email: null,
-    tenantId: TENANT,
-    role: roleClass,
-    profileId: PROFILE,
-    memberships: [
-      {
-        tenantId: TENANT,
-        role: roleClass,
-        staffRole: roleClass === "staff" ? "development" : null,
-        isActive: true,
-        isTenantAdmin: false,
-      },
-    ],
-    assignment: {
-      assignmentId: "00000000-0000-4000-8000-0000000000b1",
-      userId: `user-${roleClass}`,
-      tenantId: TENANT,
-      revision: "r1",
-      membershipRole: roleClass,
-      staffRole: roleClass === "staff" ? "development" : null,
-      isTenantAdmin: false,
-    },
-    assignmentDenial: null,
-  };
-}
+let role: RoleClass = "donor";
 
-function throwingClient() {
-  return new Proxy(
-    {},
-    {
-      get(_target, property) {
-        h.touched.push(`client.${String(property)}`);
-        throw new Error("the service-key client was used");
-      },
-    },
-  );
-}
+const users = {
+  donor: "00000000-0000-4000-8000-000000000001",
+  staff: "00000000-0000-4000-8000-000000000002",
+  missionary: "00000000-0000-4000-8000-000000000003",
+};
 
 function watchedRequest(url: string, method = "POST") {
   const request = new NextRequest(url, {
@@ -106,6 +52,7 @@ function watchedRequest(url: string, method = "POST") {
     headers: {
       "content-type": "application/json",
       authorization: "Bearer fixture",
+      "x-asym-role-class": role,
       cookie: "sb-a=b",
     },
     body: method === "GET" ? undefined : "{}",
@@ -138,6 +85,47 @@ async function sessionRead(input: RequestInfo | URL, init?: RequestInit) {
     params.size === Object.keys(values).length &&
     Object.entries(values).every(([key, value]) => params.get(key) === value);
 
+  if (resource === "profiles") {
+    h.profileReads.push([params.get("select"), params.get("user_id")]);
+  }
+
+  if (
+    url.origin === database &&
+    request.headers.get("authorization") === "Bearer fixture" &&
+    request.headers.get("apikey") === "test-anon-key"
+  ) {
+    const userId = users[role];
+
+    if (verb === "GET" && url.pathname === "/auth/v1/user") {
+      return Response.json({ id: userId });
+    }
+
+    if (
+      verb === "GET" &&
+      url.pathname === "/rest/v1/profiles" &&
+      expected({ select: "id", user_id: `eq.${userId}` })
+    ) {
+      return Response.json({ id: PROFILE });
+    }
+
+    if (
+      verb === "POST" &&
+      url.pathname === "/rest/v1/rpc/current_user_assignments"
+    ) {
+      return Response.json([
+        {
+          id: "00000000-0000-4000-8000-0000000000b1",
+          tenant_id: TENANT,
+          user_id: userId,
+          role,
+          staff_role: role === "staff" ? "development" : null,
+          is_tenant_admin: false,
+          updated_at: "r1",
+        },
+      ]);
+    }
+  }
+
   if (
     url.origin !== database ||
     !url.pathname.startsWith("/rest/v1/") ||
@@ -155,7 +143,7 @@ async function sessionRead(input: RequestInfo | URL, init?: RequestInit) {
       expected({
         select: "party_id",
         tenant_id: `eq.${TENANT}`,
-        user_id: "eq.user-donor",
+        user_id: `eq.${users.donor}`,
       })
     ) {
       h.touched.push("session.from.account_links");
@@ -235,7 +223,7 @@ async function sessionRead(input: RequestInfo | URL, init?: RequestInit) {
         offset: "0",
         limit: "10",
         ministry_assignment_id: "eq.worker-missionary",
-        author_user_id: "eq.user-missionary",
+        author_user_id: `eq.${users.missionary}`,
       })
     ) {
       h.drafts.push(["author_user_id", params.get("author_user_id")?.slice(3)]);
@@ -249,6 +237,7 @@ async function sessionRead(input: RequestInfo | URL, init?: RequestInit) {
 
 beforeEach(() => {
   access = "none";
+  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", database);
   vi.stubGlobal(
     "fetch",
@@ -265,21 +254,33 @@ beforeEach(() => {
   h.touched.length = 0;
   h.lookups.length = 0;
   h.drafts.length = 0;
-  h.getAdminClient.mockReset();
-  h.getAdminClient.mockReturnValue({
-    client: throwingClient(),
-    error: null,
-  });
-  h.getAuthContext.mockReset();
+  h.profileReads.length = 0;
+  role = "donor";
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 
+  if (getAdminClient.mock.calls.length > 0) {
+    unexpected.push("Unexpected service-key acquisition");
+  }
+
   if (unexpected.length > 0) {
     throw new Error(unexpected.splice(0).join(", "));
   }
+});
+
+describe("caller-only access", () => {
+  it.each(["donor-portal/billing", "donations/index", "posts/index"])(
+    "keeps %s off the privileged client and donor portal loader",
+    (file) => {
+      const handler = readFileSync(`packages/api/src/${file}.ts`, "utf-8");
+      expect(handler).not.toMatch(
+        /getAdminClient|supabase\/admin|resolveDonorPortalContext/,
+      );
+    },
+  );
 });
 
 describe.each([
@@ -305,18 +306,11 @@ describe.each([
     content: "billing_unavailable",
   },
 ])("$route", ({ route, call, status, content }) => {
-  beforeEach(() => {
-    h.resolveDonorPortalContext.mockResolvedValue({
-      profile: { id: PROFILE, display_name: "Donor" },
-      donor: { id: "donor-1", stripe_customer_id: null },
-    });
-  });
-
   it.each(["staff", "missionary"] as const)(
     "refuses a %s-only membership before donor data or billing access",
-    async (role) => {
-      h.getAuthContext.mockResolvedValue(context(role));
-      const response = await call();
+    async (roleClass) => {
+      role = roleClass;
+      const response = await runWithOperationResources(resources, call);
       expect(response.status, `${route} requires a donor membership`).toBe(403);
 
       const error: unknown = expect.stringContaining(
@@ -328,7 +322,12 @@ describe.each([
         h.touched,
         "no gift lookup, body read or service-key client use",
       ).toEqual([]);
-      expect(h.resolveDonorPortalContext).toHaveBeenCalledTimes(0);
+
+      expect(getAdminClient).not.toHaveBeenCalled();
+      expect(
+        h.profileReads,
+        "only caller authentication may read a profile",
+      ).toEqual([["id", `eq.${users[roleClass]}`]]);
       expect(h.lookups).toEqual([]);
     },
   );
@@ -336,33 +335,22 @@ describe.each([
   it("serves the donor after looking up their account", async () => {
     access = "billing";
 
-    const adminClient = throwingClient();
-    h.getAdminClient.mockReturnValue({ client: adminClient, error: null });
-    h.getAuthContext.mockResolvedValue(context("donor"));
-    const response = await call();
+    role = "donor";
+    const response = await runWithOperationResources(resources, call);
     expect(response.status, `donor reaches ${route}`).toBe(status);
     await expect(response.text()).resolves.toContain(content);
 
+    expect(getAdminClient).not.toHaveBeenCalled();
+    expect(
+      h.profileReads,
+      "billing must not load a second donor portal context by profile id",
+    ).toEqual([["id", `eq.${users.donor}`]]);
     expect(h.lookups).toEqual([
       ["account_links", "tenant_id", TENANT],
-      ["account_links", "user_id", "user-donor"],
+      ["account_links", "user_id", users.donor],
       ["donors", "tenant_id", TENANT],
       ["donors", "party_id", "party-1"],
     ]);
-    expect(h.getAdminClient).not.toHaveBeenCalled();
-    expect(
-      h.resolveDonorPortalContext.mock.calls.map(([, profile, tenant]) => [
-        profile,
-        tenant,
-      ]),
-      "the account lookup uses the caller's profile and tenant",
-    ).toEqual(route.startsWith("billing") ? [] : [[PROFILE, TENANT]]);
-    expect(
-      h.resolveDonorPortalContext.mock.calls.every(
-        ([client]) => client === adminClient,
-      ),
-      "the account lookup receives the acquired database client",
-    ).toBe(true);
   });
 });
 
@@ -378,8 +366,8 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   ] as const)(
     "%s /api/donations refuses a staff-only membership with 403 'requires a donor membership' before any read",
     async (_method, call) => {
-      h.getAuthContext.mockResolvedValue(context("staff"));
-      const response = await call();
+      role = "staff";
+      const response = await runWithOperationResources(resources, call);
       expect(response.status).toBe(403);
       expect(JSON.stringify(await response.json())).toContain(
         "requires a donor membership",
@@ -448,16 +436,17 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
   });
 
   it("GET /api/posts?status=draft refuses a staff-only membership with 403", async () => {
-    h.getAdminClient.mockReturnValue({
-      client: throwingClient(),
-      error: null,
-    });
-    h.getAuthContext.mockResolvedValue(context("staff"));
+    role = "staff";
 
-    const response = await postsGET(
-      new NextRequest("http://localhost:3000/api/posts?status=draft", {
-        headers: { authorization: "Bearer fixture" },
-      }),
+    const response = await runWithOperationResources(resources, () =>
+      postsGET(
+        new NextRequest("http://localhost:3000/api/posts?status=draft", {
+          headers: {
+            authorization: "Bearer fixture",
+            "x-asym-role-class": role,
+          },
+        }),
+      ),
     );
 
     expect(response.status).toBe(403);
@@ -475,43 +464,45 @@ describe("AL-2676 (record row WP2c, WP3): the donor app mounts only what a donor
     "guard: a donor membership passes the gate of %s",
     async (_route, call) => {
       access = "gifts";
-      h.getAuthContext.mockResolvedValue(context("donor"));
-      const response = await call();
+      role = "donor";
+      const response = await runWithOperationResources(resources, call);
       expect([401, 403]).not.toContain(response.status);
       expect(h.touched).toContain("session.rpc.donor_own_donations");
-      expect(h.getAdminClient).not.toHaveBeenCalled();
+      expect(getAdminClient).not.toHaveBeenCalled();
     },
   );
 
   it("guard: a missionary reads its own drafts (AL-2680: on the caller's own token, by the author's login)", async () => {
-    h.getAdminClient.mockReturnValue({
-      client: throwingClient(),
-      error: null,
-    });
     access = "drafts";
-    h.getAuthContext.mockResolvedValue(context("missionary"));
+    role = "missionary";
 
-    const response = await postsGET(
-      new NextRequest("http://localhost:4000/api/posts?status=draft", {
-        headers: { authorization: "Bearer fixture" },
-      }),
+    const response = await runWithOperationResources(resources, () =>
+      postsGET(
+        new NextRequest("http://localhost:4000/api/posts?status=draft", {
+          headers: {
+            authorization: "Bearer fixture",
+            "x-asym-role-class": role,
+          },
+        }),
+      ),
     );
 
     expect(response.status).toBe(200);
-    expect(h.drafts).toContainEqual(["author_user_id", "user-missionary"]);
+    expect(h.drafts).toContainEqual(["author_user_id", users.missionary]);
   });
 
   it("guard: a donor asking for drafts gets 403", async () => {
-    h.getAdminClient.mockReturnValue({
-      client: throwingClient(),
-      error: null,
-    });
-    h.getAuthContext.mockResolvedValue(context("donor"));
+    role = "donor";
 
-    const response = await postsGET(
-      new NextRequest("http://localhost:3000/api/posts?status=draft", {
-        headers: { authorization: "Bearer fixture" },
-      }),
+    const response = await runWithOperationResources(resources, () =>
+      postsGET(
+        new NextRequest("http://localhost:3000/api/posts?status=draft", {
+          headers: {
+            authorization: "Bearer fixture",
+            "x-asym-role-class": role,
+          },
+        }),
+      ),
     );
 
     expect(response.status).toBe(403);

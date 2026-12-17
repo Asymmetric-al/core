@@ -36,35 +36,14 @@ import {
   QueryClientProvider,
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
-import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
+import { partner } from "./partner-rows";
 
-const fixture = vi.hoisted(() => {
-  const rows: Donor[] = [];
+const key = ["donors", "missionary", "unset-missionary", "redacted"];
+const read = vi.fn<() => Response | Promise<Response>>();
 
-  return {
-    rows,
-    isLoading: false,
-    error: null as Error | null,
-    updatedAt: 1,
-    refetch: vi.fn(async () => {}),
-    refetchInBackground: vi.fn(async () => {}),
-  };
-});
-
-vi.mock("@asym/database/hooks", () => ({
-  useMissionaryDonorRows: () => ({
-    data: fixture.rows,
-    isLoading: fixture.isLoading,
-    error: fixture.error,
-    dataUpdatedAt: fixture.updatedAt,
-    refetch: fixture.refetch,
-    refetchInBackground: fixture.refetchInBackground,
-    hasMore: false,
-    isLoadingMore: false,
-    loadMore: async () => {},
-  }),
-  useMissionaryPortalSnapshot: () => ({ data: undefined }),
-}));
+function loaded() {
+  return { donors: [partner], hasMore: false, nextOffset: null };
+}
 
 let toastStart = 0;
 
@@ -91,29 +70,6 @@ const NOT_SET_UP_BODY = {
   code: "WORKER_RECORD_NOT_SET_UP",
 };
 
-const partner: Donor = {
-  id: "unset-a",
-  name: "Avery Stone",
-  initials: "AS",
-  type: "Individual",
-  status: "Active",
-  total_given: 100,
-  last_gift_date: null,
-  last_gift_amount: null,
-  frequency: "One-time",
-  email: "unset-a@example.test",
-  phone: "555-0100",
-  preferred_contact: "email",
-  location: "Fixture City",
-  address: {},
-  joined_date: "2026-01-01T12:00:00Z",
-  tags: ["monthly"],
-  score: 0,
-  activities: [],
-  recurring_donations: [],
-  has_active_pledge: false,
-};
-
 const seen = createRef<ReturnType<typeof useDonorsPageViewFields>>();
 
 function currentView() {
@@ -130,7 +86,26 @@ function Probe() {
   return null;
 }
 
-const client = new QueryClient();
+const client = new QueryClient({
+  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+});
+
+function refuse() {
+  return Response.json(NOT_SET_UP_BODY, { status: 409 });
+}
+
+function fail() {
+  return Response.json({ error: "Fixture load failure" }, { status: 500 });
+}
+
+async function focusPage() {
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  });
+}
 
 const page = (children: React.ReactNode) => (
   <AppRouterContext value={router}>
@@ -169,11 +144,11 @@ beforeEach(() => {
     configurable: true,
     value: vi.fn(),
   });
-  fixture.rows = [partner];
-  fixture.isLoading = false;
-  fixture.error = null;
-  fixture.updatedAt = 1;
-  fixture.refetch.mockReset().mockImplementation(async () => {});
+  read.mockReset().mockImplementation(refuse);
+  client.setQueryData(key, { pages: [loaded()], pageParams: [0] });
+  client.setQueryDefaults(key, { refetchOnMount: false, staleTime: Infinity });
+  client.setQueryData(["missionary", "portal"], {});
+  client.setQueryDefaults(["missionary", "portal"], { staleTime: Infinity });
 
   toastStart = toast.getHistory().length;
 
@@ -207,6 +182,15 @@ beforeEach(() => {
         });
       }
 
+      if (request === "GET /api/missionary/donors?limit=50&offset=0") {
+        try {
+          return await read();
+        } catch (error) {
+          unexpected.push(request);
+          throw error;
+        }
+      }
+
       if (
         request === "POST /api/missionary/donors" ||
         request === "POST /api/missionary/donors/unset-a/activities"
@@ -222,6 +206,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  client.clear();
   vi.restoreAllMocks();
 
   if (scroll) {
@@ -246,6 +231,7 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     act(() => currentView().donors.selectById("unset-a"));
     act(() => currentView().noteComposer.open("call"));
     act(() => currentView().noteComposer.setNoteInput("Called to thank"));
+    expect(read).not.toHaveBeenCalled();
     await act(() => currentView().noteComposer.save());
     expect(currentView().status.notSetUp).toBe(true);
     expect(errorToasts()).toEqual([]);
@@ -274,6 +260,8 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     });
 
     await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false));
+    const refresh = Promise.withResolvers<Response>();
+    read.mockReturnValueOnce(refresh.promise);
     fireEvent.click(add);
     const notice = await screen.findByTestId("worker-record-not-set-up");
     await waitFor(() => expect(document.activeElement).toBe(notice));
@@ -287,39 +275,35 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
       expect.any(String),
       expect.objectContaining({ status: 409, code: NOT_SET_UP_BODY.code }),
     );
+    expect(read).toHaveBeenCalledOnce();
+    await act(async () => refresh.resolve(refuse()));
+    await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
+    expect(screen.getByTestId("worker-record-not-set-up")).toBe(notice);
   });
 
   it("a Try again that meets the not-set-up answer gives the notice focus (red: focus is left on nothing)", async () => {
-    fixture.rows = [];
-    fixture.error = new Error("Fixture load failure");
-    const view = render(page(<DonorsPageContent />));
+    client.removeQueries({ queryKey: key });
+    read.mockImplementationOnce(fail);
+    render(page(<DonorsPageContent />));
     await waitFor(() =>
       expect(currentView().profile?.id).toBe("unset-missionary"),
     );
-    const retry = screen.getByRole("button", { name: "Try again" });
+    const retry = await screen.findByRole("button", { name: "Try again" });
     retry.focus();
     fireEvent.click(retry);
-    fixture.error = Object.assign(new Error("not set up"), {
-      status: 409,
-      code: "WORKER_RECORD_NOT_SET_UP",
-    });
-    view.rerender(page(<DonorsPageContent />));
     const notice = await screen.findByTestId("worker-record-not-set-up");
     await waitFor(() => expect(document.activeElement).toBe(notice));
   });
 });
 
 describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
-  const NOT_SET_UP_ERROR = () =>
-    Object.assign(new Error("not set up"), {
-      status: 409,
-      code: "WORKER_RECORD_NOT_SET_UP",
-    });
-
   it("F5: the first read refused while Add partner is open hides the dialog under the notice and keeps the typed partner for when the page comes back (red: the page unmounted and the partner was lost)", async () => {
-    fixture.rows = [];
-    fixture.isLoading = true;
-    const view = render(page(<DonorsPageContent />));
+    client.removeQueries({ queryKey: key });
+    const first = Promise.withResolvers<Response>();
+    read
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(Response.json(loaded()));
+    render(page(<DonorsPageContent />));
     await waitFor(() =>
       expect(currentView().profile?.id).toBe("unset-missionary"),
     );
@@ -328,15 +312,10 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Typed while loading" },
     });
-    fixture.isLoading = false;
-    fixture.error = NOT_SET_UP_ERROR();
-    view.rerender(page(<DonorsPageContent />));
+    await act(async () => first.resolve(refuse()));
     await screen.findByTestId("worker-record-not-set-up");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fixture.error = null;
-    fixture.rows = [partner];
-    fixture.updatedAt = Date.now();
-    view.rerender(page(<DonorsPageContent />));
+    await focusPage();
     await screen.findByRole("dialog", { name: "Add partner" });
     expect(screen.getByLabelText<HTMLInputElement>("Name").value).toBe(
       "Typed while loading",
@@ -344,22 +323,33 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
   });
 
   it("F6: after a refusal the page asks the server again by itself and the notice offers nothing (fix round C5; the not-set-up journey); an answer older than the refusal leaves the notice, a newer one brings the page back (red: the notice stayed for the page's lifetime)", async () => {
-    const view = render(page(<DonorsPageContent />));
+    const earlier = client.getQueryState(key)?.dataUpdatedAt;
+    const pending = Promise.withResolvers<Response>();
+    read.mockReturnValueOnce(pending.promise);
+    render(page(<DonorsPageContent />));
     await waitFor(() =>
       expect(currentView().profile?.id).toBe("unset-missionary"),
     );
     act(() => currentView().donors.selectById("unset-a"));
     act(() => currentView().noteComposer.open("call"));
     act(() => currentView().noteComposer.setNoteInput("Called to thank"));
+    expect(read).not.toHaveBeenCalled();
     await act(() => currentView().noteComposer.save());
     expect(currentView().status.notSetUp).toBe(true);
-    await waitFor(() => expect(fixture.refetch).toHaveBeenCalledOnce());
-    view.rerender(page(<DonorsPageContent />));
+    await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    expect(client.getQueryState(key)?.dataUpdatedAt).toBe(earlier);
     expect(currentView().status.notSetUp).toBe(true);
     expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
-    fixture.updatedAt = Date.now() + 60_000;
-    view.rerender(page(<DonorsPageContent />));
+    await act(async () => {
+      pending.resolve(Response.json(loaded()));
+      await client.refetchQueries({ queryKey: key }, { cancelRefetch: false });
+      client.setQueryData(
+        key,
+        { pages: [loaded()], pageParams: [0] },
+        { updatedAt: Date.now() + 60_000 },
+      );
+    });
     await waitFor(() => expect(currentView().status.notSetUp).toBe(false));
     expect(screen.queryByTestId("worker-record-not-set-up")).toBeNull();
     expect(currentView().noteComposer.noteInput).toBe("Called to thank");
@@ -367,47 +357,70 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
 });
 
 describe("WP7 1e fix round: Partners after a first read met the notice (F3, F6, F8)", () => {
-  const refused = () =>
-    Object.assign(new Error("not set up"), {
-      status: 409,
-      code: "WORKER_RECORD_NOT_SET_UP",
-    });
-
   it("F8: Partners asks again by itself, without cancelling a read under way, and comes back once a read succeeds after the repair", async () => {
-    fixture.rows = [];
-    fixture.updatedAt = 0;
-    fixture.error = refused();
-    const view = render(page(<DonorsPageContent />));
+    client.removeQueries({ queryKey: key });
+    render(page(<DonorsPageContent />));
     await waitFor(() =>
       expect(currentView().profile?.id).toBe("unset-missionary"),
     );
     await screen.findByTestId("worker-record-not-set-up");
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"));
-      await new Promise((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
-    expect(fixture.refetchInBackground).toHaveBeenCalledWith();
-    fixture.error = null;
-    fixture.rows = [partner];
-    fixture.updatedAt = Date.now();
-    view.rerender(page(<DonorsPageContent />));
+    const next = Promise.withResolvers<Response>();
+    read.mockReturnValueOnce(next.promise);
+    await focusPage();
+    expect(read).toHaveBeenCalledTimes(2);
+    await focusPage();
+    expect(read).toHaveBeenCalledTimes(2);
+    await act(async () => next.resolve(Response.json(loaded())));
     await waitFor(() => expect(currentView().status.notSetUp).toBe(false));
     expect(screen.queryByTestId("worker-record-not-set-up")).toBeNull();
   });
 
+  it("F8: focus leaves an independent Partners refresh running after refusal", async () => {
+    render(page(<DonorsPageContent />));
+    await waitFor(() =>
+      expect(currentView().profile?.id).toBe("unset-missionary"),
+    );
+    await act(() => client.refetchQueries({ queryKey: key }));
+    const notice = await screen.findByTestId("worker-record-not-set-up");
+    expect(read).toHaveBeenCalledOnce();
+    expect(currentView().donors.all.map((row) => row.id)).toEqual([partner.id]);
+
+    const pending = Promise.withResolvers<Response>();
+    read.mockReturnValueOnce(pending.promise);
+    const refresh = client.refetchQueries({ queryKey: key });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await focusPage();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("worker-record-not-set-up")).toBe(notice);
+    await act(async () => {
+      pending.resolve(
+        Response.json({
+          ...loaded(),
+          donors: [{ ...partner, name: "Updated partner" }],
+        }),
+      );
+      await refresh;
+    });
+    await waitFor(() => expect(currentView().status.notSetUp).toBe(false));
+    expect(currentView().donors.all.map((row) => row.name)).toEqual([
+      "Updated partner",
+    ]);
+    expect(screen.queryByTestId("worker-record-not-set-up")).toBeNull();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("F3: a read that fails for another reason after the first one met the notice keeps the notice", async () => {
-    fixture.rows = [];
-    fixture.updatedAt = 0;
-    fixture.error = refused();
-    const view = render(page(<DonorsPageContent />));
+    client.removeQueries({ queryKey: key });
+    render(page(<DonorsPageContent />));
     await waitFor(() =>
       expect(currentView().profile?.id).toBe("unset-missionary"),
     );
     await screen.findByTestId("worker-record-not-set-up");
-    fixture.error = new Error("Fixture load failure");
-    view.rerender(page(<DonorsPageContent />));
+    read.mockImplementationOnce(fail);
+    await focusPage();
+    await waitFor(() =>
+      expect(currentView().status.error).toBe("Fixture load failure"),
+    );
     expect(currentView().status.notSetUp).toBe(true);
     expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();
   });

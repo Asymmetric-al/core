@@ -3,6 +3,15 @@ import * as pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 import { z } from "zod";
 
+import { isObject } from "../../helpers/workflow-values";
+import {
+  readInteger,
+  readRow,
+  readRowId,
+  readText,
+} from "../../../fixtures/pg-results";
+import { readCommand } from "../issue-2681/postgres-result";
+import { MissionarySupportLine } from "../../../../packages/api/src/donate/recurring-contract";
 import {
   adoptInvoiceCase,
   cancelCommitmentAsStaff,
@@ -34,12 +43,16 @@ import {
   claimEvent,
   inTx,
   person,
+  requiredFixture,
   role,
   staff,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
 import { deferredFixtures } from "../issue-2681/wp8c2-deferred-harness";
 
+import type { Database, Json } from "@asym/database/types";
+import type { DonorRecurringRpc } from "../../../../packages/api/src/donor-portal/recurring";
+import type { RecurringSession } from "../../../../packages/api/src/admin/recurring/service";
 import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
 import type { Side, Staff } from "../issue-2681/wp8a-rest1-harness";
 
@@ -50,6 +63,11 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const T0 = 1_800_000_000;
 const MONTH = 30 * 86_400;
+
+type CallerCommand =
+  | Parameters<DonorRecurringRpc>[0]
+  | Parameters<RecurringSession["rpc"]>[0]
+  | "missionary_recurring_support";
 
 const sid = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "").slice(0, 20)}`;
@@ -75,16 +93,17 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
   });
 
   const session = (who: Staff) => ({
-    rpc: async (name: string, args: Record<string, unknown>) => {
+    rpc: async <Name extends CallerCommand>(
+      name: Name,
+      args: Database["public"]["Functions"][Name]["Args"],
+    ) => {
       const named = Object.keys(args).map((arg, i) => `${arg} => $${i + 1}`);
 
       const r = await asCaller(
         db,
         who,
         `SELECT public.${name}(${named.join(", ")}) AS r`,
-        Object.values(args).map((v) =>
-          typeof v === "object" && v !== null ? JSON.stringify(v) : v,
-        ),
+        Object.values(args).map((v) => (isObject(v) ? JSON.stringify(v) : v)),
       );
 
       return {
@@ -107,7 +126,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
   function serviceValue(r: Awaited<ReturnType<typeof tryService>>) {
     expect(r, `${r.code} ${r.message}`).toMatchObject({ ok: true });
 
-    return r.rows[0]!.r as Record<string, unknown>;
+    return readCommand(r.rows[0]);
   }
 
   async function asService(sql: string, params: unknown[]) {
@@ -117,17 +136,21 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
   async function opOf(group: string, kind: string) {
     await role(db, null);
 
-    return (
-      await db.query(
-        "SELECT id FROM public.recurring_provider_ops WHERE group_id=$1 AND request_kind=$2 ORDER BY cohort_seq DESC LIMIT 1",
-        [group, kind],
-      )
-    ).rows[0].id as string;
+    return readRowId(
+      (
+        await db.query(
+          "SELECT id FROM public.recurring_provider_ops WHERE group_id=$1 AND request_kind=$2 ORDER BY cohort_seq DESC LIMIT 1",
+          [group, kind],
+        )
+      ).rows[0],
+    );
   }
 
   async function send(
     op: string,
-    answer: (claimed: Record<string, unknown>) => RecurringProviderAnswer,
+    answer: (
+      claimed: ReturnType<typeof readCommand>,
+    ) => RecurringProviderAnswer,
   ) {
     const c = claimArgs(op);
 
@@ -137,7 +160,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     );
 
     expect(claimed.outcome).toBe("claimed");
-    const r = reportArgs(op, claimed.attempt as number, answer(claimed));
+    const r = reportArgs(op, readInteger(claimed.attempt), answer(claimed));
 
     return {
       claimed,
@@ -175,32 +198,32 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         { user_id: donor.user, email: donor.email, email_confirmed: true },
       );
 
-      const values = Object.entries(command.args);
+      const values = Object.entries<Json | undefined>(command.args);
 
       return tryService(
         `SELECT public.${command.fn}(${values.map(([n], i) => `${n} => $${i + 1}`).join(",")}) AS r`,
-        values.map(([, v]) =>
-          v !== null && typeof v === "object" ? JSON.stringify(v) : v,
-        ),
+        values.map(([, v]) => (isObject(v) ? JSON.stringify(v) : v)),
       );
     };
 
     const { result, anchor } = await firstMonthlyCheckout(db, create);
     const started = serviceValue(result);
     const replay = async () => serviceValue(await create(anchor));
-    const group = started.group_id as string;
+    const group = readText(started.group_id);
     const sub = sid("sub");
     const { customer, product } = provider;
     const item = sid("si");
     const firstInvoice = sid("in");
     const firstIntent = sid("pi");
 
-    const line = (
-      await db.query(
-        "SELECT id FROM public.recurring_lines WHERE tenant_id=$1 AND group_id=$2",
-        [side.tenant, group],
-      )
-    ).rows[0].id as string;
+    const line = readRowId(
+      (
+        await db.query(
+          "SELECT id FROM public.recurring_lines WHERE tenant_id=$1 AND group_id=$2",
+          [side.tenant, group],
+        )
+      ).rows[0],
+    );
 
     const created = await send(
       await opOf(group, "create_subscription"),
@@ -272,12 +295,12 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
     const stored = await storeEvent(db, side, {
       type: "invoice.paid",
-      payload: (e: Record<string, unknown>) => ({ ...e, data: { object } }),
+      payload: (e) => ({ ...e, data: { object } }),
     });
 
     const claimed = await claimEvent(db, stored.id);
 
-    const args = invoiceApplyArgs(stored.id, claimed.attempt as number, {
+    const args = invoiceApplyArgs(stored.id, readInteger(claimed.attempt), {
       id,
       object: "invoice",
       payments: {
@@ -316,9 +339,10 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
     inTx(db, async () => {
       const { A, gift, replay } = await firstCheckout();
       const held = await invoicePaid(A, gift, 0, 2700);
+      const caseId: unknown = expect.any(String);
       expect(held).toMatchObject({
         outcome: "reconciliation",
-        case_id: expect.any(String),
+        case_id: caseId,
       });
       await expect(invoicePaid(A, gift, 0, 2700)).resolves.toMatchObject({
         outcome: "already_recorded",
@@ -424,9 +448,10 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
           "supabase/migrations/rollback_20270232010000_wp12_reducers.sql",
         );
 
+        const repairForward: unknown = expect.stringMatching(/repair forward/i);
         await expect(db.query(down)).rejects.toMatchObject({
           code: "55000",
-          message: expect.stringMatching(/repair forward/i),
+          message: repairForward,
         });
       }),
   );
@@ -484,12 +509,14 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       const { A, workerA } = await world(db);
       const donor = await person(db, A, { link: true, donor: true });
 
-      const login = (
-        await db.query(
-          "INSERT INTO authz.memberships(tenant_id,user_id,role,is_active) VALUES ($1,$2,'donor',true) RETURNING id",
-          [A.tenant, donor.user],
-        )
-      ).rows[0].id as string;
+      const login = readRowId(
+        (
+          await db.query(
+            "INSERT INTO authz.memberships(tenant_id,user_id,role,is_active) VALUES ($1,$2,'donor',true) RETURNING id",
+            [A.tenant, donor.user],
+          )
+        ).rows[0],
+      );
 
       const donorCaller = {
         user: donor.user,
@@ -502,18 +529,21 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       const msn = {
         user: msnPerson.user,
         tenant: A.tenant,
-        assignment: (
-          await db.query(
-            "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1,$2,'missionary',true) RETURNING id",
-            [msnPerson.user, A.tenant],
-          )
-        ).rows[0].id as string,
+        assignment: readRowId(
+          (
+            await db.query(
+              "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1,$2,'missionary',true) RETURNING id",
+              [msnPerson.user, A.tenant],
+            )
+          ).rows[0],
+        ),
       };
 
       expect(workerA).toBeTruthy();
 
       const provider = { customer: sid("cus"), product: sid("prod") };
-      const first = await checkout(A, donor, msnPerson.worker!, provider);
+      const worker = requiredFixture(msnPerson.worker);
+      const first = await checkout(A, donor, worker, provider);
       expect(first.started).toMatchObject({
         outcome: "created",
         status: "pending",
@@ -552,10 +582,12 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
           donor_match_status: "matched",
         },
       ]);
+      const posting = readRow(posted[0]);
+
       walk.push([
         "2 first invoice",
         "apply_invoice (invoice.paid)",
-        `${String(paid.outcome)}; ${posted.length} gift, ${posted[0]!.amount} cents, ${posted[0]!.donor_match_status}`,
+        `${String(paid.outcome)}; ${posted.length} gift, ${readText(posting.amount)} cents, ${readText(posting.donor_match_status)}`,
       ]);
 
       const portal = donorRecurring({
@@ -593,11 +625,12 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         status: "active",
         amount_cents: 2500,
       });
+      const gift = requiredFixture(mine);
 
       const raised = await portal.amount(first.gift.group, {
-        revision: mine!.revision,
+        revision: gift.revision,
         key: randomUUID(),
-        lineId: mine!.lines[0]!.line_id,
+        lineId: requiredFixture(gift.lines[0]).line_id,
         cents: 3000,
         fee: 0,
       });
@@ -607,7 +640,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         providerObjectId: first.gift.sub,
         items: [
           {
-            lineId: mine!.lines[0]!.line_id,
+            lineId: requiredFixture(gift.lines[0]).line_id,
             itemId: first.gift.item,
             priceId: sid("price"),
           },
@@ -706,7 +739,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
       const finance = await staff(db, A, "finance");
       const admin = await staff(db, A, "admin");
-      const second = await checkout(A, donor, msnPerson.worker!, provider);
+      const second = await checkout(A, donor, worker, provider);
       await invoicePaid(A, second.gift, 0, 2500);
 
       const seen = await listStaffCommitments(session(finance), A.tenant, {});
@@ -722,7 +755,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
           .join(", ")}`,
       ]);
 
-      const target = seen.find((r) => r.group_id === second.gift.group)!;
+      const target = requiredFixture(
+        seen.find((r) => r.group_id === second.gift.group),
+      );
 
       const stopped = await cancelCommitmentAsStaff(
         session(finance),
@@ -748,19 +783,21 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       const wrong = await invoicePaid(A, second.gift, 1, 2700);
       expect(wrong).toMatchObject({ outcome: "reconciliation" });
 
-      const [line] = (
-        await db.query(
-          "SELECT id FROM public.recurring_lines WHERE group_id=$1",
-          [second.gift.group],
-        )
-      ).rows;
+      const line = readRowId(
+        (
+          await db.query(
+            "SELECT id FROM public.recurring_lines WHERE group_id=$1",
+            [second.gift.group],
+          )
+        ).rows[0],
+      );
 
       const adopted = await adoptInvoiceCase(
         session(admin),
         A.tenant,
-        wrong.case_id as string,
+        readText(wrong.case_id),
         {
-          lines: [{ line_id: line.id, amount_cents: 2700 }],
+          lines: [{ line_id: line, amount_cents: 2700 }],
           reason: "Donor raised the gift by phone",
         },
       );
@@ -779,11 +816,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
 
       expect(support.error).toBeNull();
 
-      const rows = support.data as {
-        amount_cents: number;
-        status: string;
-        next_date: string | null;
-      }[];
+      const rows = MissionarySupportLine.array().parse(support.data);
 
       expect(rows).toHaveLength(2);
       expect(rows).toEqual(
@@ -806,7 +839,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         `${rows.length} lines: ${rows.map((r) => `${r.amount_cents} ${r.status}`).join("; ")}`,
       ]);
 
-      const unpaid = await checkout(A, donor, msnPerson.worker!, provider);
+      const unpaid = await checkout(A, donor, worker, provider);
 
       const pending = (
         await listStaffCommitments(session(finance), A.tenant, {})
@@ -819,7 +852,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
         unpaid.gift.group,
         {
           reason: "Stopped before the first payment",
-          revision: pending!.revision,
+          revision: requiredFixture(pending).revision,
           key: randomUUID(),
         },
       );

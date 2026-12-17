@@ -1,7 +1,20 @@
-import { SupabaseQuery } from "../../../../packages/api/tests/fixtures/supabase-query";
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { IncrementalCache } from "next/dist/server/lib/incremental-cache";
+import { AuthClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  aroundEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { administrator, callerFetch } from "./admin/organization-funds-fixture";
 
@@ -28,44 +41,57 @@ const JSON_AUTH_HEADERS = {
   "content-type": "application/json",
 };
 
-const mocks = vi.hoisted(() => ({
-  getAdminClient: vi.fn(() => {
-    throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
-  }),
-  createAdminClient: vi.fn(() => {
-    throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
-  }),
-  createRequestSessionClient: vi.fn(),
-  sessionFrom: vi.fn(),
-  sessionRpc: vi.fn(),
-}));
+type Reply = { data: Json; error: { code: string; message: string } | null };
 
-vi.mock("@asym/database/supabase/admin", () => ({
-  getAdminClient: mocks.getAdminClient,
-  createAdminClient: mocks.createAdminClient,
-  publicAdminClientFailure: () => "Admin unavailable",
-}));
+const sessionFrom = vi.fn<(table: string) => Reply>();
+const sessionRpc = vi.fn<(name: string) => Promise<Reply>>();
 
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (orig) => ({
-    ...(await orig<
-      typeof import("../../../../packages/api/src/shared/request-session-client")
-    >()),
-    createRequestSessionClient: mocks.createRequestSessionClient,
-  }),
-);
+const getAdminClient = vi.fn(() => {
+  throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
+});
 
-vi.mock("next/cache", () => ({
-  revalidateTag: vi.fn(),
-}));
+async function sessionRequest(url: URL, request: Request) {
+  const rpc = url.pathname.startsWith("/rest/v1/rpc/");
+  const prefix = rpc ? "/rest/v1/rpc/" : "/rest/v1/";
+
+  if (
+    !url.pathname.startsWith(prefix) ||
+    request.method !== (rpc ? "POST" : "GET")
+  ) {
+    throw new Error(`Unexpected request ${request.method} ${url.pathname}`);
+  }
+
+  const name = url.pathname.slice(prefix.length);
+  const { data, error } = rpc ? await sessionRpc(name) : sessionFrom(name);
+
+  if (error) {
+    return Response.json(error, { status: 403 });
+  }
+
+  if (
+    request.headers.get("accept") === "application/vnd.pgrst.object+json" &&
+    Array.isArray(data)
+  ) {
+    return Response.json(data[0] ?? null);
+  }
+
+  return Response.json(data);
+}
 
 const transportFailures: unknown[] = [];
 
 function checkedFetch(handler: typeof fetch): typeof fetch {
   return async (input, init) => {
     try {
-      return await handler(input, init);
+      const request = new Request(input, init);
+
+      if (
+        new URL(request.url).origin !== process.env.NEXT_PUBLIC_SUPABASE_URL
+      ) {
+        throw new Error("Unexpected caller origin");
+      }
+
+      return await handler(request);
     } catch (error) {
       transportFailures.push(error);
       throw error;
@@ -93,61 +119,101 @@ function installCaller(role: "missionary" | "donor" | "staff") {
           revision: "rev-1",
           email: `${role}@w2a.test`,
         },
-        async (url) => {
-          throw new Error(`Unexpected caller request ${url.pathname}`);
-        },
+        sessionRequest,
         "test-token",
       ),
     ),
   );
 }
 
-function makeChain(result: { data: unknown; error: unknown }) {
-  const singleData: unknown = Array.isArray(result.data)
-    ? (result.data[0] ?? null)
-    : result.data;
+aroundEach(async (run) => {
+  vi.resetModules();
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "offline-wave-admin");
 
-  class Query extends SupabaseQuery<typeof result> {
-    select = () => this;
-    eq = () => this;
-    neq = () => this;
-    gt = () => this;
-    in = () => this;
-    is = () => this;
-    gte = () => this;
-    order = () => this;
-    range = () => this;
-    limit = () => this;
-    upsert = () => this;
+  const { runWithOperationResources } =
+    await import("../../../../packages/api/src/shared/with-operation");
 
-    single = async () => ({ data: singleData, error: result.error });
+  const { createAuditLogger } = await import("@asym/lib/audit/logger");
 
-    maybeSingle = async () => ({ data: singleData, error: result.error });
+  const preview = {
+    previewModeId: "unit",
+    previewModeSigningKey: "",
+    previewModeEncryptionKey: "",
+  };
 
-    protected result() {
-      return Promise.resolve(result);
-    }
-  }
+  const prerenderManifest = {
+    version: 4 as const,
+    routes: {},
+    dynamicRoutes: {},
+    notFoundRoutes: [],
+    preview,
+  };
 
-  return new Query();
-}
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.getAdminClient.mockImplementation(() => {
-    throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
+  const incrementalCache = new IncrementalCache({
+    dev: false,
+    requestHeaders: {},
+    flushToDisk: false,
+    previewProps: preview,
+    prerenderManifest,
   });
-  mocks.createRequestSessionClient.mockResolvedValue({
-    from: mocks.sessionFrom,
-    rpc: mocks.sessionRpc,
-    auth: {
-      getUser: async () => ({ data: { user: { id: USER_ID } }, error: null }),
+
+  const close: (() => void)[] = [];
+
+  const work = createWorkStore({
+    page: "/api/posts/[postId]/route",
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      incrementalCache,
+      onClose(notifyClose) {
+        close.push(notifyClose);
+      },
+      waitUntil: undefined,
+      onAfterTaskError: undefined,
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      staticPageGenerationTimeout: 60,
+      cacheComponents: true,
+      validationLevel: "warning",
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
     },
   });
+
+  const registrations = vi.spyOn(AuthClient.prototype, "onAuthStateChange");
+
+  try {
+    await workAsyncStorage.run(work, () =>
+      runWithOperationResources({ createAuditLogger, getAdminClient }, run),
+    );
+
+    for (const notifyClose of close) {
+      notifyClose();
+    }
+
+    const callers = [...registrations.mock.contexts];
+    const admin = await import("@asym/database/supabase/admin");
+    const client = admin.createAdminClient();
+    assert.isNotNull(client);
+    assert.include(registrations.mock.contexts, client.auth);
+    assert.notInclude(callers, client.auth);
+    assert.isEmpty(getAdminClient.mock.calls);
+  } finally {
+    registrations.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
+beforeEach(() => {
+  sessionFrom.mockReset();
+  sessionRpc.mockReset();
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   const rejected = transportFailures.splice(0);
 
   if (rejected.length > 0) {
@@ -168,8 +234,20 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
 
   async function readDonationPage(data: Json) {
     installCaller("donor");
-    mocks.sessionFrom.mockReturnValue(makeChain({ data: [], error: null }));
-    mocks.sessionRpc.mockResolvedValue({ data, error: null });
+    sessionFrom.mockImplementation((table) => {
+      if (table !== "field_policies") {
+        throw new Error(`Unexpected donation read ${table}`);
+      }
+
+      return { data: [], error: null };
+    });
+    sessionRpc.mockImplementation(async (name) => {
+      if (name !== "donor_own_donations") {
+        throw new Error(`Unexpected donation RPC ${name}`);
+      }
+
+      return { data, error: null };
+    });
 
     const { GET } =
       await import("../../../../packages/api/src/donations/index");
@@ -200,7 +278,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       expect(body).toHaveProperty("error", "Failed to load donations");
       expect(body).toHaveProperty("requestId", expect.any(String));
       expect(body).not.toHaveProperty("donations");
-      expect(mocks.getAdminClient).not.toHaveBeenCalled();
+      expect(getAdminClient).not.toHaveBeenCalled();
     },
   );
 
@@ -214,13 +292,13 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
   });
 
   it("never calls getAdminClient across missionary workspace, follower requests, donor portal, donations, posts, reactions, and profile handlers", async () => {
-    mocks.sessionFrom.mockImplementation((table: string) => {
+    sessionFrom.mockImplementation((table: string) => {
       if (table === "field_policies") {
-        return makeChain({ data: [], error: null });
+        return { data: [], error: null };
       }
 
       if (table === "profiles") {
-        return makeChain({
+        return {
           data: {
             id: USER_ID,
             user_id: USER_ID,
@@ -233,18 +311,18 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
             avatar_url: null,
           },
           error: null,
-        });
+        };
       }
 
       if (table === "account_links") {
-        return makeChain({
+        return {
           data: [{ party_id: PARTY_ID }],
           error: null,
-        });
+        };
       }
 
       if (table === "donors") {
-        return makeChain({
+        return {
           data: [
             {
               id: DONOR_ID,
@@ -277,25 +355,29 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
             },
           ],
           error: null,
-        });
+        };
       }
 
       if (table === "donor_feed_preferences") {
-        return makeChain({ data: null, error: null });
+        return { data: null, error: null };
       }
 
       if (table === "missionaries") {
-        return makeChain({
+        return {
           data: { id: WORKER_ID, tenant_id: TENANT_ID },
           error: null,
-        });
+        };
       }
 
-      return makeChain({ data: [], error: null });
+      if (table === "posts" || table === "donor_pledges") {
+        return { data: [], error: null };
+      }
+
+      throw new Error(`Unexpected session read ${table}`);
     });
-    mocks.sessionRpc.mockImplementation((fn: string) => {
+    sessionRpc.mockImplementation(async (fn: string) => {
       if (fn === "missionary_own_workspace_record") {
-        return makeChain({
+        return {
           data: {
             id: WORKER_ID,
             tenant_id: TENANT_ID,
@@ -316,27 +398,27 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
             updated_at: "2026-01-01T00:00:00Z",
           },
           error: null,
-        });
+        };
       }
 
       if (fn === "update_missionary_partner") {
-        return Promise.resolve({ data: null, error: null });
+        return { data: null, error: null };
       }
 
       if (fn === "decide_follower_request" || fn === "write_missionary_task") {
-        return makeChain({ data: null, error: null });
+        return { data: null, error: null };
       }
 
       if (fn === "react_to_ministry_update") {
-        return Promise.resolve({ data: { applied: true }, error: null });
+        return { data: { applied: true }, error: null };
       }
 
       if (fn === "delete_own_ministry_update") {
-        return Promise.resolve({ data: POST_ID, error: null });
+        return { data: POST_ID, error: null };
       }
 
       if (fn === "update_own_profile") {
-        return Promise.resolve({
+        return {
           data: {
             profile: {
               id: USER_ID,
@@ -348,51 +430,65 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
             missionary: null,
           },
           error: null,
-        });
+        };
       }
 
       if (fn === "update_donor_portal_profile") {
-        return Promise.resolve({
+        return {
           data: {
             tenant_id: TENANT_ID,
             donor_id: DONOR_ID,
             profile_id: USER_ID,
           },
           error: null,
-        });
+        };
       }
 
       if (fn === "donor_own_avatar_state") {
-        return Promise.resolve({
+        return {
           data: [{ state: "none", asset_id: null }],
           error: null,
-        });
+        };
       }
 
       if (fn === "donor_own_donations") {
-        return Promise.resolve({ data: [], error: null });
+        return { data: [], error: null };
       }
 
       if (fn === "donor_own_gift_page") {
-        return Promise.resolve({ data: [], error: null });
+        return { data: [], error: null };
       }
 
       if (fn === "donor_own_lifetime") {
-        return Promise.resolve({
+        return {
           data: [{ given_cents: 0, gift_count: 0 }],
           error: null,
-        });
+        };
       }
 
       if (fn === "donor_own_refund_entry_count") {
-        return Promise.resolve({ data: 0, error: null });
+        return { data: 0, error: null };
       }
 
       if (fn === "donor_own_pledges") {
-        return Promise.resolve({ data: [], error: null });
+        return { data: [], error: null };
       }
 
-      return makeChain({ data: [], error: null });
+      if (
+        [
+          "missionary_own_follower_requests",
+          "missionary_tenant_directory",
+          "missionary_own_legacy_gifts",
+          "missionary_posted_effective_lines",
+          "missionary_own_partners",
+          "missionary_own_tasks",
+          "donor_own_giving_years",
+        ].includes(fn)
+      ) {
+        return { data: [], error: null };
+      }
+
+      throw new Error(`Unexpected session RPC ${fn}`);
     });
 
     installCaller("missionary");
@@ -626,31 +722,33 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       ).status,
     ).toBe(200);
 
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
-    expect(mocks.createAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
+    expect(workAsyncStorage.getStore()?.pendingRevalidatedTags).toContainEqual(
+      expect.objectContaining({ tag: `post:${POST_ID}` }),
+    );
   });
 
   it("closes #2733 metrics fallback: permission error refuses with 403 instead of returning 200 { limited: true }", async () => {
     installCaller("staff");
-    mocks.sessionFrom.mockImplementation((table: string) => {
+    sessionFrom.mockImplementation((table: string) => {
       if (table === "missionaries") {
-        return makeChain({
+        return {
           data: { id: WORKER_ID, tenant_id: TENANT_ID },
           error: null,
-        });
+        };
       }
 
       if (table === "donations") {
-        return makeChain({
+        return {
           data: null,
           error: {
             code: "42501",
             message: "permission denied for table donations",
           },
-        });
+        };
       }
 
-      return makeChain({ data: [], error: null });
+      throw new Error(`Unexpected metrics read ${table}`);
     });
 
     const { GET } =
@@ -671,7 +769,7 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       .parse(await response.json());
 
     expect(body.limited).toBeUndefined();
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 
   it("refuses non-donor and revoked-donor GET /api/donor/feed-preferences instead of returning 200 default preferences", async () => {
@@ -686,12 +784,19 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       }),
     );
 
+    assert.isDefined(nonDonorRes);
     expect(nonDonorRes.status).toBe(403);
 
     installCaller("donor");
-    mocks.sessionRpc.mockResolvedValue({
-      data: null,
-      error: { code: "42501", message: "active donor assignment required" },
+    sessionRpc.mockImplementation(async (name) => {
+      if (name !== "donor_own_feed_context") {
+        throw new Error(`Unexpected preference RPC ${name}`);
+      }
+
+      return {
+        data: null,
+        error: { code: "42501", message: "active donor assignment required" },
+      };
     });
 
     const revokedRes = await GET(
@@ -700,17 +805,24 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
       }),
     );
 
+    assert.isDefined(revokedRes);
     expect(revokedRes.status).toBe(403);
   });
 
   it("propagates permission errors in reaction routes as 403 rather than masking them as 404", async () => {
     installCaller("donor");
-    mocks.sessionRpc.mockResolvedValue({
-      data: null,
-      error: {
-        code: "42501",
-        message: "react_to_ministry_update: active assignment required",
-      },
+    sessionRpc.mockImplementation(async (name) => {
+      if (name !== "react_to_ministry_update") {
+        throw new Error(`Unexpected reaction RPC ${name}`);
+      }
+
+      return {
+        data: null,
+        error: {
+          code: "42501",
+          message: "react_to_ministry_update: active assignment required",
+        },
+      };
     });
     const { POST } = await import("../../../../packages/api/src/posts/like");
 
@@ -723,6 +835,6 @@ describe("AL-2677 WP4b Wave 2A zero getAdminClient fallback and refusal hardenin
     );
 
     expect(response.status).toBe(403);
-    expect(mocks.getAdminClient).not.toHaveBeenCalled();
+    expect(getAdminClient).not.toHaveBeenCalled();
   });
 });

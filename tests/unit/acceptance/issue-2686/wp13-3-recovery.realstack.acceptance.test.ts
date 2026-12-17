@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { describe, expect, it, test } from "vitest";
+import { assert, describe, expect, it, test } from "vitest";
 
 import type { Tick } from "@asym/database/types";
 
+import {
+  isInteger,
+  readRequiredRow,
+  readRows,
+} from "../../../fixtures/pg-results";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -65,7 +70,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
       );
 
-      const total = fileTotals(rows, w.A.entity)[`${w.A.entity}/usd`]!;
+      const total = fileTotals(rows, w.A.entity)[`${w.A.entity}/usd`];
       const sealed = await sealGiftFile(db, w.A.admin, SOURCE, rows);
       ok(await commitSealed(db, w.A.admin, sealed));
 
@@ -109,7 +114,7 @@ describe.skipIf(!ADMIN_URL)(
           [sealed.batchId, retaken.attempt],
         );
 
-        expect(applied.rows[0]!.tick).toEqual({
+        expect(readRequiredRow(applied.rows[0]).tick).toEqual({
           state: "committing",
           cursor: 10,
           problem: null,
@@ -126,7 +131,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const termination = await db.query<{ terminated: boolean }>(
           "SELECT pg_terminate_backend($1, 5000) AS terminated",
-          [pid.rows[0]!.pid],
+          [readRequiredRow(pid.rows[0]).pid],
         );
 
         expect(termination.rows).toEqual([{ terminated: true }]);
@@ -178,14 +183,13 @@ describe.skipIf(!ADMIN_URL)(
         paused.problem,
       ]).toEqual(["paused", "apply", 1, problem]);
       expect(paused.actual?.counts.gift).toBe(1);
-      expect(
-        (
-          await db.query(
-            "SELECT source_occurrence_key FROM public.posted_gifts WHERE tenant_id = $1 AND posting_kind = 'import' ORDER BY 1",
-            [tenant],
-          )
-        ).rows.map((r) => r.source_occurrence_key),
-      ).toEqual([`${SOURCE}:g-1`]);
+
+      return (
+        await db.query<{ source_occurrence_key: string }>(
+          "SELECT source_occurrence_key FROM public.posted_gifts WHERE tenant_id = $1 AND posting_kind = 'import' ORDER BY 1",
+          [tenant],
+        )
+      ).rows.map((r) => r.source_occurrence_key);
     }
 
     it("rejects another organization's donor during the posting fixture's dry run", async () => {
@@ -215,11 +219,9 @@ describe.skipIf(!ADMIN_URL)(
 
       ok(await commitSealed(db, w.A.admin, sealed));
 
-      await expectPausedAtSecondRow(
-        w.A.tenant,
-        sealed,
-        "gift_target_unavailable",
-      );
+      await expect(
+        expectPausedAtSecondRow(w.A.tenant, sealed, "gift_target_unavailable"),
+      ).resolves.toEqual([`${SOURCE}:g-1`]);
       expect((await giftTotals(w.B.tenant)).gifts).toBe(0);
     });
 
@@ -240,11 +242,9 @@ describe.skipIf(!ADMIN_URL)(
         [targets.worker],
       );
 
-      await expectPausedAtSecondRow(
-        w.A.tenant,
-        sealed,
-        "gift_target_unavailable",
-      );
+      await expect(
+        expectPausedAtSecondRow(w.A.tenant, sealed, "gift_target_unavailable"),
+      ).resolves.toEqual([`${SOURCE}:g-1`]);
     });
 
     it("pauses without overwriting when the row's external identifier was bound to another gift after the dry run", async () => {
@@ -284,11 +284,9 @@ describe.skipIf(!ADMIN_URL)(
         throw error;
       }
 
-      await expectPausedAtSecondRow(
-        w.A.tenant,
-        sealed,
-        "gift_binding_conflict",
-      );
+      await expect(
+        expectPausedAtSecondRow(w.A.tenant, sealed, "gift_binding_conflict"),
+      ).resolves.toEqual([`${SOURCE}:g-1`]);
       expect(
         (
           await db.query(
@@ -321,18 +319,18 @@ describe.skipIf(!ADMIN_URL)(
       const facts = async () => {
         await resetRole(db);
 
-        return (
-          await db.query(
-            `SELECT to_jsonb(g) AS gift,
+        const result = await db.query(
+          `SELECT to_jsonb(g) AS gift,
                     (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.line_number)
                        FROM public.posted_gift_lines AS l
                       WHERE l.tenant_id = g.tenant_id AND l.posted_gift_id = g.id) AS lines
                FROM public.posted_gifts AS g
               WHERE g.tenant_id = $1
               ORDER BY g.source_occurrence_key`,
-            [w.A.tenant],
-          )
-        ).rows;
+          [w.A.tenant],
+        );
+
+        return readRows(result.rows);
       };
 
       const before = await facts();
@@ -352,10 +350,15 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(requested.ok, requested.ok ? "" : requested.message).toBe(true);
-      const request = requested.ok ? requested.rows[0]!.r : null;
-      expect(request?.status).toBe("pending");
 
-      const decide = (who: ImportActor, id: string) =>
+      const request = requested.ok
+        ? readRequiredRow(requested.rows[0]).r
+        : null;
+
+      expect(request?.status).toBe("pending");
+      assert.isNotNull(request);
+
+      const decide = (who: ImportActor, id: string | undefined) =>
         callAsActor<{ r: { status: string } }>(
           db,
           who,
@@ -363,12 +366,14 @@ describe.skipIf(!ADMIN_URL)(
           [id, "Checked against the old system"],
         );
 
-      const self = await decide(w.A.admin, request!.id);
+      const self = await decide(w.A.admin, request.id);
       expect(self.ok ? "approved" : self.code).toBe("42501");
-      const approved = await decide(w.A.secondAdmin, request!.id);
-      expect(approved.ok ? approved.rows[0]!.r.status : approved.message).toBe(
-        "approved",
-      );
+      const approved = await decide(w.A.secondAdmin, request.id);
+      expect(
+        approved.ok
+          ? readRequiredRow(approved.rows[0]).r.status
+          : approved.message,
+      ).toBe("approved");
 
       const item = (gift: string) =>
         callAsActor<{ r: { id?: string; status: string } }>(
@@ -379,18 +384,20 @@ describe.skipIf(!ADMIN_URL)(
         );
 
       const pending = await item(g2);
-      expect(pending.ok ? pending.rows[0]!.r.status : pending.message).toBe(
-        "pending",
-      );
+      expect(
+        pending.ok
+          ? readRequiredRow(pending.rows[0]).r.status
+          : pending.message,
+      ).toBe("pending");
 
       const second = await decide(
         w.A.secondAdmin,
-        pending.ok ? pending.rows[0]!.r.id! : "",
+        pending.ok ? readRequiredRow(pending.rows[0]).r.id : "",
       );
 
-      expect(second.ok ? second.rows[0]!.r.status : second.message).toBe(
-        "approved",
-      );
+      expect(
+        second.ok ? readRequiredRow(second.rows[0]).r.status : second.message,
+      ).toBe("approved");
 
       const policy = await callAsActor(
         db,
@@ -401,9 +408,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(policy.ok, policy.ok ? "" : policy.message).toBe(true);
       const direct = await item(g3);
-      expect(direct.ok ? direct.rows[0]!.r.status : direct.message).toBe(
-        "applied",
-      );
+      expect(
+        direct.ok ? readRequiredRow(direct.rows[0]).r.status : direct.message,
+      ).toBe("applied");
 
       await resetRole(db);
       expect(
@@ -540,7 +547,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const pid = processRows[0]?.pid;
 
-        if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) {
+        if (!isInteger(pid) || !Number.isSafeInteger(pid) || pid <= 0) {
           throw new Error("Missing committer process ID");
         }
 
@@ -607,11 +614,13 @@ describe.skipIf(!ADMIN_URL)(
 
         ok(await commitSealed(db, w.A.admin, sealed));
 
-        await expectPausedAtSecondRow(
-          w.A.tenant,
-          sealed,
-          "gift_target_unavailable",
-        );
+        await expect(
+          expectPausedAtSecondRow(
+            w.A.tenant,
+            sealed,
+            "gift_target_unavailable",
+          ),
+        ).resolves.toEqual([`${SOURCE}:g-1`]);
       }
     });
 
@@ -627,8 +636,11 @@ describe.skipIf(!ADMIN_URL)(
         ],
       });
 
-      gift.lines[0]!.target_ref = `core:${funds[1]}`;
-      gift.lines[2]!.target_ref = `core:${funds[0]}`;
+      const [firstLine, , lastLine] = gift.lines;
+      assert.isDefined(firstLine);
+      firstLine.target_ref = `core:${funds[1]}`;
+      assert.isDefined(lastLine);
+      lastLine.target_ref = `core:${funds[0]}`;
       const sealed = await sealGiftFile(db, w.A.admin, SOURCE, [gift]);
       ok(await commitSealed(db, w.A.admin, sealed));
       const claim = await claimFor(db, "apply", sealed.batchId);
@@ -668,10 +680,10 @@ describe.skipIf(!ADMIN_URL)(
             async () => {
               const locks = await closer.query<{ waiting: boolean }>(
                 "SELECT pg_backend_pid() = ANY(pg_blocking_pids($1)) AS waiting",
-                [rows[0]!.pid],
+                [readRequiredRow(rows[0]).pid],
               );
 
-              return locks.rows[0]!.waiting;
+              return readRequiredRow(locks.rows[0]).waiting;
             },
             { timeout: 5000 },
           )
@@ -748,20 +760,22 @@ describe.skipIf(!ADMIN_URL)(
         await poster.query("BEGIN");
         await poster.query("SET LOCAL ROLE service_role");
 
-        const posted = await poster.query(
+        const posted = await poster.query<{ tick: Tick }>(
           "SELECT public.apply_import_chunk($1, $2) AS tick",
           [sealed.batchId, claim.attempt],
         );
 
-        expect(posted.rows[0]!.tick.state).toBe("committed");
+        expect(readRequiredRow(posted.rows[0]).tick.state).toBe("committed");
+
+        const party = readRequiredRow(parties.rows[0]);
 
         for (const [table, id] of [
           ["donors", targets.donor],
-          ["parties", parties.rows[0]!.donor],
+          ["parties", party.donor],
           ["legal_entities", w.A.entity],
           ["funds", targets.fund],
           ["missionaries", targets.worker],
-          ["parties", parties.rows[0]!.worker],
+          ["parties", party.worker],
         ]) {
           await expect(
             db.query(
@@ -805,11 +819,9 @@ describe.skipIf(!ADMIN_URL)(
         [fund],
       );
 
-      await expectPausedAtSecondRow(
-        w.A.tenant,
-        stuck,
-        "gift_target_unavailable",
-      );
+      await expect(
+        expectPausedAtSecondRow(w.A.tenant, stuck, "gift_target_unavailable"),
+      ).resolves.toEqual([`${SOURCE}:g-1`]);
 
       const original = await outcomes(w.A.tenant, stuck.batchId);
       expect(original).toHaveLength(1);

@@ -1,7 +1,10 @@
+import { createAuthRequests } from "../../../auth/next-auth-request";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 
-import { GET as mediaGet } from "@asym/api/media/route";
+import { createRequestSessionClient } from "../../../../../packages/api/src/shared/request-session-client";
+import { readMediaVariant } from "@asym/api/storage/media-store";
+import { getMedia } from "@asym/api/media/route";
 import { NextRequest } from "next/server";
 import {
   afterEach,
@@ -16,35 +19,13 @@ import {
 import type * as AuthContextModule from "@asym/auth/context";
 import type { AuthContext } from "@asym/auth/context";
 
-const mocks = vi.hoisted(() => ({ getAuthContext: vi.fn() }));
+const mocks = {
+  getAuthContext: vi.fn<typeof AuthContextModule.getAuthContext>(),
+};
+
+const requests = createAuthRequests();
 const reached: string[] = [];
 const rejected: unknown[] = [];
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof AuthContextModule>()),
-  getAuthContext: mocks.getAuthContext,
-}));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Provide a signed-in image request cookie jar for the real session reader outside Next.
-vi.mock("next/headers", () => ({
-  cookies: async () => ({
-    getAll: () => [
-      {
-        name: "sb-127-auth-token",
-        value: `base64-${Buffer.from(
-          JSON.stringify({
-            access_token: "media-reader",
-            refresh_token: "media-refresh",
-            expires_at: Math.floor(Date.now() / 1000) + 3600,
-            expires_in: 3600,
-            token_type: "bearer",
-            user: { id: refused.userId },
-          }),
-        ).toString("base64url")}`,
-      },
-    ],
-  }),
-}));
 
 const tenantA = randomUUID();
 const assignmentA = randomUUID();
@@ -64,11 +45,35 @@ const refused: AuthContext = {
 };
 
 async function get() {
-  const request = new NextRequest(`http://localhost:3000/api/media/${assetId}`);
+  const session = Buffer.from(
+    JSON.stringify({
+      access_token: "media-reader",
+      refresh_token: "media-refresh",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      expires_in: 3600,
+      token_type: "bearer",
+      user: { id: refused.userId },
+    }),
+  ).toString("base64url");
 
-  const response = await mediaGet(request, {
-    params: Promise.resolve({ assetId }),
-  });
+  const request = new NextRequest(
+    `http://localhost:3000/api/media/${assetId}`,
+    { headers: { cookie: `sb-127-auth-token=base64-${session}` } },
+  );
+
+  const response = await requests.inRequest(
+    request,
+    async () =>
+      await getMedia(
+        request,
+        { params: Promise.resolve({ assetId }) },
+        {
+          readVariant: readMediaVariant,
+          readAuth: mocks.getAuthContext,
+          openSession: createRequestSessionClient,
+        },
+      ),
+  );
 
   return { request, response };
 }
@@ -116,7 +121,8 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await requests.settle();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   assert.deepEqual(rejected.splice(0), []);

@@ -6,9 +6,20 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { assert, afterEach, beforeEach, expect, test, vi } from "vitest";
-import DonorHistoryPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
+import HistoryPage, {
+  DonorHistoryView,
+} from "../../../../apps/donor/app/(dashboard)/donor-dashboard/history/page-content";
+
+import { donorHistoryTransactionsCollection } from "../../../../packages/database/collections/donor-history";
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
+import { useCalendarNow } from "@asym/lib/hooks";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 
 const history = vi.hoisted(() => ({
   isError: false,
@@ -24,21 +35,35 @@ function RouteLayer({ children }: { children: React.ReactNode }) {
   );
 }
 
-vi.mock("@asym/database/hooks", () => ({
-  useDonorHistoryTransactions: () => ({
-    data: [],
-    isLoading: history.isLoading,
-    isError: history.isError,
-    collection: { utils: { refetch: history.refetch } },
-  }),
-  useDonorPortalSnapshot: () => ({ data: undefined }),
-}));
+const client = new QueryClient({
+  defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+});
+
+function DonorHistoryPage() {
+  const monthKey = useCalendarNow("month");
+
+  return monthKey === null ? null : (
+    <QueryClientProvider client={client}>
+      <DonorHistoryView
+        monthKey={monthKey}
+        transactionsQuery={{ ...history, data: [] }}
+      />
+    </QueryClientProvider>
+  );
+}
 
 function deferred<T>() {
   return Promise.withResolvers<T>();
 }
 
+const unexpected: string[] = [];
+
 beforeEach(() => {
+  client.setQueryData(["donor", "portal"], null);
+  vi.stubGlobal("fetch", async (path: string) => {
+    unexpected.push(path);
+    throw new Error("Unexpected history read");
+  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -60,12 +85,19 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  vi.unstubAllEnvs();
+  await donorHistoryTransactionsCollection.cleanup();
+  getQueryClient().setQueryDefaults(["donor", "history", "transactions"], {});
+  getQueryClient().clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   history.isError = false;
   history.isLoading = false;
   history.refetch.mockReset();
+  client.clear();
+  assert.deepEqual(unexpected.splice(0), []);
 });
 
 function failToLoad() {
@@ -115,7 +147,7 @@ test("offers Try again instead of asking the donor to refresh the page", () => {
 test("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
   const pending = deferred<unknown>();
   history.refetch.mockReturnValue(pending.promise);
-  const { retry } = failToLoad();
+  const { view, retry } = failToLoad();
   fireEvent.click(retry);
   expect(history.refetch).toHaveBeenCalledOnce();
 
@@ -128,6 +160,7 @@ test("keeps focus on Try again while it retries, then moves it to the heading on
   expect(history.refetch).toHaveBeenCalledOnce();
 
   history.isError = false;
+  view.rerender(<DonorHistoryPage />);
   await act(async () => pending.resolve([{ isError: false, data: [] }]));
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   expect(
@@ -141,7 +174,7 @@ test("keeps focus on Try again while it retries, then moves it to the heading on
 test("returns to Try again and says so again when the retry fails", async () => {
   const pending = deferred<unknown>();
   history.refetch.mockReturnValue(pending.promise);
-  const { retry } = failToLoad();
+  const { view, retry } = failToLoad();
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
 
@@ -166,6 +199,7 @@ test("returns to Try again and says so again when the retry fails", async () => 
   fireEvent.click(again);
   expect(history.refetch).toHaveBeenCalledTimes(3);
   history.isError = false;
+  view.rerender(<DonorHistoryPage />);
   await act(async () => {});
   expect(document.activeElement).toBe(
     screen.getByRole("heading", { level: 1, name: "Giving history" }),
@@ -211,4 +245,78 @@ test("leaves focus alone when the gifts recover on their own while nothing has f
       .getByRole("heading", { level: 1, name: "Giving history" })
       .hasAttribute("tabindex"),
   ).toBe(false);
+});
+
+test("the history page reads the transaction collection and keeps the search available", async () => {
+  vi.setSystemTime(new Date("2024-12-01T12:00:00Z"));
+  render(
+    <QueryClientProvider client={client}>
+      <HistoryPage />
+    </QueryClientProvider>,
+    { wrapper: RouteLayer },
+  );
+  await screen.findByRole("textbox", { name: "Search giving history" });
+  await screen.findByText(
+    /2 gifts to Clean Water Initiative and The Miller Family/,
+  );
+  expect(screen.getByText("$600.00")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Giving history" })).toBeTruthy();
+});
+
+test("Try again refetches the failed transaction collection and shows the returned gift", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.setSystemTime(new Date("2024-12-01T12:00:00Z"));
+  getQueryClient().setQueryDefaults(["donor", "history", "transactions"], {
+    retry: false,
+  });
+  const pending = deferred<Response>();
+
+  const read = vi
+    .fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockReturnValueOnce(pending.promise);
+
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (path === "/api/donor/portal" && init?.method === "GET") {
+      return await read();
+    }
+
+    unexpected.push(path);
+    throw new Error("Unexpected history read");
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <HistoryPage />
+    </QueryClientProvider>,
+    { wrapper: RouteLayer },
+  );
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(read).toHaveBeenCalledOnce();
+  act(() => retry.focus());
+  fireEvent.click(retry);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("button", { name: "Trying again…" })).toBe(retry);
+  expect(document.activeElement).toBe(retry);
+
+  const gift = {
+    id: "TX-recovered",
+    date: "2024-11-10",
+    amount: 42,
+    method: "Card",
+    type: "One-Time",
+    status: "Paid",
+    designation: { name: "Recovered gift", type: "fund", avatarUrl: null },
+    receiptFile: null,
+  };
+
+  await act(async () => {
+    pending.resolve(Response.json({ portal: { donations: [gift] } }));
+  });
+  await screen.findByText(/1 gift to Recovered gift/);
+  expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
+  expect(document.activeElement).toBe(
+    screen.getByRole("heading", { level: 1, name: "Giving history" }),
+  );
+  expect(read).toHaveBeenCalledTimes(2);
 });

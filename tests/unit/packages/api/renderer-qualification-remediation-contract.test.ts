@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import {
   buildFixtureContestInput,
@@ -185,7 +186,7 @@ describe("renderer qualification remediation contract", () => {
       null,
       7,
       true,
-      new String("boxed-key"),
+      z.instanceof(String).parse(new Object("boxed-key")),
     ]) {
       const store = new InMemoryRendererQualificationStore();
       await sealSubmission(charter, store, 0, "2026-07-22T13:00:00.000Z");

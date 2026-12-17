@@ -274,9 +274,10 @@ describe.skipIf(!ADMIN_URL)(
       "%s: the owner reads their row (claimed with profile_id empty, and backfilled), another user of the tenant and the same user in another tenant read none of it, and the staff branch keeps its tenant",
       async (table, cells) => {
         for (const [person, rows] of Object.entries(cells)) {
-          await expect(visible(callerName(person), table)).resolves.toEqual(
-            rows,
-          );
+          await expect(
+            visible(callerName(person), table),
+            person,
+          ).resolves.toEqual(rows);
         }
       },
     );

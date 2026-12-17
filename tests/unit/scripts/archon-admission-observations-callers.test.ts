@@ -1,10 +1,4 @@
-import {
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -30,40 +24,18 @@ import type { Mock } from "vitest";
 import type { EligibilityInput } from "../../../scripts/archon-factory/pack/.shared/eligibility";
 import { createGitHub } from "../../../scripts/archon-factory/pack/.shared/github.mjs";
 
-function factoryConfig(root: string) {
-  return {
-    version: 1,
-    limits: { admittedIssues: 2 },
-    root,
-    repository: {
-      slug: "Asymmetric-al/core",
-      targetBranch: "develop",
-      remote: "https://example.invalid/core.git",
-      mergeMethod: "merge",
-    },
-    archon: {
-      serviceHome: "/home/admin",
-      home: "/fixture/archon",
-      executable: "/fixture/bin/archon",
-      hostId: "fixture",
-      port: 3190,
-    },
-    git: {
-      executable: "/fixture/bin/git",
-      authorName: "Fixture",
-      authorEmail: "fixture@example.invalid",
-    },
-    github: { executable: "/fixture/bin/gh", configDir: "/profiles/gh" },
-    executor: {
-      docker: "/fixture/bin/docker",
-      image: `sha256:${"f".repeat(64)}`,
-    },
-    owners: {
-      conrad: { profile: "/home/admin/.claude", githubLogin: "conrad" },
-    },
-    defaultEndState: "PR_READY",
-  };
-}
+import { factoryConfig, prepareIdentity } from "./archon-admission-fixture";
+import { readRunIdentity } from "../../../scripts/archon-factory/pack/.shared/identity.mjs";
+
+let identity: Awaited<ReturnType<typeof prepareIdentity>>;
+const runId = "select-observations";
+
+const execution = {
+  runId,
+  path: "facts",
+  invocation: { id: "facts-call", loopPath: [] },
+  attempt: { id: "facts-attempt" },
+};
 
 let config: FactoryConfig;
 let archon: FakeArchon;
@@ -71,14 +43,6 @@ let github: FakeGitHub | RealGitHub;
 
 const unexpectedCalls: string[] = [];
 const events: string[] = [];
-
-vi.mock("../../../scripts/archon-factory/pack/.shared/identity.mjs", () => ({
-  serviceNativeIdentity: () => events.push("owner"),
-  ensureInitialRunIdentity: async () => {
-    await Promise.resolve();
-    events.push("identity");
-  },
-}));
 
 const EXIT = new Error("selector fixture exited");
 const MERGE = "2".repeat(40);
@@ -274,7 +238,15 @@ vi.mock("node:child_process", async (original) => {
         const command = [executable, ...args].join(" ");
         const [group, verb, name] = args;
 
-        if (command === "/fixture/bin/gh auth token --hostname github.com") {
+        if (
+          executable === identity.claude &&
+          JSON.stringify(args) === JSON.stringify(["auth", "status", "--json"])
+        ) {
+          events.push("identity");
+          child.stdout.end(JSON.stringify(identity.account));
+        } else if (
+          command === "/fixture/bin/gh auth token --hostname github.com"
+        ) {
           child.stdout.end("fixture-token");
         } else if (
           executable === "/fixture/bin/git" &&
@@ -289,12 +261,12 @@ vi.mock("node:child_process", async (original) => {
           return;
         } else if (
           command ===
-          "/fixture/bin/archon state list --prefix core/issues/ --values"
+          `${config.archon.executable} state list --prefix core/issues/ --values`
         ) {
           events.push("list");
           child.stdout.end(JSON.stringify(issueListing()));
         } else if (
-          executable === "/fixture/bin/archon" &&
+          executable === config.archon.executable &&
           group === "state" &&
           verb === "get" &&
           args.length === 3 &&
@@ -320,6 +292,33 @@ vi.mock("node:child_process", async (original) => {
 });
 
 async function githubResponse(address: string, init: RequestInit) {
+  if (
+    address === `http://127.0.0.1:3190/api/workflows/runs/${runId}` &&
+    init.redirect === "error" &&
+    init.method === undefined
+  ) {
+    events.push("metadata");
+
+    return Response.json({
+      run: {
+        id: runId,
+        status: "running",
+        parent_run_id: null,
+        adopted_from_run_id: null,
+        workflow_name: "core-select",
+      },
+      events: [
+        { workflow_run_id: runId, event_type: "workflow_started" },
+        {
+          workflow_run_id: runId,
+          event_type: "node_started",
+          step_name: "facts",
+          data: execution,
+        },
+      ],
+    });
+  }
+
   if (!URL.canParse(address)) {
     unexpectedCalls.push(address);
     throw new Error("Invalid GitHub request URL");
@@ -410,12 +409,7 @@ beforeEach(() => {
   unexpectedCalls.length = 0;
   events.length = 0;
   root = mkdtempSync(path.join(tmpdir(), "archon-observations-"));
-  config = factoryConfig(
-    root
-      .split(path.sep)
-      .join("/")
-      .replace(/^[A-Za-z]:/, ""),
-  );
+  config = factoryConfig(root);
   vi.stubEnv("ARCHON_CLI_COMMAND", JSON.stringify([config.archon.executable]));
   vi.stubGlobal("fetch", githubResponse);
   scope = {
@@ -537,9 +531,8 @@ afterEach(() => {
 });
 
 async function facts() {
-  const file = path.join(root, "config.json");
-  writeFileSync(file, JSON.stringify(config));
-  vi.stubEnv("CORE_FACTORY_CONFIG", file);
+  identity = await prepareIdentity(config, runId);
+  vi.stubEnv("ARCHON_NODE_EXECUTION", JSON.stringify(execution));
 
   await expect(
     import("../../../scripts/archon-factory/pack/select/scripts/facts.ts"),
@@ -584,8 +577,21 @@ function firstDependencyProblems(summaries: unknown) {
 
 describe("selector admission observations through facts.ts", () => {
   it("awaits native identity before listing or GitHub observations", async () => {
+    scope.owner = "other";
+    identity = await prepareIdentity(config, runId);
+    await expect(
+      import("../../../scripts/archon-factory/pack/select/scripts/facts.ts"),
+    ).rejects.toMatchObject({ code: "identity-owner-mismatch" });
+    expect(events).toEqual([]);
+    vi.resetModules();
+    scope.owner = "conrad";
     await facts();
-    expect(events.slice(0, 3)).toEqual(["owner", "identity", "list"]);
+    expect(events.slice(0, 3)).toEqual(["metadata", "identity", "list"]);
+    expect(readRunIdentity({ config, runId })).toEqual({
+      v: 1,
+      runId,
+      ...identity.binding,
+    });
   });
 
   it("blocks multiline prerequisite lists while leaving unrelated work selectable", async () => {

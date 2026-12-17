@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, describe, expect, it } from "vitest";
 
 import manifest from "../../../package.json";
 
@@ -156,8 +156,13 @@ describe("Ultracite anti-slop alias scopes", () => {
       applyPatch(pristineRoot, true);
     }
 
-    expect(hash(pristine), "unmodified upstream plugin").toBe(pristineHash);
-    expect(readFileSync(pristine, "utf-8")).toContain(
+    assert.strictEqual(
+      hash(pristine),
+      pristineHash,
+      "unmodified upstream plugin",
+    );
+    assert.include(
+      readFileSync(pristine, "utf-8"),
       `at commit ${bundleRevision}.`,
     );
     copyFileSync(pristine, patched);

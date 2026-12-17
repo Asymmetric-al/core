@@ -499,7 +499,7 @@ describe.skipIf(!ADMIN_URL)(
             await finish(c);
           }
 
-          await expect(counts()).resolves.toEqual(before);
+          await expect(counts(), label).resolves.toEqual(before);
         }
 
         const second = randomUUID();

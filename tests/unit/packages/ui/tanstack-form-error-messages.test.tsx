@@ -62,11 +62,19 @@ afterEach(() => {
 });
 
 describe("Asym form field refusals", () => {
-  it.each([
+  it.each<[string, unknown, string]>([
     ["a sentence", "Name is required", "Name is required"],
     ["an issue with a message", { message: "Too short" }, "Too short"],
-    ["an error", new Error("Refused"), "Refused"],
-    ["an error without a message", new Error(""), "Error"],
+    ...(
+      [
+        ["an error", "Refused", "Refused"],
+        ["an error without a message", "", "Error"],
+      ] as const
+    ).map(([name, message, shown]): [string, Error, string] => [
+      name,
+      new Error(message),
+      shown,
+    ]),
     ["an object without a message", { code: "too_small" }, "[object Object]"],
     ["an object with a blank message", { message: "" }, "[object Object]"],
     ["a number", 42, "42"],

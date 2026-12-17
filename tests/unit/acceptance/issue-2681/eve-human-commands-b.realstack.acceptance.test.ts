@@ -370,6 +370,7 @@ describe.skipIf(!ADMIN_URL)(
           ]) {
             await expect(
               setRecipient(opA, profile, true, false),
+              profile,
             ).resolves.toMatchObject({
               ok: false,
               code: "P0002",
@@ -553,6 +554,7 @@ describe.skipIf(!ADMIN_URL)(
           ] as const) {
             await expect(
               asRoleInTx(db, "service_role", sql, [...params]),
+              sql,
             ).resolves.toMatchObject({ ok: false, code: "42501" });
           }
 
@@ -567,6 +569,7 @@ describe.skipIf(!ADMIN_URL)(
                 `SELECT count(*) FROM public.${table} WHERE tenant_id = $1`,
                 [A],
               ),
+              table,
             ).resolves.toMatchObject({ ok: true });
           }
 
@@ -581,6 +584,7 @@ describe.skipIf(!ADMIN_URL)(
             for (const roleName of ["service_role", "anon"] as const) {
               await expect(
                 asRoleInTx(db, roleName, call),
+                `${roleName}: ${call}`,
               ).resolves.toMatchObject({ ok: false, code: "42501" });
             }
           }

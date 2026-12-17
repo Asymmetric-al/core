@@ -1,11 +1,9 @@
-import {
-  createFakeSupabaseClient,
-  FAKE_SUPABASE_URL,
-} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { pdfRequests, templateId as TEMPLATE_ID } from "./pdf-route-fixture";
+import { templateRow } from "./pdf-template-row";
+import { assignment, tenant } from "./file-route-fixture";
+import { SupabaseClient } from "@supabase/supabase-js/dist/index.cjs";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { membershipsForRole } from "../../../fixtures/auth-memberships";
-
+import { describe, expect, it, vi } from "vitest";
 import { starterPdfTemplateFixtureByCategory } from "@asym/pdf-template-schema";
 import {
   nativePreviewAnswerSchema,
@@ -17,42 +15,7 @@ import {
   POST_NATIVE_RENDER,
 } from "../../../../packages/api/src/pdf-templates/native";
 
-import { templateRow } from "./pdf-template-row";
-
-const { getAuthContextMock, requireRoleMock } = vi.hoisted(() => ({
-  getAuthContextMock: vi.fn(),
-  requireRoleMock: vi.fn(),
-}));
-
-const transport = vi.fn<typeof fetch>();
-
-const sessionClient = createFakeSupabaseClient(transport);
-const reads = vi.spyOn(sessionClient, "from");
-
-vi.mock("@asym/auth/context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@asym/auth/context")>()),
-  getAuthContext: getAuthContextMock,
-  requireRole: requireRoleMock,
-  // AL-2675: the gates that replaced requireRole, stubbed alike.
-  requireCapability: requireRoleMock,
-  requireTenantAdministrator: requireRoleMock,
-  requireRoleClass: requireRoleMock,
-  requireAuth: () => undefined,
-  requestScopeOf: () => ({
-    tenantId: "tenant_1",
-    assignmentId: "assignment_1",
-  }),
-}));
-
-vi.mock(
-  "../../../../packages/api/src/shared/request-session-client",
-  async (importOriginal) => ({
-    ...(await importOriginal<object>()),
-    createRequestSessionClient: async () => sessionClient,
-  }),
-);
-
-const TEMPLATE_ID = "6ff7cd0e-ad92-455f-9bfc-6da56ce7ff6d";
+const { database, reads } = pdfRequests();
 
 function jsonRequest(path: string, body: unknown) {
   return new NextRequest(`https://admin.example.test${path}`, {
@@ -60,30 +23,13 @@ function jsonRequest(path: string, body: unknown) {
     headers: {
       "content-type": "application/json",
       authorization: "Bearer fixture",
+      "x-asym-role-class": "staff",
     },
     body: JSON.stringify(body),
   });
 }
 
 describe("native PDF Studio routes", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    transport.mockImplementation(async (input, init) => {
-      const req = new Request(input, init);
-      throw new Error(`Unexpected PDF request ${req.url}`);
-    });
-    getAuthContextMock.mockResolvedValue({
-      isAuthenticated: true,
-      profileId: "profile_1",
-      role: "admin",
-      tenantId: "tenant_1",
-      userId: "user_1",
-      // AL-2675: the PDF studio is the tenant administrator's.
-      memberships: membershipsForRole("admin", "tenant_1"),
-    });
-    requireRoleMock.mockReturnValue(undefined);
-  });
-
   it("returns browser preview feedback without requiring DocRaptor credentials", async () => {
     const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
 
@@ -127,14 +73,18 @@ describe("native PDF Studio routes", () => {
   });
 
   it("creates unsupported-feature reports for manual Unlayer rebuilds (D-18: AL-2677 WP4b Wave 3: the template is read on the caller's session client)", async () => {
+    using sessionClients = vi.spyOn(
+      SupabaseClient.prototype,
+      "_listenForAuthEvents",
+    );
+
     const read = vi.fn<(tenant: string | null, id: string | null) => void>();
-    transport.mockImplementationOnce(async (input, init) => {
-      const req = new Request(input, init);
+    database.mockImplementationOnce(async (req) => {
       const url = new URL(req.url);
 
       if (
         req.method !== "GET" ||
-        url.origin !== FAKE_SUPABASE_URL ||
+        url.origin !== "http://127.0.0.1:54321" ||
         url.pathname !== "/rest/v1/pdf_templates"
       ) {
         throw new Error(`Unexpected PDF read ${url}`);
@@ -150,7 +100,7 @@ describe("native PDF Studio routes", () => {
           html: "<div>Legacy</div>",
           id: TEMPLATE_ID,
           name: "Legacy donor letter",
-          tenant_id: "tenant_1",
+          tenant_id: tenant,
         }),
       ]);
     });
@@ -177,10 +127,19 @@ describe("native PDF Studio routes", () => {
         legacyTemplate: { category: "donor_letter" },
       },
     });
-    expect(reads).toHaveBeenCalledExactlyOnceWith("pdf_templates");
-    expect(reads.mock.contexts[0]).toBe(sessionClient);
+    expect(reads.mock.calls).toEqual([["pdf_templates"]]);
+    expect(reads.mock.contexts[0]).toMatchObject({
+      headers: {
+        Authorization: "Bearer fixture",
+        "x-asym-tenant": tenant,
+        "x-asym-assignment": assignment,
+      },
+    });
+    expect(reads.mock.contexts[0]).toBe(sessionClients.mock.contexts[0]);
+    expect(sessionClients).toHaveBeenCalledOnce();
+    expect(database).toHaveBeenCalledOnce();
     expect(read).toHaveBeenCalledExactlyOnceWith(
-      "eq.tenant_1",
+      `eq.${tenant}`,
       `eq.${TEMPLATE_ID}`,
     );
   });
@@ -206,18 +165,11 @@ describe("native PDF Studio routes", () => {
 
       expect(response.status).toBe(400);
       expect(reads).not.toHaveBeenCalled();
+      expect(database).not.toHaveBeenCalled();
       await expect(response.json()).resolves.toHaveProperty(
         "error",
         expect.any(String),
       );
     },
   );
-});
-
-afterEach(() => {
-  for (const result of transport.mock.settledResults) {
-    if (result.type !== "fulfilled") {
-      throw new Error("Unexpected offline request", { cause: result.value });
-    }
-  }
 });

@@ -21,9 +21,13 @@ const state = vi.hoisted(() => ({
   provider: vi.fn(),
 }));
 
-vi.mock("../../../../../packages/api/src/stripe/client", () => ({
-  createStripeClient: state.provider,
-}));
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Detect the API workspace Stripe constructor even when no payment method request follows. Transport starts after construction.
+vi.mock(
+  "../../../../../packages/api/node_modules/stripe/esm/stripe.esm.node.js",
+  () => ({
+    Stripe: state.provider,
+  }),
+);
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "forbidden-admin-fixture");
@@ -117,13 +121,23 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-
-      if (!authenticated && new URL(request.url).pathname === "/auth/v1/user") {
-        return Response.json({ message: "Expired session" }, { status: 401 });
-      }
-
       try {
+        const request = new Request(input, init);
+        const url = new URL(request.url);
+
+        if (
+          url.origin !== "http://127.0.0.1:54321" ||
+          request.headers.get("authorization") !== "Bearer fixture" ||
+          request.method !==
+            (url.pathname.startsWith("/rest/v1/rpc/") ? "POST" : "GET")
+        ) {
+          throw new Error("Unexpected billing credential or destination");
+        }
+
+        if (!authenticated && url.pathname === "/auth/v1/user") {
+          return Response.json({ message: "Expired session" }, { status: 401 });
+        }
+
         return await session(request);
       } catch (error) {
         rejected.push(error);
@@ -138,6 +152,10 @@ afterEach(() => {
 
   if (rejected.length > 0) {
     throw new AggregateError(rejected.splice(0), "Unexpected offline request");
+  }
+
+  if (state.provider.mock.calls.length) {
+    throw new Error("Unexpected billing provider");
   }
 
   if (state.getAdminClient.mock.calls.length > 0) {

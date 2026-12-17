@@ -442,7 +442,7 @@ describe.each(MODES)(
               ),
             );
 
-            expect(normalizedAnswer).toEqual(plainAnswer);
+            expect(normalizedAnswer, `${path} on ${host}`).toEqual(plainAnswer);
           }
         }
       },

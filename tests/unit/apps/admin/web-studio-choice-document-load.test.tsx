@@ -1,4 +1,9 @@
 // @vitest-environment jsdom
+import { OrganizationChooser } from "@asym/ui/components/auth/organization-chooser";
+import { isValidElement } from "react";
+import { SessionDocument } from "@asym/database/document-scope";
+import * as real from "../../../../apps/admin/app/(auth)/web-studio/organization/actions";
+import type { ComponentProps } from "react";
 import {
   cleanup,
   fireEvent,
@@ -37,12 +42,10 @@ const state = vi.hoisted(() => ({
 
 const loadDocument = vi.fn();
 
-const actions = vi.hoisted(() => ({
-  choose: vi.fn(async () => undefined),
-  chooseToLoad: vi.fn(async () => ({
-    load: "/admin/web-studio/collections/pages",
-  })),
-}));
+const actions = {
+  choose: vi.fn<(data: FormData) => Promise<void>>(),
+  chooseToLoad: vi.fn(real.chooseWebStudioOrganizationToLoad),
+};
 
 const session = JSON.stringify({
   access_token: "studio-access",
@@ -122,18 +125,6 @@ vi.mock("next/headers", () => ({
   headers: async () => state.headers,
 }));
 
-vi.mock(
-  "../../../../apps/admin/app/(auth)/web-studio/organization/actions",
-  () => ({
-    chooseWebStudioOrganization: actions.choose,
-    chooseWebStudioOrganizationToLoad: actions.chooseToLoad,
-  }),
-);
-
-const real = await vi.importActual<
-  typeof import("../../../../apps/admin/app/(auth)/web-studio/organization/actions")
->("../../../../apps/admin/app/(auth)/web-studio/organization/actions");
-
 const { default: WebStudioOrganizationPage } =
   await import("../../../../apps/admin/app/(auth)/web-studio/organization/page");
 
@@ -170,11 +161,44 @@ function onName(js: boolean) {
 }
 
 async function openChooserPage(params: Record<string, string>) {
-  return await resolveAsyncElement(
+  const page = await resolveAsyncElement(
     WebStudioOrganizationPage({
       searchParams: Promise.resolve(params),
     }),
   );
+
+  if (
+    !isValidElement<ComponentProps<typeof SessionDocument>>(page) ||
+    page.type !== SessionDocument
+  ) {
+    throw new Error("Missing signed-in document");
+  }
+
+  const chooser = page.props.children;
+
+  if (
+    !isValidElement<ComponentProps<typeof OrganizationChooser>>(chooser) ||
+    chooser.type !== OrganizationChooser ||
+    !chooser.props.choose
+  ) {
+    throw new Error("Missing Web Studio choice");
+  }
+
+  const { choose, organizations } = chooser.props;
+  const callback = "action" in choose ? choose.action : choose.loadAction;
+
+  const observed =
+    "action" in choose
+      ? { ...choose, action: actions.choose }
+      : { ...choose, loadAction: actions.chooseToLoad };
+
+  render(
+    <SessionDocument signal={page.props.signal}>
+      <OrganizationChooser organizations={organizations} choose={observed} />
+    </SessionDocument>,
+  );
+
+  return callback;
 }
 
 beforeEach(() => {
@@ -274,7 +298,9 @@ describe("on: the choice's action", () => {
 describe("on: the chooser loads Web Studio as a document", () => {
   it("loads the answered address after a choice (base: the redirect is soft)", async () => {
     onName(true);
-    render(await openChooserPage({ next: "/web-studio/collections/pages" }));
+    await expect(
+      openChooserPage({ next: "/web-studio/collections/pages" }),
+    ).resolves.toBe(real.chooseWebStudioOrganizationToLoad);
     const finance = screen.getByRole("button", { name: /Finance/ });
     const choice = finance.closest("form");
     assert.isNotNull(choice);
@@ -297,7 +323,16 @@ describe("on: the chooser loads Web Studio as a document", () => {
 describe("off: today's chooser and action (guard)", () => {
   it("posts the choice to today's action and loads nothing itself", async () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
-    render(await openChooserPage({ next: "/web-studio/collections/pages" }));
+    actions.choose.mockImplementationOnce(async (data) => {
+      await expect(
+        real.chooseWebStudioOrganization(data),
+      ).rejects.toMatchObject({
+        digest: "NEXT_REDIRECT;replace;/web-studio/collections/pages;307;",
+      });
+    });
+    await expect(
+      openChooserPage({ next: "/web-studio/collections/pages" }),
+    ).resolves.toBe(real.chooseWebStudioOrganization);
     const finance = screen.getByRole("button", { name: /Finance/ });
     const choice = finance.closest("form");
     assert.isNotNull(choice);
@@ -308,6 +343,7 @@ describe("off: today's chooser and action (guard)", () => {
     });
     fireEvent.click(finance);
     await waitFor(() => expect(actions.choose).toHaveBeenCalledOnce());
+    await actions.choose.mock.results[0]?.value;
     expect(actions.chooseToLoad).not.toHaveBeenCalled();
     expect(loadDocument).not.toHaveBeenCalled();
   });

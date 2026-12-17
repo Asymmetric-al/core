@@ -2248,7 +2248,10 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0],
           );
 
-        await expect(correctionFundLock()).resolves.toEqual({
+        await expect(
+          correctionFundLock(),
+          "the Down drops the correction's fund lock trigger and its function",
+        ).resolves.toEqual({
           fn: false,
           trg: false,
         });
@@ -2318,7 +2321,10 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(reappliedStarter).toBe(2);
-        await expect(correctionFundLock()).resolves.toEqual({
+        await expect(
+          correctionFundLock(),
+          "Up re-applied installs the correction's fund lock again",
+        ).resolves.toEqual({
           fn: true,
           trg: true,
         });
