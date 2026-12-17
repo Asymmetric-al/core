@@ -25,7 +25,36 @@ const pageSchema = z.object({
 
 type MonthlyPage = z.infer<typeof pageSchema>;
 
-type MonthlyGift = { group_id: string; status: string; stop_failed?: boolean };
+type MonthlyGift = {
+  group_id: string;
+  status: string;
+  stop_failed?: boolean;
+  amount_change?: string | null;
+  card_change?: string | null;
+};
+
+function currentGifts<T extends MonthlyGift>(pages: { gifts: T[] }[]) {
+  const gifts = new Map<string, T>();
+
+  for (const page of pages) {
+    for (const gift of page.gifts) {
+      gifts.set(gift.group_id, gift);
+    }
+  }
+
+  return [...gifts.values()];
+}
+
+function awaitingProvider(gift: MonthlyGift) {
+  if (gift.status === "stop_pending") {
+    return !gift.stop_failed;
+  }
+
+  return (
+    (gift.status === "active" || gift.status === "past_due") &&
+    (gift.amount_change === "pending" || gift.card_change === "pending")
+  );
+}
 
 export function useDonorRecurring<T extends MonthlyGift>(
   donorId: string,
@@ -49,26 +78,18 @@ export function useDonorRecurring<T extends MonthlyGift>(
       return { gifts: parse(commitments), nextCursor };
     },
     getNextPageParam: (page) => page.nextCursor,
-    select: (data) => {
-      const gifts = new Map<string, T>();
-
-      for (const page of data.pages) {
-        for (const gift of page.gifts) {
-          gifts.set(gift.group_id, gift);
-        }
+    select: (data) => currentGifts(data.pages),
+    refetchInterval: ({ state }) => {
+      if (state.status !== "success" || !state.data) {
+        return false;
       }
 
-      return [...gifts.values()];
+      if (!currentGifts(state.data.pages).some(awaitingProvider)) {
+        return false;
+      }
+
+      return state.dataUpdateCount > 12 ? 30_000 : 5000;
     },
-    refetchInterval: (query) =>
-      query.state.status === "success" &&
-      query.state.data?.pages.some((page) =>
-        page.gifts.some(
-          (gift) => gift.status === "stop_pending" && !gift.stop_failed,
-        ),
-      )
-        ? 5000
-        : false,
     retry: false,
   });
 }
