@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   createOneSend,
@@ -146,9 +146,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("refuses an unsent subscription outside the agreed day, including a retry after no send", async () => {
+test("refuses an unsent subscription outside the agreed day, including a retry after no send", async () => {
   vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
-  expect(await adapter.createSubscription(request)).toEqual({
+  await expect(adapter.createSubscription(request)).resolves.toEqual({
     result: "refused",
     errorCode: "schedule_changed",
   });
@@ -157,23 +157,23 @@ it("refuses an unsent subscription outside the agreed day, including a retry aft
   expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 });
 
-it("checks the date again after preparing a customer before the first subscription send", async () => {
+test("checks the date again after preparing a customer before the first subscription send", async () => {
   stripe.customers.create.mockImplementationOnce(async () => {
     vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
 
     return { id: "cus_1", livemode: false };
   });
 
-  expect(await adapter.createSubscription(request)).toEqual({
+  await expect(adapter.createSubscription(request)).resolves.toEqual({
     result: "refused",
     errorCode: "schedule_changed",
   });
   expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 });
 
-it("retries a same-day uncertain create with the identical Stripe key and body", async () => {
+test("retries a same-day uncertain create with the identical Stripe key and body", async () => {
   stripe.subscriptions.create.mockRejectedValueOnce(new Error("lost"));
-  expect(await adapter.createSubscription(request)).toMatchObject({
+  await expect(adapter.createSubscription(request)).resolves.toMatchObject({
     result: "unknown",
   });
 
@@ -193,7 +193,7 @@ it("retries a same-day uncertain create with the identical Stripe key and body",
   });
 });
 
-it("keeps the same product and subscription body when another checkout's 24-hour key expires during recovery", async () => {
+test("keeps the same product and subscription body when another checkout's 24-hour key expires during recovery", async () => {
   const earlier = "44444444-4444-4444-8444-444444444444";
   const cached = new Map<string, { id: string; expires: number }>();
   const products = new Set<string>();
@@ -231,8 +231,8 @@ it("keeps the same product and subscription body when another checkout's 24-hour
 
   vi.setSystemTime(new Date("2027-01-30T12:00:00Z"));
   stripe.customers.create.mockRejectedValueOnce(new Error("interrupted"));
-  expect(
-    await adapter.createSubscription({
+  await expect(
+    adapter.createSubscription({
       ...request,
       idempotencyKey: `rec:${earlier}:create_subscription`,
       params: {
@@ -241,12 +241,12 @@ it("keeps the same product and subscription body when another checkout's 24-hour
         anchor_date: "2027-01-30",
       },
     }),
-  ).toMatchObject({ result: "unknown" });
+  ).resolves.toMatchObject({ result: "unknown" });
   expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 
   vi.setSystemTime(new Date("2027-01-31T11:59:00Z"));
   stripe.subscriptions.create.mockRejectedValueOnce(new Error("lost"));
-  expect(await adapter.createSubscription(request)).toMatchObject({
+  await expect(adapter.createSubscription(request)).resolves.toMatchObject({
     result: "unknown",
   });
   expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
@@ -283,7 +283,7 @@ it("keeps the same product and subscription body when another checkout's 24-hour
   }
 });
 
-it("accepts a provisioned account product without recreating it and rejects foreign product evidence", async () => {
+test("accepts a provisioned account product without recreating it and rejects foreign product evidence", async () => {
   const params = { ...request.params, recurring_product_id: "prod_existing" };
 
   const rows = subscription.items.data.map((row) => ({
@@ -295,9 +295,9 @@ it("accepts a provisioned account product without recreating it and rejects fore
     ...subscription,
     items: { has_more: false, data: rows },
   });
-  expect(
-    await adapter.createSubscription({ ...request, params }),
-  ).toMatchObject({
+  await expect(
+    adapter.createSubscription({ ...request, params }),
+  ).resolves.toMatchObject({
     result: "succeeded",
     productId: "prod_existing",
   });
@@ -319,7 +319,7 @@ it("accepts a provisioned account product without recreating it and rejects fore
       ...monthlyProduct,
       ...invalid,
     });
-    expect(await adapter.createSubscription(request)).toEqual({
+    await expect(adapter.createSubscription(request)).resolves.toEqual({
       result: "unknown",
       errorCode: "stripe_unconfirmed",
     });
@@ -329,7 +329,7 @@ it("accepts a provisioned account product without recreating it and rejects fore
   expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
 });
 
-it("never writes on a later day when an expired claim has no matching Stripe create", async () => {
+test("never writes on a later day when an expired claim has no matching Stripe create", async () => {
   vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
   stripe.subscriptions.create.mockResolvedValue({
     ...subscription,
@@ -352,7 +352,7 @@ it("never writes on a later day when an expired claim has no matching Stripe cre
   });
 });
 
-it.each(["product", "customer"])(
+test.each(["product", "customer"])(
   "does not post a subscription when a same-day recovery crosses midnight during %s preparation",
   async (step) => {
     const prepare = step === "product" ? stripe.products : stripe.customers;
@@ -365,7 +365,7 @@ it.each(["product", "customer"])(
         : { id: "cus_1", livemode: false };
     });
 
-    expect(await adapter.createSubscription(retry)).toEqual({
+    await expect(adapter.createSubscription(retry)).resolves.toEqual({
       result: "unknown",
       errorCode: "stripe_unconfirmed",
     });
@@ -377,7 +377,7 @@ it.each(["product", "customer"])(
   },
 );
 
-it.each([
+test.each([
   {
     when: "2027-01-31T23:59:59Z",
     recovering: true,
@@ -430,9 +430,9 @@ it.each([
   },
 );
 
-it("recovers a lost reply after midnight only from the exact connected create event and original invoice", async () => {
+test("recovers a lost reply after midnight only from the exact connected create event and original invoice", async () => {
   stripe.subscriptions.create.mockRejectedValueOnce(new Error("lost"));
-  expect(await adapter.createSubscription(request)).toMatchObject({
+  await expect(adapter.createSubscription(request)).resolves.toMatchObject({
     result: "unknown",
   });
   vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
@@ -443,7 +443,7 @@ it("recovers a lost reply after midnight only from the exact connected create ev
     })
     .mockResolvedValueOnce({ data: [created], has_more: false });
 
-  expect(await adapter.createSubscription(retry)).toEqual({
+  await expect(adapter.createSubscription(retry)).resolves.toEqual({
     result: "succeeded",
     providerObjectId: "sub_1",
     subscriptionId: "sub_1",
@@ -485,7 +485,7 @@ it("recovers a lost reply after midnight only from the exact connected create ev
   );
 });
 
-it("keeps unproven, ambiguous or mismatched earlier subscriptions unconfirmed without another send", async () => {
+test("keeps unproven, ambiguous or mismatched earlier subscriptions unconfirmed without another send", async () => {
   vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
   const unconfirmed = { result: "unknown", errorCode: "stripe_unconfirmed" };
 
@@ -510,7 +510,9 @@ it("keeps unproven, ambiguous or mismatched earlier subscriptions unconfirmed wi
     ],
   ]) {
     stripe.events.list.mockResolvedValueOnce({ data, has_more: false });
-    expect(await adapter.createSubscription(retry)).toEqual(unconfirmed);
+    await expect(adapter.createSubscription(retry)).resolves.toEqual(
+      unconfirmed,
+    );
   }
 
   expect(stripe.subscriptions.retrieve).not.toHaveBeenCalled();
@@ -543,7 +545,9 @@ it("keeps unproven, ambiguous or mismatched earlier subscriptions unconfirmed wi
       ...subscription,
       ...evidence,
     });
-    expect(await adapter.createSubscription(retry)).toEqual(unconfirmed);
+    await expect(adapter.createSubscription(retry)).resolves.toEqual(
+      unconfirmed,
+    );
   }
 
   expect(stripe.subscriptions.retrieve).toHaveBeenCalledTimes(7);
@@ -552,18 +556,18 @@ it("keeps unproven, ambiguous or mismatched earlier subscriptions unconfirmed wi
     { customer_id: "cus_2" },
     { recurring_product_id: "prod_other" },
   ]) {
-    expect(
-      await adapter.createSubscription({
+    await expect(
+      adapter.createSubscription({
         ...retry,
         params: { ...retry.params, ...known },
       }),
-    ).toEqual(unconfirmed);
+    ).resolves.toEqual(unconfirmed);
   }
 
   expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 });
 
-it("spends only the remaining lease on recovery and never treats an incomplete event scan as proof", async () => {
+test("spends only the remaining lease on recovery and never treats an incomplete event scan as proof", async () => {
   vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
   let budget = 1234;
 
@@ -573,9 +577,9 @@ it("spends only the remaining lease on recovery and never treats an incomplete e
     return { data: [created], has_more: true };
   });
 
-  expect(
-    await adapter.createSubscription({ ...retry, remainingMs: () => budget }),
-  ).toEqual({
+  await expect(
+    adapter.createSubscription({ ...retry, remainingMs: () => budget }),
+  ).resolves.toEqual({
     result: "unknown",
     errorCode: "stripe_unconfirmed",
   });
@@ -587,19 +591,19 @@ it("spends only the remaining lease on recovery and never treats an incomplete e
   expect(stripe.subscriptions.create).not.toHaveBeenCalled();
 });
 
-it.each([false, true])(
+test.each([false, true])(
   "withholds the first invoice if Stripe anchored on the next day (recovering %s)",
   async (recovering) => {
     stripe.subscriptions.create.mockResolvedValueOnce({
       ...subscription,
       billing_cycle_anchor: Date.parse("2027-02-01T00:00:00Z") / 1000,
     });
-    expect(
-      await adapter.createSubscription({
+    await expect(
+      adapter.createSubscription({
         ...request,
         params: { ...request.params, recovering },
       }),
-    ).toEqual({ result: "unknown", errorCode: "stripe_unconfirmed" });
+    ).resolves.toEqual({ result: "unknown", errorCode: "stripe_unconfirmed" });
     expect(stripe.subscriptions.create).toHaveBeenCalledOnce();
   },
 );
@@ -626,7 +630,7 @@ function manyItems(count: number) {
   };
 }
 
-it.each([11, 20])(
+test.each([11, 20])(
   "recovers %i identical prices from complete, reordered subscription item pages",
   async (count) => {
     const { params, rows, sub } = manyItems(count);
@@ -665,7 +669,7 @@ it.each([11, 20])(
   },
 );
 
-it("verifies the changed item outside the embedded page by its frozen item ID", async () => {
+test("verifies the changed item outside the embedded page by its frozen item ID", async () => {
   const { params, rows, sub } = manyItems(11);
   stripe.subscriptions.update.mockResolvedValueOnce(sub);
   stripe.subscriptionItems.list.mockResolvedValueOnce({
@@ -695,7 +699,7 @@ it("verifies the changed item outside the embedded page by its frozen item ID", 
   );
 });
 
-it("stops reading pages at the original deadline and keeps a sent create uncertain", async () => {
+test("stops reading pages at the original deadline and keeps a sent create uncertain", async () => {
   const { params, rows, sub } = manyItems(11);
   let budget = 5000;
   stripe.subscriptions.create.mockImplementationOnce(async () => {
@@ -708,20 +712,20 @@ it("stops reading pages at the original deadline and keeps a sent create uncerta
 
     return { data: rows.slice(0, 10), has_more: true };
   });
-  expect(
-    await adapter.createSubscription({
+  await expect(
+    adapter.createSubscription({
       ...request,
       params,
       remainingMs: () => budget,
     }),
-  ).toEqual({ result: "unknown", errorCode: "stripe_unconfirmed" });
+  ).resolves.toEqual({ result: "unknown", errorCode: "stripe_unconfirmed" });
   expect(stripe.subscriptionItems.list).toHaveBeenCalledExactlyOnceWith(
     expect.anything(),
     expect.objectContaining({ timeout: 85 }),
   );
 });
 
-it("withholds confirmation for incomplete, ambiguous, mispriced or foreign item evidence", async () => {
+test("withholds confirmation for incomplete, ambiguous, mispriced or foreign item evidence", async () => {
   const { params, rows, sub } = manyItems(11);
   const last = rows[10]!;
   const first = rows.slice(0, 10);
@@ -742,7 +746,9 @@ it("withholds confirmation for incomplete, ambiguous, mispriced or foreign item 
       data,
       has_more: false,
     });
-    expect(await adapter.createSubscription({ ...request, params })).toEqual({
+    await expect(
+      adapter.createSubscription({ ...request, params }),
+    ).resolves.toEqual({
       result: "unknown",
       errorCode: "stripe_unconfirmed",
     });
@@ -751,35 +757,36 @@ it("withholds confirmation for incomplete, ambiguous, mispriced or foreign item 
   expect(stripe.subscriptionItems.list).toHaveBeenCalledTimes(invalid.length);
 });
 
-it("does not chase pages past the approved twenty-line limit", async () => {
+test("does not chase pages past the approved twenty-line limit", async () => {
   const { params, rows, sub } = manyItems(20);
   stripe.subscriptions.create.mockResolvedValueOnce(sub);
   stripe.subscriptionItems.list.mockResolvedValueOnce({
     data: rows,
     has_more: true,
   });
-  expect(
-    await adapter.createSubscription({ ...request, params }),
-  ).toMatchObject({
+  await expect(
+    adapter.createSubscription({ ...request, params }),
+  ).resolves.toMatchObject({
     result: "unknown",
   });
   expect(stripe.subscriptionItems.list).toHaveBeenCalledOnce();
 });
 
-it("refuses a second transport send even if the first response was lost", async () => {
+test("refuses a second transport send even if the first response was lost", async () => {
   const transport = vi.fn().mockRejectedValue(new Error("network unavailable"));
   const http = createOneSend(new AbortController().signal, transport);
 
   const send = () =>
     http.makeRequest("example.test", "443", "/", "POST", {}, "", "https", 5000);
 
-  await expect(send()).rejects.toThrow();
-  await expect(send()).rejects.toThrow();
+  await expect(send()).rejects.toThrow("network unavailable");
+  await expect(send()).rejects.toThrow("stripe_unconfirmed");
   expect(transport).toHaveBeenCalledOnce();
 });
 
-it("uses one connected call per key and binds the returned items by line, independent of order", async () => {
-  expect(await adapter.createSubscription(request)).toMatchObject({
+test("uses one connected call per key and binds the returned items by line, independent of order", async () => {
+  const result = await adapter.createSubscription(request);
+  expect(result).toMatchObject({
     result: "succeeded",
     subscriptionId: "sub_1",
     latestInvoiceId: "in_1",
@@ -844,13 +851,13 @@ it("uses one connected call per key and binds the returned items by line, indepe
   ).toBe(3);
 });
 
-it("requires an exact subscription item mapping and does not repeat customer creation", async () => {
+test("requires an exact subscription item mapping and does not repeat customer creation", async () => {
   stripe.subscriptions.create.mockResolvedValue({
     ...subscription,
     items: { data: [item("si_1", line, 2000), item("si_2", line, 3000)] },
   });
-  expect(
-    await adapter.createSubscription({
+  await expect(
+    adapter.createSubscription({
       ...request,
       params: {
         ...request.params,
@@ -858,12 +865,12 @@ it("requires an exact subscription item mapping and does not repeat customer cre
         recurring_product_id: monthlyProduct.id,
       },
     }),
-  ).toMatchObject({ result: "unknown" });
+  ).resolves.toMatchObject({ result: "unknown" });
   expect(stripe.customers.create).not.toHaveBeenCalled();
   expect(stripe.products.create).not.toHaveBeenCalled();
 });
 
-it("changes only the named item without proration, then saves a card without billing the failed invoice", async () => {
+test("changes only the named item without proration, then saves a card without billing the failed invoice", async () => {
   const params = {
     sub_id: "sub_1",
     currency: "usd",
@@ -876,7 +883,9 @@ it("changes only the named item without proration, then saves a card without bil
     items: { data: [item("si_1", line, 4000)] },
     default_payment_method: "pm_1",
   });
-  expect(await adapter.updateItemAmount({ ...request, params })).toMatchObject({
+  await expect(
+    adapter.updateItemAmount({ ...request, params }),
+  ).resolves.toMatchObject({
     result: "succeeded",
   });
   expect(stripe.subscriptions.update).toHaveBeenCalledWith(
@@ -899,13 +908,13 @@ it("changes only the named item without proration, then saves a card without bil
   );
   stripe.setupIntents.retrieve.mockResolvedValue(verifiedSetup);
   const cardKey = `rec:${group}:pm:55555555-5555-4555-8555-555555555555:set_pm`;
-  expect(
-    await adapter.setPaymentMethod({
+  await expect(
+    adapter.setPaymentMethod({
       ...request,
       idempotencyKey: cardKey,
       params: cardChange,
     }),
-  ).toMatchObject({ result: "succeeded" });
+  ).resolves.toMatchObject({ result: "succeeded" });
   expect(stripe.setupIntents.retrieve).toHaveBeenCalledWith(
     "seti_1",
     { expand: ["payment_method"] },
@@ -923,8 +932,10 @@ it("changes only the named item without proration, then saves a card without bil
   expect(stripe.invoices.update).not.toHaveBeenCalled();
 });
 
-it("refuses a card change at once unless the stored setup succeeded for the gift's own customer and names the same card", async () => {
-  const cases: [Record<string, unknown>, unknown][] = [
+test("refuses a card change at once unless the stored setup succeeded for the gift's own customer and names the same card", async () => {
+  type CardParams = Parameters<typeof adapter.setPaymentMethod>[0]["params"];
+
+  const cases: [CardParams, unknown][] = [
     [cardChange, { ...verifiedSetup, status: "requires_payment_method" }],
     [cardChange, { ...verifiedSetup, customer: "cus_other" }],
     [
@@ -956,7 +967,9 @@ it("refuses a card change at once unless the stored setup succeeded for the gift
       stripe.setupIntents.retrieve.mockResolvedValue(setup);
     }
 
-    expect(await adapter.setPaymentMethod({ ...request, params })).toEqual({
+    await expect(
+      adapter.setPaymentMethod({ ...request, params }),
+    ).resolves.toEqual({
       result: "refused",
       errorCode: "setup_unverified",
     });
@@ -966,13 +979,13 @@ it("refuses a card change at once unless the stored setup succeeded for the gift
 
   stripe.setupIntents.retrieve.mockReset();
   stripe.setupIntents.retrieve.mockRejectedValue(new Error("network"));
-  expect(
-    await adapter.setPaymentMethod({ ...request, params: cardChange }),
-  ).toMatchObject({ result: "not_performed" });
+  await expect(
+    adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ).resolves.toMatchObject({ result: "not_performed" });
   expect(stripe.subscriptions.update).not.toHaveBeenCalled();
 });
 
-it("reports an unsent card change when the setup lookup uses the remaining budget", async () => {
+test("reports an unsent card change when the setup lookup uses the remaining budget", async () => {
   let budget = 5000;
   stripe.setupIntents.retrieve.mockImplementationOnce(async () => {
     budget = 0.5;
@@ -994,29 +1007,29 @@ it("reports an unsent card change when the setup lookup uses the remaining budge
   });
 });
 
-it("keeps a card change uncertain if the subscription write loses its reply", async () => {
+test("keeps a card change uncertain if the subscription write loses its reply", async () => {
   stripe.setupIntents.retrieve.mockResolvedValueOnce(verifiedSetup);
   stripe.subscriptions.update.mockRejectedValueOnce(new Error("network"));
 
-  expect(
-    await adapter.setPaymentMethod({ ...request, params: cardChange }),
-  ).toMatchObject({ result: "unknown" });
+  await expect(
+    adapter.setPaymentMethod({ ...request, params: cardChange }),
+  ).resolves.toMatchObject({ result: "unknown" });
   expect(stripe.subscriptions.update).toHaveBeenCalledOnce();
 });
 
-it("turns off automatic collection and cancels without a final invoice", async () => {
+test("turns off automatic collection and cancels without a final invoice", async () => {
   stripe.invoices.update.mockResolvedValue({
     id: "in_1",
     livemode: false,
     auto_advance: false,
     next_payment_attempt: null,
   });
-  expect(
-    await adapter.disableInvoiceAutoAdvance({
+  await expect(
+    adapter.disableInvoiceAutoAdvance({
       ...request,
       params: { invoice_id: "in_1" },
     }),
-  ).toMatchObject({ result: "succeeded" });
+  ).resolves.toMatchObject({ result: "succeeded" });
   expect(stripe.invoices.update).toHaveBeenCalledWith(
     "in_1",
     { auto_advance: false },
@@ -1026,12 +1039,12 @@ it("turns off automatic collection and cancels without a final invoice", async (
     ...subscription,
     status: "canceled",
   });
-  expect(
-    await adapter.cancelSubscription({
+  await expect(
+    adapter.cancelSubscription({
       ...request,
       params: { sub_id: "sub_1" },
     }),
-  ).toMatchObject({ result: "succeeded" });
+  ).resolves.toMatchObject({ result: "succeeded" });
   expect(stripe.subscriptions.cancel).toHaveBeenCalledWith(
     "sub_1",
     { invoice_now: false, prorate: false },
@@ -1039,7 +1052,7 @@ it("turns off automatic collection and cancels without a final invoice", async (
   );
 });
 
-it("passes a parameters object before connected retrieval options and keeps confirmation data out of payment reads", async () => {
+test("passes a parameters object before connected retrieval options and keeps confirmation data out of payment reads", async () => {
   stripe.setupIntents.create.mockResolvedValue({
     id: "seti_1",
     livemode: false,
@@ -1080,9 +1093,9 @@ it("passes a parameters object before connected retrieval options and keeps conf
     livemode: false,
     confirmation_secret: { client_secret: "opaque" },
   });
-  expect(
-    await adapter.retrieveInvoiceClientSecret({ ...input, invoiceId: "in_1" }),
-  ).toBe("opaque");
+  await expect(
+    adapter.retrieveInvoiceClientSecret({ ...input, invoiceId: "in_1" }),
+  ).resolves.toBe("opaque");
   expect(stripe.invoices.retrieve).toHaveBeenLastCalledWith(
     "in_1",
     { expand: ["confirmation_secret"] },
@@ -1090,14 +1103,14 @@ it("passes a parameters object before connected retrieval options and keeps conf
   );
 });
 
-it("stops between calls when time runs out and never leaks a provider exception", async () => {
+test("stops between calls when time runs out and never leaks a provider exception", async () => {
   const remainingMs = vi.fn().mockReturnValueOnce(2000).mockReturnValue(0);
-  expect(
-    await adapter.createSubscription({ ...request, remainingMs }),
-  ).not.toHaveProperty("result", "succeeded");
+  await expect(
+    adapter.createSubscription({ ...request, remainingMs }),
+  ).resolves.not.toHaveProperty("result", "succeeded");
   expect(stripe.subscriptions.create).not.toHaveBeenCalled();
   stripe.products.create.mockRejectedValue(new Error("private provider data"));
-  expect(await adapter.createSubscription(request)).toEqual({
+  await expect(adapter.createSubscription(request)).resolves.toEqual({
     result: "unknown",
     errorCode: "stripe_unconfirmed",
   });

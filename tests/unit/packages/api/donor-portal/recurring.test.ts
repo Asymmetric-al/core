@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 import * as routes from "../../../../../packages/api/src/donor-portal";
@@ -32,24 +32,31 @@ const intent = {
 const key = randomUUID();
 const confirm = { revision: 2, key, setupId, setupIntentId: intent.id };
 
+function recurringResult(name: string) {
+  if (name === "prepare_recurring_pm_setup") {
+    return {
+      setup_id: setupId,
+      group_id: groupId,
+      provider_account_id: account,
+      customer_id: intent.customer,
+      livemode: false,
+      revision: 2,
+    };
+  }
+
+  if (name === "attach_recurring_setup") {
+    return {
+      setup_id: setupId,
+      setup_intent_id: intent.id,
+    };
+  }
+
+  return { outcome: "queued", group_id: groupId, revision: 3, op_id: key };
+}
+
 function fixture(answer = intent) {
   const rpc = vi.fn(async (name: string, _args: Record<string, unknown>) => ({
-    data:
-      name === "prepare_recurring_pm_setup"
-        ? {
-            setup_id: setupId,
-            group_id: groupId,
-            provider_account_id: account,
-            customer_id: intent.customer,
-            livemode: false,
-            revision: 2,
-          }
-        : name === "attach_recurring_setup"
-          ? {
-              setup_id: setupId,
-              setup_intent_id: intent.id,
-            }
-          : { outcome: "queued", group_id: groupId, revision: 3, op_id: key },
+    data: recurringResult(name),
     error: null,
   }));
 
@@ -67,7 +74,7 @@ function fixture(answer = intent) {
   return { portal, rpc, adapter, dispatch };
 }
 
-it("creates and binds a setup on the commitment account without exposing the customer", async () => {
+test("creates and binds a setup on the commitment account without exposing the customer", async () => {
   const { portal, rpc, adapter } = fixture();
   const result = await portal.setup(groupId, { revision: 2 });
   expect(result).toEqual({
@@ -90,7 +97,7 @@ it("creates and binds a setup on the commitment account without exposing the cus
   });
 });
 
-it("uses the verified card only, even when the dispatcher is unavailable", async () => {
+test("uses the verified card only, even when the dispatcher is unavailable", async () => {
   const { portal, rpc, adapter, dispatch } = fixture();
   dispatch.sendOperation.mockRejectedValueOnce(new Error("offline"));
   await expect(portal.confirm(groupId, confirm)).resolves.toMatchObject({
@@ -111,7 +118,7 @@ it("uses the verified card only, even when the dispatcher is unavailable", async
   expect(dispatch.sendOperation).toHaveBeenCalledWith(key);
 });
 
-it.each([
+test.each([
   { status: "processing" },
   { customer: "cus_Other" },
   { livemode: true },
@@ -119,24 +126,26 @@ it.each([
   { payment_method: { ...intent.payment_method, customer: "cus_Other" } },
 ])("rejects an unverified setup %j", async (patch) => {
   const { portal, rpc } = fixture({ ...intent, ...patch });
-  await expect(portal.confirm(groupId, confirm)).rejects.toThrow();
+  await expect(portal.confirm(groupId, confirm)).rejects.toThrow(
+    "Complete card verification first.",
+  );
   expect(rpc.mock.calls.map(([name]) => name)).not.toContain(
     "set_recurring_pm",
   );
 });
 
-it("refuses browser attribution and card metadata before issuing commands", async () => {
+test("refuses browser attribution and card metadata before issuing commands", async () => {
   const { portal, rpc } = fixture();
   await expect(
     portal.confirm(groupId, { ...confirm, pmId: "pm_Other" }),
-  ).rejects.toThrow();
+  ).rejects.toThrow("pmId");
   await expect(
     portal.cancel(groupId, { revision: 2, key, tenantId }),
-  ).rejects.toThrow();
+  ).rejects.toThrow("tenantId");
   expect(rpc).not.toHaveBeenCalled();
 });
 
-it("retrieves with a params argument before the connected account options", async () => {
+test("retrieves with a params argument before the connected account options", async () => {
   const retrieve = vi.fn(async () => ({
     ...intent,
     payment_method: intent.payment_method.id,
@@ -208,7 +217,7 @@ function signIn(role: "staff" | "donor") {
   endpoint.rpc.mockReset().mockResolvedValue({ data: [], error: null });
 }
 
-function request(path: string, body?: object) {
+function request(path: string, body?: Record<string, string | number>) {
   return new NextRequest(`http://localhost/api/donor/recurring${path}`, {
     method: body ? "POST" : "GET",
     headers: {
@@ -220,7 +229,7 @@ function request(path: string, body?: object) {
   });
 }
 
-it.each([
+test.each([
   ["list", routes.getDonorRecurring, "", undefined],
   [
     "amount",
@@ -262,7 +271,7 @@ it.each([
   },
 );
 
-it("allows the signed-in donor to request a stop on their own session", async () => {
+test("allows the signed-in donor to request a stop on their own session", async () => {
   signIn("donor");
   endpoint.rpc.mockResolvedValueOnce({
     data: {
@@ -281,7 +290,7 @@ it("allows the signed-in donor to request a stop on their own session", async ()
   );
 
   expect(response.status).toBe(202);
-  expect(await response.json()).toEqual({
+  await expect(response.json()).resolves.toEqual({
     status: "stop_pending",
     revision: 3,
   });
@@ -294,7 +303,7 @@ it("allows the signed-in donor to request a stop on their own session", async ()
   expect(endpoint.stripe).not.toHaveBeenCalled();
 });
 
-it("returns a bounded first page with a cursor only when another monthly gift exists", async () => {
+test("returns a bounded first page with a cursor only when another monthly gift exists", async () => {
   signIn("donor");
 
   const rows = Array.from({ length: 51 }, () => ({
@@ -320,7 +329,7 @@ it("returns a bounded first page with a cursor only when another monthly gift ex
   endpoint.rpc.mockResolvedValueOnce({ data: rows, error: null });
   const page = await routes.getDonorRecurring(request(""));
   expect(page.status).toBe(200);
-  expect(await page.json()).toEqual({
+  await expect(page.json()).resolves.toEqual({
     commitments: rows.slice(0, 50),
     nextCursor: `current:${rows[49]!.group_id}`,
   });
@@ -347,13 +356,13 @@ it("returns a bounded first page with a cursor only when another monthly gift ex
     rows[49]!.group_id,
   );
   expect(setHeader).toHaveBeenCalledWith("x-asym-recurring-current", "true");
-  expect(await later.json()).toEqual({
+  await expect(later.json()).resolves.toEqual({
     commitments: rows.slice(50),
     nextCursor: null,
   });
 });
 
-it.each([
+test.each([
   ["history:", "false"],
   ["", null],
 ])("reads an older monthly page with a %s cursor", async (prefix, current) => {
@@ -375,7 +384,7 @@ it.each([
   }
 });
 
-it("rejects a malformed monthly gift cursor before calling the database", async () => {
+test("rejects a malformed monthly gift cursor before calling the database", async () => {
   signIn("donor");
   const response = await routes.getDonorRecurring(request("?after=not-an-id"));
   expect(response.status).toBe(400);

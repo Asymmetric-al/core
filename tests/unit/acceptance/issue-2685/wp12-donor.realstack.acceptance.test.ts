@@ -11,8 +11,8 @@ import {
 import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
 import { supportArgs } from "../../../../packages/api/src/missionary-portal/recurring-support";
 import { invoiceApplyArgs } from "../../../../packages/api/src/stripe/payment-event-types";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as pg from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { migrationBody } from "../issue-2674/harness";
 import { launch } from "../issue-2681/wp8a-rest2a-harness";
@@ -29,6 +29,8 @@ import {
   staff,
   storeEvent,
 } from "../issue-2681/wp8a-rest1-harness";
+
+const giftChanged = "This gift has changed. Reload before trying again.";
 
 type Caller = { user: string; tenant: string; assignment: string };
 
@@ -68,8 +70,9 @@ function callerRpc(db: pg.Client, who: Caller) {
   };
 }
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
-  expect(ADMIN_URL).not.toBe(""),
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
 );
 
 describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
@@ -88,15 +91,19 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       const owner = await person(db, A, { link: true, donor: true });
       const login = await donorLogin(db, A, owner);
       const sql = "select public.donor_recurring_commitments($1,50) as gifts";
-      expect(await asCaller(db, login, sql, [A.tenant])).toMatchObject({
-        ok: true,
-        rows: [{ gifts: [] }],
-      });
-      expect(await asCaller(db, login, sql, [B.tenant])).toMatchObject({
-        code: "42501",
-      });
+      await expect(asCaller(db, login, sql, [A.tenant])).resolves.toMatchObject(
+        {
+          ok: true,
+          rows: [{ gifts: [] }],
+        },
+      );
+      await expect(asCaller(db, login, sql, [B.tenant])).resolves.toMatchObject(
+        {
+          code: "42501",
+        },
+      );
       await role(db, "service_role");
-      expect(await attempt(db, sql, [A.tenant])).toMatchObject({
+      await expect(attempt(db, sql, [A.tenant])).resolves.toMatchObject({
         code: "42501",
       });
       await role(db, null);
@@ -207,26 +214,30 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         fee: 0,
       };
 
-      expect(await portal().list()).toMatchObject([
+      await expect(portal().list()).resolves.toMatchObject([
         { amount_cents: 1000, invoice_status: "payment_failed" },
       ]);
-      expect(await portal(otherLogin).list()).toEqual([]);
-      await expect(portal(otherLogin).amount(group, command)).rejects.toThrow();
+      await expect(portal(otherLogin).list()).resolves.toEqual([]);
+      await expect(portal(otherLogin).amount(group, command)).rejects.toThrow(
+        "Monthly gift not found.",
+      );
       await expect(
         portal(ownerLogin, B.tenant).cancel(group, {
           revision: 1,
           key: randomUUID(),
         }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("Monthly gift not found.");
       await db.query(
         "update public.recurring_groups set needs_proof=true where id=$1",
         [group],
       );
-      expect(await portal().list()).toEqual([]);
-      await expect(portal().setup(group, { revision: 1 })).rejects.toThrow();
+      await expect(portal().list()).resolves.toEqual([]);
+      await expect(portal().setup(group, { revision: 1 })).rejects.toThrow(
+        "Monthly gift not found.",
+      );
       await expect(
         portal().cancel(group, { revision: 1, key: randomUUID() }),
-      ).rejects.toThrow();
+      ).rejects.toThrow("Monthly gift not found.");
       await db.query(
         "update public.recurring_groups set needs_proof=false where id=$1",
         [group],
@@ -235,7 +246,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "update public.recurring_cohorts set ctrl_state='control_lost' where id=$1",
         [cohort],
       );
-      await expect(portal().amount(group, command)).rejects.toThrow();
+      await expect(portal().amount(group, command)).rejects.toThrow(
+        giftChanged,
+      );
       await db.query(
         "update public.recurring_cohorts set ctrl_state='managed' where id=$1",
         [cohort],
@@ -246,12 +259,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         revision: 2,
         term_rev: 2,
       });
-      expect(await portal().amount(group, command)).toMatchObject({
+      await expect(portal().amount(group, command)).resolves.toMatchObject({
         op_id: changed.op_id,
       });
       await expect(
         portal().amount(group, { ...command, cents: 800 }),
-      ).rejects.toThrow();
+      ).rejects.toThrow(giftChanged);
       expect(
         (
           await db.query(
@@ -271,14 +284,14 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
       const queued = await portal().confirm(group, card);
 
-      expect(await portal().confirm(group, card)).toMatchObject({
+      await expect(portal().confirm(group, card)).resolves.toMatchObject({
         op_id: queued.op_id,
       });
 
       const cancel = { revision: 3, key: randomUUID() };
       await portal().cancel(group, cancel);
       await portal().cancel(group, cancel);
-      expect(await portal().list()).toMatchObject([
+      await expect(portal().list()).resolves.toMatchObject([
         {
           status: "stop_pending",
           next_date: null,
@@ -404,9 +417,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       },
     });
 
-    const refusal = async (call: () => Promise<unknown>) => {
+    const refusal = async (
+      call: () => Promise<unknown>,
+      message = giftChanged,
+    ) => {
       const before = codes.length;
-      await expect(call()).rejects.toThrow();
+      await expect(call()).rejects.toThrow(message);
       expect(codes).toHaveLength(before + 1);
 
       return codes.at(-1);
@@ -489,7 +505,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             )
           ).rows,
         ).toEqual([{ setup_intent_id: null }]);
-        expect(await ops()).toEqual([]);
+        await expect(ops()).resolves.toEqual([]);
 
         if (reason === "later revision") {
           const fresh = await portal.setup(group, { revision: 2 });
@@ -509,7 +525,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     inTx(db, async () => {
       const { A, group, login, portal, ops } = await stoppableGift();
       const first = await portal.setup(group, { revision: 1 });
-      expect(await portal.setup(group, { revision: 1 })).toEqual(first);
+      await expect(portal.setup(group, { revision: 1 })).resolves.toEqual(
+        first,
+      );
 
       const different = await asCaller(
         db,
@@ -528,8 +546,8 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       };
 
       const accepted = await portal.confirm(group, body);
-      expect(await portal.confirm(group, body)).toEqual(accepted);
-      expect(await ops()).toHaveLength(1);
+      await expect(portal.confirm(group, body)).resolves.toEqual(accepted);
+      await expect(ops()).resolves.toHaveLength(1);
     }));
 
   it("puts current gifts ahead of history and reaches a tied second page without exposing gifts awaiting proof", () =>
@@ -568,19 +586,20 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       );
 
       async function after(id: string, current?: boolean) {
+        const headers = {
+          "x-asym-tenant": A.tenant,
+          "x-asym-assignment": login.assignment,
+          "x-asym-recurring-after": id,
+        };
+
         const result = await asCaller(
           db,
           login,
           "select public.donor_recurring_commitments($1,50) as page",
           [A.tenant],
-          {
-            "x-asym-tenant": A.tenant,
-            "x-asym-assignment": login.assignment,
-            "x-asym-recurring-after": id,
-            ...(current === undefined
-              ? {}
-              : { "x-asym-recurring-current": String(current) }),
-          },
+          current === undefined
+            ? headers
+            : { ...headers, "x-asym-recurring-current": String(current) },
         );
 
         expect(result.ok).toBe(true);
@@ -603,13 +622,13 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
       expect(ids.size).toBe(101);
       expect(ids.has(hidden)).toBe(false);
-      expect(await after(hidden)).toEqual([]);
-      expect(
-        await portal.cancel(group, {
+      await expect(after(hidden)).resolves.toEqual([]);
+      await expect(
+        portal.cancel(group, {
           revision: next[0]!.revision,
           key: randomUUID(),
         }),
-      ).toMatchObject({ status: "stop_pending" });
+      ).resolves.toMatchObject({ status: "stop_pending" });
       const boundary = await portal.list(51);
       expect(boundary.at(-1)).toMatchObject({
         group_id: group,
@@ -623,7 +642,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
       expect(history.map((gift) => gift.group_id)).toEqual(
         [...next.slice(1), ...last].map((gift) => gift.group_id),
       );
-      expect(await after(hidden, true)).toEqual([]);
+      await expect(after(hidden, true)).resolves.toEqual([]);
     }));
 
   it("requires monthly intake to be disabled before restoring donor stubs", () =>
@@ -632,7 +651,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "supabase/migrations/rollback_20270233010000_wp12_donor.sql",
       );
 
-      expect(await launch(db, down)).toMatchObject({
+      await expect(launch(db, down)).resolves.toMatchObject({
         ok: false,
         code: "55000",
         message: expect.stringMatching(/intake/i),
@@ -651,7 +670,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             "supabase/migrations/rollback_20270233010000_wp12_donor.sql",
           );
 
-          expect(await launch(rollback, down)).toMatchObject({
+          await expect(launch(rollback, down)).resolves.toMatchObject({
             ok: false,
             code: "55P03",
           });
@@ -758,9 +777,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             can_edit: false,
           },
         ]);
-        expect(await refusal(request)).toBe("55000");
-        expect(await revision()).toBe(1);
-        expect(await ops()).toEqual([]);
+        await expect(refusal(request)).resolves.toBe("55000");
+        await expect(revision()).resolves.toBe(1);
+        await expect(ops()).resolves.toEqual([]);
 
         const stop = await portal.cancel(group, {
           revision: 1,
@@ -769,12 +788,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
 
         expect(stop.status).toBe("stop_pending");
         const claim = claimArgs(stop.op_id);
-        expect(
-          await service("SELECT public.claim_recurring_op($1,$2) AS answer", [
+        await expect(
+          service("SELECT public.claim_recurring_op($1,$2) AS answer", [
             claim.p_op,
             claim.p_lease,
           ]),
-        ).toMatchObject({ outcome: "claimed" });
+        ).resolves.toMatchObject({ outcome: "claimed" });
       }));
 
     it("checks the binding again before a card is prepared or queued", () =>
@@ -803,11 +822,11 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             ),
           )
           .toMatchObject({ code: "55000" });
-        expect(await refusal(() => portal.setup(group, { revision: 1 }))).toBe(
-          "55000",
-        );
-        expect(await revision()).toBe(1);
-        expect(await ops()).toEqual([]);
+        await expect(
+          refusal(() => portal.setup(group, { revision: 1 })),
+        ).resolves.toBe("55000");
+        await expect(revision()).resolves.toBe(1);
+        await expect(ops()).resolves.toEqual([]);
       }));
 
     it("starts a new setup for the new terms if the amount changes after attachment", () =>
@@ -825,7 +844,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             setupIntentId: old.setupIntentId,
           }),
         ).rejects.toMatchObject({ status: 409 });
-        expect(await ops()).toHaveLength(1);
+        await expect(ops()).resolves.toHaveLength(1);
       }));
 
     it.each(["pending", "disconnected"])(
@@ -837,15 +856,15 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             "UPDATE public.payment_account_bindings SET status=$3 WHERE tenant_id=$1 AND id=$2",
             [A.tenant, A.binding, status],
           );
-          expect(await portal.list()).toMatchObject([
+          await expect(portal.list()).resolves.toMatchObject([
             { group_id: group, ctrl_state: "control_lost", can_edit: false },
           ]);
-          expect(
-            await refusal(() =>
+          await expect(
+            refusal(() =>
               portal.cancel(group, { revision: 1, key: randomUUID() }),
             ),
-          ).toBe("55000");
-          expect(await ops()).toEqual([]);
+          ).resolves.toBe("55000");
+          await expect(ops()).resolves.toEqual([]);
         }),
     );
 
@@ -869,11 +888,11 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         }
 
         const first = await requestCard(1);
-        expect(await portal.list()).toMatchObject([
+        await expect(portal.list()).resolves.toMatchObject([
           { card_change: "pending", pm_last4: "1111" },
         ]);
         await send(first.op_id, { result: "refused", errorCode: "declined" });
-        expect(await portal.list()).toMatchObject([
+        await expect(portal.list()).resolves.toMatchObject([
           { card_change: "failed", pm_last4: "1111" },
         ]);
         const retry = await requestCard(first.revision);
@@ -882,12 +901,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           result: "succeeded",
           providerObjectId: "sub_Example",
         });
-        expect(await portal.list()).toMatchObject([
+        await expect(portal.list()).resolves.toMatchObject([
           { card_change: "succeeded", pm_last4: null },
         ]);
         const next = await requestCard(retry.revision);
         await send(next.op_id, { result: "unknown", errorCode: "timeout" });
-        expect(await portal.list()).toMatchObject([
+        await expect(portal.list()).resolves.toMatchObject([
           { card_change: "uncertain", pm_last4: null },
         ]);
       }));
@@ -981,8 +1000,8 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             { status: "stop_pending", stop_failed: true, revision: 2 },
           ];
 
-          expect(await portal.list()).toMatchObject(visible);
-          expect(await readStaff()).toMatchObject(visible);
+          await expect(portal.list()).resolves.toMatchObject(visible);
+          await expect(readStaff()).resolves.toMatchObject(visible);
 
           const retry =
             actor === "donor"
@@ -990,10 +1009,10 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
               : await stop(2);
 
           expect(retry.op_id).toBe(first.op_id);
-          expect(await ops()).toMatchObject([
+          await expect(ops()).resolves.toMatchObject([
             { id: first.op_id, status: "queued", attempts: 0 },
           ]);
-          expect(await portal.list()).toMatchObject([
+          await expect(portal.list()).resolves.toMatchObject([
             { status: "stop_pending", stop_failed: false },
           ]);
 
@@ -1015,9 +1034,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
             },
           ];
 
-          expect(await readStaff()).toMatchObject(ended);
-          expect(await portal.list()).toMatchObject(ended);
-          expect(await readSupport()).toMatchObject([
+          await expect(readStaff()).resolves.toMatchObject(ended);
+          await expect(portal.list()).resolves.toMatchObject(ended);
+          await expect(readSupport()).resolves.toMatchObject([
             { status: "cancelled", next_date: null },
           ]);
         }),
@@ -1038,7 +1057,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         } = await monthly();
 
         const proposed = await request();
-        expect(await portal.list()).toMatchObject([
+        await expect(portal.list()).resolves.toMatchObject([
           { amount_cents: 5000, amount_change: "pending" },
         ]);
 
@@ -1057,10 +1076,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           },
         ];
 
-        expect(await portal.list()).toMatchObject(unchanged);
-        expect(await readStaff()).toMatchObject(unchanged);
-        expect(await readSupport()).toMatchObject([{ amount_cents: 5000 }]);
-        expect(await refusal(request)).toBe("55000");
+        await expect(portal.list()).resolves.toMatchObject(unchanged);
+        await expect(readStaff()).resolves.toMatchObject(unchanged);
+        await expect(readSupport()).resolves.toMatchObject([
+          { amount_cents: 5000 },
+        ]);
+        await expect(refusal(request)).resolves.toBe("55000");
 
         const retry = {
           ...change,
@@ -1068,13 +1089,16 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           revision: proposed.revision,
         };
 
-        expect(
-          await refusal(() => portal.amount(group, { ...retry, cents: 5000 })),
-        ).toBe("22023");
+        await expect(
+          refusal(
+            () => portal.amount(group, { ...retry, cents: 5000 }),
+            "Check the amount and try again.",
+          ),
+        ).resolves.toBe("22023");
         const next = await portal.amount(group, retry);
         expect(next.op_id).not.toBe(proposed.op_id);
-        expect(await portal.amount(group, retry)).toEqual(next);
-        expect(await ops()).toHaveLength(2);
+        await expect(portal.amount(group, retry)).resolves.toEqual(next);
+        await expect(ops()).resolves.toHaveLength(2);
 
         const success = await send(next.op_id, {
           result: "succeeded",
@@ -1086,11 +1110,15 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           items: [{ line_id: line, amount_cents: 2000 }],
         });
         expect(success.recorded.status).toBe("linked");
-        expect(await portal.list()).toMatchObject([
+        await expect(portal.list()).resolves.toMatchObject([
           { amount_cents: 2000, amount_change: null },
         ]);
-        expect(await readStaff()).toMatchObject([{ amount_cents: 2000 }]);
-        expect(await readSupport()).toMatchObject([{ amount_cents: 2000 }]);
+        await expect(readStaff()).resolves.toMatchObject([
+          { amount_cents: 2000 },
+        ]);
+        await expect(readSupport()).resolves.toMatchObject([
+          { amount_cents: 2000 },
+        ]);
       }));
 
     it("applies the original $50 renewal when a $20 change never reached the provider", () =>
@@ -1100,7 +1128,9 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           result: "refused",
           errorCode: "invalid_change",
         });
-        expect(await renewal(A, [5000])).toMatchObject({ outcome: "applied" });
+        await expect(renewal(A, [5000])).resolves.toMatchObject({
+          outcome: "applied",
+        });
       }));
 
     it("keeps an uncertain reduction protected and reconciles a payment at the proposed amount", () =>
@@ -1129,18 +1159,20 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           { amount_cents: 5000, amount_change: "uncertain" },
         ];
 
-        expect(await portal.list()).toMatchObject(unconfirmed);
-        expect(await readStaff()).toMatchObject(unconfirmed);
-        expect(await readSupport()).toMatchObject([{ amount_cents: 5000 }]);
-        expect(
-          await refusal(() =>
+        await expect(portal.list()).resolves.toMatchObject(unconfirmed);
+        await expect(readStaff()).resolves.toMatchObject(unconfirmed);
+        await expect(readSupport()).resolves.toMatchObject([
+          { amount_cents: 5000 },
+        ]);
+        await expect(
+          refusal(() =>
             portal.amount(group, { ...change, revision: 2, key: randomUUID() }),
           ),
-        ).toBe("55000");
-        expect(await renewal(A, [2000])).toMatchObject({
+        ).resolves.toBe("55000");
+        await expect(renewal(A, [2000])).resolves.toMatchObject({
           outcome: "reconciliation",
         });
-        expect(await readStaff()).toMatchObject([
+        await expect(readStaff()).resolves.toMatchObject([
           { cases: [{ expected_cents: 5000, paid_cents: 2000 }] },
         ]);
       }));
@@ -1191,7 +1223,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           items: [{ line_id: sibling, amount_cents: 1500 }],
         });
         expect(sent.recorded.status).toBe("linked");
-        expect(await renewal(A, [5000, 1500])).toMatchObject({
+        await expect(renewal(A, [5000, 1500])).resolves.toMatchObject({
           outcome: "applied",
         });
 
@@ -1217,18 +1249,20 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
     inTx(db, async () => {
       const { group, line, portal, refusal, ops } = await stoppableGift();
 
-      expect(
-        await refusal(() =>
-          portal.amount(group, {
-            revision: 1,
-            key: randomUUID(),
-            lineId: line,
-            cents: 500,
-            fee: 0,
-          }),
+      await expect(
+        refusal(
+          () =>
+            portal.amount(group, {
+              revision: 1,
+              key: randomUUID(),
+              lineId: line,
+              cents: 500,
+              fee: 0,
+            }),
+          "Check the amount and try again.",
         ),
-      ).toBe("22023");
-      expect(await ops()).toEqual([]);
+      ).resolves.toBe("22023");
+      await expect(ops()).resolves.toEqual([]);
     }));
 
   it("lists a gift that supports a missionary, named by the worker's public name", () =>
@@ -1301,14 +1335,16 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "update public.recurring_provider_ops set status='dead_letter',park_reason='dead_letter',parked_at=now(),attempts=8 where id=$1",
         [amount.id],
       );
-      expect(await refusal(() => portal.amount(group, change))).toBe("55000");
+      await expect(refusal(() => portal.amount(group, change))).resolves.toBe(
+        "55000",
+      );
 
       await db.query(
         "update public.recurring_provider_ops set status='parked',park_reason='outcome_unknown',unknown_out=true where id=$1",
         [amount.id],
       );
-      expect(
-        await refusal(
+      await expect(
+        refusal(
           async () =>
             await portal.amount(group, {
               ...change,
@@ -1317,7 +1353,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
               cents: 900,
             }),
         ),
-      ).toBe("55000");
+      ).resolves.toBe("55000");
 
       const stop = { revision: await revision(), key: randomUUID() };
       await portal.cancel(group, stop);
@@ -1336,12 +1372,12 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
           `update public.recurring_provider_ops set ${dead},parked_at=now(),sent_at=now()-interval '1 day',send_deadline=now()-interval '1 hour',next_at=now()+interval '1 day' where id=$1`,
           [cancel.id],
         );
-        expect(
-          await portal.cancel(group, {
+        await expect(
+          portal.cancel(group, {
             revision: await revision(),
             key: randomUUID(),
           }),
-        ).toMatchObject({ op_id: cancel.id, status: "stop_pending" });
+        ).resolves.toMatchObject({ op_id: cancel.id, status: "stop_pending" });
         expect(
           (
             await db.query(
@@ -1362,7 +1398,7 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "update public.recurring_provider_ops set status='dead_letter',park_reason='dead_letter' where id=$1",
         [cancel.id],
       );
-      expect(await portal.cancel(group, stop)).toMatchObject({
+      await expect(portal.cancel(group, stop)).resolves.toMatchObject({
         op_id: cancel.id,
       });
       expect((await ops()).at(-1)).toMatchObject({ status: "queued" });
@@ -1371,14 +1407,14 @@ describe.skipIf(!ADMIN_URL)("monthly donor commands", () => {
         "update public.recurring_cohorts set ctrl_state='control_lost' where id=$1",
         [cohort],
       );
-      expect(
-        await refusal(
+      await expect(
+        refusal(
           async () =>
             await portal.cancel(group, {
               revision: await revision(),
               key: randomUUID(),
             }),
         ),
-      ).toBe("55000");
+      ).resolves.toBe("55000");
     }));
 });

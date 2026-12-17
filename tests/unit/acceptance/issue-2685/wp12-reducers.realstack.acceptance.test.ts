@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 
 import {
   adoptInvoiceCase,
@@ -47,7 +47,7 @@ import type {
   Staff,
 } from "../issue-2681/wp8a-rest1-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
 );
@@ -70,6 +70,8 @@ type Commitment = {
   lines: Line[];
   occurrence: string;
 };
+
+type InvoiceEventOutcome = Outcome & { event: string };
 
 type InvoiceOptions = {
   id?: string;
@@ -95,7 +97,7 @@ type Contact = {
 describe.skipIf(!ADMIN_URL)(
   "AL-2685 WP12: invoice and subscription reducers and staff adoption (real stack, rolled back)",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {
@@ -147,7 +149,9 @@ describe.skipIf(!ADMIN_URL)(
       } = {},
     ): Promise<Commitment> {
       const gifts = options.amounts ?? [4000, 3000];
-      const amounts = options.fee ? [...gifts, options.fee] : gifts;
+      const feeAmount = options.fee ?? 0;
+      const coverFees = Boolean(feeAmount);
+      const amounts = coverFees ? [...gifts, feeAmount] : gifts;
       const contact = options.contact ?? {};
       const group = randomUUID();
       const cohort = randomUUID();
@@ -171,7 +175,7 @@ describe.skipIf(!ADMIN_URL)(
           randomUUID(),
           randomUUID(),
           options.status ?? "pending",
-          Boolean(options.fee),
+          coverFees,
         ],
       );
       await rows(
@@ -392,19 +396,17 @@ describe.skipIf(!ADMIN_URL)(
       object: Record<string, unknown>,
       payments: Parameters<typeof invoiceApplyArgs>[2] = null,
       created?: number,
-    ) {
+    ): Promise<InvoiceEventOutcome> {
       const r = await tryInvoice(side, type, object, payments, created);
 
-      return { ...outcomeOf(r), event: r.event } as Outcome & {
-        event: string;
-      };
+      return { ...outcomeOf(r), event: r.event };
     }
 
     async function paid(
       c: Commitment,
       o: InvoiceOptions = {},
       eventAt?: number,
-    ) {
+    ): Promise<InvoiceEventOutcome & { invoice: string; pi: string }> {
       const object = invoiceObject(c, o);
       const pi = sid("pi");
 
@@ -586,7 +588,9 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function identityHolds(invoice: Outcome, donor: unknown) {
-      expect(await giftOf(db, invoice.donation_id as string)).toMatchObject({
+      await expect(
+        giftOf(db, invoice.donation_id as string),
+      ).resolves.toMatchObject({
         donor_id: donor,
         donor_match_status: "needs_review",
         review_reason: "held",
@@ -651,14 +655,25 @@ describe.skipIf(!ADMIN_URL)(
           "applied",
           "recorded",
         ]);
-        expect(await invoiceRow(A, second.id)).toMatchObject({
+        await expect(invoiceRow(A, second.id)).resolves.toMatchObject({
           status: "paid",
           pi_id: secondPi,
         });
 
         const gifts = await giftsOf(A);
         expect(gifts).toHaveLength(3);
-        expect(gifts.map((g) => g.pi).sort()).toEqual(
+
+        const paymentIntents = gifts.map(({ pi }) => {
+          if (typeof pi !== "string") {
+            throw new TypeError(
+              "Expected the gift to have a payment intent ID.",
+            );
+          }
+
+          return pi;
+        });
+
+        expect(paymentIntents.sort()).toEqual(
           [first.pi, thirdPi, secondPi].sort(),
         );
 
@@ -673,12 +688,16 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(
-          await rows(
+        await expect(
+          rows(
             `SELECT status FROM public.recurring_occurrences WHERE leg_id = $1 ORDER BY occ_num`,
             [c.leg],
           ),
-        ).toEqual([{ status: "paid" }, { status: "paid" }, { status: "paid" }]);
+        ).resolves.toEqual([
+          { status: "paid" },
+          { status: "paid" },
+          { status: "paid" },
+        ]);
         expect((await groupOf(c)).status).toBe("active");
       }));
 
@@ -706,7 +725,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(failed.disable_op_id).toEqual(expect.any(String));
         expect(failedAgain.disable_op_id).toBe(failed.disable_op_id);
-        expect(await opsOf(A)).toEqual([
+        await expect(opsOf(A)).resolves.toEqual([
           {
             request_kind: "disable_invoice_auto_advance",
             idem_key: `inv:${A.account}:false:${renewal.id}:disable_auto_advance`,
@@ -714,7 +733,7 @@ describe.skipIf(!ADMIN_URL)(
             status: "queued",
           },
         ]);
-        expect(await invoiceRow(A, renewal.id)).toMatchObject({
+        await expect(invoiceRow(A, renewal.id)).resolves.toMatchObject({
           status: "payment_failed",
         });
         expect(
@@ -729,10 +748,10 @@ describe.skipIf(!ADMIN_URL)(
         const collected = await paid(c, { cycle: 1, id: renewal.id });
 
         expect(collected.outcome).toBe("applied");
-        expect(await giftsOf(A)).toHaveLength(1);
+        await expect(giftsOf(A)).resolves.toHaveLength(1);
         expect(collected.case_id).toBeUndefined();
-        expect(await casesOf(A)).toEqual([]);
-        expect(await tasksOf(A)).toEqual([]);
+        await expect(casesOf(A)).resolves.toEqual([]);
+        await expect(tasksOf(A)).resolves.toEqual([]);
       }));
 
     it("records a payment made before acknowledgement without a retry alert even when delivered afterwards", () =>
@@ -760,9 +779,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(collected.outcome).toBe("applied");
-        expect(await giftsOf(A)).toHaveLength(1);
-        expect(await casesOf(A)).toEqual([]);
-        expect(await tasksOf(A)).toEqual([]);
+        await expect(giftsOf(A)).resolves.toHaveLength(1);
+        await expect(casesOf(A)).resolves.toEqual([]);
+        await expect(tasksOf(A)).resolves.toEqual([]);
       }));
 
     it("a payment after confirmed disable yields one gift and one task naming the retry setting", () =>
@@ -791,8 +810,8 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(retried.outcome).toBe("applied");
         expect(retried.case_id).toEqual(expect.any(String));
-        expect(await giftsOf(A)).toHaveLength(1);
-        expect(await casesOf(A)).toMatchObject([
+        await expect(giftsOf(A)).resolves.toHaveLength(1);
+        await expect(casesOf(A)).resolves.toMatchObject([
           { kind: "retry_fired_anyway", invoice_id: renewal.id },
         ]);
         const tasks = await tasksOf(A);
@@ -803,21 +822,21 @@ describe.skipIf(!ADMIN_URL)(
           record_id: retried.case_id,
         });
         expect(tasks[0]!.description).toContain("Smart Retries");
-        expect(await opsOf(A)).toHaveLength(1);
-        expect(
-          await rows(
+        await expect(opsOf(A)).resolves.toHaveLength(1);
+        await expect(
+          rows(
             "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND donation_id = $2 AND request_kind = 'refund'",
             [A.tenant, retried.donation_id],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
-        expect(
-          await rows(
-            `SELECT resolved_at IS NOT NULL AS resolved, res_outcome, res_reason
+        const resolvedCases = await rows(
+          `SELECT resolved_at IS NOT NULL AS resolved, res_outcome, res_reason
                FROM public.recurring_invoice_cases WHERE tenant_id = $1`,
-            [A.tenant],
-          ),
-        ).toEqual([
+          [A.tenant],
+        );
+
+        expect(resolvedCases).toEqual([
           {
             resolved: true,
             res_outcome: "dismissed",
@@ -825,33 +844,33 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
 
-        expect(
-          await subscriptionEvent(c, "unpaid", { created: acknowledged + 3 }),
-        ).toMatchObject({
+        await expect(
+          subscriptionEvent(c, "unpaid", { created: acknowledged + 3 }),
+        ).resolves.toMatchObject({
           status: "cancelled",
         });
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             db,
             "UPDATE public.tenants SET status = 'closed' WHERE id = $1",
             [A.tenant],
           ),
-        ).toMatchObject({
+        ).resolves.toMatchObject({
           code: "40001",
           message: "tenant_has_active_obligations",
         });
-        expect(
-          await subscriptionEvent(c, "canceled", { created: acknowledged + 4 }),
-        ).toMatchObject({
+        await expect(
+          subscriptionEvent(c, "canceled", { created: acknowledged + 4 }),
+        ).resolves.toMatchObject({
           status: "cancelled",
         });
-        expect(
-          await attempt(
+        await expect(
+          attempt(
             db,
             "UPDATE public.tenants SET status = 'closed' WHERE id = $1",
             [A.tenant],
           ),
-        ).toMatchObject({ ok: true });
+        ).resolves.toMatchObject({ ok: true });
       }));
 
     it.each([
@@ -874,10 +893,10 @@ describe.skipIf(!ADMIN_URL)(
           const result = await paid(c, { cycle }, at + offset);
 
           expect(result.outcome).toBe("applied");
-          expect(await giftsOf(A)).toMatchObject([
+          await expect(giftsOf(A)).resolves.toMatchObject([
             { pi: result.pi, amount: "7000" },
           ]);
-          expect(await groupOf(c)).toMatchObject({
+          await expect(groupOf(c)).resolves.toMatchObject({
             status: "past_due",
             revision: before.revision,
           });
@@ -920,7 +939,7 @@ describe.skipIf(!ADMIN_URL)(
           await subscriptionEvent(c, "past_due", { created: at, cycle: null });
           await paid(c, { cycle: 1 }, at + 2);
           expect((await groupOf(c)).status).toBe("past_due");
-          expect(await giftsOf(A)).toHaveLength(1);
+          await expect(giftsOf(A)).resolves.toHaveLength(1);
         }),
     );
 
@@ -953,7 +972,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await paid(c, { cycle: 2, id: missed.id }, at + 3);
           expect((await groupOf(c)).status).toBe("active");
-          expect(await giftsOf(A)).toHaveLength(2);
+          await expect(giftsOf(A)).resolves.toHaveLength(2);
         }),
     );
 
@@ -974,13 +993,13 @@ describe.skipIf(!ADMIN_URL)(
             status: first,
             p_status: first,
           });
-          expect(await groupOf(c)).toEqual(before);
-          expect(
-            await rows(
+          await expect(groupOf(c)).resolves.toEqual(before);
+          await expect(
+            rows(
               "SELECT p_status FROM public.recurring_execution_legs WHERE id = $1",
               [c.leg],
             ),
-          ).toEqual([{ p_status: first }]);
+          ).resolves.toEqual([{ p_status: first }]);
           expect(
             outcomeOf(
               await asService(
@@ -989,7 +1008,8 @@ describe.skipIf(!ADMIN_URL)(
               ),
             ),
           ).toMatchObject({ replayed: true, outcome: "reconciliation" });
-          expect(await tasksOf(A)).toMatchObject([
+          const conflictTasks = await tasksOf(A);
+          expect(conflictTasks).toMatchObject([
             {
               issue_type: "recurring_subscription_conflict",
               record_type: "recurring_group",
@@ -997,11 +1017,11 @@ describe.skipIf(!ADMIN_URL)(
               description: expect.stringContaining(c.sub),
             },
           ]);
-          expect(await casesOf(A)).toEqual([]);
-          expect(await giftsOf(A)).toEqual([]);
-          expect(
-            await subscriptionEvent(c, second, { created: T0 + 1 }),
-          ).toMatchObject({
+          await expect(casesOf(A)).resolves.toEqual([]);
+          await expect(giftsOf(A)).resolves.toEqual([]);
+          await expect(
+            subscriptionEvent(c, second, { created: T0 + 1 }),
+          ).resolves.toMatchObject({
             outcome: "applied",
             status: second,
             p_status: second,
@@ -1014,19 +1034,19 @@ describe.skipIf(!ADMIN_URL)(
         const { A } = await seedTwoTenants(db);
         const c = await commitment(A, { status: "active" });
         await subscriptionEvent(c, "active", { created: T0 });
-        expect(
-          await subscriptionEvent(c, "canceled", {
+        await expect(
+          subscriptionEvent(c, "canceled", {
             type: "customer.subscription.deleted",
             created: T0,
           }),
-        ).toMatchObject({ status: "cancelled", p_status: "canceled" });
-        expect(
-          await subscriptionEvent(c, "past_due", { created: T0 }),
-        ).toMatchObject({
+        ).resolves.toMatchObject({ status: "cancelled", p_status: "canceled" });
+        await expect(
+          subscriptionEvent(c, "past_due", { created: T0 }),
+        ).resolves.toMatchObject({
           status: "cancelled",
           p_status: "canceled",
         });
-        expect(await tasksOf(A)).toEqual([]);
+        await expect(tasksOf(A)).resolves.toEqual([]);
       }));
 
     it("a paid renewal delivered after the cancellation it preceded yields one gift and the commitment stays cancelled; an unpaid invoice for a cancelled commitment creates no gift", () =>
@@ -1059,8 +1079,8 @@ describe.skipIf(!ADMIN_URL)(
         await invoiceEvent(A, "invoice.payment_failed", unpaid);
         await invoiceEvent(A, "invoice.voided", unpaid);
 
-        expect(await giftsOf(A)).toHaveLength(1);
-        expect(await groupOf(c)).toMatchObject({
+        await expect(giftsOf(A)).resolves.toHaveLength(1);
+        await expect(groupOf(c)).resolves.toMatchObject({
           status: "cancelled",
           ended_reason: "provider_cancelled",
           cancel_kind: "provider",
@@ -1085,7 +1105,9 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(applied.outcome).toBe("applied");
-        expect(await invoiceRow(A, draft.id)).toMatchObject({ term_rev: 1 });
+        await expect(invoiceRow(A, draft.id)).resolves.toMatchObject({
+          term_rev: 1,
+        });
 
         const next = await paid(c, {
           cycle: 2,
@@ -1127,13 +1149,13 @@ describe.skipIf(!ADMIN_URL)(
         const held = await apply();
         expect(held.outcome).toBe("reconciliation");
         expect((await apply()).outcome).toBe("already_recorded");
-        expect(await invoiceRow(A, invoice.id)).toMatchObject({
+        await expect(invoiceRow(A, invoice.id)).resolves.toMatchObject({
           status: "reconciliation_needed",
           paid_cents: "2000",
           donation_id: null,
           pi_id: pi,
         });
-        expect(await casesOf(A)).toMatchObject([
+        await expect(casesOf(A)).resolves.toMatchObject([
           {
             id: held.case_id,
             kind: "amount_mismatch",
@@ -1141,10 +1163,10 @@ describe.skipIf(!ADMIN_URL)(
             paid_cents: "2000",
           },
         ]);
-        expect(await tasksOf(A)).toMatchObject([
+        await expect(tasksOf(A)).resolves.toMatchObject([
           { issue_type: "recurring_reconciliation", record_id: held.case_id },
         ]);
-        expect(await giftsOf(A)).toEqual([]);
+        await expect(giftsOf(A)).resolves.toEqual([]);
       }));
 
     it.each([
@@ -1188,7 +1210,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(result.outcome).toBe("reconciliation");
-          expect(await giftsOf(A)).toEqual([]);
+          await expect(giftsOf(A)).resolves.toEqual([]);
         }),
     );
 
@@ -1203,7 +1225,8 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(verified.outcome).toBe("applied");
-        expect(await giftsOf(A)).toMatchObject([
+        const recordedGifts = await giftsOf(A);
+        expect(recordedGifts).toMatchObject([
           { allocations: allocations(c, [1234, 4567]) },
         ]);
       }));
@@ -1266,11 +1289,11 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(first.outcome).toBe("reconciliation");
         expect(next.outcome).toBe("reconciliation");
-        expect(await invoiceRow(A, first.invoice)).toMatchObject({
+        await expect(invoiceRow(A, first.invoice)).resolves.toMatchObject({
           paid_cents: "5080",
           term_rev: 1,
         });
-        expect(await invoiceRow(A, next.invoice)).toMatchObject({
+        await expect(invoiceRow(A, next.invoice)).resolves.toMatchObject({
           paid_cents: "5080",
           term_rev: 2,
         });
@@ -1306,18 +1329,18 @@ describe.skipIf(!ADMIN_URL)(
           { fund_id: fee.fund, is_fee_cover: true, amount: "180" },
         ];
 
-        expect(
-          await rows(
+        await expect(
+          rows(
             "SELECT fund_id, is_fee_cover, amount FROM public.donation_intake_lines WHERE tenant_id = $1 AND donation_id = $2 ORDER BY line_number",
             [A.tenant, accepted.donation_id],
           ),
-        ).toEqual(expected);
-        expect(
-          await rows(
+        ).resolves.toEqual(expected);
+        await expect(
+          rows(
             "SELECT fund_id, is_fee_cover, amount FROM public.staged_gift_allocations WHERE tenant_id = $1 AND staged_gift_id = $2 ORDER BY line_number",
             [A.tenant, accepted.staged_gift_id],
           ),
-        ).toEqual(expected);
+        ).resolves.toEqual(expected);
         expect(
           outcomeOf(await adoptSplit(admin, first, [...split].reverse())),
         ).toMatchObject({
@@ -1335,8 +1358,8 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "allocation_conflict",
           recorded_lines: split,
         });
-        expect(await giftsOf(A)).toHaveLength(1);
-        expect(await adoptSplit(admin, next, split)).toMatchObject({
+        await expect(giftsOf(A)).resolves.toHaveLength(1);
+        await expect(adoptSplit(admin, next, split)).resolves.toMatchObject({
           ok: false,
           code: "22023",
         });
@@ -1363,16 +1386,16 @@ describe.skipIf(!ADMIN_URL)(
         const fee = { line_id: c.lines[2]!.id, amount_cents: 180 };
         const ordinary = { line_id: c.lines[1]!.id, amount_cents: 4900 };
 
-        expect(
-          await adoptSplit(admin, held, [
+        await expect(
+          adoptSplit(admin, held, [
             { ...ordinary, amount_cents: 4901 },
             { ...fee, amount_cents: 179 },
           ]),
-        ).toMatchObject({ ok: false, code: "22023" });
-        expect(
-          await adoptSplit(admin, held, [{ ...ordinary, amount_cents: 5080 }]),
-        ).toMatchObject({ ok: false, code: "22023" });
-        expect(await giftsOf(A)).toEqual([]);
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
+        await expect(
+          adoptSplit(admin, held, [{ ...ordinary, amount_cents: 5080 }]),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
+        await expect(giftsOf(A)).resolves.toEqual([]);
         expect(
           outcomeOf(await adoptSplit(admin, held, [ordinary, fee])).outcome,
         ).toBe("adopted");
@@ -1386,10 +1409,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const held = await paid(c, { cycle: 1, due: 5280, paid: 5180 });
         expect(held.outcome).toBe("reconciliation");
-        expect(await giftsOf(A)).toHaveLength(1);
-        expect(
-          await staffCommitments(await staff(db, A, "admin")),
-        ).toMatchObject([
+        await expect(giftsOf(A)).resolves.toHaveLength(1);
+
+        const commitments = await staffCommitments(await staff(db, A, "admin"));
+        expect(commitments).toMatchObject([
           { cases: [{ case_id: held.case_id, fee_cover: "unverified" }] },
         ]);
       }));
@@ -1457,22 +1480,22 @@ describe.skipIf(!ADMIN_URL)(
               { cases: [{ case_id: held.case_id, fee_cover: "unverified" }] },
             ]);
           const ordinaryLine = { line_id: c.lines[0]!.id, amount_cents: 4900 };
-          expect(
-            await adoptSplit(admin, held, [
+          await expect(
+            adoptSplit(admin, held, [
               ordinaryLine,
               { line_id: c.lines[1]!.id, amount_cents: 180 },
             ]),
-          ).toMatchObject({ ok: false, code: "22023" });
-          expect(
-            await adoptSplit(admin, held, [
-              { ...ordinaryLine, amount_cents: 5080 },
-            ]),
-          ).toMatchObject({
+          ).resolves.toMatchObject({ ok: false, code: "22023" });
+          await expect(
+            adoptSplit(admin, held, [{ ...ordinaryLine, amount_cents: 5080 }]),
+          ).resolves.toMatchObject({
             ok: false,
             code: "22023",
           });
-          expect(await casesOf(A)).toMatchObject([{ res_outcome: null }]);
-          expect(await giftsOf(A)).toEqual([]);
+          await expect(casesOf(A)).resolves.toMatchObject([
+            { res_outcome: null },
+          ]);
+          await expect(giftsOf(A)).resolves.toEqual([]);
         }),
     );
 
@@ -1522,14 +1545,16 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(refused).toMatchObject({ ok: false, code: "22023" });
-          expect(await giftsOf(A)).toEqual([]);
-          expect(await invoiceRow(A, held.invoice)).toMatchObject({
+          await expect(giftsOf(A)).resolves.toEqual([]);
+          await expect(invoiceRow(A, held.invoice)).resolves.toMatchObject({
             status: "reconciliation_needed",
             donation_id: null,
             paid_cents: "9000",
             pi_id: held.pi,
           });
-          expect(await casesOf(A)).toMatchObject([{ res_outcome: null }]);
+          await expect(casesOf(A)).resolves.toMatchObject([
+            { res_outcome: null },
+          ]);
 
           const accepted = outcomeOf(
             await adopt([
@@ -1538,7 +1563,7 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(accepted.outcome).toBe("adopted");
-          expect(await giftsOf(A)).toMatchObject([
+          await expect(giftsOf(A)).resolves.toMatchObject([
             {
               id: accepted.donation_id,
               amount: "9000",
@@ -1560,7 +1585,8 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const result = await paid(c, { cycle: 1, id: renewal.id });
         expect(result.outcome).toBe("applied");
-        expect(await giftsOf(A)).toMatchObject([
+        const recordedGifts = await giftsOf(A);
+        expect(recordedGifts).toMatchObject([
           {
             amount: "7000",
             allocations: allocations(c, [4000, 3000]),
@@ -1574,7 +1600,7 @@ describe.skipIf(!ADMIN_URL)(
         const c = await commitment(A);
         const held = await paid(c, { due: 9000 });
         expect(held.outcome).toBe("reconciliation");
-        expect(await giftsOf(A)).toEqual([]);
+        await expect(giftsOf(A)).resolves.toEqual([]);
 
         const down = migrationBody(
           "supabase/migrations/rollback_20270232010000_wp12_reducers.sql",
@@ -1640,13 +1666,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(splitHeld.outcome).toBe("reconciliation");
 
-        expect(await giftsOf(A)).toEqual([]);
-        expect(await invoiceRow(A, wrong.id)).toMatchObject({
+        await expect(giftsOf(A)).resolves.toEqual([]);
+        await expect(invoiceRow(A, wrong.id)).resolves.toMatchObject({
           status: "reconciliation_needed",
           paid_cents: "9000",
           pi_id: pi,
         });
-        expect(await casesOf(A)).toMatchObject([
+        await expect(casesOf(A)).resolves.toMatchObject([
           {
             kind: "amount_mismatch",
             expected_cents: "7000",
@@ -1733,7 +1759,7 @@ describe.skipIf(!ADMIN_URL)(
             ])
           ).code,
         ).toBe("22023");
-        expect(await giftsOf(A)).toEqual([]);
+        await expect(giftsOf(A)).resolves.toEqual([]);
 
         const first = await adopt(admin, [line(0, 6000), line(1, 3000)]);
         expect(first.ok).toBe(true);
@@ -1761,13 +1787,13 @@ describe.skipIf(!ADMIN_URL)(
           review_reason: "held",
           allocations: allocations(c, [6000, 3000]),
         });
-        expect(
-          await rows(
+        await expect(
+          rows(
             "SELECT reason FROM public.staged_gift_holds WHERE staged_gift_id = $1",
             [adopted.staged_gift_id],
           ),
-        ).toEqual([{ reason: "provider_adoption_review" }]);
-        expect(await invoiceRow(A, wrong.id)).toMatchObject({
+        ).resolves.toEqual([{ reason: "provider_adoption_review" }]);
+        await expect(invoiceRow(A, wrong.id)).resolves.toMatchObject({
           status: "paid",
           donation_id: adopted.donation_id,
         });
@@ -1788,7 +1814,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const renewal = await paid(c, { cycle: 1 });
         expect(renewal.outcome).toBe("applied");
-        expect(await giftsOf(A)).toHaveLength(1);
+        await expect(giftsOf(A)).resolves.toHaveLength(1);
       }));
 
     it("with automatic posting on, a clean renewal posts and its receipt issues with no staff action", () =>
@@ -1806,7 +1832,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const unverified = await commitment(A, { contact: { email } });
         await paid(unverified);
-        expect(await groupOf(unverified)).toMatchObject({
+        await expect(groupOf(unverified)).resolves.toMatchObject({
           donor_id: giver.donor,
           needs_proof: true,
         });
@@ -1840,15 +1866,15 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).toMatchObject({ outcome: "posted", receipt_eligibility: "eligible" });
 
-        expect(
-          await rows(
+        await expect(
+          rows(
             `SELECT p.donor_id, (f.receipt_number IS NOT NULL) AS receipted
                FROM public.posted_gifts AS p
                JOIN public.gift_receipt_facts AS f ON f.posted_gift_id = p.id
               WHERE p.staged_gift_id = $1`,
             [renewal.staged_gift_id],
           ),
-        ).toEqual([{ donor_id: giver.donor, receipted: true }]);
+        ).resolves.toEqual([{ donor_id: giver.donor, receipted: true }]);
       }));
 
     it("a monthly gift whose first payment is never made reads as not started and creates no gift, in any event order", () =>
@@ -1873,26 +1899,26 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        expect(await work(db, canceled.id)).toMatchObject({
+        await expect(work(db, canceled.id)).resolves.toMatchObject({
           outcome: "handled_by_invoice",
           invoice_id: first.id,
         });
         const expired = await subscriptionEvent(c, "incomplete_expired");
         expect(expired).toMatchObject({ status: "not_started" });
 
-        expect(await groupOf(c)).toMatchObject({
+        await expect(groupOf(c)).resolves.toMatchObject({
           status: "not_started",
           ended_reason: "first_invoice_expired",
         });
-        expect(
-          await rows(
+        await expect(
+          rows(
             "SELECT status FROM public.recurring_occurrences WHERE id = $1",
             [c.occurrence],
           ),
-        ).toEqual([{ status: "not_started" }]);
-        expect(await giftsOf(A)).toEqual([]);
-        expect(await opsOf(A)).toEqual([]);
-        expect(await tasksOf(A)).toEqual([]);
+        ).resolves.toEqual([{ status: "not_started" }]);
+        await expect(giftsOf(A)).resolves.toEqual([]);
+        await expect(opsOf(A)).resolves.toEqual([]);
+        await expect(tasksOf(A)).resolves.toEqual([]);
       }));
 
     it("keeps a requested stop pending across an unpaid report until cancellation is confirmed", () =>
@@ -1937,18 +1963,18 @@ describe.skipIf(!ADMIN_URL)(
           p_status: "unpaid",
           status: "stop_pending",
         });
-        expect(await groupOf(c)).toMatchObject({
+        await expect(groupOf(c)).resolves.toMatchObject({
           status: "stop_pending",
           ended_reason: null,
           cancel_kind: "staff",
           revision: 2,
         });
-        expect(
-          await rows(
+        await expect(
+          rows(
             "SELECT p_status FROM public.recurring_execution_legs WHERE tenant_id = $1 AND id = $2",
             [A.tenant, c.leg],
           ),
-        ).toEqual([{ p_status: "unpaid" }]);
+        ).resolves.toEqual([{ p_status: "unpaid" }]);
 
         const down = migrationBody(
           "supabase/migrations/rollback_20270234010000_wp12_staff_msn.sql",
@@ -1960,10 +1986,10 @@ describe.skipIf(!ADMIN_URL)(
           message: expect.stringMatching(/stops still need confirmation/i),
         });
         await db.query("ROLLBACK TO SAVEPOINT pending_stop");
-        expect(
-          await subscriptionEvent(c, "canceled", { created: T0 + 3 }),
-        ).toMatchObject({ status: "cancelled", p_status: "canceled" });
-        expect(await groupOf(c)).toMatchObject({
+        await expect(
+          subscriptionEvent(c, "canceled", { created: T0 + 3 }),
+        ).resolves.toMatchObject({ status: "cancelled", p_status: "canceled" });
+        await expect(groupOf(c)).resolves.toMatchObject({
           status: "cancelled",
           ended_reason: "staff_cancelled",
           revision: 3,
@@ -1994,12 +2020,12 @@ describe.skipIf(!ADMIN_URL)(
           "past_due",
           "past_due",
         ]);
-        expect(
-          await rows(
+        await expect(
+          rows(
             "SELECT p_status FROM public.recurring_execution_legs WHERE id = $1",
             [c.leg],
           ),
-        ).toEqual([{ p_status: "paused" }]);
+        ).resolves.toEqual([{ p_status: "paused" }]);
 
         const stale = await subscriptionEvent(c, "active", {
           created: 1_700_000_000,
@@ -2011,7 +2037,7 @@ describe.skipIf(!ADMIN_URL)(
           type: "customer.subscription.deleted",
           reason: "payment_failed",
         });
-        expect(await groupOf(c)).toMatchObject({
+        await expect(groupOf(c)).resolves.toMatchObject({
           status: "cancelled",
           ended_reason: "provider_unpaid",
           cancel_kind: "provider",
@@ -2036,7 +2062,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         });
 
-        expect(await work(db, byReference.id)).toMatchObject({
+        await expect(work(db, byReference.id)).resolves.toMatchObject({
           outcome: "handled_by_invoice",
           invoice_id: renewal.invoice,
         });
@@ -2047,17 +2073,17 @@ describe.skipIf(!ADMIN_URL)(
           amount: 7000,
         });
 
-        expect(await work(db, byRecord.id)).toMatchObject({
+        await expect(work(db, byRecord.id)).resolves.toMatchObject({
           outcome: "handled_by_invoice",
           payment_object_id: renewal.pi,
         });
-        expect(
-          await rows(
+        await expect(
+          rows(
             "SELECT id FROM public.payment_event_cases WHERE tenant_id = $1",
             [A.tenant],
           ),
-        ).toEqual([]);
-        expect(await tasksOf(A)).toEqual([]);
+        ).resolves.toEqual([]);
+        await expect(tasksOf(A)).resolves.toEqual([]);
 
         for (const [type, object] of [
           [
@@ -2118,26 +2144,26 @@ describe.skipIf(!ADMIN_URL)(
           "recorded",
           "recorded",
         ]);
-        expect(await invoiceRow(A, zero.id)).toMatchObject({
+        await expect(invoiceRow(A, zero.id)).resolves.toMatchObject({
           status: "zero_due",
         });
-        expect(await invoiceRow(A, voided.id)).toMatchObject({
+        await expect(invoiceRow(A, voided.id)).resolves.toMatchObject({
           status: "void",
         });
-        expect(
-          await rows(
+        await expect(
+          rows(
             `SELECT effect_kind FROM public.recurring_invoice_effects
               WHERE tenant_id = $1 ORDER BY provider_at, effect_kind`,
             [A.tenant],
           ),
-        ).toEqual([
+        ).resolves.toEqual([
           { effect_kind: "zero_due" },
           { effect_kind: "finalized" },
           { effect_kind: "voided" },
         ]);
-        expect(await giftsOf(A)).toEqual([]);
-        expect(await casesOf(A)).toEqual([]);
-        expect(await tasksOf(A)).toEqual([]);
+        await expect(giftsOf(A)).resolves.toEqual([]);
+        await expect(casesOf(A)).resolves.toEqual([]);
+        await expect(tasksOf(A)).resolves.toEqual([]);
         expect((await groupOf(c)).status).toBe("active");
       }));
 
@@ -2173,7 +2199,7 @@ describe.skipIf(!ADMIN_URL)(
           donation_id: first.donation_id,
         });
         const renewal = await paid(guest, { cycle: 1 });
-        expect(await groupOf(guest)).toMatchObject({
+        await expect(groupOf(guest)).resolves.toMatchObject({
           donor_id: null,
           party_id: null,
         });
@@ -2188,14 +2214,14 @@ describe.skipIf(!ADMIN_URL)(
             status: "completed",
             donor_id: null,
           });
-          expect(await giftOf(db, invoice.donation_id as string)).toMatchObject(
-            {
-              id: invoice.staged_gift_id,
-              donor_id: null,
-              status: "needs_review",
-              donor_match_status: "needs_review",
-            },
-          );
+          await expect(
+            giftOf(db, invoice.donation_id as string),
+          ).resolves.toMatchObject({
+            id: invoice.staged_gift_id,
+            donor_id: null,
+            status: "needs_review",
+            donor_match_status: "needs_review",
+          });
           expect(
             outcomeOf(
               await asService(
@@ -2209,24 +2235,24 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
 
-        expect(await identityRows(db, A.tenant)).toEqual(before);
-        expect(
-          await rows(
+        await expect(identityRows(db, A.tenant)).resolves.toEqual(before);
+        await expect(
+          rows(
             "SELECT donor_id FROM public.donor_provider_customers WHERE tenant_id = $1",
             [A.tenant],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
 
         const other = await commitment(B, { contact: { email } });
         await paid(other);
-        expect(await groupOf(other)).toMatchObject({
+        await expect(groupOf(other)).resolves.toMatchObject({
           donor_id: active,
           needs_proof: true,
         });
       }));
 
     it("rechecks the donor after a concurrent archive releases the Party lock", async () => {
-      const archive = new pg.Client({ connectionString: ADMIN_URL });
+      const archive = new Client({ connectionString: ADMIN_URL });
       const fixture = await seedTwoTenants(db);
       const { A } = fixture;
 
@@ -2253,7 +2279,8 @@ describe.skipIf(!ADMIN_URL)(
 
           async function finishArchive() {
             try {
-              expect(await blockedBy(archive, payer)).toBe(true);
+              const payerBlocked = await blockedBy(archive, payer);
+              expect(payerBlocked).toBe(true);
               await archive.query(
                 "SELECT id FROM public.donors WHERE tenant_id = $1 AND id = $2 FOR UPDATE NOWAIT",
                 key,
@@ -2271,11 +2298,13 @@ describe.skipIf(!ADMIN_URL)(
 
           const [first] = await Promise.all([paid(guest), finishArchive()]);
           expect(first.outcome).toBe("applied");
-          expect(await groupOf(guest)).toMatchObject({
+          await expect(groupOf(guest)).resolves.toMatchObject({
             party_id: null,
             donor_id: null,
           });
-          expect(await giftOf(db, first.donation_id as string)).toMatchObject({
+          await expect(
+            giftOf(db, first.donation_id as string),
+          ).resolves.toMatchObject({
             donor_id: null,
             donor_match_status: "needs_review",
           });
@@ -2303,7 +2332,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const first = await paid(c);
         const renewal = await paid(c, { cycle: 1 });
-        expect(await groupOf(c)).toMatchObject({
+        await expect(groupOf(c)).resolves.toMatchObject({
           donor_id: donor,
           needs_proof: true,
         });
@@ -2317,7 +2346,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("held");
 
         for (const invoice of [first, renewal]) {
-          expect(await identityHolds(invoice, donor)).toMatchObject([
+          await expect(identityHolds(invoice, donor)).resolves.toMatchObject([
             {
               reason: "possible_duplicate",
               details: { donor_id: donor, needs_proof: true },
@@ -2360,7 +2389,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect(await identityHolds(adopted, donor)).toMatchObject([
+        await expect(identityHolds(adopted, donor)).resolves.toMatchObject([
           {
             reason: "possible_duplicate",
             details: { donor_id: donor, needs_proof: true },
@@ -2402,9 +2431,9 @@ describe.skipIf(!ADMIN_URL)(
 
         const separate = await paid(await commitment(A, { amounts: [1045] }));
         expect(separate.outcome).toBe("applied");
-        expect(await holdsOf(db, separate.staged_gift_id as string)).toEqual(
-          [],
-        );
+        await expect(
+          holdsOf(db, separate.staged_gift_id as string),
+        ).resolves.toEqual([]);
 
         for (const hold of open) {
           outcomeOf(
@@ -2418,8 +2447,12 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const cleared = await paid(c, { cycle: 2 });
-        expect(await holdsOf(db, cleared.staged_gift_id as string)).toEqual([]);
-        expect(await giftOf(db, cleared.donation_id as string)).toMatchObject({
+        await expect(
+          holdsOf(db, cleared.staged_gift_id as string),
+        ).resolves.toEqual([]);
+        await expect(
+          giftOf(db, cleared.donation_id as string),
+        ).resolves.toMatchObject({
           donor_id: group.donor_id,
           donor_match_status: "matched",
         });
@@ -2445,11 +2478,11 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(held.outcome).toBe("reconciliation");
-        expect(await giftsOf(A)).toEqual([]);
+        await expect(giftsOf(A)).resolves.toEqual([]);
         const renewal = await paid(c, { cycle: 1 });
-        expect(
-          await holdsOf(db, renewal.staged_gift_id as string),
-        ).toMatchObject([
+        await expect(
+          holdsOf(db, renewal.staged_gift_id as string),
+        ).resolves.toMatchObject([
           {
             reason: "possible_duplicate",
             details: { candidates: [candidate] },
@@ -2476,7 +2509,7 @@ describe.skipIf(!ADMIN_URL)(
         const second = await paid(c, { cycle: 1 });
 
         expect([first.outcome, second.outcome]).toEqual(["applied", "applied"]);
-        expect(await groupOf(c)).toMatchObject({
+        await expect(groupOf(c)).resolves.toMatchObject({
           donor_id: donor,
           needs_proof: true,
         });
@@ -2498,7 +2531,9 @@ describe.skipIf(!ADMIN_URL)(
             donor_match_status: "needs_review",
             review_reason: "held",
           });
-          expect(await holds(g.staged_gift_id)).toEqual(["name_mismatch"]);
+          await expect(holds(g.staged_gift_id)).resolves.toEqual([
+            "name_mismatch",
+          ]);
         }
 
         const wrong = invoiceObject(c, {
@@ -2536,7 +2571,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(adopted.outcome).toBe("adopted");
-        expect(await holds(adopted.staged_gift_id)).toEqual([
+        await expect(holds(adopted.staged_gift_id)).resolves.toEqual([
           "name_mismatch",
           "provider_adoption_review",
         ]);
@@ -2571,32 +2606,35 @@ describe.skipIf(!ADMIN_URL)(
         await paid(guest);
         await paid(member);
 
-        expect(await groupOf(guest)).toMatchObject({
+        await expect(groupOf(guest)).resolves.toMatchObject({
           donor_id: donor,
           needs_proof: true,
           status: "active",
         });
-        expect(await groupOf(member)).toMatchObject({
+        await expect(groupOf(member)).resolves.toMatchObject({
           donor_id: linked.donor,
           needs_proof: false,
         });
-        expect(
-          await rows(
-            "SELECT group_id, customer_id FROM public.recurring_cohorts WHERE tenant_id = $1 ORDER BY customer_id",
-            [A.tenant],
-          ),
-        ).toEqual(
+
+        const cohorts = await rows(
+          "SELECT group_id, customer_id FROM public.recurring_cohorts WHERE tenant_id = $1 ORDER BY customer_id",
+          [A.tenant],
+        );
+
+        expect(cohorts).toEqual(
           [
             { group_id: guest.group, customer_id: guest.customer },
             { group_id: member.group, customer_id: member.customer },
           ].sort((a, b) => a.customer_id.localeCompare(b.customer_id)),
         );
-        expect(
-          await rows(
+        await expect(
+          rows(
             "SELECT donor_id, customer_id FROM public.donor_provider_customers WHERE tenant_id = $1",
             [A.tenant],
           ),
-        ).toEqual([{ donor_id: linked.donor, customer_id: member.customer }]);
+        ).resolves.toEqual([
+          { donor_id: linked.donor, customer_id: member.customer },
+        ]);
       }));
 
     it("a reducer reaches only its own tenant's commitments and events", () =>
@@ -2624,14 +2662,14 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(crossed.code).toBe("42501");
 
-        expect(await giftsOf(A)).toEqual([]);
-        expect(await giftsOf(B)).toEqual([]);
-        expect(
-          await rows(
+        await expect(giftsOf(A)).resolves.toEqual([]);
+        await expect(giftsOf(B)).resolves.toEqual([]);
+        await expect(
+          rows(
             "SELECT id FROM public.recurring_invoices WHERE tenant_id = ANY($1::uuid[])",
             [[A.tenant, B.tenant]],
           ),
-        ).toEqual([]);
+        ).resolves.toEqual([]);
       }));
   },
 );

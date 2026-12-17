@@ -1,6 +1,6 @@
-/** @vitest-environment jsdom */
+// @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { useMonthlyChange } from "../../../../packages/database/hooks/donor-recurring";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -32,7 +32,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("refreshes the monthly list only after reading the response for a recorded change", async () => {
+test("refreshes the monthly list only after reading the response for a recorded change", async () => {
   const send = vi
     .fn()
     .mockResolvedValueOnce(
@@ -56,7 +56,7 @@ it("refreshes the monthly list only after reading the response for a recorded ch
   expect(invalidated()).toBe(true);
 });
 
-it("reads the card setup separately and refreshes the list only after confirmation", async () => {
+test("reads the card setup separately and refreshes the list only after confirmation", async () => {
   const setup = {
     account: "acct_Test",
     setupId,
@@ -90,7 +90,7 @@ it("reads the card setup separately and refreshes the list only after confirmati
   expect(invalidated()).toBe(true);
 });
 
-it("keeps the last confirmed gift when the amount response has no revision", async () => {
+test("keeps the last confirmed gift when the amount response has no revision", async () => {
   vi.stubGlobal(
     "fetch",
     vi

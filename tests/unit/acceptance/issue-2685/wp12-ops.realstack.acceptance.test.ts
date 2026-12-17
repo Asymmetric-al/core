@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { recurringCommand } from "../../../../packages/api/src/donate/guest/recurring-intake-handler";
@@ -30,14 +30,16 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
 
+import type { claim as recurringClaim } from "../../../../packages/api/src/donate/recurring-operations/contract";
 import type { RecurringProviderAnswer } from "../../../../packages/api/src/donate/recurring-contract";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
-  expect(ADMIN_URL).not.toBe(""),
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
 );
 
 describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
 
   beforeAll(async () => {
     await db.connect();
@@ -138,19 +140,39 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     return { A, B, group, cohort, lines, op, success, queue };
   }
 
+  type ClaimResult =
+    | ReturnType<typeof recurringClaim.parse>
+    | { outcome: string };
+
+  function requireClaim(answer: ClaimResult) {
+    if (answer.outcome !== "claimed" || !("attempt" in answer)) {
+      throw new Error(
+        `Expected a claimed operation, received ${answer.outcome}`,
+      );
+    }
+
+    return answer;
+  }
+
   async function claim(id: string) {
     const args = claimArgs(id);
 
     await role(db, "service_role");
 
-    const result = await db.query(
+    const result = await db.query<{ answer: ClaimResult }>(
       "SELECT public.claim_recurring_op($1,$2) AS answer",
       [args.p_op, args.p_lease],
     );
 
     await role(db, null);
 
-    return result.rows[0].answer;
+    const [row] = result.rows;
+
+    if (!row) {
+      throw new Error("Missing operation claim result");
+    }
+
+    return row.answer;
   }
 
   async function report(
@@ -246,7 +268,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         };
 
         const op = gift.op_id;
-        const first = await claim(op);
+        const first = requireClaim(await claim(op));
         let current = first;
 
         const refused = {
@@ -270,23 +292,27 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             await makeDue(op);
           }
 
-          current = await claim(op);
+          current = requireClaim(await claim(op));
           expect(current).toMatchObject({
             outcome: "claimed",
             idem_key: first.idem_key,
             send_deadline: first.send_deadline,
           });
-          expect(await report(op, first.attempt, refused)).toMatchObject({
+          await expect(
+            report(op, first.attempt, refused),
+          ).resolves.toMatchObject({
             outcome: "lease_lost",
           });
         }
 
         const uncertain = prior === "unknown" || prior === "lost lease";
         const status = uncertain ? "pending" : "not_started";
-        expect(await report(op, current.attempt, refused)).toMatchObject({
+        await expect(
+          report(op, current.attempt, refused),
+        ).resolves.toMatchObject({
           status: uncertain ? "retry_wait" : "refused",
         });
-        expect(await checkout()).toMatchObject({
+        await expect(checkout()).resolves.toMatchObject({
           ok: true,
           rows: [
             {
@@ -302,7 +328,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             },
           ],
         });
-        expect(await checkout(2600)).toMatchObject({ code: "23505" });
+        await expect(checkout(2600)).resolves.toMatchObject({ code: "23505" });
         expect(
           (
             await db.query(
@@ -323,13 +349,13 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           },
         ]);
         await makeDue(op);
-        expect(await claim(op)).toMatchObject({
+        await expect(claim(op)).resolves.toMatchObject({
           outcome: uncertain ? "claimed" : "not_due",
         });
 
         if (prior !== "disconnected") {
           await disconnect();
-          expect(await checkout()).toMatchObject(
+          await expect(checkout()).resolves.toMatchObject(
             uncertain
               ? { code: "55000", message: "binding_unavailable" }
               : {
@@ -342,7 +368,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
   );
 
   async function activeGift(renewalDay = false) {
-    const calendar = await db.query(
+    const calendar = await db.query<{ anchor: string }>(
       `SELECT make_date(extract(year FROM today)::int - 1,1,
          CASE WHEN $1 THEN extract(day FROM today)::int
               WHEN extract(day FROM today)=1 THEN 2 ELSE 1 END)::text AS anchor
@@ -350,7 +376,13 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       [renewalDay],
     );
 
-    const gift = await fixture(calendar.rows[0].anchor);
+    const [day] = calendar.rows;
+
+    if (!day) {
+      throw new Error("Missing renewal anchor");
+    }
+
+    const gift = await fixture(day.anchor);
     const { A, group, op, success } = gift;
     const owner = await person(db, A, { link: true, donor: true });
     const assignment = await donorAssignment(db, A.tenant, owner.user);
@@ -453,9 +485,11 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     (actor) =>
       inTx(db, async () => {
         const { stop, caller, state, webhook } = await requestStop(actor);
-        const { attempt } = await claim(stop);
+        const stopClaim = requireClaim(await claim(stop));
         const before = Math.floor(Date.now() / 1000) - 60;
-        expect(await report(stop, attempt, cancelled)).toMatchObject({
+        await expect(
+          report(stop, stopClaim.attempt, cancelled),
+        ).resolves.toMatchObject({
           status: "linked",
         });
         const ended = await state();
@@ -470,36 +504,40 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           p_status: "canceled",
           occurrences: ["paid", "cancelled"],
         });
-        expect(await report(stop, attempt, cancelled)).toMatchObject({
+        await expect(
+          report(stop, stopClaim.attempt, cancelled),
+        ).resolves.toMatchObject({
           outcome: "already_linked",
         });
-        expect(await webhook("unpaid", before)).toMatchObject({
+        await expect(webhook("unpaid", before)).resolves.toMatchObject({
           outcome: "stale",
         });
-        expect(await webhook("canceled", before + 120)).toMatchObject({
+        await expect(webhook("canceled", before + 120)).resolves.toMatchObject({
           status: "cancelled",
         });
-        expect(await webhook("active", before + 30)).toMatchObject({
+        await expect(webhook("active", before + 30)).resolves.toMatchObject({
           outcome: "stale",
         });
-        expect(await state()).toEqual(ended);
+        await expect(state()).resolves.toEqual(ended);
       }),
   );
 
   it("keeps the first confirmed end when the webhook beats the stop reply", () =>
     inTx(db, async () => {
       const { stop, state, webhook } = await requestStop("staff");
-      const { attempt } = await claim(stop);
+      const stopClaim = requireClaim(await claim(stop));
       await webhook("canceled", Math.floor(Date.now() / 1000));
       const ended = await state();
       expect(ended).toMatchObject({
         ended_reason: "staff_cancelled",
         commitment_revision: 3,
       });
-      expect(await report(stop, attempt, cancelled)).toMatchObject({
+      await expect(
+        report(stop, stopClaim.attempt, cancelled),
+      ).resolves.toMatchObject({
         status: "linked",
       });
-      expect(await state()).toEqual(ended);
+      await expect(state()).resolves.toEqual(ended);
     }));
 
   it("keeps an unverified stop retryable until the provider confirms cancellation", () =>
@@ -508,21 +546,25 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       const pending = await state();
 
       for (const status of [undefined, "unpaid"]) {
-        const { attempt } = await claim(stop);
-        expect(
-          await report(stop, attempt, { ...cancelled, status }),
-        ).toMatchObject({
+        const retryClaim = requireClaim(await claim(stop));
+        await expect(
+          report(stop, retryClaim.attempt, { ...cancelled, status }),
+        ).resolves.toMatchObject({
           status: "retry_wait",
         });
-        expect(await state()).toEqual(pending);
+        await expect(state()).resolves.toEqual(pending);
         await makeDue(stop);
       }
 
-      const { attempt } = await claim(stop);
-      expect(await report(stop, attempt, cancelled)).toMatchObject({
+      const stopClaim = requireClaim(await claim(stop));
+      await expect(
+        report(stop, stopClaim.attempt, cancelled),
+      ).resolves.toMatchObject({
         status: "linked",
       });
-      expect(await state()).toMatchObject({ commitment_status: "cancelled" });
+      await expect(state()).resolves.toMatchObject({
+        commitment_status: "cancelled",
+      });
     }));
 
   it("refuses staff rollback while a requested stop still needs confirmation", () =>
@@ -562,19 +604,23 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         "UPDATE public.recurring_provider_ops SET max_attempts=2 WHERE id=$1",
         [stop],
       );
-      const first = await claim(stop);
+      const first = requireClaim(await claim(stop));
       const refused = { result: "refused", errorCode: "rejected" } as const;
 
       const success = cancelled;
 
-      expect(await report(stop, first.attempt, refused)).toMatchObject({
-        status: "refused",
-      });
-      expect(await cancel()).toBe(stop);
-      const second = await claim(stop);
-      expect(await report(stop, first.attempt, success)).toMatchObject({
-        outcome: "lease_lost",
-      });
+      await expect(report(stop, first.attempt, refused)).resolves.toMatchObject(
+        {
+          status: "refused",
+        },
+      );
+      await expect(cancel()).resolves.toBe(stop);
+      const second = requireClaim(await claim(stop));
+      await expect(report(stop, first.attempt, success)).resolves.toMatchObject(
+        {
+          outcome: "lease_lost",
+        },
+      );
       expect(second).toMatchObject({
         outcome: "claimed",
         idem_key: first.idem_key,
@@ -582,38 +628,46 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         send_deadline: first.send_deadline,
       });
       expect(second.attempt).toBeGreaterThan(first.attempt);
-      expect(await cancel()).toBe(stop);
-      expect(await claim(stop)).toMatchObject({ outcome: "not_due" });
-      expect(
-        await report(stop, second.attempt, {
+      await expect(cancel()).resolves.toBe(stop);
+      await expect(claim(stop)).resolves.toMatchObject({ outcome: "not_due" });
+      await expect(
+        report(stop, second.attempt, {
           result: "unknown",
           errorCode: "stripe_timeout",
         }),
-      ).toMatchObject({ status: "retry_wait" });
+      ).resolves.toMatchObject({ status: "retry_wait" });
       await makeDue(stop);
-      const third = await claim(stop);
+      const third = requireClaim(await claim(stop));
       expect(third.send_deadline).toBe(first.send_deadline);
-      expect(await report(stop, third.attempt, refused)).toMatchObject({
-        status: "parked",
-      });
+      await expect(report(stop, third.attempt, refused)).resolves.toMatchObject(
+        {
+          status: "parked",
+        },
+      );
 
-      expect(await cancel()).toBe(stop);
-      const fourth = await claim(stop);
+      await expect(cancel()).resolves.toBe(stop);
+      const fourth = requireClaim(await claim(stop));
       expect(fourth.attempt).toBeGreaterThan(third.attempt);
-      expect(await report(stop, second.attempt, refused)).toMatchObject({
+      await expect(
+        report(stop, second.attempt, refused),
+      ).resolves.toMatchObject({
         outcome: "lease_lost",
       });
-      expect(await report(stop, fourth.attempt, refused)).toMatchObject({
+      await expect(
+        report(stop, fourth.attempt, refused),
+      ).resolves.toMatchObject({
         status: "retry_wait",
       });
       await makeDue(stop);
-      const last = await claim(stop);
-      expect(await report(stop, last.attempt, success)).toMatchObject({
+      const last = requireClaim(await claim(stop));
+      await expect(report(stop, last.attempt, success)).resolves.toMatchObject({
         status: "linked",
       });
-      expect(await report(stop, first.attempt, success)).toMatchObject({
-        outcome: "lease_lost",
-      });
+      await expect(report(stop, first.attempt, success)).resolves.toMatchObject(
+        {
+          outcome: "lease_lost",
+        },
+      );
 
       const linked = {
         outcome: "already_linked",
@@ -621,8 +675,10 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         op_id: stop,
       };
 
-      expect(await report(stop, last.attempt, success)).toEqual(linked);
-      expect(await claim(stop)).toEqual(linked);
+      await expect(report(stop, last.attempt, success)).resolves.toEqual(
+        linked,
+      );
+      await expect(claim(stop)).resolves.toEqual(linked);
     }));
 
   it.each([true, false])(
@@ -664,8 +720,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         await invoice("in_previous", 31);
 
         if (renewalDay) {
-          expect(await claim(update)).toMatchObject({ outcome: "blocked" });
-          expect(await claim(update)).toMatchObject({ outcome: "not_due" });
+          await expect(claim(update)).resolves.toMatchObject({
+            outcome: "blocked",
+          });
+          await expect(claim(update)).resolves.toMatchObject({
+            outcome: "not_due",
+          });
           expect(
             (
               await db.query(
@@ -679,12 +739,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
             send_deadline: null,
             lease_at: null,
           });
-          expect(await change()).toEqual(proposal);
+          await expect(change()).resolves.toEqual(proposal);
           await invoice("in_renewal", 0);
           await makeDue(update);
         }
 
-        const first = await claim(update);
+        const first = requireClaim(await claim(update));
         expect(first).toMatchObject({
           outcome: "claimed",
           attempt: 1,
@@ -698,7 +758,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           errorCode: "stripe_timeout",
         });
         await makeDue(update);
-        expect(await claim(update)).toMatchObject({
+        await expect(claim(update)).resolves.toMatchObject({
           attempt: 2,
           idem_key: first.idem_key,
           request: first.request,
@@ -727,7 +787,9 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         "UPDATE public.recurring_provider_ops SET created_at='2024-02-29 00:01Z' WHERE id=$1",
         [change],
       );
-      expect(await claim(change)).toMatchObject({ outcome: "blocked" });
+      await expect(claim(change)).resolves.toMatchObject({
+        outcome: "blocked",
+      });
       await db.query(
         `INSERT INTO public.recurring_invoices
           (tenant_id,group_id,leg_id,provider_account_id,livemode,invoice_id,reason,period_start,period_end,due_cents,paid_cents,currency,invoice_status)
@@ -737,7 +799,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         [A.tenant, group, cohort],
       );
       await makeDue(change);
-      expect(await claim(change)).toMatchObject({
+      await expect(claim(change)).resolves.toMatchObject({
         outcome: "claimed",
         attempt: 1,
       });
@@ -780,14 +842,14 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           "paused",
         ]) {
           await providerState(value);
-          expect(await close(), value ?? "unknown").toMatchObject({
+          await expect(close(), value ?? "unknown").resolves.toMatchObject({
             code: "40001",
             message: "tenant_has_active_obligations",
           });
         }
 
         await providerState(terminal);
-        expect(await close()).toMatchObject({ ok: true });
+        await expect(close()).resolves.toMatchObject({ ok: true });
       }),
   );
 
@@ -799,13 +861,11 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         result: "refused",
         errorCode: "stripe_card_error",
       });
-      expect(
-        await attempt(
-          db,
-          "UPDATE public.tenants SET status='closed' WHERE id=$1",
-          [A.tenant],
-        ),
-      ).toMatchObject({ ok: true });
+      await expect(
+        attempt(db, "UPDATE public.tenants SET status='closed' WHERE id=$1", [
+          A.tenant,
+        ]),
+      ).resolves.toMatchObject({ ok: true });
     }));
 
   it.each(["void", "paid", "zero_due"])(
@@ -841,13 +901,13 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           "UPDATE public.recurring_provider_ops SET max_attempts=1 WHERE id=$1",
           [disable],
         );
-        const send = await claim(disable);
-        expect(
-          await report(disable, send.attempt, {
+        const send = requireClaim(await claim(disable));
+        await expect(
+          report(disable, send.attempt, {
             result: "not_performed",
             errorCode: "not_sent",
           }),
-        ).toMatchObject({ status: "dead_letter" });
+        ).resolves.toMatchObject({ status: "dead_letter" });
 
         const operator = randomUUID();
         await db.query("INSERT INTO auth.users (id) VALUES ($1)", [operator]);
@@ -890,8 +950,10 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           message: "tenant_has_active_obligations",
         };
 
-        expect(await setStatus("suspended")).toMatchObject({ ok: true });
-        expect(await setStatus("closed")).toMatchObject(blocked);
+        await expect(setStatus("suspended")).resolves.toMatchObject({
+          ok: true,
+        });
+        await expect(setStatus("closed")).resolves.toMatchObject(blocked);
         await db.query(
           `UPDATE public.recurring_invoices SET invoice_status=$2,
              paid_cents=CASE WHEN $2='paid' THEN due_cents ELSE 0 END,
@@ -903,12 +965,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           "UPDATE public.recurring_provider_ops SET unknown_out=true WHERE id=$1",
           [disable],
         );
-        expect(await setStatus("closed")).toMatchObject(blocked);
+        await expect(setStatus("closed")).resolves.toMatchObject(blocked);
         await db.query(
           "UPDATE public.recurring_provider_ops SET status='sending',lease_at=now()+interval '2 minutes',unknown_out=false WHERE id=$1",
           [disable],
         );
-        expect(await setStatus("closed")).toMatchObject(blocked);
+        await expect(setStatus("closed")).resolves.toMatchObject(blocked);
         await db.query(
           "UPDATE public.recurring_provider_ops SET status='dead_letter',lease_at=NULL WHERE id=$1",
           [disable],
@@ -932,31 +994,33 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
       const pm = await queue(2, "set_payment_method", { pm_id: "pm_A" });
 
       await enterAs(db, "service_role", B.tenant);
-      expect(
-        await attempt(db, "SELECT tenant_guard.claim_recurring_op($1,$2,120)", [
+      await expect(
+        attempt(db, "SELECT tenant_guard.claim_recurring_op($1,$2,120)", [
           B.tenant,
           op,
         ]),
-      ).toMatchObject({ ok: false, code: "42501" });
+      ).resolves.toMatchObject({ ok: false, code: "42501" });
       await enterAs(db, "service_role", A.tenant);
-      expect(await claim(op)).toMatchObject({
+      await expect(claim(op)).resolves.toMatchObject({
         outcome: "claimed",
         attempt: 1,
         provider_account_id: A.account,
         request: { items: [{ amount_cents: 2000 }, { amount_cents: 3000 }] },
       });
-      expect(await claim(op)).toMatchObject({ outcome: "not_due" });
-      expect(await claim(pm)).toMatchObject({ outcome: "blocked" });
-      expect(await report(op, 1, success)).toMatchObject({
+      await expect(claim(op)).resolves.toMatchObject({ outcome: "not_due" });
+      await expect(claim(pm)).resolves.toMatchObject({ outcome: "blocked" });
+      await expect(report(op, 1, success)).resolves.toMatchObject({
         outcome: "linked",
         sub_id: "sub_A",
         latest_invoice_id: "in_A",
         pi_id: "pi_A",
       });
-      expect(await report(op, 1, success)).toMatchObject({
+      await expect(report(op, 1, success)).resolves.toMatchObject({
         outcome: "already_linked",
       });
-      expect(await claim(op)).toMatchObject({ outcome: "already_linked" });
+      await expect(claim(op)).resolves.toMatchObject({
+        outcome: "already_linked",
+      });
       expect(
         (
           await db.query(
@@ -968,12 +1032,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         { item_id: "si_0", active_cents: 2000 },
         { item_id: "si_1", active_cents: 3000 },
       ]);
-      expect(await claim(pm)).toMatchObject({ outcome: "not_due" });
+      await expect(claim(pm)).resolves.toMatchObject({ outcome: "not_due" });
       await db.query(
         "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
         [pm],
       );
-      expect(await claim(pm)).toMatchObject({
+      await expect(claim(pm)).resolves.toMatchObject({
         outcome: "claimed",
         request: { sub_id: "sub_A", pm_id: "pm_A" },
       });
@@ -983,7 +1047,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
     inTx(db, async () => {
       const anchor_date = "2024-02-29";
       const { op } = await fixture(anchor_date);
-      const first = await claim(op);
+      const first = requireClaim(await claim(op));
       expect(first.request).toMatchObject({ anchor_date, recovering: false });
       await report(op, 1, {
         result: "not_performed",
@@ -993,14 +1057,14 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
         [op],
       );
-      const unsent = await claim(op);
+      const unsent = requireClaim(await claim(op));
       expect(unsent.request).toEqual(first.request);
       await report(op, 2, { result: "unknown", errorCode: "stripe_timeout" });
       await db.query(
         "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
         [op],
       );
-      const retry = await claim(op);
+      const retry = requireClaim(await claim(op));
       expect(retry.request).toEqual({ ...first.request, recovering: true });
       expect(retry.idem_key).toBe(first.idem_key);
       expect(retry.send_deadline).toBe(first.send_deadline);
@@ -1009,32 +1073,32 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
   it("retains the original key across a lost lease and parks an unresolved outcome outside the safe send window", () =>
     inTx(db, async () => {
       const { op, success } = await fixture();
-      const first = await claim(op);
+      const first = requireClaim(await claim(op));
 
       await db.query(
         "UPDATE public.recurring_provider_ops SET lease_at=now()-interval '1 second' WHERE id=$1",
         [op],
       );
-      expect(await report(op, 1, success)).toMatchObject({
+      await expect(report(op, 1, success)).resolves.toMatchObject({
         outcome: "lease_lost",
       });
-      expect(await claim(op)).toMatchObject({
+      await expect(claim(op)).resolves.toMatchObject({
         attempt: 2,
         idem_key: first.idem_key,
         request: { ...first.request, recovering: true },
         send_deadline: first.send_deadline,
       });
-      expect(await report(op, 1, success)).toMatchObject({
+      await expect(report(op, 1, success)).resolves.toMatchObject({
         outcome: "lease_lost",
       });
-      expect(
-        await report(op, 2, { result: "unknown", errorCode: "stripe_timeout" }),
-      ).toMatchObject({ status: "retry_wait" });
+      await expect(
+        report(op, 2, { result: "unknown", errorCode: "stripe_timeout" }),
+      ).resolves.toMatchObject({ status: "retry_wait" });
       await db.query(
         "UPDATE public.recurring_provider_ops SET next_at=now(),send_deadline=now() WHERE id=$1",
         [op],
       );
-      expect(await claim(op)).toMatchObject({ outcome: "parked" });
+      await expect(claim(op)).resolves.toMatchObject({ outcome: "parked" });
       expect(
         (
           await db.query(
@@ -1074,25 +1138,27 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         invoice_id: "in_B",
       });
 
-      expect(await claim(update)).toMatchObject({
+      await expect(claim(update)).resolves.toMatchObject({
         request: {
           items: [{ line_id: lines[0], item_id: "si_0", amount_cents: 4000 }],
         },
       });
-      expect(await claim(disable)).toMatchObject({ outcome: "claimed" });
-      expect(
-        await report(disable, 1, {
+      await expect(claim(disable)).resolves.toMatchObject({
+        outcome: "claimed",
+      });
+      await expect(
+        report(disable, 1, {
           result: "succeeded",
           providerObjectId: "in_B",
         }),
-      ).toMatchObject({ status: "linked" });
-      expect(
-        await report(update, 1, {
+      ).resolves.toMatchObject({ status: "linked" });
+      await expect(
+        report(update, 1, {
           result: "succeeded",
           providerObjectId: "sub_A",
           items: [{ lineId: lines[0]!, itemId: "si_0", priceId: "price_2" }],
         }),
-      ).toMatchObject({ status: "linked" });
+      ).resolves.toMatchObject({ status: "linked" });
       expect(
         (
           await db.query(
@@ -1111,7 +1177,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         "UPDATE public.payment_account_bindings SET status='disconnected',disconnected_at=now() WHERE tenant_id=$1 AND id=$2",
         [B.tenant, B.binding],
       );
-      expect(await claim(op)).toMatchObject({ outcome: "claimed" });
+      await expect(claim(op)).resolves.toMatchObject({ outcome: "claimed" });
       await report(op, 1, {
         result: "not_performed",
         errorCode: "stripe_unreachable",
@@ -1137,7 +1203,10 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           )
         ).rows[0].n,
       ).toBe(2);
-      expect(await claim(stop)).not.toHaveProperty("outcome", "claimed");
+      await expect(claim(stop)).resolves.not.toHaveProperty(
+        "outcome",
+        "claimed",
+      );
     }));
 
   it("lists the exact connected invoice and permits cancellation of a suspended tenant's subscription", () =>
@@ -1204,7 +1273,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         "UPDATE public.tenants SET status='suspended' WHERE id=$1",
         [A.tenant],
       );
-      expect(await claim(stop)).toMatchObject({
+      await expect(claim(stop)).resolves.toMatchObject({
         outcome: "claimed",
         request: { sub_id: "sub_A" },
       });
@@ -1243,8 +1312,8 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         return rows;
       }
 
-      expect(await payments(1)).toEqual([gift.id]);
-      expect(await payments(2)).toEqual([gift.id, other.id]);
+      await expect(payments(1)).resolves.toEqual([gift.id]);
+      await expect(payments(2)).resolves.toEqual([gift.id, other.id]);
       await role(db, "service_role");
       expect(
         (
@@ -1293,15 +1362,17 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         return rows;
       }
 
-      expect(await due()).toEqual(stuck);
+      await expect(due()).resolves.toEqual(stuck);
 
       for (const id of stuck) {
-        expect(await claim(id)).toMatchObject({ outcome: "blocked" });
+        await expect(claim(id)).resolves.toMatchObject({ outcome: "blocked" });
       }
 
-      expect(await due()).toContain(second.op);
+      await expect(due()).resolves.toContain(second.op);
       await enterAs(db, "service_role", second.A.tenant);
-      expect(await claim(second.op)).toMatchObject({ outcome: "claimed" });
+      await expect(claim(second.op)).resolves.toMatchObject({
+        outcome: "claimed",
+      });
       await enterAs(db, "service_role", first.A.tenant);
       await role(db, null);
 
@@ -1314,8 +1385,10 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         term_rev: 1,
       });
 
-      expect(await claim(later)).toMatchObject({ outcome: "inactive" });
-      expect(await claim(later)).toMatchObject({ outcome: "not_due" });
+      await expect(claim(later)).resolves.toMatchObject({
+        outcome: "inactive",
+      });
+      await expect(claim(later)).resolves.toMatchObject({ outcome: "not_due" });
     }));
 
   it("lets a donor's cancellation past an earlier parked or uncertain change, but not past one being sent", () =>
@@ -1331,7 +1404,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         "UPDATE public.recurring_provider_ops SET status='sending',attempts=1,lease_at=now()+interval '1 minute' WHERE id=$1",
         [change],
       );
-      expect(await claim(stop)).toMatchObject({ outcome: "blocked" });
+      await expect(claim(stop)).resolves.toMatchObject({ outcome: "blocked" });
 
       for (const state of [
         "status='parked',park_reason='outcome_unknown',parked_at=now(),unknown_out=true",
@@ -1345,7 +1418,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
           [stop],
         );
-        expect(await claim(stop)).toMatchObject({
+        await expect(claim(stop)).resolves.toMatchObject({
           outcome: "claimed",
           request: { sub_id: "sub_A" },
         });
@@ -1371,8 +1444,10 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         [parked],
       );
 
-      expect(await claim(waiting)).toMatchObject({ outcome: "blocked" });
-      expect(await claim(stop)).toMatchObject({
+      await expect(claim(waiting)).resolves.toMatchObject({
+        outcome: "blocked",
+      });
+      await expect(claim(stop)).resolves.toMatchObject({
         outcome: "claimed",
         request: { sub_id: "sub_A" },
       });
@@ -1400,7 +1475,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         setup_intent_id: "seti_A",
       });
 
-      const first = await claim(id);
+      const first = requireClaim(await claim(id));
       expect(first).toMatchObject({
         outcome: "claimed",
         attempt: 1,
@@ -1411,19 +1486,19 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           setup_intent_id: "seti_A",
         },
       });
-      expect(
-        await report(id, 1, {
+      await expect(
+        report(id, 1, {
           result: "unknown",
           errorCode: "stripe_unconfirmed",
         }),
-      ).toMatchObject({
+      ).resolves.toMatchObject({
         status: "retry_wait",
       });
       await db.query(
         "UPDATE public.recurring_provider_ops SET next_at=now() WHERE id=$1",
         [id],
       );
-      const second = await claim(id);
+      const second = requireClaim(await claim(id));
       expect(second).toMatchObject({
         outcome: "claimed",
         attempt: 2,
@@ -1440,7 +1515,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
         "UPDATE public.recurring_provider_ops SET next_at=now(), send_deadline=now() WHERE id=$1",
         [id],
       );
-      expect(await claim(id)).toMatchObject({ outcome: "parked" });
+      await expect(claim(id)).resolves.toMatchObject({ outcome: "parked" });
 
       const row = await db.query(
         "SELECT attempts, unknown_out, park_reason FROM public.recurring_provider_ops WHERE id=$1",
@@ -1467,7 +1542,7 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
 
       const stop = await queue(3, "cancel_subscription");
 
-      expect(await claim(card)).toMatchObject({
+      await expect(claim(card)).resolves.toMatchObject({
         outcome: "claimed",
         request: {
           sub_id: "sub_A",
@@ -1476,12 +1551,12 @@ describe.skipIf(!ADMIN_URL)("monthly provider operations", () => {
           pm_id: "pm_A",
         },
       });
-      expect(
-        await report(card, 1, {
+      await expect(
+        report(card, 1, {
           result: "refused",
           errorCode: "setup_unverified",
         }),
-      ).toMatchObject({ status: "refused" });
-      expect(await claim(stop)).toMatchObject({ outcome: "claimed" });
+      ).resolves.toMatchObject({ status: "refused" });
+      await expect(claim(stop)).resolves.toMatchObject({ outcome: "claimed" });
     }));
 });

@@ -181,9 +181,11 @@ describe("Partners roster safety", () => {
         screen.getByRole("tabpanel", { name: "Contact" }).textContent,
       ).toContain("Mailing address");
       fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
+      const recurring = screen.getByRole("tabpanel", { name: "Recurring" });
+      expect(recurring.textContent).toContain("No other recurring pledges");
       expect(
-        screen.getByRole("tabpanel", { name: "Recurring" }).textContent,
-      ).toContain("No recurring donations");
+        screen.getByRole("button", { name: "Monthly gifts" }),
+      ).toBeTruthy();
       await waitFor(() =>
         expect(screen.queryByRole("tabpanel", { name: "Contact" })).toBeNull(),
       );

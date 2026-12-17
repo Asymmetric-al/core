@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import { firstMonthlyCheckout } from "./monthly-checkout-fixture";
 import { rpcErrorResponse } from "../../../../packages/api/src/admin/funds/contract";
@@ -36,8 +36,9 @@ import {
   uniqueEmail,
 } from "../issue-2681/wp8a-rest2a-harness";
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
-  expect(ADMIN_URL).not.toBe(""),
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
 );
 
 type GiftPlan = "single" | "split" | "covered";
@@ -46,7 +47,7 @@ const providerId = (prefix: string) =>
   `${prefix}_${randomUUID().replaceAll("-", "")}`;
 
 async function service(
-  client: pg.Client,
+  client: Client,
   name: string,
   args: Record<string, unknown>,
 ) {
@@ -74,7 +75,7 @@ async function service(
 describe.skipIf(!ADMIN_URL)(
   "closing an organization fund with monthly gifts",
   () => {
-    const db = new pg.Client({ connectionString: ADMIN_URL });
+    const db = new Client({ connectionString: ADMIN_URL });
     beforeAll(async () => {
       await db.connect();
     });
@@ -95,7 +96,7 @@ describe.skipIf(!ADMIN_URL)(
         [fund, A.tenant, A.entity],
       );
 
-      const close = (client: pg.Client, id: string = fund) =>
+      const close = (client: Client, id: string = fund) =>
         asCaller(
           client,
           admin,
@@ -103,7 +104,7 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, id],
         );
 
-      async function checkout(client: pg.Client, plan: GiftPlan = "single") {
+      async function checkout(client: Client, plan: GiftPlan = "single") {
         const key = randomUUID();
         const email = uniqueEmail();
         const target = { fundId: fund, amountCents };
@@ -292,19 +293,21 @@ describe.skipIf(!ADMIN_URL)(
         return { invoice, pi, args, payment, adopt };
       }
 
-      async function recordStop(op: string) {
-        const claim = outcomeOf(
-          await service(db, "claim_recurring_op", claimArgs(op)),
+      async function recordStop(stopOp: string) {
+        const stopClaim = outcomeOf(
+          await service(db, "claim_recurring_op", claimArgs(stopOp)),
         );
 
-        const report = reportArgs(op, claim.attempt as number, {
+        const stopReport = reportArgs(stopOp, stopClaim.attempt as number, {
           result: "succeeded",
           providerObjectId: sub,
           status: "canceled",
         });
 
         expect(
-          outcomeOf(await service(db, "record_recurring_op_result", report)),
+          outcomeOf(
+            await service(db, "record_recurring_op_result", stopReport),
+          ),
         ).toMatchObject({ status: "linked" });
       }
 
@@ -318,7 +321,7 @@ describe.skipIf(!ADMIN_URL)(
       const fx = await subscription(5000, plan);
       const start = Math.floor(Date.now() / 1000) - 120;
       await fx.state("active", start - 60);
-      expect(await fx.state("canceled", start + 60)).toMatchObject({
+      await expect(fx.state("canceled", start + 60)).resolves.toMatchObject({
         status: "cancelled",
       });
 
@@ -342,7 +345,9 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, B, admin, fund, checkout, close } = await setup();
         const gift = outcomeOf(await checkout(db, "split"));
-        expect(await close(db, B.fund)).toMatchObject({ code: "P0002" });
+        await expect(close(db, B.fund)).resolves.toMatchObject({
+          code: "P0002",
+        });
 
         const unrelated = outcomeOf(
           await asCaller(
@@ -400,10 +405,14 @@ describe.skipIf(!ADMIN_URL)(
         const { A, admin, close, checkout, gift, state, recordStop } =
           await subscription();
 
-        expect(await state("active")).toMatchObject({ status: "active" });
-        expect(await close(db)).toMatchObject({ code: "23514" });
-        expect(await state("past_due")).toMatchObject({ status: "past_due" });
-        expect(await close(db)).toMatchObject({ code: "23514" });
+        await expect(state("active")).resolves.toMatchObject({
+          status: "active",
+        });
+        await expect(close(db)).resolves.toMatchObject({ code: "23514" });
+        await expect(state("past_due")).resolves.toMatchObject({
+          status: "past_due",
+        });
+        await expect(close(db)).resolves.toMatchObject({ code: "23514" });
 
         const stop = outcomeOf(
           await asCaller(
@@ -415,15 +424,17 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(stop.status).toBe("stop_pending");
-        expect(await close(db)).toMatchObject({ code: "23514" });
+        await expect(close(db)).resolves.toMatchObject({ code: "23514" });
 
         await recordStop(stop.op_id as string);
         expect(outcomeOf(await close(db))).toMatchObject({
           is_active: false,
           pin_removed: true,
         });
-        expect(await state("canceled")).toMatchObject({ status: "cancelled" });
-        expect(await checkout(db)).toMatchObject({
+        await expect(state("canceled")).resolves.toMatchObject({
+          status: "cancelled",
+        });
+        await expect(checkout(db)).resolves.toMatchObject({
           code: "22023",
           message: "target_not_found",
         });
@@ -433,8 +444,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A, gift, state, close } = await subscription();
         await state("active");
-        expect(await state("unpaid")).toMatchObject({ status: "cancelled" });
-        expect(await close(db)).toMatchObject({ code: "23514" });
+        await expect(state("unpaid")).resolves.toMatchObject({
+          status: "cancelled",
+        });
+        await expect(close(db)).resolves.toMatchObject({ code: "23514" });
         await state("canceled");
 
         const invoice = providerId("in");
@@ -446,7 +459,7 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, gift.group_id, invoice, gift.cohort_id],
         );
 
-        expect(await close(db)).toMatchObject({ code: "23514" });
+        await expect(close(db)).resolves.toMatchObject({ code: "23514" });
 
         await db.query(
           "UPDATE public.recurring_invoices SET invoice_status='void' WHERE tenant_id=$1 AND invoice_id=$2",
@@ -466,14 +479,14 @@ describe.skipIf(!ADMIN_URL)(
           [A.tenant, gift.group_id],
         );
 
-        expect(await close(db)).toMatchObject({ code: "23514" });
+        await expect(close(db)).resolves.toMatchObject({ code: "23514" });
 
         await db.query(
           "UPDATE public.recurring_provider_ops SET status='dead_letter',unknown_out=true WHERE tenant_id=$1 AND id=$2",
           [A.tenant, gift.op_id],
         );
 
-        expect(await close(db)).toMatchObject({ code: "23514" });
+        await expect(close(db)).resolves.toMatchObject({ code: "23514" });
 
         await db.query(
           "UPDATE public.recurring_provider_ops SET status='refused',unknown_out=false WHERE tenant_id=$1 AND id=$2",
@@ -486,7 +499,7 @@ describe.skipIf(!ADMIN_URL)(
     it("permits closure after the first invoice expires", () =>
       inTx(db, async () => {
         const { state, close } = await subscription();
-        expect(await state("incomplete_expired")).toMatchObject({
+        await expect(state("incomplete_expired")).resolves.toMatchObject({
           status: "not_started",
         });
         expect(outcomeOf(await close(db)).is_active).toBe(false);
@@ -495,6 +508,12 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps a collected renewal on its original fund when evidence arrives after cancellation and closure", () =>
       inTx(db, async () => {
         const { A, fund, state, close, renewal, gift } = await subscription();
+
+        if (typeof gift.anchor_date !== "string") {
+          throw new TypeError(
+            "Expected the monthly gift to have an anchor date.",
+          );
+        }
 
         const anchor = Date.parse(`${gift.anchor_date}T00:00:00Z`) / 1000;
         await state("active", anchor + 60);
@@ -553,7 +572,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(stop.status).toBe("stop_pending");
         await recordStop(stop.op_id as string);
-        expect(await state("canceled", start + 60)).toMatchObject({
+        await expect(state("canceled", start + 60)).resolves.toMatchObject({
           status: "cancelled",
         });
         expect(
@@ -574,7 +593,8 @@ describe.skipIf(!ADMIN_URL)(
             donation_id: null,
           },
         ]);
-        expect(await close(db)).toMatchObject({
+        const refusal = await close(db);
+        expect(refusal).toMatchObject({
           ok: false,
           code: "23514",
           message: expect.stringMatching(/collected/i),
@@ -630,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
             stripe_payment_intent_id: pi,
           },
         ]);
-        expect(await checkout(db)).toMatchObject({
+        await expect(checkout(db)).resolves.toMatchObject({
           code: "22023",
           message: "target_not_found",
         });
@@ -649,11 +669,11 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(payment.outcome).toBe("reconciliation");
-          expect(await adopt([5080])).toMatchObject({
+          await expect(adopt([5080])).resolves.toMatchObject({
             ok: false,
             code: "22023",
           });
-          expect(await adopt([5000, 80])).toMatchObject({
+          await expect(adopt([5000, 80])).resolves.toMatchObject({
             ok: false,
             code: "22023",
           });
@@ -715,7 +735,7 @@ describe.skipIf(!ADMIN_URL)(
         const { start, renewal } = await closedSubscription("split");
         const { payment, adopt } = await renewal(start, [1273, 4500]);
         expect(payment.outcome).toBe("reconciliation");
-        expect(await adopt([773, 5000])).toMatchObject({
+        await expect(adopt([773, 5000])).resolves.toMatchObject({
           ok: false,
           code: "22023",
         });
@@ -740,7 +760,10 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           expect(payment.outcome).toBe("reconciliation");
-          expect(await adopt()).toMatchObject({ ok: false, code: "22023" });
+          await expect(adopt()).resolves.toMatchObject({
+            ok: false,
+            code: "22023",
+          });
           expect(
             (
               await db.query(
@@ -753,7 +776,7 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("keeps a fund open when closure races a paid invoice entering staff review", async () => {
-      const other = new pg.Client({ connectionString: ADMIN_URL });
+      const other = new Client({ connectionString: ADMIN_URL });
       await other.connect();
 
       try {
@@ -807,7 +830,7 @@ describe.skipIf(!ADMIN_URL)(
     }, 20_000);
 
     it("serializes checkout and closure in both orders and rechecks eligibility after waiting", async () => {
-      const other = new pg.Client({ connectionString: ADMIN_URL });
+      const other = new Client({ connectionString: ADMIN_URL });
       await other.connect();
 
       try {

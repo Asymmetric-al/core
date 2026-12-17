@@ -104,14 +104,19 @@ function get(query = "") {
 }
 
 function post(path: string, body: unknown, key: string | null = KEY) {
+  const headers = new Headers({
+    authorization: "Bearer caller-token",
+    "content-type": "application/json",
+    "sec-fetch-site": "same-origin",
+  });
+
+  if (key) {
+    headers.set("idempotency-key", key);
+  }
+
   return new NextRequest(`http://localhost${path}`, {
     method: "POST",
-    headers: {
-      authorization: "Bearer caller-token",
-      "content-type": "application/json",
-      "sec-fetch-site": "same-origin",
-      ...(key ? { "idempotency-key": key } : {}),
-    },
+    headers,
     body: JSON.stringify(body),
   });
 }
@@ -188,7 +193,7 @@ describe("staff monthly commitments", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
-    expect(await response.json()).toEqual({
+    await expect(response.json()).resolves.toEqual({
       commitments: [COMMITMENT],
       canCancel: true,
       canAdopt: false,
@@ -217,12 +222,12 @@ describe("staff monthly commitments", () => {
     const filter = `?donorId=${DONOR}&status=past_due`;
     const first = await recurringCommitmentsGET(get(filter));
     const after = rows[49]!.group_id;
-    expect(await first.json()).toMatchObject({
+    await expect(first.json()).resolves.toMatchObject({
       commitments: rows.slice(0, 50),
       nextCursor: after,
     });
     const next = await recurringCommitmentsGET(get(`${filter}&after=${after}`));
-    expect(await next.json()).toEqual({
+    await expect(next.json()).resolves.toEqual({
       commitments: [rows[50]],
       canCancel: true,
       canAdopt: false,
@@ -298,7 +303,7 @@ describe("staff cancel", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ result: answer });
+    await expect(response.json()).resolves.toMatchObject({ result: answer });
     expect(h.rpc).toHaveBeenCalledWith("cancel_recurring_staff", {
       p_tenant: TENANT,
       p_group: GROUP,
@@ -333,9 +338,8 @@ describe("staff cancel", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(dispatch.sendOperation).toHaveBeenCalledOnce();
-    expect(dispatch.sendOperation).toHaveBeenCalledWith(OP);
-    expect(await response.json()).toMatchObject({
+    expect(dispatch.sendOperation).toHaveBeenCalledExactlyOnceWith(OP);
+    await expect(response.json()).resolves.toMatchObject({
       result: {
         outcome: "stop_requested",
         group_id: GROUP,
@@ -400,7 +404,7 @@ describe("staff cancel", () => {
     );
 
     expect(response.status).toBe(status);
-    expect(await response.json()).toMatchObject({ error: message });
+    await expect(response.json()).resolves.toMatchObject({ error: message });
   });
 });
 
@@ -426,7 +430,7 @@ describe("adopting an invoice case", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ result: answer });
+    await expect(response.json()).resolves.toMatchObject({ result: answer });
     expect(h.rpc).toHaveBeenCalledWith("adopt_recurring_invoice_case", {
       p_tenant: TENANT,
       p_case: CASE,
@@ -466,7 +470,7 @@ describe("adopting an invoice case", () => {
     );
 
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({
+    await expect(response.json()).resolves.toMatchObject({
       result,
       error: expect.stringMatching(/already/i),
     });

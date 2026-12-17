@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { runRecurringOperation } from "../../../../../../packages/api/src/donate/recurring-operations/run";
 
@@ -48,7 +48,7 @@ function worker(overrides: Record<string, unknown> = {}) {
   return { rpc, adapter, opId };
 }
 
-it("sends the stored operation once and records only a classified unknown result on transport failure", async () => {
+test("sends the stored operation once and records only a classified unknown result on transport failure", async () => {
   const deps = worker();
 
   deps.adapter.createSubscription.mockRejectedValue(
@@ -70,7 +70,7 @@ it("sends the stored operation once and records only a classified unknown result
   });
 });
 
-it("reserves reporting time and will not send near lease expiry", async () => {
+test("reserves reporting time and will not send near lease expiry", async () => {
   const deps = worker({ lease_at: new Date(Date.now() + 3000).toISOString() });
 
   await runRecurringOperation(deps);
@@ -84,21 +84,22 @@ it("reserves reporting time and will not send near lease expiry", async () => {
   );
 });
 
-it.each([{ livemode: true }, { op_id: tenant }, { provider_account_id: "" }])(
-  "will not dispatch an inconsistent claim",
-  async (overrides) => {
-    const deps = worker(overrides);
+test.each([
+  { overrides: { livemode: true }, error: "livemode" },
+  { overrides: { op_id: tenant }, error: "recurring_claim_mismatch" },
+  { overrides: { provider_account_id: "" }, error: "provider_account_id" },
+])("will not dispatch an inconsistent claim", async ({ overrides, error }) => {
+  const deps = worker(overrides);
 
-    await expect(runRecurringOperation(deps)).rejects.toThrow();
-    expect(deps.adapter.createSubscription).not.toHaveBeenCalled();
-    expect(deps.rpc).toHaveBeenCalledOnce();
-  },
-);
+  await expect(runRecurringOperation(deps)).rejects.toThrow(error);
+  expect(deps.adapter.createSubscription).not.toHaveBeenCalled();
+  expect(deps.rpc).toHaveBeenCalledOnce();
+});
 
-it("returns a terminal replay without invoking any provider method", async () => {
+test("returns a terminal replay without invoking any provider method", async () => {
   const deps = worker({ outcome: "already_linked" });
 
-  expect(await runRecurringOperation(deps)).toMatchObject({
+  await expect(runRecurringOperation(deps)).resolves.toMatchObject({
     outcome: "already_linked",
   });
   expect(deps.rpc).toHaveBeenCalledOnce();

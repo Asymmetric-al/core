@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   ADMIN_URL,
@@ -17,7 +17,7 @@ import type { Side } from "../issue-2681/wp8a-rest1-harness";
 import { createProviderSession } from "../shared/provider-session";
 import manifest from "../../../../docs/security/field-policies/manifest.json";
 
-it("keeps intake and raw provider request data out of every projection", () => {
+test("keeps intake and raw provider request data out of every projection", () => {
   const hidden = {
     mission_control: "---",
     donor: "---",
@@ -48,7 +48,7 @@ const tables = [
   "recurring_invoice_cases",
   "recurring_provider_ops",
   "recurring_pm_setups",
-];
+] as const;
 
 const sealed = [
   "recurring_intake_contacts",
@@ -57,12 +57,13 @@ const sealed = [
   "recurring_invoice_effects",
 ];
 
-it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migration database", () =>
-  expect(ADMIN_URL).not.toBe(""),
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "requires the migration database",
+  () => expect(ADMIN_URL).not.toBe(""),
 );
 
 describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
-  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const db = new Client({ connectionString: ADMIN_URL });
   beforeAll(async () => {
     await db.connect();
   });
@@ -109,13 +110,13 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
         [A.tenant, A.entity, A.account],
       );
 
-      expect(
-        await attempt(
+      await expect(
+        attempt(
           db,
           "UPDATE public.recurring_groups SET livemode=true WHERE tenant_id=$1 AND id=$2",
           [A.tenant, group],
         ),
-      ).toMatchObject({ code: "23503" });
+      ).resolves.toMatchObject({ code: "23503" });
     }));
 
   it("refuses terms filed under a different group in the same organization", () =>
@@ -135,9 +136,9 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
         (tenant_id,group_id,line_id,term_rev,version_num,fund_id,is_fee_cover,amount_cents,effective_date,by_kind)
         VALUES ($1,$2,$3,1,1,$4,false,500,'2027-01-31','intake')`;
 
-      expect(
-        await attempt(db, insert, [A.tenant, otherGroup, line, A.fund]),
-      ).toMatchObject({ code: "23503" });
+      await expect(
+        attempt(db, insert, [A.tenant, otherGroup, line, A.fund]),
+      ).resolves.toMatchObject({ code: "23503" });
       await db.query(insert, [A.tenant, group, line, A.fund]);
     }));
 
@@ -187,8 +188,8 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
           message: "tenant_has_active_obligations",
         };
 
-        expect(await status("suspended")).toMatchObject({ ok: true });
-        expect(await status("closed")).toMatchObject(refused);
+        await expect(status("suspended")).resolves.toMatchObject({ ok: true });
+        await expect(status("closed")).resolves.toMatchObject(refused);
         await db.query(
           "UPDATE public.recurring_groups SET commitment_status='cancelled' WHERE tenant_id=$1 AND id=$2",
           [A.tenant, group],
@@ -204,12 +205,12 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
       VALUES ($1,$2,$3,$4,$5,false,1,'cancel_subscription','rec:'||$3::uuid||':cancel','{}',repeat('c',64),'queued',0,8,now(),false)`,
           [A.tenant, cohort, group, A.binding, A.account],
         );
-        expect(await status("closed")).toMatchObject(refused);
+        await expect(status("closed")).resolves.toMatchObject(refused);
         await db.query(
           "UPDATE public.recurring_provider_ops SET status='abandoned',unknown_out=true WHERE tenant_id=$1",
           [A.tenant],
         );
-        expect(await status("closed")).toMatchObject(refused);
+        await expect(status("closed")).resolves.toMatchObject(refused);
         await db.query(
           "UPDATE public.recurring_provider_ops SET unknown_out=false WHERE tenant_id=$1",
           [A.tenant],
@@ -246,26 +247,26 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
           );
         }
 
-        expect(await status("closed")).toMatchObject(refused);
+        await expect(status("closed")).resolves.toMatchObject(refused);
 
-        if (blocker !== "reconciliation_needed") {
-          await db.query(
-            "UPDATE public.recurring_invoice_cases SET resolved_at=now(),res_outcome='dismissed' WHERE tenant_id=$1 AND inv_row_id=$2",
-            [A.tenant, invoice],
-          );
-          expect(await status("closed")).toMatchObject(refused);
-          await db.query(
-            "UPDATE public.recurring_invoices SET paid_cents=due_cents WHERE tenant_id=$1 AND id=$2",
-            [A.tenant, invoice],
-          );
-        } else {
+        if (blocker === "reconciliation_needed") {
           await db.query(
             "UPDATE public.recurring_invoices SET invoice_status='void' WHERE tenant_id=$1 AND id=$2",
             [A.tenant, invoice],
           );
+        } else {
+          await db.query(
+            "UPDATE public.recurring_invoice_cases SET resolved_at=now(),res_outcome='dismissed' WHERE tenant_id=$1 AND inv_row_id=$2",
+            [A.tenant, invoice],
+          );
+          await expect(status("closed")).resolves.toMatchObject(refused);
+          await db.query(
+            "UPDATE public.recurring_invoices SET paid_cents=due_cents WHERE tenant_id=$1 AND id=$2",
+            [A.tenant, invoice],
+          );
         }
 
-        expect(await status("closed")).toMatchObject({ ok: true });
+        await expect(status("closed")).resolves.toMatchObject({ ok: true });
       }),
   );
 
@@ -285,7 +286,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
   });
 
   it("forces row security and gives neither browser role any direct privileges", async () => {
-    const { rows } = await db.query(
+    const { rows } = await db.query<{ relname: string }>(
       `
       SELECT c.relname FROM pg_class c
       WHERE c.relnamespace='public'::regnamespace AND c.relname=ANY($1)
@@ -325,7 +326,7 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
         const account = { provider_account_id: A.account, livemode: false };
         const target = { fund_id: A.fund, is_fee_cover: false };
 
-        const rows: Record<string, Record<string, unknown>> = {
+        const rows = {
           donor_provider_customers: {
             donor_id: donor,
             ...binding,
@@ -476,10 +477,10 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
             .join(",")})`;
 
           await enterAs(db, "tenant_guard", B.tenant);
-          expect(
-            await attempt(db, insert, Object.values(row)),
+          await expect(
+            attempt(db, insert, Object.values(row)),
             table,
-          ).toMatchObject({ code: "42501" });
+          ).resolves.toMatchObject({ code: "42501" });
           await enterAs(db, "tenant_guard", A.tenant);
           await db.query(insert, Object.values(row));
           const read = `SELECT 1 FROM public.${table} WHERE tenant_id=$1`;
@@ -507,10 +508,10 @@ describe.skipIf(!ADMIN_URL)("monthly giving storage", () => {
             `UPDATE public.${table} SET created_at=now()`,
             `DELETE FROM public.${table}`,
           ]) {
-            expect(
-              await attempt(db, `${change} WHERE tenant_id=$1`, [A.tenant]),
+            await expect(
+              attempt(db, `${change} WHERE tenant_id=$1`, [A.tenant]),
               table,
-            ).toMatchObject({
+            ).resolves.toMatchObject({
               code: "23514",
               message: "posted_fact_immutable",
             });
